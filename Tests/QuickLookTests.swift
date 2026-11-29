@@ -77,14 +77,130 @@ struct QuickLookPreviewTests {
     }
 
     @Test func collapsingRestoresOtherRootsAtTheBudgetBoundary() {
+        // #390: reserve the later root while A/B/C is expanded, and truncate inside A.
         let archive = archive([("A/B/C/one", 1), ("A/B/C/two", 1), ("z.txt", 1)])
+        let expanded: Set<String> = ["A", "A/B", "A/B/C"]
         let model = ArchivePreviewModel(archive: archive, rowLimit: 2)
-        let open = model.visible(expanded: ["A", "A/B", "A/B/C"])
-        #expect(open.rows.map(\.id) == ["A", "A/B"])
+        let open = model.visible(expanded: expanded)
+        #expect(open.rows.map(\.id) == ["A", "z.txt"])
+        #expect(open.rows.map(\.depth) == [0, 0])
         #expect(open.hiddenRowCount == 4)
         let closed = model.visible(expanded: ["A/B", "A/B/C"])
         #expect(closed.rows.map(\.id) == ["A", "z.txt"])
         #expect(closed.hiddenRowCount == 0)
+
+        let wider = ArchivePreviewModel(archive: archive, rowLimit: 4)
+        let truncated = wider.visible(expanded: expanded)
+        #expect(truncated.rows.map(\.id) == ["A", "A/B", "A/B/C", "z.txt"])
+        #expect(truncated.rows.map(\.depth) == [0, 1, 2, 0])
+        #expect(truncated.hiddenRowCount == 2)
+        #expect(wider.visible(expanded: []).rows.map(\.id) == ["A", "z.txt"])
+    }
+
+    @Test func deepExpansionKeepsLaterRootSiblingsVisible() {
+        let expanded: Set<String> = ["Deep", "Deep/level1", "Deep/level1/level2", "Deep/level1/level2/level3"]
+        let model = ArchivePreviewModel(archive: deepArchive(), rowLimit: 9)
+        let open = model.visible(expanded: expanded)
+        #expect(open.rows.map(\.id) == [
+            "Deep", "Deep/level1", "Deep/level1/level2", "Deep/level1/level2/level3",
+            "Deep/level1/level2/level3/file-00.txt",
+            "Empty", "Wide", "Readme.txt", "zz-root-last.txt",
+        ])
+        #expect(open.rows.first { $0.id == "Empty" }?.hasChildren == false)
+        #expect(open.rows.first { $0.id == "Wide" }?.hasChildren == true)
+        #expect(open.hiddenRowCount == 11)
+        #expect(model.fileCount == 18)
+
+        let collapsed = model.visible(expanded: [])
+        #expect(collapsed.rows.map(\.id) == ["Deep", "Empty", "Wide", "Readme.txt", "zz-root-last.txt"])
+        #expect(collapsed.hiddenRowCount == 0)
+        #expect(model.fileCount == 18)
+
+        let oneMore = ArchivePreviewModel(archive: deepArchive(), rowLimit: 10)
+        let more = oneMore.visible(expanded: expanded)
+        #expect(more.rows.map(\.id).contains("Deep/level1/level2/level3/file-01.txt"))
+        #expect(more.rows.map(\.id).last == "zz-root-last.txt")
+        #expect(more.hiddenRowCount == 10)
+    }
+
+    @Test func expandedWideFolderStaysVisibleBesideDeep() {
+        let expanded: Set<String> = ["Deep", "Deep/level1", "Deep/level1/level2", "Deep/level1/level2/level3", "Wide"]
+        let model = ArchivePreviewModel(archive: deepArchive(), rowLimit: 14)
+        let visible = model.visible(expanded: expanded)
+        #expect(visible.rows.map(\.id) == [
+            "Deep", "Deep/level1", "Deep/level1/level2", "Deep/level1/level2/level3",
+            "Deep/level1/level2/level3/file-00.txt", "Deep/level1/level2/level3/file-01.txt",
+            "Empty", "Wide",
+            "Wide/folder-00", "Wide/folder-01", "Wide/folder-02", "Wide/folder-03",
+            "Readme.txt", "zz-root-last.txt",
+        ])
+        #expect(visible.hiddenRowCount == 10)
+        let closedDeep = model.visible(expanded: ["Wide"])
+        #expect(closedDeep.rows.map(\.id).contains("Deep"))
+        #expect(closedDeep.rows.map(\.id).contains("Wide/folder-03"))
+        #expect(closedDeep.rows.map(\.id).last == "zz-root-last.txt")
+        #expect(closedDeep.hiddenRowCount == 0)
+    }
+
+    @Test func truncationStaysInsideTheExpandedFolder() {
+        let paths: [(String, Int64)] = (0..<10).map { ("Box/deep/file-\(String(format: "%02d", $0)).txt", 1) }
+            + [("Box/later.txt", 1), ("root.txt", 1)]
+        let model = ArchivePreviewModel(archive: archive(paths), rowLimit: 5)
+        let open = model.visible(expanded: ["Box", "Box/deep"])
+        #expect(open.rows.map(\.id) == ["Box", "Box/deep", "Box/deep/file-00.txt", "Box/later.txt", "root.txt"])
+        #expect(open.hiddenRowCount == 9)
+        let closed = model.visible(expanded: ["Box"])
+        #expect(closed.rows.map(\.id) == ["Box", "Box/deep", "Box/later.txt", "root.txt"])
+        #expect(closed.hiddenRowCount == 0)
+    }
+
+    @Test func laterExpandedFolderKeepsTheRowsAnEarlierFolderWouldHaveTaken() {
+        let paths: [(String, Int64)] = (0..<6).map { ("A/a-\(String(format: "%02d", $0)).txt", 1) }
+            + (0..<6).map { ("B/b-\(String(format: "%02d", $0)).txt", 1) }
+        let archive = archive(paths)
+        let open = ArchivePreviewModel(archive: archive, rowLimit: 5).visible(expanded: ["A", "B"])
+        #expect(open.rows.map(\.id) == ["A", "B", "B/b-00.txt", "B/b-01.txt", "B/b-02.txt"])
+        #expect(open.hiddenRowCount == 9)
+        let closed = ArchivePreviewModel(archive: archive, rowLimit: 5).visible(expanded: ["B"])
+        #expect(closed.rows.map(\.id) == ["A", "B", "B/b-00.txt", "B/b-01.txt", "B/b-02.txt"])
+        #expect(closed.hiddenRowCount == 3)
+    }
+
+    @Test func deepArchiveAtTheProductionCapKeepsLaterRoots() {
+        // #390's archive: 1,842 files and 46 folders. With the deep chain open, the 1,500-row cap
+        // leaves 308 files inside level3 unlisted and keeps Empty, Wide, and the root files on screen.
+        func file(_ path: String) -> ArchiveEntry {
+            ArchiveEntry(path: path, isFolder: false, size: 1, packedSize: 0, modified: .now)
+        }
+        var entries = (0..<1_800).map { file("Deep/level1/level2/level3/file-\(String(format: "%04d", $0)).txt") }
+        entries += (0..<40).map { file("Wide/s-\(String(format: "%02d", $0))/x.txt") }
+        entries.append(file("Readme.txt"))
+        entries.append(file("zz-root-last.txt"))
+        entries.append(ArchiveEntry(path: "Empty", isFolder: true, size: 0, packedSize: 0, modified: .now))
+        let model = ArchivePreviewModel(archive: Archive(name: "Deep.zip", format: .zip, files: entries))
+        #expect(model.fileCount == 1_842)
+        #expect(model.folderCount == 46)
+        let visible = model.visible(expanded: [
+            "Deep", "Deep/level1", "Deep/level1/level2", "Deep/level1/level2/level3",
+        ])
+        #expect(visible.rows.count == ArchivePreviewModel.rowLimit)
+        #expect(visible.hiddenRowCount == 308)
+        let roots = visible.rows.map(\.id).filter {
+            $0 == "Deep" || $0 == "Empty" || $0 == "Wide" || $0 == "Readme.txt" || $0 == "zz-root-last.txt"
+        }
+        #expect(roots == ["Deep", "Empty", "Wide", "Readme.txt", "zz-root-last.txt"])
+    }
+
+    /// Deep chain, an empty folder, a wide folder, and two root files — the shape of the #390 report.
+    private func deepArchive() -> Archive {
+        func file(_ path: String) -> ArchiveEntry {
+            ArchiveEntry(path: path, isFolder: false, size: 1, packedSize: 0, modified: .now)
+        }
+        let deep = (0..<12).map { file("Deep/level1/level2/level3/file-\(String(format: "%02d", $0)).txt") }
+        let wide = (0..<4).map { file("Wide/folder-\(String(format: "%02d", $0))/note.txt") }
+        let entries = deep + wide + [file("Readme.txt"), file("zz-root-last.txt"),
+                                      ArchiveEntry(path: "Empty", isFolder: true, size: 0, packedSize: 0, modified: .now)]
+        return Archive(name: "Deep.zip", format: .zip, files: entries)
     }
 
     @Test func headlinePrefersCautionThenHandled() {
