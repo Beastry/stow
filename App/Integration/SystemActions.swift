@@ -104,6 +104,9 @@ final class SystemActions {
             })
         } ?? .none
         for url in archives {
+            // A Finder document event grants the source independently of its destination.
+            let scoped = url.startAccessingSecurityScopedResource()
+            defer { if scoped { url.stopAccessingSecurityScopedResource() } }
             var folder = destination ?? url.deletingLastPathComponent()
             if destination == nil {
                 guard let writable = await FolderAccess.shared.writableFolder(folder, for: .extract(url.lastPathComponent)) else { return }

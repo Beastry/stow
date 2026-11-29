@@ -57,15 +57,16 @@ final class QuickLookController: NSResponder, QLPreviewPanelDataSource, QLPrevie
     var entries: [Item] { items }
 
     func show() {
-        reload(startLoading: false)
+        let openingPanel = !isVisible
+        reload(startLoading: false, openingPanel: openingPanel)
         guard !items.isEmpty else { close(); return }
-        let needsPasswordRead = model?.archive.isEncrypted == true && items.contains(where: \.isPending)
-        // Keep the archive window in control while it may need to present a password sheet.
-        // The system panel takes control only once the encrypted reads have finished.
-        if needsPasswordRead, isVisible { panel?.orderOut(nil) }
+        let pending = items.filter(\.isPending)
+        let prepareBeforeOpening = !pending.isEmpty && ((openingPanel && items.count == 1) || model?.archive.isEncrypted == true)
+        // Give Quick Look the actual file type on first presentation. An HTML placeholder
+        // can keep its web renderer even after the extracted audio is ready.
+        if prepareBeforeOpening, isVisible { panel?.orderOut(nil) }
         presentationRequested = true
-        if needsPasswordRead {
-            let pending = items.filter(\.isPending)
+        if prepareBeforeOpening {
             preparation.begin(name: pending.first?.entry.name ?? "", count: pending.count)
             loadPendingItems(presentAfterLoading: true)
         } else {
@@ -75,15 +76,18 @@ final class QuickLookController: NSResponder, QLPreviewPanelDataSource, QLPrevie
     }
 
     private func presentPanel() {
-        guard presentationRequested, let panel else { return }
-        if panel.dataSource !== self {
-            panel.dataSource = self
-            panel.delegate = self
+        guard presentationRequested else { return }
+        // Extraction can finish after its archive window closes or loses focus. In that
+        // case the shared panel would give another window control of this presentation.
+        guard let window, window.isKeyWindow || isVisible, let panel else {
+            close()
+            return
         }
         preparation.end()
+        // The archive content can join an already-key window after its listing finishes.
+        panel.updateController()
         panel.makeKeyAndOrderFront(nil)
-        panel.reloadData()
-        presentationRequested = true
+        if panel.currentController as AnyObject? === self { panel.reloadData() }
     }
 
     func close() {
@@ -102,7 +106,7 @@ final class QuickLookController: NSResponder, QLPreviewPanelDataSource, QLPrevie
     }
 
     /// Rebuilds the items from the browser's selection and starts extracting what isn't on disk yet.
-    func reload(startLoading: Bool = true) {
+    func reload(startLoading: Bool = true, openingPanel: Bool = false) {
         guard let model else { return }
         loads?.cancel()
         preparation.end()
@@ -124,7 +128,8 @@ final class QuickLookController: NSResponder, QLPreviewPanelDataSource, QLPrevie
                 return Item(entry: entry, url: SampleContent.previewFile(for: entry)
                     ?? Self.statusPage(for: entry, status: String(localized: "This sample file has no content to preview.")))
             }
-            return Item(entry: entry, url: Self.statusPage(for: entry, status: String(localized: "Extracting…")), isPending: true)
+            let waitsForFile = openingPanel && (selected.count == 1 || archive.isEncrypted)
+            return Item(entry: entry, url: waitsForFile ? nil : Self.statusPage(for: entry, status: String(localized: "Extracting…")), isPending: true)
         }
         if startLoading { loadPendingItems() }
     }
@@ -171,8 +176,12 @@ final class QuickLookController: NSResponder, QLPreviewPanelDataSource, QLPrevie
 
     private func refreshPreview(_ item: Item) {
         guard let panel, panel.dataSource === self else { return }
-        guard panel.currentPreviewItem === item else { return }
-        panel.refreshCurrentPreviewItem()
+        guard let index = items.firstIndex(where: { $0 === item }) else { return }
+        // Quick Look caches the renderer for an item identity (including an HTML status page).
+        let current = panel.currentPreviewItemIndex
+        items[index] = Item(entry: item.entry, url: item.url)
+        panel.reloadData()
+        if items.indices.contains(current) { panel.currentPreviewItemIndex = current }
     }
 
     private func releasePins() {

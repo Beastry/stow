@@ -25,6 +25,7 @@ struct WelcomeWindow: View {
             .background {
                 WindowReader { window in
                     self.window = window
+                    app.welcomeWindow = window
                     window.animationBehavior = WindowSwitch.animation
                     // Once AppKit has laid out the title bar.
                     DispatchQueue.main.async {

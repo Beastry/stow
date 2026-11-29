@@ -37,14 +37,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             guard let self, let app else { return }
             ApplicationLifecycle.shared.install(app: app, backgroundLaunch: !isDefault || receivedExternalRequest)
             DemoScene.apply(to: app)
+            guard !receivedExternalRequest else { return }
             if app.usesBrowserWindow || app.glance.isShown {
                 if !app.glance.isShown { app.showMainWindow() }
-            } else if isDefault && !receivedExternalRequest {
+            } else if isDefault {
                 app.showMainWindow()
             }
             guard !OnboardingRouter.shared.didCheckAutomaticPresentation else { return }
             OnboardingRouter.shared.didCheckAutomaticPresentation = true
-            if isDefault && !receivedExternalRequest && Onboarding.shouldShowAutomatically() {
+            if isDefault && Onboarding.shouldShowAutomatically() {
                 OnboardingRouter.shared.open()
             }
         }
