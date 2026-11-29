@@ -644,8 +644,8 @@ struct StowApp: App {
 
     var body: some Scene {
         let _ = configureRouting()
-        // The welcome is a window of its own, fixed and compact as welcome windows usually are. It's
-        // up while no archive is open; the Browser takes over when one opens and hands back on close.
+        // AppDelegate routes Finder files and handoffs. Exclude every scene from SwiftUI's
+        // external-event fallback so it cannot order a previously closed window front first.
         Window("Stow", id: "welcome") {
             WelcomeWindow()
                 .environment(app)
@@ -655,6 +655,7 @@ struct StowApp: App {
         .windowStyle(.hiddenTitleBar)
         .windowResizability(.contentSize)
         .defaultPosition(.center)
+        .handlesExternalEvents(matching: [])
         .defaultLaunchBehavior(.suppressed)
         .restorationBehavior(.disabled)
         .commands {
@@ -672,6 +673,7 @@ struct StowApp: App {
         }
         .defaultSize(width: 1120, height: 700)
         .windowToolbarStyle(.unified)
+        .handlesExternalEvents(matching: [])
         .defaultLaunchBehavior(.suppressed)
         .restorationBehavior(.disabled)
         .commandsRemoved()
@@ -679,6 +681,7 @@ struct StowApp: App {
             OnboardingView().environment(app)
         }
         .windowResizability(.contentSize)
+        .handlesExternalEvents(matching: [])
         .defaultLaunchBehavior(.suppressed)
         .restorationBehavior(.disabled)
         Window("Create Archive", id: "creation") {
@@ -687,12 +690,14 @@ struct StowApp: App {
         // The Browser's window and title bar (#302): room for the files and Details side by side.
         .defaultSize(width: 980, height: 620)
         .windowToolbarStyle(.unified)
+        .handlesExternalEvents(matching: [])
         .defaultLaunchBehavior(.suppressed)
         .restorationBehavior(.disabled)
         .commandsRemoved()
         Settings {
             SettingsView().environment(app)
         }
+        .handlesExternalEvents(matching: [])
         .windowResizability(.contentSize)
     }
 
