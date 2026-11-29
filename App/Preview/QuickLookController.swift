@@ -76,7 +76,13 @@ final class QuickLookController: NSResponder, QLPreviewPanelDataSource, QLPrevie
     }
 
     private func presentPanel() {
-        guard presentationRequested, let panel else { return }
+        guard presentationRequested else { return }
+        // Extraction can finish after its archive window closes or loses focus. In that
+        // case the shared panel would give another window control of this presentation.
+        guard let window, window.isKeyWindow || isVisible, let panel else {
+            close()
+            return
+        }
         preparation.end()
         // The archive content can join an already-key window after its listing finishes.
         panel.updateController()

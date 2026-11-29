@@ -107,6 +107,7 @@ struct QuickLookPanelTests {
         try await waitUntil { !item.isPending }
         #expect(item.url?.pathExtension == "mp3")
         #expect(contents(item.url) == "audio fixture")
+        #expect(!model.quickLook.isActive, "A detached archive must release its panel request")
     }
 
     @Test func failedExtractionSaysWhyInsteadOfStayingBlank() async throws {
