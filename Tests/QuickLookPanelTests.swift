@@ -92,6 +92,24 @@ struct QuickLookPanelTests {
         #expect(contents(item.url) == "hello from the archive")
     }
 
+    @Test func audioWarmupOnlyReadsAnUnambiguousSmallFileInAnUnencryptedZip() async throws {
+        let folder = try TemporaryFolder()
+        defer { folder.cleanUp() }
+        let zip = folder.url.appending(path: "Recordings.zip")
+        try ZipFixture(entries: [.file("a.mp3", "audio"), .file("b.txt", "text")]).write(to: zip)
+        var archive = Archive(listing: try await ArchiveEngine.shared.list(zip), url: zip)
+        let model = BrowserModel(archive: archive)
+        #expect(QuickLookController.audioCandidate(in: model) == nil)
+        model.select(["a.mp3"])
+        #expect(QuickLookController.audioCandidate(in: model)?.path == "a.mp3")
+        model.select(["a.mp3", "b.txt"])
+        #expect(QuickLookController.audioCandidate(in: model) == nil)
+        archive.isEncrypted = true
+        let encrypted = BrowserModel(archive: archive)
+        encrypted.select(["a.mp3"])
+        #expect(QuickLookController.audioCandidate(in: encrypted) == nil)
+    }
+
     @Test func singleAudioPreviewPreparesTheMediaBeforeOpeningThePanel() async throws {
         let folder = try TemporaryFolder()
         defer { folder.cleanUp() }
