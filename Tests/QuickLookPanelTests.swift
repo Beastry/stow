@@ -92,6 +92,23 @@ struct QuickLookPanelTests {
         #expect(contents(item.url) == "hello from the archive")
     }
 
+    @Test func singleAudioPreviewPreparesTheMediaBeforeOpeningThePanel() async throws {
+        let folder = try TemporaryFolder()
+        defer { folder.cleanUp() }
+        let zip = folder.url.appending(path: "Recording.mp3.zip")
+        try ZipFixture(entries: [.file("Recording.mp3", "audio fixture")]).write(to: zip)
+        let model = BrowserModel(archive: Archive(listing: try await ArchiveEngine.shared.list(zip), url: zip))
+        model.select(["Recording.mp3"])
+        model.quickLook.show()
+        defer { model.quickLook.close() }
+        let item = try #require(model.quickLook.entries.first)
+        #expect(item.url == nil && item.isPending)
+        #expect(model.quickLook.preparation.request?.name == "Recording.mp3")
+        try await waitUntil { !item.isPending }
+        #expect(item.url?.pathExtension == "mp3")
+        #expect(contents(item.url) == "audio fixture")
+    }
+
     @Test func failedExtractionSaysWhyInsteadOfStayingBlank() async throws {
         let folder = try TemporaryFolder()
         defer { folder.cleanUp() }

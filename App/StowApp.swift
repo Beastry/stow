@@ -23,6 +23,7 @@ final class AppState {
     var lastArchiveSessionID: UUID?
     @ObservationIgnored var archiveWindowController: ArchiveWindowController?
     @ObservationIgnored weak var archiveWindow: NSWindow?
+    @ObservationIgnored weak var welcomeWindow: NSWindow?
     @ObservationIgnored private var focusObservers: [NSObjectProtocol] = []
     var openingURL: URL?
     var presentsArchiveWindows = true
@@ -434,11 +435,18 @@ final class AppState {
     /// Establish the destination and loading state before showing a window.
     func openPreferred(_ url: URL) {
         let destination = workspace.sessionForOpening(url)
-        if destination.isOpening || destination.browser != nil || destination.openFailure != nil {
+        if destination.browser != nil, !destination.glance.isShown,
+           destination.archiveWindow?.isVisible != true, destination.archiveWindow?.isMiniaturized != true,
+           SettingsKeys.archiveWindow(in: destination.presentationDefaults) == .glance {
+            // Close hides Glance but retains the session and selection. Reopening that URL
+            // uses the same window preference as a fresh Finder open.
+            destination.glance.presentArchive()
+        } else if destination.isOpening || destination.browser != nil {
             destination.presentArchive()
-            return
+        } else {
+            // A fresh document event can carry a valid file grant after an earlier failure.
+            destination.openInPreferredWindow(url)
         }
-        destination.openInPreferredWindow(url)
     }
 
     func openInPreferredWindow(_ url: URL) {

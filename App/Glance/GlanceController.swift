@@ -144,10 +144,6 @@ final class GlanceController: NSObject, NSWindowDelegate {
     /// The browser Glance shows — always the app's own, never a copy.
     var model: BrowserModel? { app?.browser }
 
-    /// Whether the full window has been on screen yet. SwiftUI puts it up once at launch, after
-    /// a Finder open may already have gone to Glance.
-    @ObservationIgnored private var sawMainWindow = false
-
     override init() {
         super.init()
         closeMainWindow = { [weak self] in self?.ownedMainWindows.forEach { $0.close() } }
@@ -159,22 +155,20 @@ final class GlanceController: NSObject, NSWindowDelegate {
         }
     }
 
-    /// The full window came up while Glance was showing the browser. At launch that's SwiftUI's
-    /// own presentation, so it goes; later it's someone choosing the full window, so Glance goes.
+    /// Suppress an obsolete SwiftUI host while Glance owns this archive.
     private func mainWindowAppeared(_ window: NSWindow) {
         guard window.isVisible, ownedMainWindows.contains(window) else { return }
-        defer { sawMainWindow = true }
         if mainWindowAnimation != .default {
             // It's up; whatever opens it next (the Dock, the Window menu) gets the usual opening.
             mainWindowAnimation = .default
             window.animationBehavior = .default
         }
         guard isShown, presentsWindow else { return }
-        guard !sawMainWindow else { return close() }
-        // SwiftUI is still presenting it and ignores a close until that's done: hide it now, close it after.
+        // Explicit transfers call expand() first. A late scene presentation belongs to
+        // the old host and must never reverse that transfer or close a reopened Browser.
         window.orderOut(nil)
-        Task {
-            try? await Task.sleep(for: .milliseconds(300))
+        Task { @MainActor [weak self, weak window] in
+            guard let self, isShown, let window, ownedMainWindows.contains(window) else { return }
             window.close()
         }
     }
@@ -193,6 +187,11 @@ final class GlanceController: NSObject, NSWindowDelegate {
             model.select([selected.id], scroll: true)
         }
         app?.rememberArchiveWindow(.glance)
+        presentArchive(near: pointer, animated: animated)
+    }
+
+    /// Present a retained archive without changing its selection or remembered preference.
+    func presentArchive(near pointer: CGPoint = NSEvent.mouseLocation, animated: Bool = false) {
         // Transfer ownership before the full window emits willCloseNotification.
         isShown = true
         closeMainWindow()
@@ -238,9 +237,7 @@ final class GlanceController: NSObject, NSWindowDelegate {
     func open(_ url: URL) {
         guard let app else { return }
         pendingName = url.lastPathComponent
-        isShown = true
-        closeMainWindow()
-        show(near: NSEvent.mouseLocation, animated: true)
+        presentArchive(animated: true)
         app.open(url)
     }
 
@@ -398,8 +395,11 @@ final class GlanceController: NSObject, NSWindowDelegate {
 
     var ownedMainWindows: [NSWindow] {
         guard let app else { return [] }
-        if let window = app.archiveWindow { return [window] }
-        return app.workspaceOwner == nil ? Self.mainWindows : []
+        guard let browser = app.archiveWindow else {
+            return app.workspaceOwner == nil ? Self.mainWindows : []
+        }
+        guard app.workspaceOwner == nil else { return [browser] }
+        return [browser, app.welcomeWindow].compactMap { $0 }
     }
 
     static let windowIdentifier = "glance"

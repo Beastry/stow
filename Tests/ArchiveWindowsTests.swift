@@ -38,6 +38,33 @@ struct ArchiveWindowsTests {
         app.mainWindowDidClose(.browser)
     }
 
+    @Test func finderReopensHiddenGlanceWithTheSameSelection() async throws {
+        let temp = try TemporaryFolder()
+        defer { temp.cleanUp() }
+        let url = temp.url.appending(path: "Recording.mp3.zip")
+        try ZipFixture(entries: [.file("Recording.mp3", "sample")]).write(to: url)
+        let app = AppState()
+        let suite = UUID().uuidString
+        let store = try #require(UserDefaults(suiteName: suite))
+        defer { store.removePersistentDomain(forName: suite) }
+        store.set("lastUsed", forKey: SettingsKeys.archiveWindowMode)
+        store.set("glance", forKey: SettingsKeys.lastArchiveWindow)
+        app.presentationDefaults = store
+        app.presentsArchiveWindows = false
+        app.glance.presentsWindow = false
+        app.glance.closeMainWindow = {}
+        app.showMainWindow = { Issue.record("Reopening this archive should present Glance") }
+        app.openPreferred(url)
+        try await loaded(app)
+        let model = try #require(app.browser)
+        model.select(["Recording.mp3"])
+        app.glance.close()
+        app.openPreferred(url)
+        #expect(app.glance.isShown && app.browser === model)
+        #expect(model.selection == ["Recording.mp3"])
+        #expect(app.archiveSessions.count == 1)
+    }
+
     /// ApplicationLifecycle observes the sessions and calls this on every evaluation. A pass that
     /// releases nothing must not count as a change, or it re-evaluates forever and rebuilds the
     /// menu bar each time (File › Open Recent flickered and couldn't open).
@@ -97,6 +124,9 @@ struct ArchiveWindowsTests {
         #expect(app.session(owning: firstWindow) === app)
         #expect(app.session(owning: secondWindow) === second)
         #expect(app.glance.ownedMainWindows == [firstWindow])
+        let welcome = NSWindow()
+        app.welcomeWindow = welcome
+        #expect(app.glance.ownedMainWindows == [firstWindow, welcome])
         #expect(second.glance.ownedMainWindows == [secondWindow])
         #expect(app.session(owning: NSWindow()) == nil)
         second.glance.presentsWindow = false
