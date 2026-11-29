@@ -54,7 +54,10 @@ struct OnboardingView: View {
         .fixedSize(horizontal: true, vertical: true)
         .onAppear(perform: refresh)
         // Closing the window counts as skipping: it never comes back by itself (Help › Welcome to Stow does).
-        .onDisappear { Onboarding.markCompleted() }
+        .onDisappear {
+            Onboarding.markCompleted()
+            OnboardingRouter.shared.isFirstLaunchGuide = false
+        }
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
             refresh()
         }
@@ -109,6 +112,10 @@ struct OnboardingView: View {
 
     private func finish() {
         Onboarding.markCompleted()
+        if OnboardingRouter.shared.isFirstLaunchGuide, app.archiveDraft == nil,
+           !app.archiveSessions.contains(where: { $0.usesBrowserWindow || $0.glance.isShown }) {
+            app.showMainWindow()
+        }
         dismissWindow(id: "onboarding")
     }
 }

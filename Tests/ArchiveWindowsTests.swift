@@ -155,6 +155,49 @@ struct ArchiveWindowsTests {
         #expect(!app.isBusy)
     }
 
+    @Test func serviceSelectionRestoresGlanceAndHonorsAnExplicitFullWindow() async throws {
+        let temp = try TemporaryFolder()
+        defer { temp.cleanUp() }
+        let a = temp.url.appending(path: "a.zip"), b = temp.url.appending(path: "b.zip")
+        for url in [a, b] { try ZipFixture(entries: [.file("entry", "content")]).write(to: url) }
+        let app = AppState()
+        app.presentsArchiveWindows = false
+        app.glance.presentsWindow = false
+        app.glance.closeMainWindow = {}
+        let suite = UUID().uuidString
+        let store = try #require(UserDefaults(suiteName: suite))
+        defer { store.removePersistentDomain(forName: suite) }
+        store.set("glance", forKey: SettingsKeys.lastArchiveWindow)
+        app.presentationDefaults = store
+        app.system.send([a, b, a])
+        try await loaded(app)
+        #expect(app.archiveSessions.count == 2)
+        let first = try #require(app.archiveSession(for: a))
+        let second = try #require(app.archiveSession(for: b))
+        let model = try #require(second.browser)
+        #expect(second.glance.isShown && app.shouldBrowseInsteadOfQuickExtracting(b))
+        second.glance.close()
+        #expect(!app.shouldBrowseInsteadOfQuickExtracting(b))
+        app.lastArchiveSessionID = second.sessionID
+        app.presentMostRecentArchive()
+        #expect(second.glance.isShown && second.browser === model)
+        var fullPresentations = 0
+        second.showMainWindow = { fullPresentations += 1 }
+        app.openInBrowser(b)
+        #expect(fullPresentations == 1 && !second.glance.isShown && second.browser === model)
+        #expect(first.glance.isShown)
+    }
+
+    @Test func cancelledOpeningNoLongerCountsAsAnOpenDocument() {
+        let app = AppState()
+        let url = URL(filePath: "/tmp/\(UUID()).zip")
+        app.open(url)
+        #expect(app.shouldBrowseInsteadOfQuickExtracting(url))
+        app.cancelOpening()
+        #expect(app.archiveSession(for: url) == nil)
+        #expect(!app.shouldBrowseInsteadOfQuickExtracting(url))
+    }
+
     private func loaded(_ app: AppState) async throws {
         let deadline = ContinuousClock.now + .seconds(15)
         while app.archiveSessions.contains(where: \.isOpening), ContinuousClock.now < deadline {
