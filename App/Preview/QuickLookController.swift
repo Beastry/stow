@@ -20,8 +20,8 @@ final class QuickLookController: NSResponder, QLPreviewPanelDataSource, QLPrevie
     private var warmupKey: String?
     private var keyObserver: NSObjectProtocol?
 
-    /// Background reads are limited to an unambiguous, visible, small audio file in an ordinary ZIP.
-    static func audioCandidate(in model: BrowserModel) -> ArchiveEntry? {
+    /// Background reads are limited to one small previewable file in an ordinary ZIP.
+    static func warmupCandidate(in model: BrowserModel) -> ArchiveEntry? {
         guard !model.isListing, !model.editSession.isEdited, model.archive.source != nil,
               model.archive.format == .zip, !model.archive.isEncrypted else { return nil }
         let entry: ArchiveEntry?
@@ -30,7 +30,7 @@ final class QuickLookController: NSResponder, QLPreviewPanelDataSource, QLPrevie
         case 1: entry = model.selectedEntries.first
         default: return nil
         }
-        guard let entry, entry.kind == .audio, entry.size > 0, entry.size <= 8 << 20 else { return nil }
+        guard let entry, entry.kind.isPreviewable, entry.size > 0, entry.size <= 8 << 20 else { return nil }
         return entry
     }
 
@@ -39,8 +39,8 @@ final class QuickLookController: NSResponder, QLPreviewPanelDataSource, QLPrevie
         window.isKeyWindow || (window.isVisible && NSApp.keyWindow == nil && !window.isMiniaturized)
     }
 
-    func prepareAudioIfUseful() {
-        guard window != nil, !isActive, let model, let entry = Self.audioCandidate(in: model),
+    func prepareSelectedPreview() {
+        guard window != nil, !isActive, let model, let entry = Self.warmupCandidate(in: model),
               let key = model.previews.cache.key(for: entry, in: model.archive) else {
             cancelWarmup()
             return
@@ -117,12 +117,12 @@ final class QuickLookController: NSResponder, QLPreviewPanelDataSource, QLPrevie
         if let keyObserver { NotificationCenter.default.removeObserver(keyObserver) }
         keyObserver = NotificationCenter.default.addObserver(forName: NSWindow.didBecomeKeyNotification,
                                                              object: window, queue: .main) { [weak self] _ in
-            MainActor.assumeIsolated { self?.prepareAudioIfUseful() }
+            MainActor.assumeIsolated { self?.prepareSelectedPreview() }
         }
         self.window = window
         nextResponder = window.nextResponder
         window.nextResponder = self
-        prepareAudioIfUseful()
+        prepareSelectedPreview()
     }
 
     private var panel: QLPreviewPanel? { QLPreviewPanel.shared() }
@@ -184,7 +184,7 @@ final class QuickLookController: NSResponder, QLPreviewPanelDataSource, QLPrevie
 
     /// The browser's selection changed while the panel is open.
     func selectionChanged() {
-        guard isActive else { prepareAudioIfUseful(); return }
+        guard isActive else { prepareSelectedPreview(); return }
         show()
     }
 
