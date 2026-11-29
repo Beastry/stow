@@ -344,7 +344,7 @@ final class GlanceController: NSObject, NSWindowDelegate {
         }
         isShown = false
         pendingName = nil
-        if model?.quickLook.isActive == true { model?.quickLook.close() }
+        model?.quickLook.close()
         window?.orderOut(nil)
     }
 

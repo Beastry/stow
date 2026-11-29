@@ -304,6 +304,7 @@ final class BrowserModel {
         selection = oldSelection.filter { archive.entry(at: $0) != nil }
         refresh()
         if complete {
+            quickLook.prepareSelectedPreview()
             startIndexing(root)
             loadInstallerCanvas(start)
         } else {
