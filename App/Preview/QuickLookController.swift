@@ -18,6 +18,7 @@ final class QuickLookController: NSResponder, QLPreviewPanelDataSource, QLPrevie
     private var presentationRequested = false
     private var warmup: Task<Void, Never>?
     private var warmupKey: String?
+    private var keyObserver: NSObjectProtocol?
 
     /// Background reads are limited to an unambiguous, visible, small audio file in an ordinary ZIP.
     static func audioCandidate(in model: BrowserModel) -> ArchiveEntry? {
@@ -33,8 +34,13 @@ final class QuickLookController: NSResponder, QLPreviewPanelDataSource, QLPrevie
         return entry
     }
 
-    private func prepareAudioIfUseful() {
-        guard let model, let entry = Self.audioCandidate(in: model),
+    /// A document-open can order Glance on screen before AppKit makes it key.
+    private static func canPrepare(in window: NSWindow) -> Bool {
+        window.isKeyWindow || (window.isVisible && NSApp.keyWindow == nil && !window.isMiniaturized)
+    }
+
+    func prepareAudioIfUseful() {
+        guard window != nil, !isActive, let model, let entry = Self.audioCandidate(in: model),
               let key = model.previews.cache.key(for: entry, in: model.archive) else {
             cancelWarmup()
             return
@@ -51,9 +57,9 @@ final class QuickLookController: NSResponder, QLPreviewPanelDataSource, QLPrevie
             }
             // Let a rapidly changing selection pass before doing any work.
             try? await Task.sleep(for: .milliseconds(60))
-            guard !Task.isCancelled, let window, window.isKeyWindow,
+            guard !Task.isCancelled, let window, Self.canPrepare(in: window),
                   let url = try? await previews.file(for: entry, in: archive), !Task.isCancelled,
-                  window.isKeyWindow, self?.isActive == false else { return }
+                  Self.canPrepare(in: window), self?.isActive == false else { return }
             previews.cache.pin(url)
             defer { previews.cache.unpin(url) }
             // Quick Look activates a preview view when it joins a window and releases it on
@@ -80,7 +86,10 @@ final class QuickLookController: NSResponder, QLPreviewPanelDataSource, QLPrevie
         warmupKey = nil
     }
 
-    isolated deinit { warmup?.cancel() }
+    isolated deinit {
+        warmup?.cancel()
+        if let keyObserver { NotificationCenter.default.removeObserver(keyObserver) }
+    }
 
     /// What the window shows while encrypted files are read before the panel can appear (#104).
     let preparation = QuickLookPreparation()
@@ -105,6 +114,11 @@ final class QuickLookController: NSResponder, QLPreviewPanelDataSource, QLPrevie
         guard self.window !== window else { return }
         if let previous = self.window, previous.nextResponder === self { previous.nextResponder = nextResponder }
         cancelWarmup()
+        if let keyObserver { NotificationCenter.default.removeObserver(keyObserver) }
+        keyObserver = NotificationCenter.default.addObserver(forName: NSWindow.didBecomeKeyNotification,
+                                                             object: window, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated { self?.prepareAudioIfUseful() }
+        }
         self.window = window
         nextResponder = window.nextResponder
         window.nextResponder = self
