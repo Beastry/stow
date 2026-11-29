@@ -974,10 +974,12 @@ struct PackSheet: View {
         }
     }
 
-    /// Separate packing has no one name to type: the row says what each archive will be called,
-    /// at the same height as the field it stands in for, so the footer doesn't move.
+    /// Separate packing has no one name to type. The row lists each archive's name — uniquified
+    /// when the suggested folder is already known — at the same height as the field it stands in
+    /// for, so the footer doesn't move. The help tag lists every name.
     private var separateNamesRow: some View {
-        let names = request.separateNames(audience: options.audience).map { "“\($0).\(options.format.fileExtension)”" }
+        let names = request.separateNames(audience: options.audience, format: options.format)
+            .map { "“\($0).\(options.format.fileExtension)”" }
         let shown = names.prefix(2).joined(separator: String(localized: "list.separator", defaultValue: ", ",
                                                                 comment: "Between names in a short list (Chinese uses 、)."))
         let rest = names.count - min(2, names.count)

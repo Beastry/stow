@@ -709,6 +709,143 @@ struct PackPlanTests {
         #expect(PackRequest.collect(mixed, remembered: chosen).directory == chosen)
         #expect(PackRequest.collect(mixed, remembered: nil).origins == mixed)
     }
+
+    /// The Save as summary lists the stem `ArchiveCreation.place` will publish (`portableNames`),
+    /// including names reserved by earlier items in the same batch. Asking does not write.
+    @Test @MainActor
+    func separateSaveAsNamesMatchPortablePublication() async throws {
+        let folder = try TemporaryFolder()
+        defer { folder.cleanUp() }
+        let destination = folder.url.appending(path: "Incoming", directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: destination, withIntermediateDirectories: true)
+        let kept = Data("already here".utf8)
+        let existing = destination.appending(path: "Report.zip")
+        try kept.write(to: existing)
+        try Data("pdf".utf8).write(to: destination.appending(path: "Report.pdf"))
+        try Data("txt".utf8).write(to: destination.appending(path: "Report.txt"))
+        let payload = try file(folder.url, "payload.bin", Data("packed".utf8))
+
+        let request = PackRequest.collect([
+            destination.appending(path: "Report.pdf"),
+            destination.appending(path: "Report.txt"),
+        ], remembered: nil)
+        #expect(request.directory?.standardizedFileURL == destination.standardizedFileURL)
+        #expect(request.separateNames(audience: .windows) == ["Report", "Report"])
+        #expect(request.separateNames(audience: .windows, format: .zip) == ["Report 2", "Report 3"])
+        // A different extension is a different file. 7Z does not collide with Report.zip.
+        #expect(request.separateNames(audience: .windows, format: .sevenZip) == ["Report", "Report 2"])
+        #expect(try Data(contentsOf: existing) == kept)
+
+        let first = try await ArchiveCreation.place([(payload, ".zip")], named: "Report", format: .zip,
+                                                    in: destination, conflict: .keepBoth, portableNames: true,
+                                                    publicationOptions: .init(forceCopy: true))
+        let second = try await ArchiveCreation.place([(payload, ".zip")], named: "Report", format: .zip,
+                                                     in: destination, conflict: .keepBoth, portableNames: true,
+                                                     publicationOptions: .init(forceCopy: true))
+        #expect(first.map(\.lastPathComponent) == ["Report 2.zip"])
+        #expect(second.map(\.lastPathComponent) == ["Report 3.zip"])
+        #expect(try Data(contentsOf: existing) == kept)
+
+        let notes = folder.url.appending(path: "Notes", directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: notes, withIntermediateDirectories: true)
+        try Data("n".utf8).write(to: notes.appending(path: "n.txt"))
+        let notesFile = folder.url.appending(path: "notes.txt")
+        try Data("t".utf8).write(to: notesFile)
+        let batchFolder = folder.url.appending(path: "Batch", directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: batchFolder, withIntermediateDirectories: true)
+        var batch = PackRequest.collect([notes, notesFile], remembered: nil)
+        batch.directory = batchFolder
+        let shown = batch.separateNames(audience: .mac, format: .zip)
+        #expect(shown == ["Notes", "notes 2"])
+        var published: [String] = []
+        for ideal in batch.separateNames(audience: .mac) {
+            let placed = try await ArchiveCreation.place([(payload, ".zip")], named: ideal, format: .zip,
+                                                         in: batchFolder, conflict: .keepBoth, portableNames: true,
+                                                         publicationOptions: .init(forceCopy: true))
+            published.append(try #require(placed.first).lastPathComponent)
+        }
+        #expect(published == shown.map { $0 + ".zip" })
+
+        // A case-equivalent archive already in the folder numbers the file the same way.
+        let crowded = folder.url.appending(path: "Crowded", directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: crowded, withIntermediateDirectories: true)
+        let notesZip = Data("notes archive".utf8)
+        try notesZip.write(to: crowded.appending(path: "Notes.zip"))
+        var lower = PackRequest.collect([notesFile], remembered: nil)
+        lower.directory = crowded
+        #expect(lower.separateNames(audience: .mac, format: .zip) == ["notes 2"])
+        let lowerPlaced = try await ArchiveCreation.place([(payload, ".zip")], named: "notes", format: .zip,
+                                                          in: crowded, conflict: .keepBoth, portableNames: true,
+                                                          publicationOptions: .init(forceCopy: true))
+        #expect(lowerPlaced.map(\.lastPathComponent) == ["notes 2.zip"])
+        #expect(try Data(contentsOf: crowded.appending(path: "Notes.zip")) == notesZip)
+    }
+
+    /// Volume names and a normalization-insensitive case collision use the same stem as publication.
+    @Test @MainActor
+    func separateSaveAsNamesMatchVolumeCollisions() async throws {
+        let folder = try TemporaryFolder()
+        defer { folder.cleanUp() }
+        let destination = folder.url.appending(path: "Volumes", directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: destination, withIntermediateDirectories: true)
+        let volume = Data("volume".utf8)
+        try volume.write(to: destination.appending(path: "Report.zip.001"))
+        let report = folder.url.appending(path: "Report.pdf")
+        try Data("pdf".utf8).write(to: report)
+        let payload = try file(folder.url, "payload.bin", Data("packed".utf8))
+        var request = PackRequest.collect([report], remembered: nil)
+        request.directory = destination
+        #expect(request.separateNames(audience: .windows, format: .zip) == ["Report 2"])
+        let placed = try await ArchiveCreation.place([(payload, ".zip.001"), (payload, ".zip.002")],
+                                                     named: "Report", format: .zip, in: destination,
+                                                     conflict: .keepBoth, portableNames: true,
+                                                     publicationOptions: .init(forceCopy: true))
+        #expect(placed.map(\.lastPathComponent) == ["Report 2.zip.001", "Report 2.zip.002"])
+        #expect(try Data(contentsOf: destination.appending(path: "Report.zip.001")) == volume)
+
+        let cafeFolder = folder.url.appending(path: "Cafe", directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: cafeFolder, withIntermediateDirectories: true)
+        let existingCafe = Data("existing".utf8)
+        try existingCafe.write(to: cafeFolder.appending(path: "CAFE\u{301}.7Z.002"))
+        let source = folder.url.appending(path: "Café.tar.GZ")
+        try Data("cafe".utf8).write(to: source)
+        var cafe = PackRequest.collect([source], remembered: nil)
+        cafe.directory = cafeFolder
+        let ideal = try #require(cafe.separateNames(audience: .windows).first)
+        let stem = try #require(cafe.separateNames(audience: .windows, format: .sevenZip).first)
+        #expect(ideal == "Café")
+        #expect(stem == "Café 2")
+        let cafePlaced = try await ArchiveCreation.place([(payload, ".7z.001")], named: ideal, format: .sevenZip,
+                                                         in: cafeFolder, conflict: .keepBoth, portableNames: true,
+                                                         publicationOptions: .init(forceCopy: true))
+        #expect(cafePlaced.map(\.lastPathComponent) == ["\(stem).7z.001"])
+        #expect(try Data(contentsOf: cafeFolder.appending(path: "CAFE\u{301}.7Z.002")) == existingCafe)
+    }
+
+    /// Mixed folders have no suggested destination yet, so the summary keeps the ideal stems.
+    @Test
+    func separateSaveAsKeepsIdealNamesWithoutADestination() throws {
+        let folder = try TemporaryFolder()
+        defer { folder.cleanUp() }
+        let first = folder.url.appending(path: "a", directoryHint: .isDirectory)
+        let second = folder.url.appending(path: "b", directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: first, withIntermediateDirectories: true)
+        try FileManager.default.createDirectory(at: second, withIntermediateDirectories: true)
+        try Data("1".utf8).write(to: first.appending(path: "Report.pdf"))
+        try Data("2".utf8).write(to: second.appending(path: "Report.pdf"))
+        let mixed = PackRequest.collect([
+            first.appending(path: "Report.pdf"),
+            second.appending(path: "Report.pdf"),
+        ], remembered: nil)
+        #expect(mixed.directory == nil)
+        #expect(mixed.separateNames(audience: .windows, format: .zip) == ["Report", "Report"])
+    }
+
+    private func file(_ root: URL, _ name: String, _ bytes: Data) throws -> URL {
+        let url = root.appending(path: name)
+        try bytes.write(to: url)
+        return url
+    }
 }
 
 @MainActor
