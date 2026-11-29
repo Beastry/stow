@@ -525,6 +525,11 @@ Glance, and preserves explicitly saved legacy fixed-mode choices. Welcome remain
 when launching Stow without a document or explicitly closing an archive. Snapshot runs must
 not change the user's remembered choice.
 
+To check a resident app, enable the Tray, launch Stow alone, then close Welcome. Open a ZIP
+from Finder, close Glance and open the same ZIP again. Watch from document delivery through
+the first archive frame on both opens. A closed Welcome must never come back on screen, even
+during Glance's entrance. Repeat with Browser as the remembered window.
+
 Codex owns launch routing, persistence, cancellation and the regression tests. The loading
 state and picker use existing native controls as functional treatment; Claude Code retains
 visual/motion ownership. No visual acceptance is claimed. Pending opens and open errors belong

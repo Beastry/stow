@@ -54,7 +54,7 @@ final class SystemActions {
                 destination.claim?.removeIfEmpty()
             }
         case .compress:
-            showPackSheet(urls)
+            app?.pack(urls)
         case .quickCompress:
             launch { await self.quickCompress(urls) }
         }
@@ -73,13 +73,12 @@ final class SystemActions {
     func send(_ urls: [URL]) {
         let archives = urls.filter { ArchiveTypes.type(forFileName: $0.lastPathComponent) != nil }
         let others = urls.filter { ArchiveTypes.type(forFileName: $0.lastPathComponent) == nil }
-        if let archive = archives.first { app?.openPreferred(archive) }
+        for archive in archives { app?.openPreferred(archive) }
         if !others.isEmpty, let tray = app?.tray {
             if tray.isEnabled {
                 tray.add(others)
                 tray.show()
             } else {
-                app?.showMainWindow()
                 app?.pack(others)
             }
         }
@@ -164,11 +163,6 @@ final class SystemActions {
         } catch {
             await explain(EngineError(error), archive: nil, destination: target.deletingLastPathComponent())
         }
-    }
-
-    private func showPackSheet(_ urls: [URL]) {
-        app?.showMainWindow()
-        app?.pack(urls)
     }
 
     // MARK: - Feedback

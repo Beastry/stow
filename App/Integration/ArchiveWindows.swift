@@ -6,11 +6,16 @@ extension AppState {
     var archiveSessions: [AppState] { [workspace] + workspace.additionalSessions }
 
     /// Reading focus state makes command menus refresh when another archive becomes key.
-    var commandSession: AppState {
+    var focusedArchiveSession: AppState? {
         let root = workspace
         let _ = root.focusedSessionID
-        return root.session(owning: NSApp.keyWindow) ?? root
+        if let window = NSApp.keyWindow { return root.session(owning: window) }
+        return root.archiveSessions.first {
+            $0.sessionID == root.focusedSessionID && ($0.glance.isShown || $0.browserWindowIsOpen)
+        }
     }
+
+    var commandSession: AppState { focusedArchiveSession ?? workspace }
 
     func session(owning window: NSWindow?) -> AppState? {
         guard let window else { return nil }
@@ -27,12 +32,23 @@ extension AppState {
     func archiveSession(for url: URL) -> AppState? {
         let key = RecentArchives.key(for: url)
         return workspace.archiveSessions.first(where: {
-            let source = $0.browser?.levels.first?.edits.url ?? $0.openingURL
+            let source = $0.browser?.levels.first?.edits.url ?? ($0.usesBrowserWindow ? $0.openingURL : nil)
             return source.map { RecentArchives.key(for: $0) == key } ?? false
         })
     }
 
-    func hasArchiveSession(for url: URL) -> Bool { archiveSession(for: url) != nil }
+    private var browserWindowIsOpen: Bool {
+        archiveWindow?.isVisible == true || archiveWindow?.isMiniaturized == true
+    }
+
+    func shouldBrowseInsteadOfQuickExtracting(_ url: URL) -> Bool {
+        guard let session = archiveSession(for: url) else { return false }
+        // An invisible retained Glance is available for browsing, but no longer owns Finder
+        // extraction requests. Protect pending edits and active work on the same source.
+        if case .running = session.browser?.activity?.phase { return true }
+        return session.isOpening || session.glance.isShown || session.browserWindowIsOpen
+            || session.browser?.levels.contains(where: { $0.edits.isEdited }) == true || session.browser?.isTransferring == true
+    }
 
     func sessionForOpening(_ url: URL) -> AppState {
         let root = workspace
@@ -55,26 +71,41 @@ extension AppState {
 
     func presentArchive() {
         workspace.lastArchiveSessionID = sessionID
-        if glance.isShown { glance.bringForward() }
-        else { showMainWindow() }
+        if glance.isShown {
+            glance.bringForward()
+        } else if browser != nil, !browserWindowIsOpen,
+                  SettingsKeys.archiveWindow(in: presentationDefaults) == .glance {
+            glance.presentArchive()
+        } else {
+            showMainWindow()
+        }
     }
 
     func openInBrowser(_ url: URL) {
         let destination = workspace.sessionForOpening(url)
-        if destination.isOpening || destination.browser != nil || destination.openFailure != nil {
+        if destination.passwords.question != nil {
             destination.presentArchive()
-        } else {
-            destination.open(url)
-            destination.showMainWindow()
+            return
         }
+        if destination.glance.isShown, destination.browser != nil || destination.isOpening {
+            destination.glance.expand()
+            return
+        }
+        if destination.browser == nil && !destination.isOpening {
+            destination.glance.close()
+            destination.open(url)
+        }
+        destination.showMainWindow()
+    }
+
+    var mostRecentArchiveSession: AppState {
+        let root = workspace
+        let available = root.archiveSessions.filter { $0.usesBrowserWindow || $0.glance.isShown }
+        return available.first { $0.sessionID == root.lastArchiveSessionID } ?? available.last ?? root
     }
 
     func presentMostRecentArchive() {
-        let root = workspace
-        let target = root.archiveSessions.first {
-            $0.sessionID == root.lastArchiveSessionID && ($0.usesBrowserWindow || $0.glance.isShown)
-        }
-        (target ?? root).presentArchive()
+        mostRecentArchiveSession.presentArchive()
     }
 }
 

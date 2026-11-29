@@ -41,12 +41,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             if app.usesBrowserWindow || app.glance.isShown {
                 if !app.glance.isShown { app.showMainWindow() }
             } else if isDefault {
-                app.showMainWindow()
-            }
-            guard !OnboardingRouter.shared.didCheckAutomaticPresentation else { return }
-            OnboardingRouter.shared.didCheckAutomaticPresentation = true
-            if isDefault && Onboarding.shouldShowAutomatically() {
-                OnboardingRouter.shared.open()
+                if Onboarding.shouldShowAutomatically() {
+                    OnboardingRouter.shared.isFirstLaunchGuide = true
+                    OnboardingRouter.shared.open()
+                } else {
+                    app.showMainWindow()
+                }
             }
         }
     }

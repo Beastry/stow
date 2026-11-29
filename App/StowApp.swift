@@ -52,13 +52,11 @@ final class AppState {
     }
     private var finishingBrowsers: [FinishingArchive] = []
     var hasLifetimeWork: Bool {
-        additionalSessions.contains(where: \.hasLifetimeWork) || isBusy || packRequest != nil || isChoosingArchive || isChoosingBatch
+        additionalSessions.contains(where: \.hasLifetimeWork) || isBusy || packRequest != nil
             || tray.hasRelatedInteraction || archiveDraft?.packRequest != nil
             || archiveDraft?.isChoosingSources == true
             || finishingBrowsers.contains { if case .failed = $0.model.activity?.phase { true } else { false } }
     }
-    var isChoosingArchive = false
-    var isChoosingBatch = false
     private(set) var isOpening = false
     private(set) var openingName: String?
     /// What the opening card says is being read.
@@ -114,13 +112,18 @@ final class AppState {
             self?.openPreferred(url)
         }
         guard workspaceOwner == nil else { return }
-        for name in [NSWindow.didBecomeKeyNotification, NSWindow.didResignKeyNotification] {
-            focusObservers.append(NotificationCenter.default.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
+        for name in [NSWindow.didBecomeKeyNotification, NSWindow.willCloseNotification] {
+            focusObservers.append(NotificationCenter.default.addObserver(forName: name, object: nil, queue: .main) { [weak self] note in
+                let window = note.object as? NSWindow
                 MainActor.assumeIsolated {
-                    guard let self else { return }
-                    let session = self.session(owning: NSApp.keyWindow)
-                    self.focusedSessionID = session?.sessionID
-                    if let session { self.lastArchiveSessionID = session.sessionID }
+                    guard let self, let window else { return }
+                    let session = self.session(owning: window)
+                    if name == NSWindow.didBecomeKeyNotification {
+                        self.focusedSessionID = session?.sessionID
+                        if let session { self.lastArchiveSessionID = session.sessionID }
+                    } else if let session, session.sessionID == self.focusedSessionID {
+                        self.focusedSessionID = nil
+                    }
                 }
             })
         }
@@ -358,8 +361,9 @@ final class AppState {
                         ?? FolderAccess.home.appending(path: "Desktop", directoryHint: .isDirectory)
                 }
             }
-            showMainWindow()
-            packRequest = request
+            let owner = workspaceOwner == nil ? mostRecentArchiveSession : self
+            owner.presentArchive()
+            owner.packRequest = request
         }
     }
 
@@ -415,6 +419,25 @@ final class AppState {
         }
     }
 
+    /// The command also works when Glance, Settings or a draft is the only window.
+    func chooseArchives(forExtraction: Bool = false) {
+        let parent = NSApp.keyWindow
+        guard passwords.question == nil, parent?.attachedSheet == nil,
+              parent?.sheetParent == nil, NSApp.modalWindow == nil else { return }
+        let panel = NSOpenPanel()
+        panel.allowedContentTypes = [.archive, .diskImage, .data]
+        panel.allowsMultipleSelection = true
+        pendingCommands += 1
+        let finish: (NSApplication.ModalResponse) -> Void = { response in
+            defer { self.pendingCommands -= 1 }
+            guard response == .OK else { return }
+            if forExtraction { self.extractArchives(panel.urls) }
+            else { panel.urls.forEach { self.openPreferred($0) } }
+        }
+        if let parent { panel.beginSheetModal(for: parent, completionHandler: finish) }
+        else { panel.begin(completionHandler: finish) }
+    }
+
     /// Every file in a Finder open request gets its own archive session.
     /// `origin` is how a document open reached Stow; with Settings › Extraction › Double-click
     /// extracts, archives opened from Finder are extracted instead (`QuickExtraction`).
@@ -423,7 +446,7 @@ final class AppState {
             system.receive(url)
         }
         let route = QuickExtraction.route(urls.filter(\.isFileURL), enabled: Preferences.current.quickExtractOnOpen,
-                                          origin: origin, isOpen: { [workspace] in workspace.hasArchiveSession(for: $0) })
+                                          origin: origin, isOpen: { [workspace] in workspace.shouldBrowseInsteadOfQuickExtracting($0) })
         // No window and no activation: the result is shown in Finder, where the open came from.
         if !route.extract.isEmpty { system.quickExtract(route.extract) }
         for archive in route.open {
@@ -435,13 +458,7 @@ final class AppState {
     /// Establish the destination and loading state before showing a window.
     func openPreferred(_ url: URL) {
         let destination = workspace.sessionForOpening(url)
-        if destination.browser != nil, !destination.glance.isShown,
-           destination.archiveWindow?.isVisible != true, destination.archiveWindow?.isMiniaturized != true,
-           SettingsKeys.archiveWindow(in: destination.presentationDefaults) == .glance {
-            // Close hides Glance but retains the session and selection. Reopening that URL
-            // uses the same window preference as a fresh Finder open.
-            destination.glance.presentArchive()
-        } else if destination.isOpening || destination.browser != nil {
+        if destination.isOpening || destination.browser != nil {
             destination.presentArchive()
         } else {
             // A fresh document event can carry a valid file grant after an earlier failure.
@@ -530,12 +547,15 @@ final class AppState {
             guard browser === model, openingID == opening else { return }
             guard await model?.confirmDiscardingEdits() ?? true else { return }
             guard browser === model, openingID == opening else { return }
+            let wasGlance = glance.isShown
+            glance.close()
             mainWindowDismissed = false
             clearArchive()
             if workspaceOwner != nil {
                 mainWindowDismissed = true
                 archiveWindow?.close()
             }
+            if wasGlance { workspace.presentMostRecentArchive() }
         }
     }
 
@@ -644,8 +664,8 @@ struct StowApp: App {
 
     var body: some Scene {
         let _ = configureRouting()
-        // The welcome is a window of its own, fixed and compact as welcome windows usually are. It's
-        // up while no archive is open; the Browser takes over when one opens and hands back on close.
+        // AppDelegate routes Finder files and handoffs. Exclude every scene from SwiftUI's
+        // external-event fallback so it cannot order a previously closed window front first.
         Window("Stow", id: "welcome") {
             WelcomeWindow()
                 .environment(app)
@@ -655,6 +675,7 @@ struct StowApp: App {
         .windowStyle(.hiddenTitleBar)
         .windowResizability(.contentSize)
         .defaultPosition(.center)
+        .handlesExternalEvents(matching: [])
         .defaultLaunchBehavior(.suppressed)
         .restorationBehavior(.disabled)
         .commands {
@@ -672,6 +693,7 @@ struct StowApp: App {
         }
         .defaultSize(width: 1120, height: 700)
         .windowToolbarStyle(.unified)
+        .handlesExternalEvents(matching: [])
         .defaultLaunchBehavior(.suppressed)
         .restorationBehavior(.disabled)
         .commandsRemoved()
@@ -679,6 +701,7 @@ struct StowApp: App {
             OnboardingView().environment(app)
         }
         .windowResizability(.contentSize)
+        .handlesExternalEvents(matching: [])
         .defaultLaunchBehavior(.suppressed)
         .restorationBehavior(.disabled)
         Window("Create Archive", id: "creation") {
@@ -687,12 +710,14 @@ struct StowApp: App {
         // The Browser's window and title bar (#302): room for the files and Details side by side.
         .defaultSize(width: 980, height: 620)
         .windowToolbarStyle(.unified)
+        .handlesExternalEvents(matching: [])
         .defaultLaunchBehavior(.suppressed)
         .restorationBehavior(.disabled)
         .commandsRemoved()
         Settings {
             SettingsView().environment(app)
         }
+        .handlesExternalEvents(matching: [])
         .windowResizability(.contentSize)
     }
 
@@ -717,7 +742,9 @@ struct StowApp: App {
         SettingsRouter.shared.open = {
             ApplicationLifecycle.shared.presentWindow("com_apple_SwiftUI_Settings_window") { openSettings() }
         }
-        OnboardingRouter.shared.open = { open(id: "onboarding") }
+        OnboardingRouter.shared.open = {
+            ApplicationLifecycle.shared.presentWindow("onboarding") { open(id: "onboarding") }
+        }
         delegate.app = app
     }
 }
@@ -813,25 +840,13 @@ struct AppRoot: ViewModifier {
     @Environment(\.dismissWindow) private var dismissWindow
     @Environment(\.openSettings) private var openSettings
 
-    private var isHost: Bool { (host == .browser) == app.usesBrowserWindow }
+    private var isHost: Bool { !app.glance.isShown && (host == .browser) == app.usesBrowserWindow }
 
     func body(content: Content) -> some View {
         @Bindable var app = app
         content
             .sheet(item: isHost ? $app.packRequest : .constant(nil)) { PackSheet(request: $0).environment(app) }
-            // A second importer on the same view would be ignored, so this one sits on a background.
-            .background {
-                Color.clear.fileImporter(isPresented: isHost ? $app.isChoosingBatch : .constant(false),
-                                         allowedContentTypes: [.archive, .diskImage, .data],
-                                         allowsMultipleSelection: true) { result in
-                    if case .success(let urls) = result, !urls.isEmpty { app.extractArchives(urls) }
-                }
-            }
-            .passwordSheet(app.passwords, isActive: isHost && !app.glance.isShown)
-            .fileImporter(isPresented: isHost ? $app.isChoosingArchive : .constant(false),
-                          allowedContentTypes: [.archive, .diskImage, .data], allowsMultipleSelection: true) { result in
-                if case .success(let urls) = result { urls.forEach { app.openPreferred($0) } }
-            }
+            .passwordSheet(app.passwords, isActive: isHost)
             .sheet(item: isHost ? $app.openFailure : .constant(nil)) { open in
                 FailureCard(failure: open.failure) { action in
                     app.openFailure = nil
@@ -920,21 +935,24 @@ struct StowCommands: Commands {
             Button("New Archive") { app.passwords.performCommand { app.beginNewArchive() } }
                 .disabled(app.passwords.question != nil)
                 .keyboardShortcut("n")
-            Button("Open Archive…") { app.passwords.performCommand { app.isChoosingArchive = true } }
+            Button("Open Archive…") { app.passwords.performCommand { app.chooseArchives() } }
                 .disabled(app.passwords.question != nil)
                 .keyboardShortcut("o")
             // Read here, in the Commands body: a nested view's reads don't refresh the menu.
             OpenRecentMenu(entries: app.recents.visible, open: { entry in app.passwords.performCommand { app.openRecent(entry) } },
                            clear: { app.passwords.performCommand { app.recents.clear() } })
                 .disabled(app.passwords.question != nil)
-            Button("Extract Archives…") { app.passwords.performCommand { app.isChoosingBatch = true } }
+            Button("Extract Archives…") { app.passwords.performCommand { app.chooseArchives(forExtraction: true) } }
                 .disabled(app.passwords.question != nil)
                 .keyboardShortcut("e", modifiers: [.command, .option])
             Divider()
-            Button("Close Archive") { app.passwords.performCommand { app.closeArchive() } }
+            Button("Close Archive") {
+                guard let owner = app.workspace.focusedArchiveSession else { return }
+                owner.passwords.performCommand { owner.closeArchive() }
+            }
                 .disabled(app.passwords.question != nil)
                 .keyboardShortcut("w", modifiers: [.command, .shift])
-                .disabled(app.workspace.session(owning: NSApp.keyWindow)?.browser == nil)
+                .disabled(app.workspace.focusedArchiveSession?.browser == nil)
         }
         CommandGroup(after: .help) {
             Button("Welcome to Stow") { OnboardingRouter.shared.open() }

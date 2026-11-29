@@ -64,5 +64,5 @@ nonisolated enum OnboardingStep: String, CaseIterable, Identifiable {
 final class OnboardingRouter {
     static let shared = OnboardingRouter()
     var open: () -> Void = {}
-    var didCheckAutomaticPresentation = false
+    var isFirstLaunchGuide = false
 }
