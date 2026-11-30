@@ -57,35 +57,140 @@ nonisolated struct ArchivePreviewModel: Sendable {
     }
 
     func visible(expanded: Set<String>) -> Visible {
-        var result = Visible()
-        // Stack frames refer to sibling arrays without copying the whole subtree.
-        var stack: [(entries: [ArchiveEntry], index: Int)] = [(children[""] ?? [], 0)]
-        var total = children[""]?.count ?? 0
+        let root = children[""] ?? []
+        var total = root.count
         var visibleFolders: Set<String> = [""]
         // Parents sort before their descendants. Count whole sibling arrays without walking
         // every file when a very wide folder exceeds Quick Look's budget.
         for path in expanded.sorted() {
-            let parent = (path as NSString).deletingLastPathComponent
+            let parent = ArchiveEntry.parent(of: path)
             if visibleFolders.contains(parent), let entries = children[path] {
                 visibleFolders.insert(path)
                 total += entries.count
             }
         }
-        while result.rows.count < limit, let frame = stack.last {
-            guard frame.index < frame.entries.count else {
-                stack.removeLast()
+        var result = Visible()
+        guard limit > 0, !root.isEmpty else {
+            result.hiddenRowCount = total
+            return result
+        }
+        result.rows.reserveCapacity(min(limit, total))
+        // Each expanded folder spends the rows left after later siblings — including expanded
+        // descendants of those siblings — have rows reserved. The folder that runs out truncates
+        // in place, so a deep first subtree cannot push later siblings past the cap.
+        let costs = expandedRowCosts(in: visibleFolders)
+        var stack = [BudgetFrame(entries: root, depth: 0, budget: limit, costs: costs, visibleFolders: visibleFolders)]
+        while var frame = stack.popLast() {
+            if frame.isExhausted {
+                if var parent = stack.popLast() {
+                    parent.produced += frame.produced
+                    stack.append(parent)
+                }
                 continue
             }
-            let entry = frame.entries[frame.index]
-            let depth = stack.count - 1
-            stack[depth].index += 1
+            let slot = frame.index
+            while frame.laterCursor < frame.laterExpanded.count, frame.laterExpanded[frame.laterCursor].index <= slot {
+                frame.laterExtra -= frame.laterExpanded[frame.laterCursor].extra
+                frame.laterCursor += 1
+            }
+            let room = frame.budget - frame.produced
+            let laterCost = (frame.entries.count - slot - 1) + frame.laterExtra
+            let reserve = min(laterCost, room - 1)
+            let allowance = room - reserve
+            let entry = frame.entries[slot]
             let descendants = entry.isFolder ? children[entry.path] : nil
-            result.rows.append(Row(id: entry.path, name: entry.name, depth: depth,
+            result.rows.append(Row(id: entry.path, name: entry.name, depth: frame.depth,
                                    isFolder: entry.isFolder, hasChildren: descendants != nil, size: entry.size))
-            if expanded.contains(entry.path), let descendants { stack.append((descendants, 0)) }
+            frame.produced += 1
+            frame.index += 1
+            let childBudget = allowance - 1
+            stack.append(frame)
+            if childBudget > 0, visibleFolders.contains(entry.path), let descendants, !descendants.isEmpty {
+                stack.append(BudgetFrame(entries: descendants, depth: frame.depth + 1, budget: childBudget,
+                                         costs: costs, visibleFolders: visibleFolders))
+            }
         }
         result.hiddenRowCount = total - result.rows.count
         return result
+    }
+
+    /// Expanded rows under each open folder: its own row, one per direct child, plus the extra
+    /// rows of expanded descendants. Deepest first, so a parent reuses the child's count.
+    /// Direct children contribute through `Array.count` — a wide folder is not visited file by file.
+    private func expandedRowCosts(in visibleFolders: Set<String>) -> [String: Int] {
+        let ordered = visibleFolders.filter { !$0.isEmpty }.sorted { lhs, rhs in
+            lhs.split(separator: "/").count > rhs.split(separator: "/").count
+        }
+        var extraUnder: [String: Int] = [:]
+        var costs: [String: Int] = [:]
+        costs.reserveCapacity(ordered.count)
+        for path in ordered {
+            let cost = 1 + (children[path]?.count ?? 0) + (extraUnder[path] ?? 0)
+            costs[path] = cost
+            extraUnder[ArchiveEntry.parent(of: path), default: 0] += cost - 1
+        }
+        return costs
+    }
+
+    /// One sibling list, and how many of its rows this frame may still append (itself and descendants).
+    private struct BudgetFrame: Sendable {
+        var entries: [ArchiveEntry]
+        var index = 0
+        var depth: Int
+        var budget: Int
+        var produced = 0
+        /// Expanded siblings in `entries`, as (sibling index, rows beyond the folder's own row).
+        var laterExpanded: [(index: Int, extra: Int)] = []
+        var laterCursor = 0
+        var laterExtra = 0
+
+        var isExhausted: Bool { index >= entries.count || produced >= budget }
+
+        init(entries: [ArchiveEntry], depth: Int, budget: Int, costs: [String: Int], visibleFolders: Set<String>) {
+            self.entries = entries
+            self.depth = depth
+            self.budget = budget
+            let parent = entries.first?.parent ?? ""
+            var later: [(index: Int, extra: Int)] = []
+            for path in visibleFolders where !path.isEmpty && ArchiveEntry.parent(of: path) == parent {
+                guard let cost = costs[path], cost > 1 else { continue }
+                guard let index = Self.folderIndex(of: path, in: entries) else { continue }
+                later.append((index: index, extra: cost - 1))
+            }
+            later.sort { $0.index < $1.index }
+            laterExpanded = later
+            laterExtra = later.reduce(0) { $0 + $1.extra }
+        }
+
+        /// Sibling index of an expanded folder. Children are folders first, then
+        /// `localizedStandardCompare`, the same order `ArchivePreviewModel.init` stores.
+        private static func folderIndex(of path: String, in entries: [ArchiveEntry]) -> Int? {
+            let name = path.lastIndex(of: "/").map { String(path[path.index(after: $0)...]) } ?? path
+            var low = 0
+            var high = entries.count
+            while low < high {
+                let mid = (low + high) / 2
+                if entries[mid].isFolder { low = mid + 1 } else { high = mid }
+            }
+            let folderEnd = low
+            low = 0
+            high = folderEnd
+            while low < high {
+                let mid = (low + high) / 2
+                if entries[mid].name.localizedStandardCompare(name) == .orderedAscending {
+                    low = mid + 1
+                } else {
+                    high = mid
+                }
+            }
+            while low < folderEnd {
+                let order = entries[low].name.localizedStandardCompare(name)
+                if order == .orderedDescending { return nil }
+                if entries[low].path == path { return low }
+                low += 1
+            }
+            return nil
+        }
     }
 
     /// The finding that matters most: a caution, then anything Stow handled, then the rest.
