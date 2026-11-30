@@ -97,6 +97,137 @@ struct ArchiveCommentTests {
         let old = Data(#"{"version":5,"type":"zip","entries":[]}"#.utf8)
         #expect(try JSONDecoder.engine.decode(ArchiveListing.self, from: old).comment == nil)
     }
+
+    /// A ZIP-shaped file: `prefix` bytes, then an end-of-central-directory record. The directory
+    /// figures sit inside that prefix, so the record is one this reader accepts.
+    private func scratchZip(comment: [UInt8] = [], directorySize: UInt32 = 10, directoryOffset: UInt32 = 20, prefix: Int = 30) throws -> URL {
+        let folder = FileManager.default.temporaryDirectory.appending(path: "stow-comment-write-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let file = folder.appending(path: "x.zip")
+        let bytes = Data(repeating: 1, count: prefix) + Self.record(comment: comment, directorySize: directorySize, directoryOffset: directoryOffset)
+        try bytes.write(to: file)
+        return file
+    }
+
+    private func removeScratch(_ file: URL) {
+        try? FileManager.default.removeItem(at: file.deletingLastPathComponent())
+    }
+
+    /// #395: what the pack sheet stores is what Archive Info shows, including ASCII and Chinese.
+    @Test func storesAsciiAndChineseOnAZip() throws {
+        let typed = "Hello, 你好\r\nSecond line"
+        let shown = "Hello, 你好\nSecond line"
+        let file = try scratchZip()
+        defer { removeScratch(file) }
+        let bytes = try #require(ZipComment.encoded(ArchiveComment.plain(typed)))
+        try ZipComment.attach(bytes, toFileAt: file.path)
+        let read = try #require(ZipComment.read(atPath: file.path))
+        #expect(read == Data(shown.utf8))
+        #expect(ArchiveComment.text(from: read) == shown)
+    }
+
+    /// A blank field writes nothing: no empty comment record, and the bytes stay as they were.
+    @Test func omitsABlankComment() throws {
+        let file = try scratchZip()
+        defer { removeScratch(file) }
+        let before = try Data(contentsOf: file)
+        #expect(ZipComment.encoded(ArchiveComment.plain("")) == nil)
+        #expect(ZipComment.encoded(ArchiveComment.plain(" \n\t")) == nil)
+        try ZipComment.attach(Data(), toFileAt: file.path)
+        #expect(try Data(contentsOf: file) == before)
+        #expect(ZipComment.read(atPath: file.path) == nil)
+    }
+
+    /// ZIP64 leaves 0xFFFFFFFF in the classic record and keeps the comment on that same record.
+    @Test func storesACommentOnAZip64EndRecord() throws {
+        let file = try scratchZip(directorySize: 0xFFFF_FFFF, directoryOffset: 0xFFFF_FFFF, prefix: 80)
+        defer { removeScratch(file) }
+        let bytes = try #require(ZipComment.encoded("ZIP64 注释"))
+        try ZipComment.attach(bytes, toFileAt: file.path)
+        #expect(ZipComment.read(atPath: file.path) == bytes)
+        #expect(ArchiveComment.text(from: bytes) == "ZIP64 注释")
+    }
+
+    /// Replacing a comment drops the old bytes instead of leaving them after the new ones.
+    @Test func replacingACommentDropsTheOldBytes() throws {
+        let file = try scratchZip(comment: Array("old comment".utf8))
+        defer { removeScratch(file) }
+        let bytes = Data("new 新".utf8)
+        try ZipComment.attach(bytes, toFileAt: file.path)
+        #expect(ZipComment.read(atPath: file.path) == bytes)
+        #expect(try Data(contentsOf: file).range(of: Data("old".utf8)) == nil)
+    }
+
+    /// The ZIP limit is 65,535 bytes. A character that would cross it is left off, whole.
+    @Test func cutsACommentOnACharacterBoundary() throws {
+        let fitted = String(repeating: "你", count: 21_845) // 3 × 21,845 = 65,535
+        let text = fitted + "🙂尾"
+        let bytes = try #require(ZipComment.encoded(text))
+        #expect(bytes.count == ZipComment.maximumLength)
+        #expect(String(data: bytes, encoding: .utf8) == fitted)
+        let almost = String(repeating: "你", count: 21_844) + "🙂"
+        let shorter = try #require(ZipComment.encoded(almost))
+        #expect(shorter.count == 21_844 * 3)
+        #expect(String(data: shorter, encoding: .utf8) == String(repeating: "你", count: 21_844))
+        let file = try scratchZip()
+        defer { removeScratch(file) }
+        try ZipComment.attach(bytes, toFileAt: file.path)
+        #expect(ArchiveComment.text(from: try #require(ZipComment.read(atPath: file.path))) == fitted)
+        #expect(throws: ZipComment.WriteError.tooLong) {
+            try ZipComment.attach(Data(repeating: 0x61, count: ZipComment.maximumLength + 1), toFileAt: file.path)
+        }
+    }
+
+    /// A file with no end record is refused, and nothing in it changes.
+    @Test func leavesANonZipUntouched() throws {
+        let folder = FileManager.default.temporaryDirectory.appending(path: "stow-comment-write-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let file = folder.appending(path: "notes.txt")
+        let before = Data(repeating: 9, count: 40)
+        try before.write(to: file)
+        #expect(throws: ZipComment.WriteError.notAZip) {
+            try ZipComment.attach(Data("Hi".utf8), toFileAt: file.path)
+        }
+        #expect(try Data(contentsOf: file) == before)
+        let misplaced = try scratchZip(directorySize: 40, directoryOffset: 40, prefix: 30)
+        defer { removeScratch(misplaced) }
+        let original = try Data(contentsOf: misplaced)
+        #expect(throws: ZipComment.WriteError.notAZip) {
+            try ZipComment.attach(Data("Hi".utf8), toFileAt: misplaced.path)
+        }
+        #expect(try Data(contentsOf: misplaced) == original)
+    }
+
+    /// 7z, tar, disk images and the rest must not carry a ZIP comment. A blank ZIP field omits it.
+    @Test func onlyZipFormatKeepsAComment() {
+        let text = "Hello, 你好"
+        var options = PackOptions()
+        #expect(options.storedZipComment(text) == Data(text.utf8))
+        for format in PackFormat.allCases where format != .zip {
+            options.setFormat(format)
+            #expect(options.storedZipComment(text) == nil)
+        }
+        options.setFormat(.zip)
+        #expect(options.storedZipComment(" \n\t") == nil)
+        #expect(options.storedZipComment("") == nil)
+    }
+
+    /// An older create request has no comment field. A new one keeps the bytes.
+    @Test func createRequestCarriesTheCommentWhenSet() throws {
+        let bare = CreateRequest(operationID: "x", archiveName: "P", format: .zip)
+        let decoded = try JSONDecoder.engine.decode(CreateRequest.self, from: JSONEncoder.engine.encode(bare))
+        #expect(decoded.archiveComment == nil)
+        var request = bare
+        request.archiveComment = Data("Hello, 你好".utf8)
+        let round = try JSONDecoder.engine.decode(CreateRequest.self, from: JSONEncoder.engine.encode(request))
+        #expect(round.archiveComment == Data("Hello, 你好".utf8))
+        #expect(round.format == .zip)
+        let old = Data("""
+        {"version":5,"operationID":"x","archiveName":"P","format":"zip","level":5,"keepsMacMetadata":false,"encryptFilenames":true,"verify":false,"diskImageFilesystem":"hfsPlus","diskImageApplicationsLink":false,"diskImageFinderChrome":false}
+        """.utf8)
+        #expect(try JSONDecoder.engine.decode(CreateRequest.self, from: old).archiveComment == nil)
+    }
 }
 
 @Suite("ZIP comment through 7-Zip", .enabled(if: SevenZip.bundled() != nil, "7zz isn't bundled — run scripts/fetch-7zip.sh"))

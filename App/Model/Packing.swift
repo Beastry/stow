@@ -472,6 +472,13 @@ nonisolated struct PackOptions: Equatable, Sendable {
     /// Per-job compression thread cap (#152). `nil` uses Settings › PackCPUCores.
     var threads: Int? = nil
 
+    /// Bytes to store as this ZIP's archive comment (#395), or nil when the format isn't ZIP or
+    /// `text` is blank. The text is the plain comment Archive Info shows and copies.
+    func storedZipComment(_ text: String) -> Data? {
+        guard format == .zip else { return nil }
+        return ZipComment.encoded(ArchiveComment.plain(text))
+    }
+
     /// Effective helper-drop policy for this job.
     var dropsMacHelperFiles: Bool {
         if let includeMacHelperFiles { return !includeMacHelperFiles }

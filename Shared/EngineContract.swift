@@ -227,6 +227,9 @@ nonisolated struct CreateRequest: Codable, Sendable {
     var diskImageApplicationsLink = false
     /// DMG only (#85). Writes Finder layout into staging without mounting.
     var diskImageFinderChrome = false
+    /// ZIP only (#395). Archive-comment bytes (UTF-8 of the plain text). Nil or empty omits the
+    /// comment; other formats ignore it. ZIP64 uses the same end-of-central-directory field.
+    var archiveComment: Data? = nil
 }
 
 nonisolated struct CreateReport: Codable, Sendable {

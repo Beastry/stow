@@ -1048,6 +1048,9 @@ enum DemoScene {
                 options.diskImageFilesystem = DiskImageFilesystem(rawValue: fs) ?? .hfsPlus
             }
             options.diskImageFinderChrome = options.format == .dmg && defaults.bool(forKey: "StowPackFinderChrome")
+            // Design review (#395): -StowPackComment <text> stores a ZIP comment ("\n" for a new line).
+            let packComment = defaults.string(forKey: "StowPackComment")?
+                .replacingOccurrences(of: "\\n", with: "\n") ?? ""
             let report = Compatibility.report(for: request.files, options: options, password: password ?? "")
             var create = CreateRequest(operationID: UUID().uuidString, archiveName: name, format: options.format,
                                        level: options.level, password: options.usesPassword ? password : nil,
@@ -1057,6 +1060,7 @@ enum DemoScene {
                                        diskImageApplicationsLink: options.format == .dmg && options.diskImageApplicationsLink,
                                        diskImageFinderChrome: options.format == .dmg && options.diskImageFinderChrome)
             create.encryptFilenames = options.format == .sevenZip && options.encryptFilenames
+            create.archiveComment = options.storedZipComment(packComment)
             do {
                 let result = try await ArchiveCreation.run(report.items, totalBytes: report.totalBytes,
                                                            attributes: keepsMetadata, request: create, named: name,
