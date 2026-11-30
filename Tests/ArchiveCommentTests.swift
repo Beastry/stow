@@ -138,6 +138,21 @@ struct ArchiveCommentTests {
         #expect(ZipComment.read(atPath: file.path) == nil)
     }
 
+    /// A 7-Zip `-v` volume is a byte split. The last part holds the end record, and the directory
+    /// offset counts from the start of the whole archive, so it lies past this part. The comment
+    /// is stored there and reads back once the earlier bytes are in front of it again.
+    @Test func storesACommentOnAVolumeTail() throws {
+        let tail = try scratchZip(directorySize: 8, directoryOffset: 1_000, prefix: 8)
+        defer { removeScratch(tail) }
+        let bytes = Data("Last volume 末卷".utf8)
+        try ZipComment.attach(bytes, toFileAt: tail.path)
+        // This part alone is not a complete ZIP, so reading it does not report a comment.
+        #expect(ZipComment.read(atPath: tail.path) == nil)
+        let whole = Data(repeating: 2, count: 1_000) + (try Data(contentsOf: tail))
+        #expect(ZipComment.comment(inEndOf: whole) == bytes)
+        #expect(ArchiveComment.text(from: bytes) == "Last volume 末卷")
+    }
+
     /// ZIP64 leaves 0xFFFFFFFF in the classic record and keeps the comment on that same record.
     @Test func storesACommentOnAZip64EndRecord() throws {
         let file = try scratchZip(directorySize: 0xFFFF_FFFF, directoryOffset: 0xFFFF_FFFF, prefix: 80)

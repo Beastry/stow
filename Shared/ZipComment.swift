@@ -33,6 +33,8 @@ nonisolated enum ZipComment {
 
     /// Writes `comment` onto the end-of-central-directory record, replacing one that is already
     /// there. An empty `comment` leaves the file untouched. The record must already end the file.
+    /// A 7-Zip volume is only the tail of the ZIP, so the directory offset may point into an
+    /// earlier part; the comment is still written on the record that ends this file.
     static func attach(_ comment: Data, toFileAt path: String) throws {
         guard comment.count <= maximumLength else { throw WriteError.tooLong }
         guard !comment.isEmpty else { return }
@@ -47,7 +49,7 @@ nonisolated enum ZipComment {
         do {
             try handle.seek(toOffset: UInt64(start))
             guard let read = try handle.read(upToCount: Int(end - start)), read.count == Int(end - start),
-                  let found = centralDirectoryEnd(in: read, windowOffset: start) else { throw WriteError.notAZip }
+                  let found = writableEnd(in: read, windowOffset: start) else { throw WriteError.notAZip }
             record = found
         } catch let error as WriteError {
             throw error
@@ -93,6 +95,31 @@ nonisolated enum ZipComment {
     private struct CentralDirectoryEnd {
         var index: Int
         var commentLength: Int
+    }
+
+    /// The record to write. Reading stays strict: a single ZIP must keep its central directory
+    /// before the record. A volume part fails that check, because the offset counts from the
+    /// start of the whole archive and can lie past this file. Patching is still safe when the
+    /// record's comment runs to the end of the file and the directory starts in an earlier part.
+    private static func writableEnd(in window: Data, windowOffset: Int64) -> CentralDirectoryEnd? {
+        if let found = centralDirectoryEnd(in: window, windowOffset: windowOffset) { return found }
+        let bytes = [UInt8](window)
+        guard bytes.count >= recordLength else { return nil }
+        var index = bytes.count - recordLength
+        while index >= 0 {
+            defer { index -= 1 }
+            guard bytes[index] == 0x50, bytes[index + 1] == 0x4B, bytes[index + 2] == 0x05, bytes[index + 3] == 0x06 else { continue }
+            func field(_ offset: Int, _ length: Int) -> UInt64 {
+                (0..<length).reduce(0) { $0 | UInt64(bytes[index + offset + $1]) << (8 * UInt64($1)) }
+            }
+            let length = Int(field(20, 2))
+            guard index + recordLength + length == bytes.count else { continue }
+            let directoryOffset = field(16, 4)
+            guard directoryOffset != 0xFFFF_FFFF,
+                  directoryOffset >= UInt64(windowOffset) + UInt64(bytes.count) else { continue }
+            return CentralDirectoryEnd(index: index, commentLength: length)
+        }
+        return nil
     }
 
     /// The last end-of-central-directory record whose comment runs to the end of `window`.
