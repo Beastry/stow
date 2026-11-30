@@ -78,10 +78,49 @@ enum ArchiveCreation {
     }
 
     /// "Project.zip.001", "Project.zip.002", …
-    private static func isVolume(_ file: String, of base: String) -> Bool {
+    nonisolated private static func isVolume(_ file: String, of base: String) -> Bool {
         guard file.hasPrefix(base + ".") else { return false }
         let suffix = file.dropFirst(base.count + 1)
         return suffix.count >= 3 && suffix.allSatisfy(\.isNumber)
+    }
+
+    /// `name` on the first try, then "Report 2", "Report 3", … The number is appended to the whole
+    /// stem; the format extension is added by the caller. Shared by publication and the Pack sheet.
+    nonisolated private static func attemptStem(_ name: String, _ attempt: Int) -> String {
+        attempt == 1 ? name : "\(name) \(attempt)"
+    }
+
+    /// Whether publishing `stem` with `format` would take a name already in `names`, using the
+    /// portable rules: a case- and normalization-insensitive match of the archive, or of any volume
+    /// (`Report.zip.001`). `names` are file names, not paths.
+    nonisolated static func portableNameCollides(stem: String, format: PackFormat, among names: some Sequence<String>) -> Bool {
+        let base = collisionKey(stem + "." + format.fileExtension)
+        for name in names {
+            let key = collisionKey(name)
+            if key == base || isVolume(key, of: base) { return true }
+        }
+        return false
+    }
+
+    /// True when `place` would skip `stem` under `portableNames`: a portable collision with `names`,
+    /// or the archive file itself already at `destination` (the same backstop as the part paths).
+    nonisolated static func portableStemTaken(_ stem: String, format: PackFormat, in destination: URL, among names: some Sequence<String>) -> Bool {
+        if portableNameCollides(stem: stem, format: format, among: names) { return true }
+        return exists(destination.appending(path: stem + "." + format.fileExtension))
+    }
+
+    /// The stem `place` publishes for `name` when names must stay portable.
+    /// `reserved` are archive file names (with extensions) earlier items in the same batch will
+    /// take; they are not on disk yet, but they occupy a name the same way a published file does.
+    /// Returns `name` only if every numbered stem is taken. Publication throws in that case.
+    nonisolated static func portableStem(named name: String, format: PackFormat, in destination: URL, reserved: [String] = []) -> String {
+        let listed = (try? FileManager.default.contentsOfDirectory(atPath: destination.path)) ?? []
+        let names = listed + reserved
+        for attempt in 1..<10_000 {
+            let stem = attemptStem(name, attempt)
+            if !portableStemTaken(stem, format: format, in: destination, among: names) { return stem }
+        }
+        return name
     }
 
     /// Moves each part into place as `name` (+ its suffix), numbering all parts alike ("Project 2.zip")
@@ -111,15 +150,11 @@ enum ArchiveCreation {
             for attempt in 1..<10_000 {
                 if Task.isCancelled { throw EngineError(.cancelled) }
                 try destinationIdentity?.verify(destination)
-                let stem = attempt == 1 ? name : "\(name) \(attempt)"
+                let stem = attemptStem(name, attempt)
                 let targets = parts.map { destination.appending(path: stem + $0.1) }
                 if portableNames {
                     let contents = try FileManager.default.contentsOfDirectory(atPath: destination.path)
-                    let base = collisionKey(stem + "." + format.fileExtension)
-                    if contents.contains(where: {
-                        let key = collisionKey($0)
-                        return key == base || isVolume(key, of: base)
-                    }) { continue }
+                    if portableStemTaken(stem, format: format, in: destination, among: contents) { continue }
                 }
                 if targets.contains(where: exists) { continue }
                 if !portableNames, conflict == .keepBoth, !existing(named: stem, format: format, in: destination).isEmpty { continue }
@@ -158,12 +193,12 @@ enum ArchiveCreation {
         }
     }
 
-    private static func collisionKey(_ name: String) -> String {
+    nonisolated private static func collisionKey(_ name: String) -> String {
         name.folding(options: .caseInsensitive, locale: Locale(identifier: "en_US_POSIX"))
             .precomposedStringWithCanonicalMapping
     }
 
-    private static func exists(_ url: URL) -> Bool {
+    nonisolated private static func exists(_ url: URL) -> Bool {
         (try? FileManager.default.attributesOfItem(atPath: url.path)) != nil
     }
 

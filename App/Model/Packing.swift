@@ -52,13 +52,29 @@ nonisolated struct PackRequest: Identifiable, Sendable {
         return isFolder || stem.isEmpty ? root : stem
     }
 
-    /// What separate packing names each input's archive, in order, without building the reports:
-    /// the Pack sheet lists these where the single name field was.
+    /// What separate packing names each input's archive, in order, without building the reports.
+    /// These are the ideal stems. The Pack sheet uses `separateNames(audience:format:)` so a known
+    /// folder can show the uniquified name publication will actually write.
     func separateNames(audience: Audience) -> [String] {
         roots.enumerated().map { index, root in
             let sourceName = origins.indices.contains(index) ? origins[index].lastPathComponent : root
             let folder = files.first { $0.path == root }?.isFolder == true
             return Self.separateName(sourceName, isFolder: folder, audience: audience)
+        }
+    }
+
+    /// Stems for the separate-output Save as summary. When `directory` is already known, each stem
+    /// is the one `ArchiveCreation.place` publishes for `format` (`portableNames`): an existing
+    /// `Report.zip` is listed as `Report 2`, and earlier items in this batch reserve their names.
+    /// With no directory yet, these are the ideal stems; the folder is chosen after the sheet closes.
+    func separateNames(audience: Audience, format: PackFormat) -> [String] {
+        let ideals = separateNames(audience: audience)
+        guard let directory else { return ideals }
+        var reserved: [String] = []
+        return ideals.map { ideal in
+            let stem = ArchiveCreation.portableStem(named: ideal, format: format, in: directory, reserved: reserved)
+            reserved.append(stem + "." + format.fileExtension)
+            return stem
         }
     }
 
