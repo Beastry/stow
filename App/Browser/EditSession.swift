@@ -52,6 +52,9 @@ final class EditSession {
                                                encryptNewItems: true, identity: identity) { _ in }
     }
     private var sourceFiles: [String: [PackFile]] = [:]
+    /// Non-zero while Archive Info is writing a comment, so the file watcher doesn't treat that
+    /// write as an external change.
+    private var externalWriteDepth = 0
 
     init(base: ArchiveListing, url: URL?, name: String? = nil, nested: Bool = false) {
         self.base = base
@@ -131,9 +134,22 @@ final class EditSession {
         return String(localized: "“\(name)” is read-only in Stow. Extract and repack it to make changes.")
     }
 
+    func beginExternalWrite() { externalWriteDepth += 1 }
+
+    func endExternalWrite() { externalWriteDepth = max(0, externalWriteDepth - 1) }
+
+    /// The comment save swapped the file in place. There are no staged content edits, so this file
+    /// is the new baseline and the archive did not change out from under the session.
+    func noteOwnComment(_ comment: Data?) {
+        base.comment = comment
+        guard let url else { return }
+        identity = try? FileIdentity(of: url)
+        if !isEdited { changedOnDisk = false }
+    }
+
     private func startWatching(_ url: URL) {
         watcher.onChange = { [weak self] in
-            guard let self, !self.isSaving else { return }
+            guard let self, !self.isSaving, self.externalWriteDepth == 0 else { return }
             guard let current = self.url, current.standardizedFileURL == url.standardizedFileURL else { return }
             guard let identity = self.identity else {
                 self.markChangedOnDisk()

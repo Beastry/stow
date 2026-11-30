@@ -61,7 +61,20 @@ struct ArchiveInfoView: View {
                             }
                         }
                     }
-                    if let comment = archive.comment {
+                    // ZIP comments are edited here and written only by Save (#396). Other formats
+                    // keep the read-only comment, when they have one. An encrypted ZIP explains
+                    // why it can't be changed instead of offering a field.
+                    if Self.offersCommentEditor(archive) {
+                        ArchiveCommentEditor(model: model)
+                    } else if archive.format == .zip, archive.isEncrypted {
+                        if let comment = archive.comment {
+                            ArchiveCommentView(text: comment)
+                        }
+                        Text("This archive is encrypted, so its comment can’t be changed.")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                    } else if let comment = archive.comment {
                         ArchiveCommentView(text: comment)
                     }
                     if !archive.checkup.isEmpty {
@@ -83,6 +96,11 @@ struct ArchiveInfoView: View {
                 if note.object as? String == "archive-info" { $showsMore.keyboardAware.wrappedValue.toggle() }
             }
         }
+    }
+
+    /// A ZIP on disk that isn't encrypted can take a new comment. Samples and other formats can't.
+    static func offersCommentEditor(_ archive: Archive) -> Bool {
+        archive.format == .zip && archive.source != nil && !archive.isEncrypted
     }
 
     /// The disclosed facts. An encrypted archive's password row already says so above, so
@@ -160,6 +178,130 @@ struct ArchiveCommentView: View {
                 }
             }
             .accessibilityLabel(String(localized: "Archive comment"))
+        }
+    }
+}
+
+/// Draft for a ZIP comment (#396). Nothing is written until Save; Cancel or closing Archive Info
+/// drops the draft. Layout here is provisional — Claude Code owns the visual treatment.
+private struct ArchiveCommentEditor: View {
+    let model: BrowserModel
+    @State private var draft: String
+    @State private var failure: String?
+    @State private var isSaving = false
+    @State private var copied = false
+    @Environment(\.colorSchemeContrast) private var contrast
+
+    init(model: BrowserModel) {
+        self.model = model
+        _draft = State(initialValue: model.archive.comment ?? "")
+    }
+
+    private var saved: String { model.archive.comment ?? "" }
+    private var isDirty: Bool { ArchiveComment.plain(draft) != saved }
+    /// Other work has the file, so this Save would either clash with it or rewrite a stale copy.
+    private var blocked: String? {
+        if model.editSession.isSaving || model.editSession.isEdited {
+            return String(localized: "Save or discard the other changes to this archive before changing its comment.")
+        }
+        if model.editSession.changedOnDisk {
+            return String(localized: "This archive changed on disk. Reload it before changing its comment.")
+        }
+        return nil
+    }
+
+    var body: some View {
+        let shape = RoundedRectangle(cornerRadius: Radius.chip, style: .continuous)
+        VStack(alignment: .leading, spacing: Space.xs) {
+            header
+            TextField("Add a comment", text: $draft, axis: .vertical)
+                .lineLimit(1...6)
+                .font(.callout)
+                .padding(.horizontal, Space.s)
+                .padding(.vertical, 6)
+                .background(.quaternary.opacity(0.5), in: shape)
+                .overlay {
+                    if ContrastStyle.resolve(contrast).increased {
+                        shape.strokeBorder(.primary.opacity(ContrastStyle(increased: true).borderOpacity))
+                            .allowsHitTesting(false)
+                    }
+                }
+                .accessibilityLabel(String(localized: "Archive comment"))
+                .help("Edit the comment stored in this ZIP archive. The file changes only when you save.")
+                .disabled(isSaving)
+            if let reason = failure ?? blocked {
+                Text(reason)
+                    .font(.caption)
+                    .foregroundStyle(failure == nil ? AnyShapeStyle(.secondary) : AnyShapeStyle(.red))
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            HStack {
+                Spacer(minLength: Space.s)
+                Button("Cancel") {
+                    draft = saved
+                    failure = nil
+                }
+                .disabled(!isDirty || isSaving)
+                .accessibilityLabel(String(localized: "Cancel Comment"))
+                Button(isSaving ? String(localized: "Saving…") : String(localized: "Save")) {
+                    save()
+                }
+                .disabled(!isDirty || isSaving || blocked != nil)
+                .accessibilityLabel(String(localized: "Save Comment"))
+            }
+            .controlSize(.small)
+        }
+        .onChange(of: model.archive.comment) { old, new in
+            if !isSaving, draft == (old ?? "") {
+                draft = new ?? ""
+                failure = nil
+            }
+        }
+    }
+
+    private var header: some View {
+        HStack(alignment: .firstTextBaseline) {
+            Text("Comment")
+                .font(.callout)
+                .foregroundStyle(.secondary)
+                .accessibilityAddTraits(.isHeader)
+            Spacer(minLength: Space.s)
+            if !saved.isEmpty {
+                Button {
+                    NSPasteboard.general.clearContents()
+                    NSPasteboard.general.setString(saved, forType: .string)
+                    copied = true
+                    Task {
+                        try? await Task.sleep(for: .seconds(1.5))
+                        copied = false
+                    }
+                } label: {
+                    Label(copied ? String(localized: "Copied") : String(localized: "Copy"),
+                          systemImage: copied ? "checkmark" : "doc.on.doc")
+                }
+                .buttonStyle(.borderless)
+                .controlSize(.small)
+                .font(.caption)
+                .help("Copy the archive’s comment")
+                .accessibilityLabel(copied ? String(localized: "Copied") : String(localized: "Copy Comment"))
+            }
+        }
+    }
+
+    private func save() {
+        guard !isSaving, isDirty, blocked == nil else { return }
+        let draft = draft
+        isSaving = true
+        failure = nil
+        Task {
+            let message = await model.saveArchiveComment(draft)
+            isSaving = false
+            if let message {
+                failure = message
+            } else {
+                self.draft = model.archive.comment ?? ""
+                failure = nil
+            }
         }
     }
 }

@@ -742,6 +742,63 @@ final class BrowserModel {
         return true
     }
 
+    /// Writes the archive comment shown in Archive Info (#396). Nil when the file now holds that
+    /// text (or already did). A message means nothing was written: the original file is unchanged.
+    /// Cancel and dismissing the inspector never call this.
+    func saveArchiveComment(_ draft: String) async -> String? {
+        guard archive.format == .zip, let url = archive.source?.url else {
+            return String(localized: "This file isn’t a ZIP archive, so its comment wasn’t changed.")
+        }
+        let plain = ArchiveComment.plain(draft)
+        if plain == (archive.comment ?? "") { return nil }
+        if archive.isEncrypted {
+            return String(localized: "This archive is encrypted, so its comment can’t be changed.")
+        }
+        if editSession.isEdited || editSession.isSaving {
+            return String(localized: "Save or discard the other changes to this archive before changing its comment.")
+        }
+        if editSession.changedOnDisk {
+            return String(localized: "This archive changed on disk. Reload it before changing its comment.")
+        }
+        let stored = Data(plain.utf8)
+        guard stored.count <= ZipComment.maximumLength else {
+            return String(localized: "This comment is too long for a ZIP archive.")
+        }
+        let tail = archive.source?.listing?.tailSize ?? 0
+        let bytes: Data? = plain.isEmpty ? nil : stored
+        editSession.beginExternalWrite()
+        defer { editSession.endExternalWrite() }
+        do {
+            try await Task.detached {
+                try ZipCommentSave.replace(comment: bytes ?? Data(), at: url, tailSize: tail)
+            }.value
+        } catch let failure as ZipCommentSave.Failure {
+            return Self.commentSaveMessage(failure)
+        } catch {
+            return String(localized: "Couldn’t save the comment. The original archive was kept.")
+        }
+        editSession.noteOwnComment(bytes)
+        let text = plain.isEmpty ? nil : plain
+        level.archive.setStoredComment(text: text, bytes: bytes)
+        level.savedArchive.setStoredComment(text: text, bytes: bytes)
+        return nil
+    }
+
+    private static func commentSaveMessage(_ failure: ZipCommentSave.Failure) -> String {
+        switch failure {
+        case .notAZip:
+            String(localized: "This file isn’t a ZIP archive, so its comment wasn’t changed.")
+        case .encrypted:
+            String(localized: "This archive is encrypted, so its comment can’t be changed.")
+        case .unsafe:
+            String(localized: "This archive can’t be changed safely, so its comment was left as it is.")
+        case .tooLong:
+            String(localized: "This comment is too long for a ZIP archive.")
+        case .io:
+            String(localized: "Couldn’t save the comment. The original archive was kept.")
+        }
+    }
+
     /// Saves pending edits to a new file chosen by the user; the original stays byte-identical.
     @discardableResult func saveCopyOfArchive(present: (Prompt, NSWindow?) async -> Prompt.Answer = Prompts.present) async -> Bool {
         guard editSession.isEdited, let source = archive.source?.url else { return false }

@@ -149,4 +149,369 @@ struct ArchiveCommentEngineTests {
         #expect(listing.comment == nil)
         #expect(Archive(listing: listing, url: archive).comment == nil)
     }
+
+    /// #396: saving a comment only rewrites that field. 7-Zip still lists the file, then a clear removes it.
+    @Test func savedCommentStaysListableAndClearRemovesIt() async throws {
+        let comment = Data("old".utf8)
+        let (folder, archive) = try zip(comment: comment)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let before = try Data(contentsOf: archive)
+        try ZipCommentSave.replace(comment: Data("Shipped\n你好".utf8), at: archive)
+        let listing = try await SevenZip.bundled()!.list(.file(archive))
+        #expect(listing.comment == Data("Shipped\n你好".utf8))
+        #expect(listing.entries.contains { $0.path == "real.txt" && $0.size == 3 && !$0.isEncrypted })
+        let changed = try Data(contentsOf: archive)
+        let preserved = before.count - 2 - comment.count
+        #expect(changed.prefix(preserved) == before.prefix(preserved))
+        try ZipCommentSave.replace(comment: Data(), at: archive)
+        let cleared = try await SevenZip.bundled()!.list(.file(archive))
+        #expect(cleared.comment == nil)
+        #expect(cleared.entries.contains { $0.path == "real.txt" && $0.size == 3 })
+        #expect(try Data(contentsOf: archive).prefix(preserved) == before.prefix(preserved))
+    }
+}
+
+/// #396: Archive Info writes a ZIP comment only on Save, by an atomic replace of that one field.
+struct ArchiveCommentSaveTests {
+    private let entries: [(String, Data)] = [("a.txt", Data("abc".utf8)), ("b.txt", Data("zz".utf8))]
+
+    private func file(_ bytes: Data) throws -> (folder: URL, archive: URL) {
+        let folder = FileManager.default.temporaryDirectory.appending(path: "stow-comment-save-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let archive = folder.appending(path: "notes.zip")
+        try bytes.write(to: archive)
+        return (folder, archive)
+    }
+
+    @Test func openingDoesNotRewriteAndSaveReplacesThenClears() async throws {
+        let original = ZipBytes.archive(entries: entries, comment: Data("old".utf8))
+        let (folder, archive) = try file(original)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let listing = ArchiveListing(type: "zip", entries: [
+            ListedEntry(path: "a.txt", isFolder: false, size: 3),
+            ListedEntry(path: "b.txt", isFolder: false, size: 2),
+        ], comment: Data("old".utf8))
+        let model = BrowserModel(archive: Archive(listing: listing, url: archive))
+        let archiveID = model.archive.id
+        #expect(model.archive.comment == "old")
+        #expect(try Data(contentsOf: archive) == original)
+        #expect(await model.saveArchiveComment("old") == nil)
+        #expect(try Data(contentsOf: archive) == original)
+
+        #expect(await model.saveArchiveComment("Hello 你好") == nil)
+        #expect(model.archive.comment == "Hello 你好")
+        #expect(model.archive.id == archiveID)
+        #expect(model.level.savedArchive.comment == "Hello 你好")
+        #expect(ZipComment.read(atPath: archive.path) == Data("Hello 你好".utf8))
+        #expect(model.archive.source?.listing?.comment == Data("Hello 你好".utf8))
+        let preserved = original.count - 2 - 3
+        #expect(try Data(contentsOf: archive).prefix(preserved) == original.prefix(preserved))
+
+        #expect(await model.saveArchiveComment("one\r\ntwo  ") == nil)
+        #expect(model.archive.comment == "one\ntwo")
+        #expect(ZipComment.read(atPath: archive.path) == Data("one\ntwo".utf8))
+
+        #expect(await model.saveArchiveComment("   \n") == nil)
+        #expect(model.archive.comment == nil)
+        #expect(ZipComment.read(atPath: archive.path) == nil)
+        #expect(try Data(contentsOf: archive) == ZipBytes.archive(entries: entries, comment: Data()))
+        await Task.yield()
+        try await Task.sleep(for: .milliseconds(50))
+        #expect(model.editSession.changedOnDisk == false)
+        model.readNames(as: nil)
+        #expect(model.archive.comment == nil)
+        #expect(model.level.savedArchive.comment == nil)
+    }
+
+    @Test func chineseCommentSurvivesAnotherReadingOfTheNames() async throws {
+        let (folder, archive) = try file(ZipBytes.archive(entries: entries, comment: Data()))
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let model = BrowserModel(archive: Archive(listing: ArchiveListing(type: "zip", entries: [
+            ListedEntry(path: "a.txt", isFolder: false, size: 3)
+        ]), url: archive))
+        #expect(await model.saveArchiveComment("压缩包注释") == nil)
+        model.readNames(as: nil)
+        #expect(model.archive.comment == "压缩包注释")
+        #expect(model.level.savedArchive.comment == "压缩包注释")
+        #expect(ZipComment.read(atPath: archive.path) == Data("压缩包注释".utf8))
+    }
+
+    @Test func encryptedPendingAndOtherFormatsLeaveTheFileAlone() async throws {
+        let original = ZipBytes.archive(entries: entries, comment: Data("keep".utf8))
+        let (folder, archive) = try file(original)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        var encrypted = Archive(listing: ArchiveListing(type: "zip", entries: [
+            ListedEntry(path: "a.txt", isFolder: false, size: 3, isEncrypted: true)
+        ], comment: Data("keep".utf8)), url: archive)
+        #expect(encrypted.isEncrypted)
+        let locked = BrowserModel(archive: encrypted)
+        let refusal = await locked.saveArchiveComment("new")
+        #expect(refusal == String(localized: "This archive is encrypted, so its comment can’t be changed."))
+        #expect(try Data(contentsOf: archive) == original)
+
+        let open = BrowserModel(archive: Archive(listing: ArchiveListing(type: "zip", entries: [
+            ListedEntry(path: "a.txt", isFolder: false, size: 3)
+        ], comment: Data("keep".utf8)), url: archive))
+        open.editSession.rename("a.txt", to: "c.txt")
+        #expect(open.editSession.isEdited)
+        let blocked = await open.saveArchiveComment("new")
+        #expect(blocked == String(localized: "Save or discard the other changes to this archive before changing its comment."))
+        #expect(try Data(contentsOf: archive) == original)
+
+        let seven = BrowserModel(archive: Archive(listing: ArchiveListing(type: "7z", entries: []), url: archive))
+        // A non-ZIP model must not be offered a writer even when the bytes happen to be a ZIP.
+        #expect(await seven.saveArchiveComment("new") == String(localized: "This file isn’t a ZIP archive, so its comment wasn’t changed."))
+        #expect(try Data(contentsOf: archive) == original)
+    }
+
+    @Test func writerRoundTripAndRefusalsDoNotDamageTheArchive() throws {
+        let original = ZipBytes.archive(entries: entries, comment: Data("old".utf8))
+        let (folder, archive) = try file(original)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let preserved = original.count - 2 - 3
+
+        try ZipCommentSave.replace(comment: Data("Hello 你好".utf8), at: archive)
+        #expect(ZipComment.read(atPath: archive.path) == Data("Hello 你好".utf8))
+        let saved = try Data(contentsOf: archive)
+        #expect(saved.prefix(preserved) == original.prefix(preserved))
+        #expect(saved.range(of: Data("abc".utf8)) != nil && saved.range(of: Data("zz".utf8)) != nil)
+
+        try ZipCommentSave.replace(comment: Data("Hello 你好".utf8), at: archive)
+        let stable = try Data(contentsOf: archive)
+        try ZipCommentSave.replace(comment: Data("Hello 你好".utf8), at: archive)
+        #expect(try Data(contentsOf: archive) == stable)
+
+        try ZipCommentSave.replace(comment: Data(), at: archive)
+        #expect(ZipComment.read(atPath: archive.path) == nil)
+        #expect(try Data(contentsOf: archive) == ZipBytes.archive(entries: entries, comment: Data()))
+
+        let longest = Data(repeating: 0x61, count: ZipComment.maximumLength)
+        try ZipCommentSave.replace(comment: longest, at: archive)
+        #expect(ZipComment.read(atPath: archive.path) == longest)
+        let full = try Data(contentsOf: archive)
+        #expect(throws: ZipCommentSave.Failure.tooLong) {
+            try ZipCommentSave.replace(comment: longest + Data([0x62]), at: archive)
+        }
+        #expect(try Data(contentsOf: archive) == full)
+
+        let encrypted = ZipBytes.archive(entries: [("a.txt", Data("abc".utf8))], comment: Data("old".utf8), encrypted: true)
+        try encrypted.write(to: archive)
+        #expect(throws: ZipCommentSave.Failure.encrypted) {
+            try ZipCommentSave.replace(comment: Data("new".utf8), at: archive)
+        }
+        #expect(try Data(contentsOf: archive) == encrypted)
+
+        var strong = ZipBytes.archive(entries: entries, comment: Data("old".utf8))
+        let cd = strong.range(of: Data([0x50, 0x4B, 0x01, 0x02]))!
+        strong[cd.lowerBound + 8] = 0x40
+        try strong.write(to: archive)
+        #expect(throws: ZipCommentSave.Failure.encrypted) {
+            try ZipCommentSave.replace(comment: Data("new".utf8), at: archive)
+        }
+        #expect(try Data(contentsOf: archive) == strong)
+
+        let split = ZipBytes.archive(entries: entries, comment: Data("old".utf8), disk: 1)
+        try split.write(to: archive)
+        #expect(throws: ZipCommentSave.Failure.unsafe) {
+            try ZipCommentSave.replace(comment: Data("new".utf8), at: archive)
+        }
+        #expect(try Data(contentsOf: archive) == split)
+
+        let zip64 = ZipBytes.zip64(entries: entries, comment: Data("old".utf8))
+        try zip64.write(to: archive)
+        try ZipCommentSave.replace(comment: Data("注释".utf8), at: archive)
+        #expect(ZipComment.read(atPath: archive.path) == Data("注释".utf8))
+        let eocd = zip64.range(of: Data([0x50, 0x4B, 0x05, 0x06]), options: .backwards)!
+        #expect(try Data(contentsOf: archive).prefix(eocd.lowerBound + 20) == zip64.prefix(eocd.lowerBound + 20))
+        let manyDisks = ZipBytes.zip64(entries: entries, comment: Data("old".utf8), disks: 2)
+        try manyDisks.write(to: archive)
+        #expect(throws: ZipCommentSave.Failure.unsafe) {
+            try ZipCommentSave.replace(comment: Data("x".utf8), at: archive)
+        }
+        #expect(try Data(contentsOf: archive) == manyDisks)
+
+        let tailed = original + Data("TAIL".utf8)
+        try tailed.write(to: archive)
+        try ZipCommentSave.replace(comment: Data("new".utf8), at: archive, tailSize: 4)
+        let withTail = try Data(contentsOf: archive)
+        #expect(withTail.suffix(4) == Data("TAIL".utf8))
+        #expect(ZipComment.read(atPath: archive.path, tailSize: 4) == Data("new".utf8))
+        #expect(withTail.prefix(preserved) == original.prefix(preserved))
+
+        try original.write(to: archive)
+        #expect(throws: ZipCommentSave.Failure.io) {
+            try ZipCommentSave.replace(comment: Data("x".utf8), at: archive, fault: .failBeforeReplace)
+        }
+        #expect(try Data(contentsOf: archive) == original)
+        let names = try FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil).map(\.lastPathComponent)
+        #expect(names.allSatisfy { !$0.contains("stow-comment") })
+
+        try Data("not a zip".utf8).write(to: archive)
+        let garbage = try Data(contentsOf: archive)
+        #expect(throws: ZipCommentSave.Failure.notAZip) {
+            try ZipCommentSave.replace(comment: Data("x".utf8), at: archive)
+        }
+        #expect(try Data(contentsOf: archive) == garbage)
+
+        let link = folder.appending(path: "link.zip")
+        try original.write(to: archive)
+        try FileManager.default.createSymbolicLink(at: link, withDestinationURL: archive)
+        #expect(throws: ZipCommentSave.Failure.unsafe) {
+            try ZipCommentSave.replace(comment: Data("x".utf8), at: link)
+        }
+        #expect(try Data(contentsOf: archive) == original)
+        #expect(throws: ZipCommentSave.Failure.io) {
+            try ZipCommentSave.replace(comment: Data("x".utf8), at: folder)
+        }
+        let missing = folder.appending(path: "missing.zip")
+        #expect(throws: ZipCommentSave.Failure.io) {
+            try ZipCommentSave.replace(comment: Data("x".utf8), at: missing)
+        }
+        #expect(!FileManager.default.fileExists(atPath: missing.path))
+    }
+
+    @Test func samplesAndOtherFormatsDoNotOfferAnEditor() throws {
+        let sample = SampleArchive.make()
+        #expect(sample.format == .zip)
+        #expect(sample.source == nil)
+        #expect(!ArchiveInfoView.offersCommentEditor(sample))
+        let seven = Archive(name: "notes.7z", format: .sevenZip, files: [])
+        #expect(!ArchiveInfoView.offersCommentEditor(seven))
+        let folder = FileManager.default.temporaryDirectory.appending(path: "stow-comment-offer-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let archive = folder.appending(path: "notes.zip")
+        try Data().write(to: archive)
+        let zip = Archive(listing: ArchiveListing(type: "zip", entries: []), url: archive)
+        #expect(ArchiveInfoView.offersCommentEditor(zip))
+        var locked = zip
+        locked.isEncrypted = true
+        #expect(!ArchiveInfoView.offersCommentEditor(locked))
+    }
+}
+
+/// A stored ZIP, small enough to assert byte-for-byte, including a ZIP64 end record.
+private enum ZipBytes {
+    static func archive(entries: [(String, Data)], comment: Data, encrypted: Bool = false, disk: UInt16 = 0) -> Data {
+        var parts: [Data] = []
+        var central = Data()
+        for (name, data) in entries {
+            let offset = UInt32(parts.reduce(0) { $0 + $1.count })
+            parts.append(local(name: name, data: data, encrypted: encrypted))
+            central.append(directory(name: name, data: data, offset: offset, encrypted: encrypted))
+        }
+        let cdOffset = UInt32(parts.reduce(0) { $0 + $1.count })
+        parts.append(central)
+        parts.append(eocd(entries: UInt16(entries.count), cdSize: UInt32(central.count), cdOffset: cdOffset, comment: comment, disk: disk))
+        return parts.reduce(into: Data()) { $0.append($1) }
+    }
+
+    static func zip64(entries: [(String, Data)], comment: Data, disks: UInt32 = 1) -> Data {
+        var parts: [Data] = []
+        var central = Data()
+        for (name, data) in entries {
+            let offset = UInt32(parts.reduce(0) { $0 + $1.count })
+            parts.append(local(name: name, data: data, encrypted: false))
+            central.append(directory(name: name, data: data, offset: offset, encrypted: false))
+        }
+        let cdOffset = UInt64(parts.reduce(0) { $0 + $1.count })
+        parts.append(central)
+        let eocd64Offset = UInt64(parts.reduce(0) { $0 + $1.count })
+        var record = Data()
+        record.append(le32(0x06064b50))
+        record.append(le64(44))
+        record.append(le16(45))
+        record.append(le16(45))
+        record.append(le32(0))
+        record.append(le32(0))
+        record.append(le64(UInt64(entries.count)))
+        record.append(le64(UInt64(entries.count)))
+        record.append(le64(UInt64(central.count)))
+        record.append(le64(cdOffset))
+        var locator = Data()
+        locator.append(le32(0x07064b50))
+        locator.append(le32(0))
+        locator.append(le64(eocd64Offset))
+        locator.append(le32(disks))
+        parts.append(record)
+        parts.append(locator)
+        parts.append(eocd(entries: 0xFFFF, cdSize: 0xFFFF_FFFF, cdOffset: 0xFFFF_FFFF, comment: comment, disk: 0xFFFF, entriesOnDisk: 0xFFFF))
+        return parts.reduce(into: Data()) { $0.append($1) }
+    }
+
+    private static func local(name: String, data: Data, encrypted: Bool) -> Data {
+        let nameBytes = Data(name.utf8)
+        var bytes = Data()
+        bytes.append(le32(0x04034b50))
+        bytes.append(le16(20))
+        bytes.append(le16(encrypted ? 1 : 0))
+        bytes.append(le16(0))
+        bytes.append(le16(0))
+        bytes.append(le16(0))
+        bytes.append(le32(crc32(data)))
+        bytes.append(le32(UInt32(data.count)))
+        bytes.append(le32(UInt32(data.count)))
+        bytes.append(le16(UInt16(nameBytes.count)))
+        bytes.append(le16(0))
+        bytes.append(nameBytes)
+        bytes.append(data)
+        return bytes
+    }
+
+    private static func directory(name: String, data: Data, offset: UInt32, encrypted: Bool) -> Data {
+        let nameBytes = Data(name.utf8)
+        var bytes = Data()
+        bytes.append(le32(0x02014b50))
+        bytes.append(le16(20))
+        bytes.append(le16(20))
+        bytes.append(le16(encrypted ? 1 : 0))
+        bytes.append(le16(0))
+        bytes.append(le16(0))
+        bytes.append(le16(0))
+        bytes.append(le32(crc32(data)))
+        bytes.append(le32(UInt32(data.count)))
+        bytes.append(le32(UInt32(data.count)))
+        bytes.append(le16(UInt16(nameBytes.count)))
+        bytes.append(le16(0))
+        bytes.append(le16(0))
+        bytes.append(le16(0))
+        bytes.append(le16(0))
+        bytes.append(le32(0))
+        bytes.append(le32(offset))
+        bytes.append(nameBytes)
+        return bytes
+    }
+
+    private static func eocd(entries: UInt16, cdSize: UInt32, cdOffset: UInt32, comment: Data, disk: UInt16, entriesOnDisk: UInt16? = nil) -> Data {
+        var bytes = Data()
+        bytes.append(le32(0x06054b50))
+        bytes.append(le16(disk))
+        bytes.append(le16(disk == 0xFFFF ? 0xFFFF : 0))
+        bytes.append(le16(entriesOnDisk ?? entries))
+        bytes.append(le16(entries))
+        bytes.append(le32(cdSize))
+        bytes.append(le32(cdOffset))
+        bytes.append(le16(UInt16(comment.count)))
+        bytes.append(comment)
+        return bytes
+    }
+
+    private static func crc32(_ data: Data) -> UInt32 {
+        var crc: UInt32 = 0xFFFF_FFFF
+        for byte in data {
+            crc ^= UInt32(byte)
+            for _ in 0..<8 {
+                crc = (crc >> 1) ^ (0xEDB8_8320 & (0 &- (crc & 1)))
+            }
+        }
+        return ~crc
+    }
+
+    private static func le16(_ value: UInt16) -> Data { Data([UInt8(value & 0xFF), UInt8(value >> 8)]) }
+    private static func le32(_ value: UInt32) -> Data {
+        Data((0..<4).map { UInt8((value >> (8 * $0)) & 0xFF) })
+    }
+    private static func le64(_ value: UInt64) -> Data {
+        Data((0..<8).map { UInt8((value >> (8 * $0)) & 0xFF) })
+    }
 }
