@@ -37,18 +37,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             guard let self, let app else { return }
             ApplicationLifecycle.shared.install(app: app, backgroundLaunch: !isDefault || receivedExternalRequest)
             DemoScene.apply(to: app)
-            if AppRestart.wasRelaunched() && !receivedExternalRequest {
+            // Finder, a hand-off or a Service already chose a window (#372). Don't add Welcome.
+            guard !receivedExternalRequest else { return }
+            if AppRestart.wasRelaunched() {
                 // Back from a language restart: show where the language was chosen, now in it.
                 SettingsRouter.shared.show(.general)
             } else if app.usesBrowserWindow || app.glance.isShown {
                 if !app.glance.isShown { app.showMainWindow() }
-            } else if isDefault && !receivedExternalRequest {
-                app.showMainWindow()
-            }
-            guard !OnboardingRouter.shared.didCheckAutomaticPresentation else { return }
-            OnboardingRouter.shared.didCheckAutomaticPresentation = true
-            if isDefault && !receivedExternalRequest && Onboarding.shouldShowAutomatically() {
-                OnboardingRouter.shared.open()
+            } else if isDefault {
+                if Onboarding.shouldShowAutomatically() {
+                    OnboardingRouter.shared.isFirstLaunchGuide = true
+                    OnboardingRouter.shared.open()
+                } else {
+                    app.showMainWindow()
+                }
             }
         }
     }

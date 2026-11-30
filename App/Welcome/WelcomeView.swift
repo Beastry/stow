@@ -25,6 +25,7 @@ struct WelcomeWindow: View {
             .background {
                 WindowReader { window in
                     self.window = window
+                    app.welcomeWindow = window
                     window.animationBehavior = WindowSwitch.animation
                     // Once AppKit has laid out the title bar.
                     DispatchQueue.main.async {
@@ -233,7 +234,7 @@ struct WelcomeView: View {
             // the primary button of a pair is on the Mac; Open is its plain partner. While a drag
             // is over the zone they step back, so the drop is the only thing it asks for.
             HStack(spacing: Space.m) {
-                Button { app.isChoosingArchive = true } label: {
+                Button { app.chooseArchives() } label: {
                     Text("Open Archive…").frame(minWidth: Self.actionWidth)
                 }
                 .help("Choose an archive to open (⌘O)")

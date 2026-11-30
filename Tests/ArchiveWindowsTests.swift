@@ -38,6 +38,33 @@ struct ArchiveWindowsTests {
         app.mainWindowDidClose(.browser)
     }
 
+    @Test func finderReopensHiddenGlanceWithTheSameSelection() async throws {
+        let temp = try TemporaryFolder()
+        defer { temp.cleanUp() }
+        let url = temp.url.appending(path: "Recording.mp3.zip")
+        try ZipFixture(entries: [.file("Recording.mp3", "sample")]).write(to: url)
+        let app = AppState()
+        let suite = UUID().uuidString
+        let store = try #require(UserDefaults(suiteName: suite))
+        defer { store.removePersistentDomain(forName: suite) }
+        store.set("lastUsed", forKey: SettingsKeys.archiveWindowMode)
+        store.set("glance", forKey: SettingsKeys.lastArchiveWindow)
+        app.presentationDefaults = store
+        app.presentsArchiveWindows = false
+        app.glance.presentsWindow = false
+        app.glance.closeMainWindow = {}
+        app.showMainWindow = { Issue.record("Reopening this archive should present Glance") }
+        app.openPreferred(url)
+        try await loaded(app)
+        let model = try #require(app.browser)
+        model.select(["Recording.mp3"])
+        app.glance.close()
+        app.openPreferred(url)
+        #expect(app.glance.isShown && app.browser === model)
+        #expect(model.selection == ["Recording.mp3"])
+        #expect(app.archiveSessions.count == 1)
+    }
+
     /// ApplicationLifecycle observes the sessions and calls this on every evaluation. A pass that
     /// releases nothing must not count as a change, or it re-evaluates forever and rebuilds the
     /// menu bar each time (File › Open Recent flickered and couldn't open).
@@ -97,6 +124,9 @@ struct ArchiveWindowsTests {
         #expect(app.session(owning: firstWindow) === app)
         #expect(app.session(owning: secondWindow) === second)
         #expect(app.glance.ownedMainWindows == [firstWindow])
+        let welcome = NSWindow()
+        app.welcomeWindow = welcome
+        #expect(app.glance.ownedMainWindows == [firstWindow, welcome])
         #expect(second.glance.ownedMainWindows == [secondWindow])
         #expect(app.session(owning: NSWindow()) == nil)
         second.glance.presentsWindow = false
@@ -123,6 +153,49 @@ struct ArchiveWindowsTests {
         #expect(await a.value == "first")
         #expect(await b.value == nil)
         #expect(!app.isBusy)
+    }
+
+    @Test func serviceSelectionRestoresGlanceAndHonorsAnExplicitFullWindow() async throws {
+        let temp = try TemporaryFolder()
+        defer { temp.cleanUp() }
+        let a = temp.url.appending(path: "a.zip"), b = temp.url.appending(path: "b.zip")
+        for url in [a, b] { try ZipFixture(entries: [.file("entry", "content")]).write(to: url) }
+        let app = AppState()
+        app.presentsArchiveWindows = false
+        app.glance.presentsWindow = false
+        app.glance.closeMainWindow = {}
+        let suite = UUID().uuidString
+        let store = try #require(UserDefaults(suiteName: suite))
+        defer { store.removePersistentDomain(forName: suite) }
+        store.set("glance", forKey: SettingsKeys.lastArchiveWindow)
+        app.presentationDefaults = store
+        app.system.send([a, b, a])
+        try await loaded(app)
+        #expect(app.archiveSessions.count == 2)
+        let first = try #require(app.archiveSession(for: a))
+        let second = try #require(app.archiveSession(for: b))
+        let model = try #require(second.browser)
+        #expect(second.glance.isShown && app.shouldBrowseInsteadOfQuickExtracting(b))
+        second.glance.close()
+        #expect(!app.shouldBrowseInsteadOfQuickExtracting(b))
+        app.lastArchiveSessionID = second.sessionID
+        app.presentMostRecentArchive()
+        #expect(second.glance.isShown && second.browser === model)
+        var fullPresentations = 0
+        second.showMainWindow = { fullPresentations += 1 }
+        app.openInBrowser(b)
+        #expect(fullPresentations == 1 && !second.glance.isShown && second.browser === model)
+        #expect(first.glance.isShown)
+    }
+
+    @Test func cancelledOpeningNoLongerCountsAsAnOpenDocument() {
+        let app = AppState()
+        let url = URL(filePath: "/tmp/\(UUID()).zip")
+        app.open(url)
+        #expect(app.shouldBrowseInsteadOfQuickExtracting(url))
+        app.cancelOpening()
+        #expect(app.archiveSession(for: url) == nil)
+        #expect(!app.shouldBrowseInsteadOfQuickExtracting(url))
     }
 
     private func loaded(_ app: AppState) async throws {

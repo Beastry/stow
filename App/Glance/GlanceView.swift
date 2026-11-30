@@ -38,6 +38,10 @@ struct GlanceRoot: View {
         .onChange(of: app.browser == nil) { _, closed in
             if closed, glance.pendingName == nil { glance.close() }
         }
+        .sheet(item: Binding(get: { glance.isShown ? app.packRequest : nil }, set: { app.packRequest = $0 })) { request in
+            PackSheet(request: request).environment(app)
+        }
+        .overlay(alignment: .bottomTrailing) { if glance.isShown { BatchStack(queue: app.batch) } }
         .inWindowPasswordCard(app.passwords, isActive: glance.isShown)
         .cloudDownloadSheet(app, isActive: glance.isShown)
         // The same failure card as the full window; that window is closed while Glance shows.
@@ -53,8 +57,8 @@ struct GlanceRoot: View {
                 case .openInStow:
                     // Where its password can be entered: the full window.
                     glance.close()
-                    app.showMainWindow()
                     app.open(url)
+                    app.showMainWindow()
                 default:
                     app.follow(action, opening: url)
                     if app.browser == nil { glance.close() }

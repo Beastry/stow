@@ -253,7 +253,7 @@ struct BrowserView: View {
         if model.isSearching, model.visibleEntries.isEmpty {
             NoSearchResultsView(model: model)
         } else if model.visibleEntries.isEmpty, model.folder.isEmpty || model.viewMode != .columns {
-            EmptyContentView(model: model) { app.isChoosingArchive = true }
+            EmptyContentView(model: model) { app.chooseArchives() }
         } else {
             // View-mode switches are keyboard-speed actions: no animation. Search keeps the
             // keyboard when results appear or clearing it restores Columns.

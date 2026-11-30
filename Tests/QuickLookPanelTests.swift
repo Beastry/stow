@@ -92,6 +92,44 @@ struct QuickLookPanelTests {
         #expect(contents(item.url) == "hello from the archive")
     }
 
+    @Test func warmupChoosesOneSupportedFileAndSkipsEncryptedArchives() async throws {
+        let folder = try TemporaryFolder()
+        defer { folder.cleanUp() }
+        let zip = folder.url.appending(path: "Recordings.zip")
+        try ZipFixture(entries: [.file("a.mp3", "audio"), .file("b.txt", "text")]).write(to: zip)
+        var archive = Archive(listing: try await ArchiveEngine.shared.list(zip), url: zip)
+        let model = BrowserModel(archive: archive)
+        #expect(QuickLookController.warmupCandidate(in: model) == nil)
+        model.select(["a.mp3"])
+        #expect(QuickLookController.warmupCandidate(in: model)?.path == "a.mp3")
+        model.select(["b.txt"])
+        #expect(QuickLookController.warmupCandidate(in: model)?.path == "b.txt")
+        model.select(["a.mp3", "b.txt"])
+        #expect(QuickLookController.warmupCandidate(in: model) == nil)
+        archive.isEncrypted = true
+        let encrypted = BrowserModel(archive: archive)
+        encrypted.select(["a.mp3"])
+        #expect(QuickLookController.warmupCandidate(in: encrypted) == nil)
+    }
+
+    @Test func singleAudioPreviewPreparesTheMediaBeforeOpeningThePanel() async throws {
+        let folder = try TemporaryFolder()
+        defer { folder.cleanUp() }
+        let zip = folder.url.appending(path: "Recording.mp3.zip")
+        try ZipFixture(entries: [.file("Recording.mp3", "audio fixture")]).write(to: zip)
+        let model = BrowserModel(archive: Archive(listing: try await ArchiveEngine.shared.list(zip), url: zip))
+        model.select(["Recording.mp3"])
+        model.quickLook.show()
+        defer { model.quickLook.close() }
+        let item = try #require(model.quickLook.entries.first)
+        #expect(item.url == nil && item.isPending)
+        #expect(model.quickLook.preparation.request?.name == "Recording.mp3")
+        try await waitUntil { !item.isPending }
+        #expect(item.url?.pathExtension == "mp3")
+        #expect(contents(item.url) == "audio fixture")
+        #expect(!model.quickLook.isActive, "A detached archive must release its panel request")
+    }
+
     @Test func failedExtractionSaysWhyInsteadOfStayingBlank() async throws {
         let folder = try TemporaryFolder()
         defer { folder.cleanUp() }

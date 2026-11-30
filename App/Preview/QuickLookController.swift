@@ -16,6 +16,81 @@ final class QuickLookController: NSResponder, QLPreviewPanelDataSource, QLPrevie
     private var loads: Task<Void, Never>?
     private var pinned: [URL] = []
     private var presentationRequested = false
+    private var warmup: Task<Void, Never>?
+    private var warmupKey: String?
+    private var keyObserver: NSObjectProtocol?
+
+    /// Background reads are limited to one small previewable file in an ordinary ZIP.
+    static func warmupCandidate(in model: BrowserModel) -> ArchiveEntry? {
+        guard !model.isListing, !model.editSession.isEdited, model.archive.source != nil,
+              model.archive.format == .zip, !model.archive.isEncrypted else { return nil }
+        let entry: ArchiveEntry?
+        switch model.selection.count {
+        case 0: entry = model.visibleEntries.count == 1 ? model.visibleEntries.first : nil
+        case 1: entry = model.selectedEntries.first
+        default: return nil
+        }
+        guard let entry, entry.kind.isPreviewable, entry.size > 0, entry.size <= 8 << 20 else { return nil }
+        return entry
+    }
+
+    /// A document-open can order Glance on screen before AppKit makes it key.
+    private static func canPrepare(in window: NSWindow) -> Bool {
+        window.isKeyWindow || (window.isVisible && NSApp.keyWindow == nil && !window.isMiniaturized)
+    }
+
+    func prepareSelectedPreview() {
+        guard window != nil, !isActive, let model, let entry = Self.warmupCandidate(in: model),
+              let key = model.previews.cache.key(for: entry, in: model.archive) else {
+            cancelWarmup()
+            return
+        }
+        let archive = model.archive
+        guard key != warmupKey else { return }
+        cancelWarmup()
+        warmupKey = key
+        let previews = model.previews
+        warmup = Task { [weak self, weak window] in
+            var prepared = false
+            defer {
+                if !Task.isCancelled, !prepared { self?.warmupKey = nil }
+            }
+            // Let a rapidly changing selection pass before doing any work.
+            try? await Task.sleep(for: .milliseconds(60))
+            guard !Task.isCancelled, let window, Self.canPrepare(in: window),
+                  let url = try? await previews.file(for: entry, in: archive), !Task.isCancelled,
+                  Self.canPrepare(in: window), self?.isActive == false else { return }
+            previews.cache.pin(url)
+            defer { previews.cache.unpin(url) }
+            // Quick Look activates a preview view when it joins a window and releases it on
+            // window close. Give this short-lived renderer its own never-ordered host so
+            // closing or transferring the actual archive cannot interrupt that lifecycle.
+            let rect = NSRect(x: 0, y: 0, width: 320, height: 180)
+            let host = NSWindow(contentRect: rect, styleMask: .borderless, backing: .buffered, defer: true)
+            host.isReleasedWhenClosed = false
+            host.isExcludedFromWindowsMenu = true
+            host.isRestorable = false
+            guard let view = QLPreviewView(frame: rect, style: .normal) else { return }
+            host.contentView = view
+            view.autostarts = false
+            view.previewItem = url as NSURL
+            prepared = true
+            try? await Task.sleep(for: .seconds(2))
+            host.close()
+        }
+    }
+
+    private func cancelWarmup() {
+        warmup?.cancel()
+        warmup = nil
+        warmupKey = nil
+    }
+
+    isolated deinit {
+        warmup?.cancel()
+        if let keyObserver { NotificationCenter.default.removeObserver(keyObserver) }
+    }
+
     /// What the window shows while encrypted files are read before the panel can appear (#104).
     let preparation = QuickLookPreparation()
 
@@ -38,9 +113,16 @@ final class QuickLookController: NSResponder, QLPreviewPanelDataSource, QLPrevie
     func attach(to window: NSWindow) {
         guard self.window !== window else { return }
         if let previous = self.window, previous.nextResponder === self { previous.nextResponder = nextResponder }
+        cancelWarmup()
+        if let keyObserver { NotificationCenter.default.removeObserver(keyObserver) }
+        keyObserver = NotificationCenter.default.addObserver(forName: NSWindow.didBecomeKeyNotification,
+                                                             object: window, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated { self?.prepareSelectedPreview() }
+        }
         self.window = window
         nextResponder = window.nextResponder
         window.nextResponder = self
+        prepareSelectedPreview()
     }
 
     private var panel: QLPreviewPanel? { QLPreviewPanel.shared() }
@@ -57,15 +139,16 @@ final class QuickLookController: NSResponder, QLPreviewPanelDataSource, QLPrevie
     var entries: [Item] { items }
 
     func show() {
-        reload(startLoading: false)
+        let openingPanel = !isVisible
+        reload(startLoading: false, openingPanel: openingPanel)
         guard !items.isEmpty else { close(); return }
-        let needsPasswordRead = model?.archive.isEncrypted == true && items.contains(where: \.isPending)
-        // Keep the archive window in control while it may need to present a password sheet.
-        // The system panel takes control only once the encrypted reads have finished.
-        if needsPasswordRead, isVisible { panel?.orderOut(nil) }
+        let pending = items.filter(\.isPending)
+        let prepareBeforeOpening = !pending.isEmpty && ((openingPanel && items.count == 1) || model?.archive.isEncrypted == true)
+        // Give Quick Look the actual file type on first presentation. An HTML placeholder
+        // can keep its web renderer even after the extracted audio is ready.
+        if prepareBeforeOpening, isVisible { panel?.orderOut(nil) }
         presentationRequested = true
-        if needsPasswordRead {
-            let pending = items.filter(\.isPending)
+        if prepareBeforeOpening {
             preparation.begin(name: pending.first?.entry.name ?? "", count: pending.count)
             loadPendingItems(presentAfterLoading: true)
         } else {
@@ -75,18 +158,22 @@ final class QuickLookController: NSResponder, QLPreviewPanelDataSource, QLPrevie
     }
 
     private func presentPanel() {
-        guard presentationRequested, let panel else { return }
-        if panel.dataSource !== self {
-            panel.dataSource = self
-            panel.delegate = self
+        guard presentationRequested else { return }
+        // Extraction can finish after its archive window closes or loses focus. In that
+        // case the shared panel would give another window control of this presentation.
+        guard let window, window.isKeyWindow || isVisible, let panel else {
+            close()
+            return
         }
         preparation.end()
+        // The archive content can join an already-key window after its listing finishes.
+        panel.updateController()
         panel.makeKeyAndOrderFront(nil)
-        panel.reloadData()
-        presentationRequested = true
+        if panel.currentController as AnyObject? === self { panel.reloadData() }
     }
 
     func close() {
+        cancelWarmup()
         preparation.end()
         presentationRequested = false
         loads?.cancel()
@@ -97,18 +184,21 @@ final class QuickLookController: NSResponder, QLPreviewPanelDataSource, QLPrevie
 
     /// The browser's selection changed while the panel is open.
     func selectionChanged() {
-        guard isActive else { return }
+        guard isActive else { prepareSelectedPreview(); return }
         show()
     }
 
     /// Rebuilds the items from the browser's selection and starts extracting what isn't on disk yet.
-    func reload(startLoading: Bool = true) {
+    func reload(startLoading: Bool = true, openingPanel: Bool = false) {
         guard let model else { return }
         loads?.cancel()
         preparation.end()
         releasePins()
-        let order = Dictionary(model.visibleEntries.enumerated().map { ($1.id, $0) }, uniquingKeysWith: { a, _ in a })
-        let selected = model.selectedEntries.sorted { (order[$0.id] ?? .max, $0.path) < (order[$1.id] ?? .max, $1.path) }
+        var selected = model.selectedEntries
+        if selected.count > 1 {
+            let order = Dictionary(model.visibleEntries.enumerated().map { ($1.id, $0) }, uniquingKeysWith: { a, _ in a })
+            selected.sort { (order[$0.id] ?? .max, $0.path) < (order[$1.id] ?? .max, $1.path) }
+        }
         let archive = model.archive
         let cache = model.previews.cache
         items = selected.map { entry in
@@ -124,7 +214,8 @@ final class QuickLookController: NSResponder, QLPreviewPanelDataSource, QLPrevie
                 return Item(entry: entry, url: SampleContent.previewFile(for: entry)
                     ?? Self.statusPage(for: entry, status: String(localized: "This sample file has no content to preview.")))
             }
-            return Item(entry: entry, url: Self.statusPage(for: entry, status: String(localized: "Extracting…")), isPending: true)
+            let waitsForFile = openingPanel && (selected.count == 1 || archive.isEncrypted)
+            return Item(entry: entry, url: waitsForFile ? nil : Self.statusPage(for: entry, status: String(localized: "Extracting…")), isPending: true)
         }
         if startLoading { loadPendingItems() }
     }
@@ -171,8 +262,12 @@ final class QuickLookController: NSResponder, QLPreviewPanelDataSource, QLPrevie
 
     private func refreshPreview(_ item: Item) {
         guard let panel, panel.dataSource === self else { return }
-        guard panel.currentPreviewItem === item else { return }
-        panel.refreshCurrentPreviewItem()
+        guard let index = items.firstIndex(where: { $0 === item }) else { return }
+        // Quick Look caches the renderer for an item identity (including an HTML status page).
+        let current = panel.currentPreviewItemIndex
+        items[index] = Item(entry: item.entry, url: item.url)
+        panel.reloadData()
+        if items.indices.contains(current) { panel.currentPreviewItemIndex = current }
     }
 
     private func releasePins() {
