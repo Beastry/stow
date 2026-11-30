@@ -54,7 +54,9 @@ targets:
         excludes: ["InfoPlist.xcstrings", "ServicesMenu.xcstrings", "Info.plist", "*.entitlements"]
       - path: Shared
       - path: Preview
+      # Handoff/ also holds the design briefs and their evidence images: only its code ships.
       - path: Handoff
+        includes: ["**/*.swift"]
       - path: LICENSE
         buildPhase: resources
       - path: THIRD_PARTY_NOTICES.md
@@ -373,6 +375,7 @@ targets:
       - path: FinderSync
         excludes: ["InfoPlist.xcstrings", "Info.plist", "*.entitlements"]
       - path: Handoff
+        includes: ["**/*.swift"]
       - path: Shared/ArchiveTypes.swift
     info:
       path: FinderSync/Info.plist
