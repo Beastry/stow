@@ -14278,6 +14278,46 @@
         }
       }
     },
+    "Finder Comment": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "访达注释"
+          }
+        }
+      }
+    },
+    "Finder comment": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "访达注释"
+          }
+        }
+      }
+    },
+    "Copy the Finder comment": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "拷贝访达注释"
+          }
+        }
+      }
+    },
+    "Copy Finder Comment": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "拷贝访达注释"
+          }
+        }
+      }
+    },
     "Double-click in Finder extracts": {
       "localizations": {
         "zh-Hans": {

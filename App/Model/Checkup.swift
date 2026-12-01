@@ -331,6 +331,7 @@ nonisolated extension Archive {
         self.aliasDropTargets = aliasDropTargets
         self.presentationFiles = presentationFiles
         comment = listing.comment.flatMap { ArchiveComment.text(from: $0, encoding: nameEncoding) }
+        finderComment = FinderComment.text(at: url)
     }
 
     /// The archive's own names for these entries; a folder stands for everything under it.

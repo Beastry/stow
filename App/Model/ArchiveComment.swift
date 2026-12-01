@@ -37,3 +37,37 @@ nonisolated enum ArchiveComment {
         return kept.joined(separator: "\n")
     }
 }
+
+/// Finder's comment on a file (`com.apple.metadata:kMDItemFinderComment`), as plain text to show
+/// and copy (#399). Finder stores that attribute as a property list holding one string. This is
+/// not the ZIP/ZIP64 comment inside the archive (`ArchiveComment`), and it is not a comment packed
+/// on an entry. Reading changes nothing: there is no way here to write or edit the attribute.
+nonisolated enum FinderComment {
+    static let attributeName = "com.apple.metadata:kMDItemFinderComment"
+    /// A Finder comment is a short property list. Anything larger is refused whole, so a truncated
+    /// list is never shown as text.
+    static let maximumBytes = 1 << 20
+
+    /// The comment on `url`, or nil when the file has none or it isn't a readable string.
+    static func text(at url: URL) -> String? {
+        text(from: attribute(atPath: url.path))
+    }
+
+    /// Nil unless `data` is a property list whose value is a string with something left to show.
+    static func text(from data: Data?) -> String? {
+        guard let data, !data.isEmpty, data.count <= maximumBytes,
+              let object = try? PropertyListSerialization.propertyList(from: data, format: nil),
+              let string = object as? String else { return nil }
+        let text = ArchiveComment.plain(string)
+        return text.isEmpty ? nil : text
+    }
+
+    /// The attribute's bytes, without following a link. Nil when it is missing or too large.
+    private static func attribute(atPath path: String) -> Data? {
+        let length = getxattr(path, attributeName, nil, 0, 0, XATTR_NOFOLLOW)
+        guard length > 0, length <= maximumBytes else { return nil }
+        var buffer = [UInt8](repeating: 0, count: length)
+        guard getxattr(path, attributeName, &buffer, length, 0, XATTR_NOFOLLOW) == length else { return nil }
+        return Data(buffer)
+    }
+}
