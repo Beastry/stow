@@ -64,6 +64,9 @@ struct ArchiveInfoView: View {
                     if let comment = archive.comment {
                         ArchiveCommentView(text: comment)
                     }
+                    if let finderComment = archive.finderComment {
+                        ArchiveCommentView(text: finderComment, kind: .finder)
+                    }
                     if !archive.checkup.isEmpty {
                         ArchiveFindingRows(findings: archive.checkup)
                     }
@@ -105,11 +108,21 @@ struct ArchiveInfoView: View {
     }
 }
 
-/// The comment its author stored in the archive (#327): their words, shown as plain text in a
-/// quiet inset that scrolls past a few lines, with a button that copies all of it. Says "Copied"
-/// for a moment, as the error details' button does; no animation.
+/// One comment in Archive Info (#327, #399): the author's words as plain text in a quiet inset
+/// that scrolls past a few lines, with a button that copies all of it. The ZIP/ZIP64 archive
+/// comment and Finder's comment on the archive file share this shape and stay separate fields.
+/// Says "Copied" for a moment, as the error details' button does; no animation. Copying does not
+/// write the comment back.
 struct ArchiveCommentView: View {
+    enum Kind {
+        /// The ZIP/ZIP64 comment stored in the archive (#327).
+        case archive
+        /// Finder's comment on the archive file (#399).
+        case finder
+    }
+
     let text: String
+    var kind: Kind = .archive
     @State private var copied = false
     @Environment(\.colorSchemeContrast) private var contrast
 
@@ -117,7 +130,7 @@ struct ArchiveCommentView: View {
         let shape = RoundedRectangle(cornerRadius: Radius.chip, style: .continuous)
         VStack(alignment: .leading, spacing: Space.xs) {
             HStack(alignment: .firstTextBaseline) {
-                Text("Comment")
+                Text(title)
                     .font(.callout)
                     .foregroundStyle(.secondary)
                     .accessibilityAddTraits(.isHeader)
@@ -137,8 +150,8 @@ struct ArchiveCommentView: View {
                 .buttonStyle(.borderless)
                 .controlSize(.small)
                 .font(.caption)
-                .help("Copy the archive’s comment")
-                .accessibilityLabel(copied ? String(localized: "Copied") : String(localized: "Copy Comment"))
+                .help(copyHelp)
+                .accessibilityLabel(copied ? String(localized: "Copied") : copyAccessibilityLabel)
             }
             ScrollView {
                 Text(verbatim: text)
@@ -159,7 +172,35 @@ struct ArchiveCommentView: View {
                         .allowsHitTesting(false)
                 }
             }
-            .accessibilityLabel(String(localized: "Archive comment"))
+            .accessibilityLabel(textAccessibilityLabel)
+        }
+    }
+
+    private var title: LocalizedStringKey {
+        switch kind {
+        case .archive: "Comment"
+        case .finder: "Finder Comment"
+        }
+    }
+
+    private var copyHelp: LocalizedStringKey {
+        switch kind {
+        case .archive: "Copy the archive’s comment"
+        case .finder: "Copy the Finder comment"
+        }
+    }
+
+    private var copyAccessibilityLabel: String {
+        switch kind {
+        case .archive: String(localized: "Copy Comment")
+        case .finder: String(localized: "Copy Finder Comment")
+        }
+    }
+
+    private var textAccessibilityLabel: String {
+        switch kind {
+        case .archive: String(localized: "Archive comment")
+        case .finder: String(localized: "Finder comment")
         }
     }
 }

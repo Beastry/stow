@@ -285,6 +285,9 @@ nonisolated struct Archive: Identifiable, Sendable {
 
     /// The comment stored for the whole archive, as plain text (`ArchiveComment`); ZIP only.
     var comment: String?
+    /// Finder's comment on the archive file (`FinderComment`), as plain text. Not `comment`, and
+    /// not a comment stored on an entry inside the archive. Read-only.
+    var finderComment: String?
 
     var isDiskImage: Bool { format == .dmg || format == .iso }
 
