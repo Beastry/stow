@@ -117,9 +117,10 @@ jobs:
         if: ${{ !cancelled() }}
         env:
           ALLOWED_SKIPS: "0"
-          # Includes exclusive publication, caller recovery, Tray export and codec probes.
+          # Includes exclusive publication, caller recovery, Tray export, codec probes and
+          # Finder-comment display (#399).
           # Raise it when test methods are added; a lower total means suites went missing.
-          MIN_TESTS: "800"
+          MIN_TESTS: "805"
         run: scripts/ci-assert-tests.sh build/Stow.xcresult
 
       - name: Every string has a Simplified Chinese translation
