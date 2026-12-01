@@ -29,6 +29,8 @@ final class ArchiveDraft: Identifiable {
         var options: PackOptions
         var name: String
         var overrides: [String: String]
+        /// ZIP archive comment typed in the pack sheet (#395). Blank omits it.
+        var archiveComment = ""
     }
 
     var isEdited: Bool {

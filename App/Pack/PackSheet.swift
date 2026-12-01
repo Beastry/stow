@@ -17,6 +17,8 @@ struct PackSheet: View {
     @State private var cpuLimit = CPUCoreLimitInput()
     @AppStorage("PackCPUCores") private var globalCPUCores = 0
     @State private var password = ""
+    /// Optional ZIP archive comment (#395). Empty omits it. Hidden for every other format.
+    @State private var archiveComment = ""
     @State private var savedPasswords: [ArchivePasswordEntry] = []
     @State private var showsSavedPasswordFailure = false
     @State private var confirmation = ""
@@ -69,7 +71,7 @@ struct PackSheet: View {
     /// More Options' place in the scrolling middle.
     private static let moreOptionsID = "moreOptions"
 
-    private enum Field: Hashable { case password, confirmation }
+    private enum Field: Hashable { case password, confirmation, comment }
 
     var body: some View {
         let report = report
@@ -164,7 +166,7 @@ struct PackSheet: View {
         .onAppear(perform: restore)
         .onDisappear {
             if let draft, !handedOffCleanup {
-                draft.configuration = .init(options: options, name: name, overrides: overrides)
+                draft.configuration = .init(options: options, name: name, overrides: overrides, archiveComment: archiveComment)
                 draft.name = name
                 draft.format = options.format
             }
@@ -316,6 +318,7 @@ struct PackSheet: View {
     private func middle(_ report: PackReport) -> some View {
         VStack(alignment: .leading, spacing: Space.xl) {
             if options.usesPassword { passwordField }
+            if options.format == .zip { zipCommentField }
             ReportView(report: report, audience: options.audience,
                        partsNote: separateArchives ? nil : Compatibility.partsNote(for: options, parts: report.parts, archiveName: archiveName),
                        overrides: $overrides, showDetails: $showDetails)
@@ -445,6 +448,29 @@ struct PackSheet: View {
         if reveals { seenPassword = password }
         // Swapping the secure field for a plain one would otherwise drop the caret.
         focus = .password
+    }
+
+    /// Shown only for ZIP, including one 7-Zip writes as ZIP64. Other formats have no field.
+    private var zipCommentField: some View {
+        VStack(alignment: .leading, spacing: Space.xs) {
+            Text("Comment")
+                .font(.callout)
+                .foregroundStyle(.secondary)
+                .accessibilityHidden(true)
+            TextField("Comment", text: $archiveComment, axis: .vertical)
+                .lineLimit(1...4)
+                .textFieldStyle(.roundedBorder)
+                .frame(maxWidth: .infinity)
+                .focused($focus, equals: .comment)
+                .revealsKeyboardFocus(focus == .comment)
+                .accessibilityLabel(Text("Archive comment"))
+            caption(String(localized: "Stored in the ZIP and shown in Archive Info. Leave blank to omit it.",
+                           comment: "Pack sheet. Caption for the optional ZIP archive comment."))
+            if ArchiveComment.plain(archiveComment).utf8.count > ZipComment.maximumLength {
+                caption(String(localized: "A ZIP comment holds at most 65,535 bytes. Only the beginning is stored.",
+                               comment: "Pack sheet. Shown when the ZIP comment is longer than the format allows."))
+            }
+        }
     }
 
     // MARK: More options
@@ -1030,6 +1056,10 @@ struct PackSheet: View {
             // Design review: -StowPackCPUText <text> types that into the CPU field; "none" clears it
             // (an empty launch argument never arrives).
             if let text = UserDefaults.standard.string(forKey: "StowPackCPUText") { cpuLimit.edit(text == "none" ? "" : text) }
+            // Design review (#395): -StowPackComment <text> fills the ZIP comment ("\n" for a new line).
+            if let text = UserDefaults.standard.string(forKey: "StowPackComment") {
+                archiveComment = text.replacingOccurrences(of: "\\n", with: "\n")
+            }
         }
         if let configuration = draft?.configuration {
             options = configuration.options
@@ -1038,6 +1068,7 @@ struct PackSheet: View {
                 options.setCustomFormat(format)
             }
             overrides = configuration.overrides
+            archiveComment = configuration.archiveComment
             revealsPassword = SettingsKeys.flag(SettingsKeys.showPassword)
             return
         }
@@ -1124,6 +1155,7 @@ struct PackSheet: View {
         let separate = separateArchives
         let options = options
         let password = password
+        let archiveComment = archiveComment
         let threads = options.effectiveThreads(global: inheritedThreadLimit)
         let overrides = overrides
         let inheritedName = name
@@ -1174,10 +1206,12 @@ struct PackSheet: View {
             )
             request.encryptFilenames = options.format == .sevenZip && options.encryptFilenames
             request.partCount = format.supportsPartCount ? options.partCount : nil
+            request.archiveComment = options.storedZipComment(archiveComment)
             guard !app.packing.isRunning else { return }
             handedOffCleanup = true
             if let draft {
-                draft.configuration = .init(options: options, name: inheritedName, overrides: overrides)
+                draft.configuration = .init(options: options, name: inheritedName, overrides: overrides,
+                                            archiveComment: archiveComment)
                 draft.name = inheritedName
                 draft.format = format
                 draft.beganSaving()

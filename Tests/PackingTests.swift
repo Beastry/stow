@@ -35,6 +35,7 @@ private func pack(_ tree: SourceTree, audience: Audience, format: PackFormat, pa
                   diskImageFilesystem: DiskImageFilesystem = .hfsPlus,
                   diskImageApplicationsLink: Bool = false,
                   diskImageFinderChrome: Bool = false,
+                  comment: String = "",
                   configure: (inout PackOptions) -> Void = { _ in },
                   into destination: URL) async throws -> (ArchiveCreation.Result, PackReport) {
     let request = PackRequest.collect([tree.project])
@@ -60,6 +61,7 @@ private func pack(_ tree: SourceTree, audience: Audience, format: PackFormat, pa
                                diskImageFinderChrome: options.format == .dmg && options.diskImageFinderChrome)
     create.encryptFilenames = options.format == .sevenZip && options.encryptFilenames
     create.partCount = options.format.supportsPartCount ? options.partCount : nil
+    create.archiveComment = options.storedZipComment(comment)
     let result = try await ArchiveCreation.run(report.items, totalBytes: report.totalBytes, attributes: metadata,
                                                request: create, named: "Project", in: destination,
                                                conflict: conflict) { _ in }
@@ -584,6 +586,96 @@ struct PackingTests {
         #expect(replaced.placed.map(\.lastPathComponent) == ["Project.tar.gz"])
         #expect(try Data(contentsOf: replaced.placed[0]) != Data("old".utf8))
         #expect(TemporaryFolder.contents(of: out) == ["Project 2.tar.gz", "Project.tar.gz"])
+    }
+
+    /// #395: packing a ZIP stores the comment, and Archive Info reads the same text back.
+    @Test func zipCommentRoundTripsThroughPacking() async throws {
+        let tree = try SourceTree()
+        defer { tree.cleanUp() }
+        let out = tree.folder.url.appending(path: "Out", directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: out, withIntermediateDirectories: false)
+        let text = "Pack note: 打包说明\nSecond line"
+        let (result, _) = try await pack(tree, audience: .windows, format: .zip, verify: true, comment: text, into: out)
+        let archive = try #require(result.placed.first)
+        let listing = try await ArchiveEngine.shared.list(archive)
+        #expect(listing.comment == Data(text.utf8))
+        #expect(Archive(listing: listing, url: archive).comment == text)
+    }
+
+    /// A blank comment field leaves the archive as one with no comment.
+    @Test func blankZipCommentIsOmitted() async throws {
+        let tree = try SourceTree()
+        defer { tree.cleanUp() }
+        let out = tree.folder.url.appending(path: "Out", directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: out, withIntermediateDirectories: false)
+        let (result, _) = try await pack(tree, audience: .windows, format: .zip, comment: " \n\t", into: out)
+        let archive = try #require(result.placed.first)
+        let listing = try await ArchiveEngine.shared.list(archive)
+        #expect(listing.comment == nil)
+        #expect(ZipComment.read(atPath: archive.path) == nil)
+        #expect(Archive(listing: listing, url: archive).comment == nil)
+    }
+
+    /// 7Z has no ZIP comment field. The text is ignored and the archive still opens.
+    @Test func sevenZipPackIgnoresAComment() async throws {
+        let tree = try SourceTree()
+        defer { tree.cleanUp() }
+        let out = tree.folder.url.appending(path: "Out", directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: out, withIntermediateDirectories: false)
+        let (result, _) = try await pack(tree, audience: .windows, format: .sevenZip, comment: "not a zip comment 注释", into: out)
+        let archive = try #require(result.placed.first)
+        let listing = try await ArchiveEngine.shared.list(archive)
+        #expect(listing.comment == nil)
+        #expect(listing.entries.contains { $0.path.hasSuffix("README.md") })
+    }
+
+    /// The comment is written before the archive is cut into parts, so opening the first part shows it.
+    @Test func zipCommentSurvivesAnEqualSplit() async throws {
+        let tree = try SourceTree()
+        defer { tree.cleanUp() }
+        try Data(repeating: 7, count: 48_000).write(to: tree.project.appending(path: "blob.bin"))
+        let out = tree.folder.url.appending(path: "Out", directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: out, withIntermediateDirectories: false)
+        let text = "Split note 分段说明"
+        let (result, _) = try await pack(tree, audience: .windows, format: .zip, verify: true, comment: text, configure: {
+            $0.level = .store
+            $0.setPartCount(3)
+        }, into: out)
+        #expect(result.placed.count == 3)
+        let first = try #require(result.placed.first { $0.pathExtension == "001" })
+        let listing = try await ArchiveEngine.shared.list(first)
+        #expect(Archive(listing: listing, url: first).comment == text)
+    }
+
+    /// A volume split keeps the comment on the last part. Stow reads it back from the first part.
+    @Test func zipCommentLandsOnTheLastVolume() async throws {
+        let tree = try SourceTree()
+        defer { tree.cleanUp() }
+        try Data(repeating: 7, count: 48_000).write(to: tree.project.appending(path: "blob.bin"))
+        let out = tree.folder.url.appending(path: "Out", directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: out, withIntermediateDirectories: false)
+        let text = "Last volume 末卷"
+        let (result, _) = try await pack(tree, audience: .windows, format: .zip, volumeSize: 20_000, verify: true,
+                                         comment: text, configure: { $0.level = .store }, into: out)
+        #expect(result.placed.count > 1)
+        let first = try #require(result.placed.first { $0.pathExtension == "001" })
+        let listing = try await ArchiveEngine.shared.list(first)
+        #expect(Archive(listing: listing, url: first).comment == text)
+    }
+
+    /// A password-protected ZIP still stores the comment in the clear, where Archive Info reads it.
+    @Test func encryptedZipKeepsTheComment() async throws {
+        let tree = try SourceTree()
+        defer { tree.cleanUp() }
+        let out = tree.folder.url.appending(path: "Out", directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: out, withIntermediateDirectories: false)
+        let text = "Open me 请开"
+        let (result, _) = try await pack(tree, audience: .windows, format: .zip, password: "correct horse",
+                                         comment: text, into: out)
+        let archive = try #require(result.placed.first)
+        let listing = try await ArchiveEngine.shared.list(archive, password: "correct horse")
+        #expect(Archive(listing: listing, url: archive).comment == text)
+        #expect(ZipComment.read(atPath: archive.path) == Data(text.utf8))
     }
 }
 

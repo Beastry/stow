@@ -4481,6 +4481,17 @@
         }
       }
     },
+    "Couldn’t store the archive comment.": {
+      "comment": "Packing a ZIP failed while writing its archive comment.",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "无法保存压缩包注释。"
+          }
+        }
+      }
+    },
     "Couldn’t extract “%@”": {
       "localizations": {
         "zh-Hans": {
@@ -14201,6 +14212,28 @@
           "stringUnit": {
             "state": "translated",
             "value": "注释"
+          }
+        }
+      }
+    },
+    "Stored in the ZIP and shown in Archive Info. Leave blank to omit it.": {
+      "comment": "Pack sheet. Caption for the optional ZIP archive comment.",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "写入 ZIP，并在“压缩包信息”中显示。留空则不添加。"
+          }
+        }
+      }
+    },
+    "A ZIP comment holds at most 65,535 bytes. Only the beginning is stored.": {
+      "comment": "Pack sheet. Shown when the ZIP comment is longer than the format allows.",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ZIP 注释最多 65,535 字节，只会保存开头部分。"
           }
         }
       }
