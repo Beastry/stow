@@ -14318,6 +14318,116 @@
         }
       }
     },
+    "Add a comment": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "添加注释"
+          }
+        }
+      }
+    },
+    "Cancel Comment": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "取消更改注释"
+          }
+        }
+      }
+    },
+    "Couldn’t save the comment. The original archive was kept.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "无法存储注释。原压缩包已保留。"
+          }
+        }
+      }
+    },
+    "Edit the comment stored in this ZIP archive. The file changes only when you save.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "编辑存储在此 ZIP 压缩包中的注释。只有存储后才会更改文件。"
+          }
+        }
+      }
+    },
+    "Save Comment": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "存储注释"
+          }
+        }
+      }
+    },
+    "Save or discard the other changes to this archive before changing its comment.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "请先存储或丢弃对此压缩包的其他更改，再更改其注释。"
+          }
+        }
+      }
+    },
+    "This archive can’t be changed safely, so its comment was left as it is.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "无法安全地更改此压缩包，因此其注释保持原样。"
+          }
+        }
+      }
+    },
+    "This archive changed on disk. Reload it before changing its comment.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "磁盘上的压缩包已更改。请在更改注释前重新载入。"
+          }
+        }
+      }
+    },
+    "This archive is encrypted, so its comment can’t be changed.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "此压缩包已加密，因此无法更改其注释。"
+          }
+        }
+      }
+    },
+    "This comment is too long for a ZIP archive.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "此注释过长，无法存入 ZIP 压缩包。"
+          }
+        }
+      }
+    },
+    "This file isn’t a ZIP archive, so its comment wasn’t changed.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "此文件不是 ZIP 压缩包，因此未更改其注释。"
+          }
+        }
+      }
+    },
     "Double-click in Finder extracts": {
       "localizations": {
         "zh-Hans": {

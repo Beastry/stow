@@ -289,6 +289,16 @@ nonisolated struct Archive: Identifiable, Sendable {
     /// not a comment stored on an entry inside the archive. Read-only.
     var finderComment: String?
 
+    /// Records a comment just written into this archive (#396). `text` is what people see;
+    /// `bytes` are what the file now holds. Nil clears it. The listing is updated too, so reading
+    /// the names in another encoding still shows this comment.
+    mutating func setStoredComment(text: String?, bytes: Data?) {
+        comment = text
+        guard var source else { return }
+        source.listing?.comment = bytes
+        self.source = source
+    }
+
     var isDiskImage: Bool { format == .dmg || format == .iso }
 
     /// The single app or installer package at the top (a disk image's volume), if that's clearly
