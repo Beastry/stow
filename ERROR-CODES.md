@@ -26,6 +26,7 @@ Codes are `<area>-<reason>`. Numbers are never reused or renumbered; new reasons
 | `100` | Not an archive Stow can read | engine (`notAnArchive`) |
 | `101` | macOS doesn't let Stow read the file (e.g. kept in another app's storage, like WeChat's) | Stow's read check before opening (`EACCES`, `EPERM`) |
 | `102` | Archive parts are missing or inconsistent; collect all numbered parts and reopen `.001` | split-volume discovery or engine recovery (`missingVolume`) |
+| `103` | A file being packed was moved or deleted after it was chosen; packing the same list again can't succeed, so there's no Try Again | Stow's check of the pack's sources after a failure (`ENOENT`) |
 | `110` | Needs a password | engine (`passwordRequired`) |
 | `111` | Wrong password | engine (`wrongPassword`) |
 | `120` | Damaged data (a file's data or checksum doesn't match) | 7-Zip "Data Error", "CRC Failed" |

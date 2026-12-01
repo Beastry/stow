@@ -78,6 +78,17 @@ continuing the open. If access is still denied, it explains how to open an expor
 Remove forgets the saved folder bookmark; existing file grants or macOS permissions may remain.
 See the [source-access plan](Handoff/source-file-access-plan.md) and its separate native acceptance.
 
+**Tray rows and renamed files (#393).** A drop's grant follows the *path*, not the file: measured in
+a sandboxed probe given a real file extension (macOS 27.2), a renamed original can't be read, while
+whatever is later saved under the old name can. So each Tray row records its file's volume (UUID
+and mount) and file number when added, and `TrayLocator` finds it by number (`fsgetpath`) when the
+Tray shows, is clicked back into, a disk comes or goes, and before every action. A security-scoped
+bookmark made at drop time supplies access after a rename, but only when it resolves to that same
+file: once another file takes the old name, bookmark resolution prefers the path. A file that's gone
+with something new under its name is taken as saved in place (apps save by swapping in a new file),
+as Finder aliases do. Rows that can't be used are kept, marked, and left out of actions only after
+asking; see DESIGN.md › Files that can't be used.
+
 ## Installing from a sandbox
 
 Stow stays sandboxed (user-selected files only) and asks for the narrowest access each install needs:

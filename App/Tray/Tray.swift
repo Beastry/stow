@@ -36,6 +36,16 @@ final class TrayController {
     }
     /// Something that went wrong, told inside the Tray (it has no window to hang a sheet on).
     var failure: Failure?
+    /// Rows an action needed whose files aren't there or can't be read (#393), and the action
+    /// waiting on them. Said in the footer, with Locate, Remove, or going on without them.
+    private(set) var notice: TrayUnavailableNotice?
+    /// Security-scoped bookmarks made while each drop's grant was good. They bring a renamed file
+    /// back within reach; see `TrayLocator`.
+    @ObservationIgnored private var bookmarks: [UUID: Data] = [:]
+    /// Scopes started from those bookmarks, held while their rows are on the Tray.
+    @ObservationIgnored private var accessScopes: [UUID: URL] = [:]
+    @ObservationIgnored private var availabilityTask: Task<Void, Never>?
+    @ObservationIgnored private var availabilityObservers: [(NotificationCenter, any NSObjectProtocol)] = []
     /// The folder name being typed for Collect into a Folder; nil when not asking.
     var collectingName: String? { didSet { if collectingName != oldValue { collectProblem = nil } } }
     /// Why that name can't be used, said under the field so the question stays open.
@@ -71,6 +81,10 @@ final class TrayController {
         return manager
     }()
     weak var app: AppState?
+    /// Where Pack hands its files. Tests take them here instead of opening the Pack sheet.
+    @ObservationIgnored lazy var startPack: (_ urls: [URL], _ cleanup: [URL]) -> Void = { [weak self] urls, cleanup in
+        self?.app?.pack(urls, cleanupTemporaryGroups: cleanup)
+    }
 
     @ObservationIgnored private var panel: TrayPanel?
     @ObservationIgnored private var statusItem: NSStatusItem?
@@ -112,6 +126,14 @@ final class TrayController {
         self.monitorsSystemEvents = monitorsSystemEvents
         isEnabled = SettingsKeys.flag(SettingsKeys.trayEnabled, in: settings)
         isPinned = SettingsKeys.flag(SettingsKeys.trayPinned, in: settings)
+        // A disk coming or going can take rows' files with it, or bring them back.
+        let workspace = NSWorkspace.shared.notificationCenter
+        for name in [NSWorkspace.didMountNotification, NSWorkspace.didUnmountNotification, NSWorkspace.didRenameVolumeNotification] {
+            let observer = workspace.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
+                MainActor.assumeIsolated { self?.scheduleAvailabilityCheck() }
+            }
+            availabilityObservers.append((workspace, observer))
+        }
     }
 
     private let size = TrayView.size
@@ -399,6 +421,7 @@ final class TrayController {
         revealedByDrag = fromDrag
         tuckTask?.cancel()
         isShown = true
+        scheduleAvailabilityCheck()
         dismissal.isRelatedWindow = { [weak self] in self?.isRelatedWindow($0) ?? false }
         dismissal.canDismiss = { [weak self] in self?.canDismissAutomatically ?? false }
         dismissal.interact = { [weak self] in self?.retainAfterInteraction() }
@@ -422,6 +445,7 @@ final class TrayController {
 
     func hide() {
         isShown = false
+        notice = nil
         revealedByDrag = false
         tuckTask?.cancel()
         dismissal.stop()
@@ -529,6 +553,9 @@ final class TrayController {
 
     isolated deinit {
         for folder in exportedResultScopes { folder.stopAccessingSecurityScopedResource() }
+        for scope in accessScopes.values { scope.stopAccessingSecurityScopedResource() }
+        for (center, observer) in availabilityObservers { center.removeObserver(observer) }
+        availabilityTask?.cancel()
         dismissal.stop()
         if let dragMonitor { NSEvent.removeMonitor(dragMonitor) }
         if let dragEndMonitor { NSEvent.removeMonitor(dragEndMonitor) }
@@ -554,11 +581,267 @@ final class TrayController {
     func add(_ urls: [URL]) {
         // Something was dropped on it (or added by hand): it stays out like any Tray.
         retainAfterInteraction()
-        let fresh = TrayRules.newURLs(urls, existing: items.compactMap(\.url))
-        items += fresh.map(TrayItem.init(url:))
+        notice = nil
+        var fresh: [TrayItem] = []
+        var relinked: [TrayItem] = []
+        for url in TrayRules.newURLs(urls, existing: items.compactMap(\.url)) {
+            let item = TrayItem(url: url)
+            // The same file already on the Tray under an older path (renamed or moved since, or
+            // out of reach there): that row takes the new path and the access the drop just gave.
+            if let identity = item.identity,
+               let index = items.firstIndex(where: { $0.identity?.isSame(as: identity) == true }) {
+                items[index].update(to: TrayLocator.Found(url: url, identity: identity, size: item.size, isFolder: item.isFolder))
+                relinked.append(items[index])
+            } else if let identity = item.identity, fresh.contains(where: { $0.identity?.isSame(as: identity) == true }) {
+                continue
+            } else {
+                fresh.append(item)
+            }
+        }
+        items += fresh
         if !path.isEmpty { path = [] }
         collected = nil
-        pointOut(TrayRules.matching(urls, in: items), added: fresh.count)
+        let named = TrayRules.matching(urls, in: items)
+        // Dropped again where the row already says it is: the drop's grant may be what it lacked.
+        let unusable = items.filter { named.contains($0.id) && !$0.isAvailable }
+        let regained = revalidate(unusable).filter(\.isAvailable)
+        pointOut(named, added: fresh.count)
+        makeBookmarks(for: fresh + relinked + regained)
+    }
+
+    // MARK: - Availability (#393)
+
+    /// Checks where every row's file is now: when the Tray comes out, when it's clicked back into,
+    /// and when a disk comes or goes. A renamed or moved file keeps its row under its new name;
+    /// one that's gone, in the Trash, on a disk that isn't connected or out of reach says so.
+    func scheduleAvailabilityCheck() {
+        guard items.contains(where: { $0.url != nil }) else { return }
+        availabilityTask?.cancel()
+        availabilityTask = Task { [weak self] in await self?.refreshAvailability() }
+    }
+
+    /// Off the main actor: a network volume can take its time to answer.
+    func refreshAvailability() async {
+        let requests = items.compactMap(availabilityRequest)
+        guard !requests.isEmpty else { return }
+        let results = await TrayLocator.locateAll(requests)
+        // A newer check took over: give back what this one opened, and leave the rows to it.
+        guard !Task.isCancelled else {
+            for result in results {
+                if case .available(let found) = result.outcome { found.scope?.stopAccessingSecurityScopedResource() }
+            }
+            return
+        }
+        apply(results)
+    }
+
+    /// Checks rows again right before an action uses them, and returns them as they are now.
+    @discardableResult
+    func revalidate(_ rows: [TrayItem]) -> [TrayItem] {
+        let results = rows.compactMap(availabilityRequest).map {
+            TrayLocator.Result(request: $0, outcome: TrayLocator.locate($0.url, identity: $0.identity, bookmark: $0.bookmark))
+        }
+        apply(results)
+        return rows.map { row in currentRow(row.id) ?? row }
+    }
+
+    private func availabilityRequest(_ item: TrayItem) -> TrayLocator.Request? {
+        guard let url = item.url else { return nil }
+        return TrayLocator.Request(id: item.id, url: url, identity: item.identity, bookmark: bookmarks[item.id])
+    }
+
+    /// The row as the Tray has it now: at the top level, or in the folder browsed into.
+    private func currentRow(_ id: UUID) -> TrayItem? {
+        items.first { $0.id == id } ?? browsedFolderItems?.first { $0.id == id }
+    }
+
+    private var browsedFolderItems: [TrayItem]? {
+        path.last?.url.flatMap { browsed[$0] }
+    }
+
+    private func updateRow(_ id: UUID, _ change: (inout TrayItem) -> Void) -> Bool {
+        if let index = items.firstIndex(where: { $0.id == id }) {
+            var row = items[index]
+            change(&row)
+            if row != items[index] { items[index] = row }
+            return true
+        }
+        guard let folder = path.last?.url, var children = browsed[folder],
+              let index = children.firstIndex(where: { $0.id == id }) else { return false }
+        change(&children[index])
+        browsed[folder] = children
+        return true
+    }
+
+    private func apply(_ results: [TrayLocator.Result]) {
+        for result in results {
+            let id = result.request.id
+            var scope: URL?
+            if case .available(let found) = result.outcome { scope = found.scope }
+            // A row removed or relinked since the check began: the answer is about something else now.
+            guard let row = currentRow(id), row.url == result.request.url, row.identity == result.request.identity else {
+                scope?.stopAccessingSecurityScopedResource()
+                continue
+            }
+            _ = updateRow(id) { row in
+                switch result.outcome {
+                case .available(let found):
+                    row.update(to: found)
+                case .unavailable(let state, let place):
+                    row.availability = state
+                    // Moved where Stow can't read it, or into the Trash: the row says where it went.
+                    if let place {
+                        row.url = place
+                        row.name = place.lastPathComponent
+                    }
+                }
+            }
+            if let scope { keepAccess(scope, for: id) } else if !(currentRow(id)?.isAvailable ?? false) { releaseAccess(for: [id]) }
+        }
+        // Browsing into a folder that's no longer there: back to the Tray's top level.
+        if let top = path.first, let row = items.first(where: { $0.id == top.id }), !row.isAvailable {
+            path = []
+            selection = []
+            anchor = nil
+        }
+        pruneNotice()
+    }
+
+    /// The rows the notice is about that still can't be used, and how many of the action's other
+    /// rows can: both counted afresh, so Locate and Remove show at once.
+    var noticeRows: (unavailable: [TrayItem], usable: Int) {
+        guard let notice else { return ([], 0) }
+        let rows = notice.targets.compactMap(currentRow)
+        return (rows.filter { !$0.isAvailable }, rows.filter(\.isAvailable).count)
+    }
+
+    /// Gone once nothing it's about is unavailable any more.
+    private func pruneNotice() {
+        if notice != nil, noticeRows.unavailable.isEmpty { notice = nil }
+    }
+
+    private func keepAccess(_ scope: URL, for id: UUID) {
+        // One start per row: a second start for the same file is given back at once.
+        if let held = accessScopes[id] {
+            if held == scope { scope.stopAccessingSecurityScopedResource(); return }
+            held.stopAccessingSecurityScopedResource()
+        }
+        accessScopes[id] = scope
+    }
+
+    private func releaseAccess(for ids: some Sequence<UUID>) {
+        for id in ids { accessScopes.removeValue(forKey: id)?.stopAccessingSecurityScopedResource() }
+    }
+
+    private func makeBookmarks(for rows: [TrayItem]) {
+        let files = rows.filter { !$0.isTemporaryGroup }.compactMap { row in row.url.map { (id: row.id, url: $0) } }
+        guard !files.isEmpty else { return }
+        Task { [weak self] in
+            let made = await TrayLocator.bookmarks(for: files)
+            self?.bookmarks.merge(made) { _, new in new }
+        }
+    }
+
+    /// Stops `action` before it uses rows whose files aren't usable, and asks about them in the
+    /// footer instead. `skipping` goes on with the rest without asking (the notice's own button).
+    /// Returns the rows to act on, or nil when the action has to wait.
+    private func usableTargets(_ rows: [TrayItem], for action: TrayUnavailableNotice.Action?,
+                               skipping: Bool = false) -> [TrayItem]? {
+        let checked = revalidate(rows)
+        let unusable = checked.filter { $0.url != nil && !$0.isAvailable }
+        let usable = checked.filter(\.isAvailable)
+        guard !unusable.isEmpty else { notice = nil; return usable }
+        // Nothing left to act on, or an action that writes something: ask first.
+        if usable.isEmpty || (action != nil && !skipping) {
+            withAnimation(Motion.current(Motion.status)) {
+                notice = TrayUnavailableNotice(targets: checked.map(\.id), action: action)
+            }
+            return nil
+        }
+        notice = nil
+        return usable
+    }
+
+    /// The notice's button that goes on without the missing rows.
+    func continueWithoutUnavailable() {
+        guard let action = notice?.action, noticeRows.usable > 0 else { return }
+        notice = nil
+        switch action {
+        case .pack: pack(skippingUnavailable: true)
+        case .extract: extract(skippingUnavailable: true)
+        case .collect: beginCollecting(skippingUnavailable: true)
+        case .openInMainWindow: sendToMainWindow(skippingUnavailable: true)
+        }
+    }
+
+    /// The notice's Remove: takes the rows it's about off the Tray (undoable, like any removal).
+    func removeUnavailable() {
+        let ids = noticeRows.unavailable.map(\.id)
+        notice = nil
+        guard !ids.isEmpty else { return }
+        takeOff(Set(ids), actionName: String(localized: "Remove from Tray"))
+    }
+
+    func dismissNotice() { notice = nil }
+
+    /// A row Locate can help with: one at the Tray's top level whose file can't be found or read.
+    /// A disk that isn't connected wants connecting, and a file in the Trash putting back.
+    func locatable(_ row: TrayItem) -> TrayItem? {
+        guard path.isEmpty, items.contains(where: { $0.id == row.id }) else { return nil }
+        switch row.availability {
+        case .missing, .noAccess: return row
+        case .available, .inTrash, .offline: return nil
+        }
+    }
+
+    var locatableSelection: TrayItem? {
+        guard selection.count == 1, let id = selection.first, let row = items.first(where: { $0.id == id }) else { return nil }
+        return locatable(row)
+    }
+
+    /// Locate…: people point Stow at the file, wherever it is now. The Open panel also gives
+    /// Stow access to it. Choosing a file already on the Tray keeps that row and drops this one.
+    func locate(_ id: UUID) {
+        guard path.isEmpty, let row = items.first(where: { $0.id == id }) else { return }
+        let interaction = beginRelatedInteraction()
+        defer { endRelatedInteraction(interaction) }
+        let picker = NSOpenPanel()
+        picker.canChooseFiles = !row.isFolder
+        picker.canChooseDirectories = row.isFolder
+        picker.allowsMultipleSelection = false
+        picker.prompt = String(localized: "Choose")
+        picker.message = String(localized: "Locate “\(row.name)”")
+        // Where it was seen last: its new place when it moved out of reach, else its old folder.
+        if let url = row.url {
+            picker.directoryURL = row.availability == .noAccess ? url : url.deletingLastPathComponent()
+        }
+        NSApp.activate()
+        if picker.runModal() == .OK, let url = picker.url { relink(id, to: url) }
+        panel?.makeKey()
+    }
+
+    /// Points a row at the file people chose for it, keeping its place and selection.
+    func relink(_ id: UUID, to url: URL) {
+        let chosen = TrayItem(url: url)
+        func isChosenFile(_ other: TrayItem) -> Bool {
+            if other.url?.standardizedFileURL.path == url.standardizedFileURL.path { return true }
+            guard let theirs = other.identity, let ours = chosen.identity else { return false }
+            return theirs.isSame(as: ours)
+        }
+        if let other = items.first(where: { $0.id != id && isChosenFile($0) }) {
+            items.removeAll { $0.id == id }
+            selection.remove(id)
+            releaseAccess(for: [id])
+            pruneNotice()
+            mark([other.id], announcing: String(localized: "Already on the Tray"))
+            return
+        }
+        guard let index = items.firstIndex(where: { $0.id == id }) else { return }
+        items[index].update(to: TrayLocator.Found(url: url, identity: chosen.identity, size: chosen.size, isFolder: chosen.isFolder))
+        releaseAccess(for: [id])
+        makeBookmarks(for: [items[index]])
+        pruneNotice()
+        mark([id], announcing: String(localized: "Found “\(items[index].name)”"))
     }
 
     /// Marks the rows that just arrived and lets them go after a moment, fading out like any
@@ -588,6 +871,11 @@ final class TrayController {
 
     /// Design review: rows pointed out as if just dropped, held until the scene is captured.
     func showArrivalForDemo(_ ids: Set<UUID>) { arrived = ids }
+
+    /// Design review: the footer asking about rows that can't be used (#393).
+    func showNoticeForDemo(_ targets: [UUID], action: TrayUnavailableNotice.Action?) {
+        notice = TrayUnavailableNotice(targets: targets, action: action)
+    }
 
     /// Design review: the footer while Save To copies a temporary result.
     func showSavingForDemo() { isSavingTemporaryResult = true }
@@ -632,6 +920,8 @@ final class TrayController {
         items.removeAll { removedIDs.contains($0.id) }
         selection.subtract(removedIDs)
         collected = nil
+        releaseAccess(for: removedIDs)
+        pruneNotice()
         for entry in removed where entry.item.isTemporaryGroup {
             if let url = entry.item.url, TrayTemporaryGroups.isOwned(url) {
                 try? FileManager.default.removeItem(at: url)
@@ -651,6 +941,8 @@ final class TrayController {
         guard !ids.isEmpty else { return }
         items.removeAll { ids.contains($0.id) }
         selection.subtract(ids)
+        releaseAccess(for: ids)
+        pruneNotice()
         if let collected, collected.resolvingSymlinksInPath().standardizedFileURL.path == path {
             self.collected = nil
         }
@@ -682,6 +974,8 @@ final class TrayController {
         selection = restored.intersection(ids)
         registerUndo(actionName) { tray in tray.takeOff(ids, actionName: actionName) }
         guard !ids.isEmpty else { return }
+        // Their files may have moved or gone while they were off the Tray.
+        scheduleAvailabilityCheck()
         mark(ids, announcing: String(localized: "Put back on the Tray"))
     }
 
@@ -703,6 +997,8 @@ final class TrayController {
     }
 
     func open(_ item: TrayItem) {
+        // A row whose file can't be used says so in the footer, with Locate and Remove.
+        guard let item = usableTargets([item], for: nil)?.first else { return }
         if item.isFolder, let url = item.url {
             browsed[url] = TrayRules.children(of: url)
             path.append(item)
@@ -727,7 +1023,8 @@ final class TrayController {
         let chosen = visibleItems.filter { selection.contains($0.id) }
         return chosen.isEmpty ? visibleItems : chosen
     }
-    var targetURLs: [URL] { targets.compactMap(\.url) }
+    /// The targets' files that can be used now; rows that can't say why themselves.
+    var targetURLs: [URL] { targets.filter(\.isAvailable).compactMap(\.url) }
     var packActionTitle: String {
         selection.isEmpty ? String(localized: "Pack All Shown") : String(localized: "Pack Selected")
     }
@@ -741,35 +1038,47 @@ final class TrayController {
 
     // MARK: - Actions
 
-    func pack() {
+    func pack() { pack(skippingUnavailable: false) }
+
+    /// Pack never meets a missing file late (#393): rows that can't be used stop it here, with
+    /// the choice to pack the others, before the sheet suggests a name or a place.
+    func pack(skippingUnavailable: Bool) {
         guard !isSavingTemporaryResult else { return }
-        let urls = targetURLs
-        if urls.isEmpty { // sample items
-            app?.packRequest = PackRequest(files: targets.map { PackFile(path: $0.name, size: $0.size) })
-        } else {
-            // Only top-level owned temporary groups: packing their children must not delete the parent.
-            let cleanup = path.isEmpty
-                ? targets.filter(\.isTemporaryGroup).compactMap(\.url).filter { TrayTemporaryGroups.isOwned($0) }
-                : []
-            app?.pack(urls, cleanupTemporaryGroups: cleanup)
+        let shown = targets
+        if shown.allSatisfy({ $0.url == nil }) { // sample items
+            app?.packRequest = PackRequest(files: shown.map { PackFile(path: $0.name, size: $0.size) })
+            NSApp.activate()
+            return
         }
+        guard let chosen = usableTargets(shown, for: .pack, skipping: skippingUnavailable) else { return }
+        let urls = chosen.compactMap(\.url)
+        guard !urls.isEmpty else { return }
+        // Only top-level owned temporary groups: packing their children must not delete the parent.
+        let cleanup = path.isEmpty
+            ? chosen.filter(\.isTemporaryGroup).compactMap(\.url).filter { TrayTemporaryGroups.isOwned($0) }
+            : []
+        startPack(urls, cleanup)
         NSApp.activate()
     }
 
     var canExtract: Bool { targets.contains { $0.isArchive && $0.url != nil } }
 
-    func extract() {
-        let archives = targets.filter(\.isArchive).compactMap(\.url)
-        guard !archives.isEmpty else { return }
-        app?.system.perform(.extractHere, on: archives)
+    func extract() { extract(skippingUnavailable: false) }
+
+    func extract(skippingUnavailable: Bool) {
+        let archives = targets.filter { $0.isArchive && $0.url != nil }
+        guard !archives.isEmpty,
+              let usable = usableTargets(archives, for: .extract, skipping: skippingUnavailable) else { return }
+        let urls = usable.compactMap(\.url)
+        guard !urls.isEmpty else { return }
+        app?.system.perform(.extractHere, on: urls)
     }
 
     /// Asks for the folder's name inside the Tray. Defaults to an app-managed temporary group
     /// (#179); Where remains available to Keep / save the group somewhere persistent.
-    func beginCollecting(remembered: URL? = GatherDestination.remembered()) {
-        guard !isSavingTemporaryResult else { return }
-        let urls = targetURLs
-        guard !urls.isEmpty else { return }
+    func beginCollecting(remembered: URL? = GatherDestination.remembered(), skippingUnavailable: Bool = false) {
+        guard !isSavingTemporaryResult, targets.contains(where: { $0.url != nil }),
+              let usable = usableTargets(targets, for: .collect, skipping: skippingUnavailable), !usable.isEmpty else { return }
         failure = nil
         collected = nil
         // remembered still feeds collectPlaces; the default destination is temporary.
@@ -834,7 +1143,7 @@ final class TrayController {
     func collectIntoFolder() async {
         guard !isSavingTemporaryResult else { return }
         guard let typed = collectingName else { return }
-        let chosen = targets.filter { $0.url != nil }
+        let chosen = targets.filter { $0.url != nil && $0.isAvailable }
         let urls = chosen.compactMap(\.url)
         guard !urls.isEmpty else { collectingName = nil; return }
         // Return in the name field before a folder was chosen: say what's missing, keep the question.
@@ -897,6 +1206,7 @@ final class TrayController {
         let absorbedTemps = chosen.filter(\.isTemporaryGroup).compactMap(\.url)
         path = []
         items.removeAll { ids.contains($0.id) }
+        releaseAccess(for: ids)
         // Inputs that were themselves owned temps are disposable once copied into the new folder.
         for url in absorbedTemps where TrayTemporaryGroups.isOwned(url) {
             try? FileManager.default.removeItem(at: url)
@@ -930,7 +1240,7 @@ final class TrayController {
                 || $0.archiveDraft?.packRequest != nil || $0.archiveDraft?.isSaving == true
         } ?? false
         guard !hasPackingWork, path.isEmpty, targets.count == 1, let item = targets.first,
-              item.isTemporaryGroup, let url = item.url, TrayExport.isOwnedResult(url) else { return nil }
+              item.isTemporaryGroup, item.isAvailable, let url = item.url, TrayExport.isOwnedResult(url) else { return nil }
         return item
     }
 
@@ -1027,8 +1337,8 @@ final class TrayController {
     }
 
     func share(from view: NSView?) {
-        let urls = targetURLs
-        guard !urls.isEmpty, let view = view ?? panel?.contentView else { return }
+        guard let urls = usableTargets(targets, for: nil)?.compactMap(\.url), !urls.isEmpty,
+              let view = view ?? panel?.contentView else { return }
         let token = beginRelatedInteraction()
         let session = TrayShareSession(items: urls) { [weak self] in
             self?.endRelatedInteraction(token)
@@ -1039,16 +1349,16 @@ final class TrayController {
     }
 
     func reveal() {
-        let urls = targetURLs
-        guard !urls.isEmpty else { return }
+        guard let urls = usableTargets(targets, for: nil)?.compactMap(\.url), !urls.isEmpty else { return }
         NSWorkspace.shared.activateFileViewerSelecting(urls)
     }
 
     /// One archive opens in the browser; anything else becomes a Pack sentence in the main window.
-    func sendToMainWindow() {
-        let urls = targetURLs
-        guard !urls.isEmpty else { return }
-        if opensArchiveInMainWindow {
+    func sendToMainWindow(skippingUnavailable: Bool = false) {
+        guard targets.contains(where: { $0.url != nil }),
+              let urls = usableTargets(targets, for: .openInMainWindow, skipping: skippingUnavailable)?.compactMap(\.url),
+              !urls.isEmpty else { return }
+        if urls.count == 1 && ArchiveTypes.type(forFileName: urls[0].lastPathComponent) != nil {
             urls.forEach { app?.openInBrowser($0) }
         } else {
             app?.pack(urls)
@@ -1057,8 +1367,7 @@ final class TrayController {
     }
 
     func quickLook() {
-        let urls = targetURLs
-        guard !urls.isEmpty, let panel else { return }
+        guard let urls = usableTargets(targets, for: nil)?.compactMap(\.url), !urls.isEmpty, let panel else { return }
         retainAfterInteraction()
         panel.previewURLs = urls
         panel.makeKey()
@@ -1092,6 +1401,12 @@ final class TrayController {
             self?.mouseUp()
         }
         installRowDrag(in: panel)
+        // Clicked back into after working elsewhere, where files may have been moved or deleted.
+        let keyObserver = NotificationCenter.default.addObserver(forName: NSWindow.didBecomeKeyNotification, object: panel,
+                                                                 queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated { self?.scheduleAvailabilityCheck() }
+        }
+        availabilityObservers.append((NotificationCenter.default, keyObserver))
         moveObserver = NotificationCenter.default.addObserver(forName: NSWindow.didMoveNotification, object: panel,
                                                               queue: .main) { [weak self, weak panel] _ in
             MainActor.assumeIsolated {
@@ -1127,7 +1442,8 @@ final class TrayController {
             let moved = hypot(event.locationInWindow.x - press.point.x, event.locationInWindow.y - press.point.y)
             guard moved > 4 else { return event }
             if !selection.contains(press.id) { selection = [press.id]; anchor = press.id }
-            let urls = visibleItems.filter { selection.contains($0.id) }.compactMap(\.url)
+            // Rows whose files can't be used don't go along; their rows say why.
+            let urls = visibleItems.filter { selection.contains($0.id) && $0.isAvailable }.compactMap(\.url)
             guard !urls.isEmpty, let view = panel.contentView else { return event }
             dragStarted = true
             let point = view.convert(event.locationInWindow, from: nil)
@@ -1295,7 +1611,9 @@ struct TrayView: View {
     static let shadowMargin: CGFloat = 24
     private var border: TrayBorder { TrayBorder(rawValue: borderName) ?? .accent }
     private var isEmpty: Bool { tray.visibleItems.isEmpty }
-    private var hasFooter: Bool { tray.failure != nil || tray.collectingName != nil || !tray.items.isEmpty }
+    private var hasFooter: Bool {
+        tray.failure != nil || tray.notice != nil || tray.collectingName != nil || !tray.items.isEmpty
+    }
 
     var body: some View {
         VStack(spacing: 0) {
@@ -1386,7 +1704,8 @@ struct TrayView: View {
                     .buttonStyle(ActionButtonStyle(iconOnly: true, height: Self.controlSize))
                     .help("Close the Tray. Its files stay for next time.")
                     // While a folder name is being typed, Escape cancels that instead.
-                    .keyboardShortcut(tray.collectingName == nil && !tray.isSavingTemporaryResult ? .cancelAction : nil)
+                    .keyboardShortcut(tray.collectingName == nil && !tray.isSavingTemporaryResult && tray.notice == nil
+                                      ? .cancelAction : nil)
             }
             .labelStyle(.iconOnly)
         }
@@ -1556,7 +1875,13 @@ struct TrayView: View {
     /// right-click's new selection is drawn, so it leaves the counts out.
     @ViewBuilder private func actionsMenu(counted: Bool) -> some View {
         if counted {
-            Section(scopeTitle) { Button("Quick Look") { tray.quickLook() } }
+            Section(scopeTitle) {
+                Button("Quick Look") { tray.quickLook() }
+                // Built when the menu opens, so it knows the row: only for one that can't be found.
+                if let row = tray.locatableSelection {
+                    Button("Locate “\(row.name)”…") { tray.locate(row.id) }
+                }
+            }
         } else {
             Button("Quick Look") { tray.quickLook() }
         }
@@ -1641,6 +1966,9 @@ struct TrayView: View {
             } else if let failure = tray.failure {
                 ActivityLabel(phase: .failed(failure), title: failure.title, dismiss: { tray.failure = nil })
                     .frame(maxWidth: .infinity, alignment: .leading)
+            } else if tray.notice != nil {
+                unavailableNotice
+                    .transition(.opacity)
             } else if tray.collectingName != nil {
                 collectForm
             } else {
@@ -1652,6 +1980,7 @@ struct TrayView: View {
         .padding(.bottom, Space.m)
         // A failure turning up is a status change; the rest follow clicks and keys, and don't move.
         .animation(tray.failure == nil ? nil : Motion.resolved(Motion.status, reduceMotion: reduceMotion), value: tray.failure)
+        .animation(Motion.resolved(Motion.status, reduceMotion: reduceMotion), value: tray.notice)
     }
 
     private var summary: some View {
@@ -1677,6 +2006,8 @@ struct TrayView: View {
                 }
                 .font(.callout.weight(.medium))
                 .liveNumber()
+                // Rows that can't be used say so themselves, and Pack asks before leaving them out:
+                // nothing more here, where Pack All Shown… only just keeps its words.
                 Text(tray.targets.reduce(Int64(0)) { $0 + $1.size }.bytes)
                     .font(.caption)
                     .foregroundStyle(.secondary)
@@ -1714,6 +2045,75 @@ struct TrayView: View {
                   : String(localized: "Pack the selected items into an archive"))
         }
         .controlSize(.large)
+    }
+
+    /// An action met rows whose files can't be used (#393): what's wrong, then Remove from Tray and
+    /// the way on — the action with the rest, or Locate for one missing file. Laid out like a
+    /// failure (caution triangle, title, one sentence, × to dismiss), but the buttons span the
+    /// footer so both keep their words.
+    private var unavailableNotice: some View {
+        let rows = tray.noticeRows
+        let action = rows.usable > 0 ? tray.notice?.action : nil
+        let locatable = action == nil && rows.unavailable.count == 1 ? tray.locatable(rows.unavailable[0]) : nil
+        return VStack(alignment: .leading, spacing: Space.s) {
+            HStack(alignment: .firstTextBaseline, spacing: Space.s) {
+                ActivityGlyph(.failed)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(TrayUnavailableNotice.title(for: rows.unavailable))
+                        .fontWeight(.medium)
+                        .lineLimit(2)
+                        .truncationMode(.middle)
+                    Text(TrayUnavailableNotice.detail(for: rows.unavailable))
+                        .foregroundStyle(.secondary)
+                        .lineLimit(3)
+                }
+                .fixedSize(horizontal: false, vertical: true)
+                Spacer(minLength: 0)
+                Button("Dismiss", systemImage: "xmark") { tray.dismissNotice() }
+                    .accessibilityLabel(String(localized: "Dismiss"))
+                    .labelStyle(.iconOnly)
+                    .buttonStyle(.borderless)
+                    .foregroundStyle(.secondary)
+                    .fontWeight(.semibold)
+                    .help("Dismiss")
+                    .keyboardShortcut(.cancelAction)
+            }
+            // One leaf label from plain strings, as the failure card does (#93): Dismiss stays an action.
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(TrayUnavailableNotice.title(for: rows.unavailable) + ". "
+                                + TrayUnavailableNotice.detail(for: rows.unavailable))
+            .accessibilityActions { Button("Dismiss") { tray.dismissNotice() } }
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: Space.s) {
+                    Spacer(minLength: 0)
+                    noticeButtons(action: action, locatable: locatable)
+                }
+                VStack(alignment: .trailing, spacing: Space.s) {
+                    noticeButtons(action: action, locatable: locatable)
+                }
+                .frame(maxWidth: .infinity, alignment: .trailing)
+            }
+        }
+        .font(.callout)
+    }
+
+    @ViewBuilder
+    private func noticeButtons(action: TrayUnavailableNotice.Action?, locatable: TrayItem?) -> some View {
+        Button("Remove from Tray") { tray.removeUnavailable() }
+            .help("Take these off the Tray. Nothing is deleted.")
+            .fixedSize()
+        if let action {
+            Button(TrayUnavailableNotice.continueTitle(action)) { tray.continueWithoutUnavailable() }
+                .buttonStyle(.borderedProminent)
+                .keyboardShortcut(.defaultAction)
+                .fixedSize()
+        } else if let locatable {
+            Button("Locate…") { tray.locate(locatable.id) }
+                .buttonStyle(.borderedProminent)
+                .keyboardShortcut(.defaultAction)
+                .help("Choose the file where it is now")
+                .fixedSize()
+        }
     }
 
     private var collectForm: some View {
@@ -1857,10 +2257,26 @@ private struct TrayRow: View {
             TrayThumbnail(item: item)
                 .accessibilityHidden(true)
                 .frame(width: 28, height: 28)
+                // A file that can't be used now is still listed, faded, until it's found or removed.
+                .opacity(item.isAvailable ? 1 : 0.45)
             VStack(alignment: .leading, spacing: 0) {
                 Text(item.name).lineLimit(1).truncationMode(.middle)
-                Text(item.isFolder ? String(localized: "Folder") : item.size.bytes)
-                    .font(.caption).foregroundStyle(.secondary).monospacedDigit()
+                    .foregroundStyle(item.isAvailable ? .primary : .secondary)
+                if let brief = item.availability.brief {
+                    // Caution: the system's yellow triangle, always with words (DESIGN.md › Colour).
+                    Label {
+                        Text(brief).lineLimit(1).truncationMode(.middle)
+                    } icon: {
+                        Image(systemName: "exclamationmark.triangle.fill")
+                            .symbolRenderingMode(.multicolor)
+                    }
+                    .labelStyle(TrayStatusLabelStyle())
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                } else {
+                    Text(item.isFolder ? String(localized: "Folder") : item.size.bytes)
+                        .font(.caption).foregroundStyle(.secondary).monospacedDigit()
+                }
             }
             Spacer(minLength: 0)
             // Shown on hover and for the focused row, so the keyboard reaches it too.
@@ -1871,7 +2287,7 @@ private struct TrayRow: View {
                     .buttonStyle(.borderless)
                     .foregroundStyle(contrastStyle.metadata)
                     .help("Remove from the Tray — the file stays where it is")
-            } else if item.isFolder {
+            } else if item.isFolder, item.isAvailable {
                 Image(systemName: "chevron.right").accessibilityHidden(true).font(.caption).foregroundStyle(contrastStyle.metadata)
             }
         }
@@ -1896,7 +2312,8 @@ private struct TrayRow: View {
         }
         // Leaf label + traits/actions; contain+label recursed on archive rows (#93 class of bug).
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel([item.name, item.isFolder ? String(localized: "Folder") : item.size.bytes].joined(separator: ", "))
+        .accessibilityLabel([item.name, item.availability.brief ?? (item.isFolder ? String(localized: "Folder") : item.size.bytes)]
+            .joined(separator: ", "))
         .accessibilityAddTraits(isSelected ? .isSelected : [])
         .accessibilityAction { Task { @MainActor in tray.open(item) } }
         .accessibilityActions {
@@ -1944,8 +2361,12 @@ private struct TrayThumbnail: View {
                 NativeIcon(type: item.contentType)
             }
         }
-        .task(id: item.url) {
-            guard let url = item.url else { return }
+        .task(id: [item.url?.path, item.isAvailable ? "available" : "unavailable"]) {
+            // A file that's gone has no icon of its own on disk: its type's icon stands in, as for samples.
+            guard let url = item.url, item.isAvailable else {
+                image = nil
+                return
+            }
             // At 28 pt only a picture or a video says anything as a preview; a page of text or a PDF
             // is a white square. Everything else gets its Finder icon: the type's badge, an app's
             // own icon, a folder's custom icon.
@@ -1960,6 +2381,16 @@ private struct TrayThumbnail: View {
             if let thumbnail = try? await QLThumbnailGenerator.shared.generateBestRepresentation(for: request) {
                 image = thumbnail.nsImage
             }
+        }
+    }
+}
+
+/// A caption's symbol close to its words, the way Finder's status lines sit.
+private struct TrayStatusLabelStyle: LabelStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        HStack(spacing: 3) {
+            configuration.icon
+            configuration.title
         }
     }
 }

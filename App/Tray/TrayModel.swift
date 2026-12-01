@@ -161,24 +161,43 @@ nonisolated struct TrayItem: Identifiable, Hashable, Sendable {
     /// Created under `TrayTemporaryGroups` for packing; Stow may delete it after a successful pack
     /// or when the row leaves the Tray. Never set for user-chosen Collect destinations.
     var isTemporaryGroup = false
+    /// The file the row was given (#393), so it follows a rename and isn't fooled by another file
+    /// saved under its old name. Nil for samples and for the children of a browsed folder.
+    var identity: TrayFileIdentity?
+    /// Whether the file can be used now; set by `TrayController.refreshAvailability()`.
+    var availability: TrayAvailability = .available
+    var isAvailable: Bool { availability.isAvailable }
 
-    init(name: String, size: Int64, url: URL? = nil, isFolder: Bool = false, isTemporaryGroup: Bool = false) {
+    init(name: String, size: Int64, url: URL? = nil, isFolder: Bool = false, isTemporaryGroup: Bool = false,
+         availability: TrayAvailability = .available) {
         self.name = name
         self.size = size
         self.url = url
         self.isFolder = isFolder
         self.isTemporaryGroup = isTemporaryGroup
+        self.availability = availability
     }
 
     init(url: URL) {
         self.init(url: url, isTemporaryGroup: false)
     }
 
-    init(url: URL, isTemporaryGroup: Bool) {
+    init(url: URL, isTemporaryGroup: Bool, tracksIdentity: Bool = true) {
         let values = try? url.resourceValues(forKeys: [.isDirectoryKey, .isPackageKey, .fileSizeKey])
         let folder = values?.isDirectory == true && values?.isPackage != true
         self.init(name: url.lastPathComponent, size: Int64(values?.fileSize ?? 0), url: url, isFolder: folder,
                   isTemporaryGroup: isTemporaryGroup)
+        if tracksIdentity { identity = TrayFileIdentity(of: url) }
+    }
+
+    /// Takes in what a check found: where the file is now, under what name, and how big.
+    mutating func update(to found: TrayLocator.Found) {
+        url = found.url
+        name = found.url.lastPathComponent
+        isFolder = found.isFolder
+        if !found.isFolder { size = found.size }
+        if let identity = found.identity { self.identity = identity }
+        availability = .available
     }
 
     var contentType: UTType {
@@ -296,7 +315,8 @@ nonisolated enum TrayRules {
     static func children(of folder: URL, fileManager: FileManager = .default) -> [TrayItem] {
         let urls = (try? fileManager.contentsOfDirectory(at: folder, includingPropertiesForKeys: [.isDirectoryKey, .fileSizeKey],
                                                          options: [.skipsHiddenFiles])) ?? []
-        return urls.map(TrayItem.init(url:)).sorted {
+        // Shown only while browsed, and listed afresh each time: their paths are enough.
+        return urls.map { TrayItem(url: $0, isTemporaryGroup: false, tracksIdentity: false) }.sorted {
             if $0.isFolder != $1.isFolder { return $0.isFolder }
             return $0.name.localizedStandardCompare($1.name) == .orderedAscending
         }

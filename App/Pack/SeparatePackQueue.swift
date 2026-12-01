@@ -145,8 +145,8 @@ final class SeparatePackQueue {
                 case .failure(let error):
                     rows[index].phase = EngineError(error).failure == .cancelled
                         ? .cancelled
-                        : .failed(Failure(error, .pack, name: rows[index].name, destination: snapshot.destination,
-                                          needs: snapshot.totalBytes))
+                        : .failed(Failure.packing(error, name: rows[index].name, destination: snapshot.destination,
+                                                  needs: snapshot.totalBytes, sources: snapshot.items.map(\.source)))
                 }
                 current = nil
                 activeAttempt = nil
