@@ -37,7 +37,7 @@ register temporary checkout copies: macOS retains those identities and can selec
 scripts/snapshot.sh <scene> [light|dark]   # → snapshots/
 ```
 
-Scenes: `editing`, `readonly`, `welcome`, `grid`, `list`, `fonts`, `search`, `search-open`, `activity`, `pack`, `draft-empty`, `draft`, `draft-save` (the new-archive draft and its Save sheet), `tray`, `tray-saving`, `quicklook`
+Scenes: `editing`, `readonly`, `welcome`, `grid`, `list`, `fonts`, `search`, `search-open`, `activity`, `pack`, `draft-empty`, `draft`, `draft-save` (the new-archive draft and its Save sheet), `tray`, `tray-saving`, `tray-unavailable`, `tray-unavailable-pack`, `tray-unavailable-one`, `tray-unavailable-live`, `quicklook`
 (`-StowPreview encrypted|slow`), `associations`, `integration` (`-StowRepair YES`), `batch`,
 `conflict`, `conflict-folder`, `signature-warning`, `replace-app`, `extract-options`, `install-options`,
 `packing`, `packed`, `packrun`, `pack-queue`, `pack-queue-mixed`, `pack-queue-done` (separate packing's results; `pack` takes `-StowPackSeparate YES`, and `-StowPackComment <text>` fills the ZIP comment, `\n` for a new line), `import-conflict`, `import-conflict-folder`, `import-conflict-many`, `jar-signed`, `checkup`, `install-preparing`, `install-done`, `open-unreadable`, Details and archive notices (`details-clean`, `details-planned`,

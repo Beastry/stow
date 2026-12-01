@@ -42,7 +42,10 @@ import SwiftUI
 /// pack-failed, pack-failed-dmg, empty-archive, empty-folder, search-empty, tray-empty.
 /// Editing states: editing, editing-saving (Save part-way), editing-refused (an edit Stow can't make), external, readonly,
 /// rename-archive (File › Rename Archive…), save-changes (closing with unsaved edits).
-/// Tray states: tray-collect (naming the folder for Collect into a Folder), tray-failed (a failure told inside the Tray), tray-saving (Save To copying a temporary result).
+/// Tray states: tray-collect (naming the folder for Collect into a Folder), tray-failed (a failure told inside the Tray), tray-saving (Save To copying a temporary result),
+/// tray-unavailable (rows whose files are missing, on a disk that isn't connected, or out of reach, #393), tray-unavailable-pack
+/// (Pack meeting them: Remove from Tray or Pack the Rest…), tray-unavailable-one (one missing file opened: Locate…),
+/// tray-unavailable-live (real files renamed, replaced under their old name and deleted behind the Tray's back, then checked).
 /// With `open`, `-StowRun extractAll|install|fonts|installer` runs that step once the archive is up
 /// (`-StowInstallFolder <path>` installs into a scratch folder instead of /Applications).
 /// glance (the compact window over the sample archive; `-StowGlanceEdge top|bottom|left|right|topLeft|…`
@@ -707,6 +710,51 @@ enum DemoScene {
             ]
             app.tray.show()
             app.tray.showSavingForDemo()
+        case "tray-unavailable", "tray-unavailable-pack", "tray-unavailable-one":
+            let pier = SampleContent.photo(named: "Pier at Dawn.jpg")
+            let pierSize = (pier.flatMap { try? $0.resourceValues(forKeys: [.fileSizeKey]).fileSize }).map(Int64.init) ?? 224_000
+            app.tray.items = scene == "tray-unavailable-one" ? [
+                TrayItem(name: "Invoice October.pdf", size: 182_000),
+                TrayItem(name: "Kickoff.key", size: 18_900_000, availability: .missing),
+                TrayItem(name: "Pier at Dawn.jpg", size: pierSize, url: pier),
+            ] : [
+                TrayItem(name: "Invoice October.pdf", size: 182_000),
+                TrayItem(name: "Kickoff.key", size: 18_900_000, availability: .missing),
+                TrayItem(name: "Pier at Dawn.jpg", size: pierSize, url: pier),
+                TrayItem(name: "Field Recordings.zip", size: 312_000_000, availability: .offline("Backup")),
+                TrayItem(name: "budget-2027.numbers", size: 412_000, availability: .noAccess),
+                TrayItem(name: "Site Photos", size: 0, isFolder: true),
+            ]
+            app.tray.show()
+            switch scene {
+            case "tray-unavailable-pack":
+                app.tray.showNoticeForDemo(app.tray.items.map(\.id), action: .pack)
+            case "tray-unavailable-one":
+                app.tray.selection = [app.tray.items[1].id]
+                app.tray.showNoticeForDemo([app.tray.items[1].id], action: nil)
+            default:
+                break
+            }
+        case "tray-unavailable-live":
+            let folder = FileManager.default.temporaryDirectory.appending(path: "Demo Tray Changes", directoryHint: .isDirectory)
+            let manager = FileManager.default
+            try? manager.removeItem(at: folder)
+            try? manager.createDirectory(at: folder, withIntermediateDirectories: true)
+            let notes = folder.appending(path: "Notes.txt"), report = folder.appending(path: "Report.txt")
+            let draft = folder.appending(path: "Draft.txt"), picture = folder.appending(path: "Pier at Dawn.jpg")
+            try? Data("Kickoff notes\n".utf8).write(to: notes)
+            try? Data("The report people dropped.\n".utf8).write(to: report)
+            try? Data("draft\n".utf8).write(to: draft)
+            if let photo = SampleContent.photo(named: "Pier at Dawn.jpg") { try? manager.copyItem(at: photo, to: picture) }
+            app.tray.items = []
+            app.tray.add([notes, report, draft, picture])
+            app.tray.showArrivalForDemo([])
+            // Renamed; renamed with another file saved under the old name; deleted.
+            try? manager.moveItem(at: notes, to: folder.appending(path: "Notes (final).txt"))
+            try? manager.moveItem(at: report, to: folder.appending(path: "Report (kept).txt"))
+            try? Data("other\n".utf8).write(to: report)
+            try? manager.removeItem(at: draft)
+            app.tray.show()
         case "tray-failed":
             app.tray.items = [
                 TrayItem(name: "Invoice October.pdf", size: 182_000),

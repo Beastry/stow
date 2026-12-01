@@ -4,7 +4,8 @@ import Foundation
 /// next. Every error alert, failed capsule and failed batch row says it the same way.
 struct Failure: Equatable, Sendable {
     enum Kind: Equatable, Sendable {
-        case notAnArchive, missingParts, damaged, needsPassword, diskFull, noWriteAccess, noReadAccess, engine, appRunning, other
+        case notAnArchive, missingParts, damaged, needsPassword, diskFull, noWriteAccess, noReadAccess, engine, appRunning,
+             sourceMissing, other
     }
 
     /// The one next step a failure offers, besides dismissing it.
@@ -82,6 +83,7 @@ struct Failure: Equatable, Sendable {
         case .noWriteAccess: String(localized: "Can’t save to this folder")
         case .engine: title
         case .appRunning: String(localized: "Quit the app, then install again")
+        case .sourceMissing: String(localized: "A file in it was moved or deleted")
         case .other: String(localized: "Didn’t finish — try again")
         }
     }
@@ -111,8 +113,42 @@ struct Failure: Equatable, Sendable {
         case .noWriteAccess: .noWriteAccess
         case .engine: .engineStopped
         case .appRunning: .appRunning
+        case .sourceMissing: .sourceMissing
         case .other: .unknown
         }
+    }
+
+    /// A pack's failure. When something it was packing went away after it was chosen (#393), it
+    /// says what's gone and offers no Try Again: packing the same list again can't succeed.
+    static func packing(_ error: any Error, name: String, destination: URL?, needs bytes: Int64 = 0,
+                        sources: [URL]) -> Failure {
+        let engine = EngineError(error)
+        guard engine.failure != .cancelled, let gone = missingSource(among: sources) else {
+            return Failure(error, .pack, name: name, destination: destination, needs: bytes)
+        }
+        var failure = Failure(kind: .sourceMissing, title: String(localized: "“\(gone)” is no longer there"),
+                              advice: String(localized: "It was moved or deleted after you chose it, so nothing was written. Pack again without it, or put it back first."),
+                              code: ErrorCode(.pack, .sourceMissing))
+        failure.diagnostic = ErrorReport.diagnostic(for: error, message: engine.message)
+        return failure
+    }
+
+    /// The outermost of `sources` that's gone, by name: a deleted folder rather than the first
+    /// file in it, an ejected disk rather than a file on it. Only "no such file" counts; a file
+    /// Stow merely may not read is still there.
+    static func missingSource(among sources: [URL]) -> String? {
+        func isGone(_ path: String) -> Bool {
+            var info = stat()
+            return lstat(path, &info) != 0 && errno == ENOENT
+        }
+        for source in sources where isGone(source.path) {
+            var gone = source.standardizedFileURL
+            while gone.pathComponents.count > 2, isGone(gone.deletingLastPathComponent().path) {
+                gone = gone.deletingLastPathComponent()
+            }
+            return gone.lastPathComponent
+        }
+        return nil
     }
 
     /// Explains `error` from `operation` on the archive (or file) `name`. `destination` is where

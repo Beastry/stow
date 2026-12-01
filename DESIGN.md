@@ -361,6 +361,21 @@ takes no clicks and covers only the top of the first row. The help tags say the 
 length, and Settings › Tray explains it in the Showing and Hiding footer (no setting of its
 own any more). Chinese calls the Tray 托盘 everywhere and the pin 保持打开.
 
+**Files that can't be used (#393).** A row stays where it is when its file goes missing, so
+nothing on the Tray moves under the pointer: its icon fades to 45 % (the type's icon stands in for
+a file that's gone), its name turns secondary, and the size line becomes the reason after the
+system's yellow caution triangle — *Can't be found*, *In the Trash*, *“Backup” isn't connected*,
+*Stow can't read it*. A renamed or moved file simply takes its new name. An action that needs such
+a row says so in the footer in place of the summary, laid out like a failure (triangle, title, one
+sentence, × that Esc also closes): *“Kickoff.key” isn't available* or *3 items aren't available*.
+Under it, side by side, **Remove from Tray** and the way on — **Pack the Rest…** / **Extract the
+Rest** / **Collect the Rest…** when the action has other rows, otherwise **Locate…** for one file
+that can be found again. The labels name no count, so both fit the 300-pt footer in English and
+Chinese; the title has already said what's left out. Quick Look, Share, Show in Finder and drags
+leave unusable rows out quietly and only ask when nothing is left. More lists **Locate “Name”…**
+for one such selected row. The summary line is unchanged: adding a count there cut Pack All
+Shown… short.
+
 **Save To (#319).** The command is listed in More and the context menu only while one temporary
 result is the target; it isn't a dimmed line for ordinary files. While it copies, the footer shows
 the progress ring, “Saving Tray result…” and Cancel in place of the summary; afterwards the note

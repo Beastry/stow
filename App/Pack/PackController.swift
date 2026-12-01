@@ -80,7 +80,8 @@ final class PackController {
                 if let cleaned { onDirectoryCleaned?(cleaned) }
                 completion?(.success(result.placed))
             } catch {
-                let failure = Failure(error, .pack, name: fileName, destination: job.destination, needs: job.totalBytes)
+                let failure = Failure.packing(error, name: fileName, destination: job.destination, needs: job.totalBytes,
+                                              sources: job.items.map(\.source))
                 let cancelled = EngineError(error).failure == .cancelled
                 // Tray temporary groups keep material on cancel/failure (#179); extract-and-repack still cleans.
                 if !job.cleanupOnlyOnSuccess, let directory = job.cleanupDirectory {

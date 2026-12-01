@@ -15317,6 +15317,339 @@
           }
         }
       }
+    },
+    "%lld items aren’t available": {
+      "comment": "Tray footer title when an action meets rows whose files are missing, offline or unreadable (#393).",
+      "localizations": {
+        "en": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld item isn’t available"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld items aren’t available"
+                }
+              }
+            }
+          }
+        },
+        "zh-Hans": {
+          "variations": {
+            "plural": {
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld 个项目不可用"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "A file in it was moved or deleted": {
+      "comment": "Short status for a pack that failed because one of its files went away (batch rows).",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "其中的文件已被移动或删除"
+          }
+        }
+      }
+    },
+    "Can’t be found": {
+      "comment": "Tray row status under the name: the file was deleted or moved somewhere Stow can't follow.",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "找不到"
+          }
+        }
+      }
+    },
+    "Choose the file where it is now": {
+      "comment": "Help tag for the Tray notice's Locate… button.",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "在文件现在的位置选择它"
+          }
+        }
+      }
+    },
+    "Found “%@”": {
+      "comment": "VoiceOver announcement after Locate… points a Tray row at its file.",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已找到“%@”"
+          }
+        }
+      }
+    },
+    "In the Trash": {
+      "comment": "Tray row status under the name.",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "在废纸篓中"
+          }
+        }
+      }
+    },
+    "It was deleted, or moved somewhere Stow can’t follow.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "它已被删除，或被移到了 Stow 无法跟踪的位置。"
+          }
+        }
+      }
+    },
+    "It was moved or deleted after you chose it, so nothing was written. Pack again without it, or put it back first.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "选择它之后，它已被移动或删除，因此没有写入任何内容。请在不包含它的情况下重新压缩，或先将它放回原处。"
+          }
+        }
+      }
+    },
+    "It’s in the Trash.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "它在废纸篓中。"
+          }
+        }
+      }
+    },
+    "It’s on “%@”, which isn’t connected.": {
+      "comment": "%@ is a disk's name.",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "它在“%@”上，但该磁盘未连接。"
+          }
+        }
+      }
+    },
+    "Locate “%@”": {
+      "comment": "Message of the Open panel that points a Tray row at its file again.",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "定位“%@”"
+          }
+        }
+      }
+    },
+    "Locate “%@”…": {
+      "comment": "Tray More menu: point the selected row at its file again.",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "定位“%@”…"
+          }
+        }
+      }
+    },
+    "Locate…": {
+      "comment": "Tray notice button: choose the missing file where it is now.",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "定位…"
+          }
+        }
+      }
+    },
+    "Some were deleted or moved, and some can’t be reached right now.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "有些已被删除或移动，有些目前无法访问。"
+          }
+        }
+      }
+    },
+    "Stow can’t read it": {
+      "comment": "Tray row status under the name: the file moved where Stow wasn't given access, or its permissions changed.",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Stow 无法读取"
+          }
+        }
+      }
+    },
+    "Stow can’t read it any more. It may have moved, or its permissions changed.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Stow 已无法读取它。它可能已被移动，或其权限已更改。"
+          }
+        }
+      }
+    },
+    "Stow can’t read them any more. They may have moved, or their permissions changed.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Stow 已无法读取这些项目。它们可能已被移动，或其权限已更改。"
+          }
+        }
+      }
+    },
+    "Take these off the Tray. Nothing is deleted.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "将这些项目从托盘中移除。不会删除任何文件。"
+          }
+        }
+      }
+    },
+    "The disks they’re on aren’t connected.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "它们所在的磁盘未连接。"
+          }
+        }
+      }
+    },
+    "They were deleted, or moved somewhere Stow can’t follow.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "它们已被删除，或被移到了 Stow 无法跟踪的位置。"
+          }
+        }
+      }
+    },
+    "They’re in the Trash.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "它们在废纸篓中。"
+          }
+        }
+      }
+    },
+    "They’re on “%@”, which isn’t connected.": {
+      "comment": "%@ is a disk's name.",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "它们在“%@”上，但该磁盘未连接。"
+          }
+        }
+      }
+    },
+    "“%@” is no longer there": {
+      "comment": "Pack failure title: an item being packed was moved or deleted after it was chosen (PCK-103).",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "“%@”已不在原处"
+          }
+        }
+      }
+    },
+    "“%@” isn’t available": {
+      "comment": "Tray footer title for one row whose file can't be used.",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "“%@”不可用"
+          }
+        }
+      }
+    },
+    "“%@” isn’t connected": {
+      "comment": "Tray row status: %@ is the name of the disk the file is on.",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "“%@”未连接"
+          }
+        }
+      }
+    },
+    "Pack the Rest…": {
+      "comment": "Tray notice button: pack the rows that can be used, leaving out the ones that aren't available (#393).",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "压缩其余项目…"
+          }
+        }
+      }
+    },
+    "Extract the Rest": {
+      "comment": "Tray notice button: extract the archives that can be used, leaving out the ones that aren't available.",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "解压缩其余压缩包"
+          }
+        }
+      }
+    },
+    "Collect the Rest…": {
+      "comment": "Tray notice button: collect the rows that can be used, leaving out the ones that aren't available.",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "收集其余项目…"
+          }
+        }
+      }
+    },
+    "Continue with the Rest": {
+      "comment": "Tray notice button for Open in Full Window / Open Packing Window, leaving out the rows that aren't available.",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "继续处理其余项目"
+          }
+        }
+      }
     }
   },
   "version": "1.0"

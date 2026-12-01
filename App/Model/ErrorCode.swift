@@ -15,6 +15,7 @@ nonisolated struct ErrorCode: Hashable, Sendable, CustomStringConvertible {
         case notAnArchive = 100
         case noReadAccess = 101
         case missingVolume = 102
+        case sourceMissing = 103
         case passwordRequired = 110
         case wrongPassword = 111
         case damagedData = 120
