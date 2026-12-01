@@ -33,6 +33,19 @@ extension SevenZip {
             done += weight
         }
         if let intermediate = steps.first?.intermediate { try? FileManager.default.removeItem(at: intermediate) }
+        // #395: the comment is part of the ZIP, so it is written before a byte split and before
+        // the size and the check. A blank comment writes nothing.
+        if request.format == .zip, let comment = request.archiveComment, !comment.isEmpty {
+            guard comment.count <= ZipComment.maximumLength else {
+                throw EngineError(.failed, String(localized: "Couldn’t store the archive comment."))
+            }
+            let target = try Self.zipCommentFile(archive: archive, in: output, volumes: request.volumeSize != nil)
+            do {
+                try ZipComment.attach(comment, toFileAt: target.path)
+            } catch {
+                throw EngineError(.failed, String(localized: "Couldn’t store the archive comment."))
+            }
+        }
         // #322: the size is only known now, so the parts are cut from the finished archive.
         if let count = request.partCount, request.volumeSize == nil, request.format.supportsPartCount {
             try await SplitArchive.split(archive, into: count)
@@ -150,6 +163,24 @@ extension SevenZip {
         let available = verify ? 0.85 : 1.0
         // Writing a TAR is copying; compressing it is the work.
         return steps == 2 ? [available * 0.25, available * 0.75] : [available]
+    }
+
+    /// The file whose end-of-central-directory record gets the comment. A volume split leaves that
+    /// record on the last numbered part; one file leaves it on `archive`.
+    private static func zipCommentFile(archive: URL, in output: URL, volumes: Bool) throws(EngineError) -> URL {
+        let failure = EngineError(.failed, String(localized: "Couldn’t store the archive comment."))
+        guard volumes else {
+            guard FileManager.default.fileExists(atPath: archive.path) else { throw failure }
+            return archive
+        }
+        let stem = archive.lastPathComponent + "."
+        let names: [String]
+        do { names = try FileManager.default.contentsOfDirectory(atPath: output.path) } catch { throw failure }
+        guard let last = names.filter({ name in
+            guard name.hasPrefix(stem), let number = Int(name.dropFirst(stem.count)) else { return false }
+            return number > 0
+        }).max(by: { (Int($0.dropFirst(stem.count)) ?? 0) < (Int($1.dropFirst(stem.count)) ?? 0) }) else { throw failure }
+        return output.appending(path: last)
     }
 
     /// "Project" stays; anything that could leave the output folder becomes "Archive".
