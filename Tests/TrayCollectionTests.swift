@@ -91,11 +91,16 @@ struct TrayCollectionTests {
         defer { try? FileManager.default.removeItem(at: root) }
         let first = root.appending(path: "first.txt"), missing = root.appending(path: "missing.txt")
         try Data("first".utf8).write(to: first)
+        try Data("soon gone".utf8).write(to: missing)
         let tray = TrayController()
         tray.add([first, missing])
         tray.selection = Set(tray.items.map(\.id))
         let selected = tray.selection, ids = tray.items.map(\.id)
         tray.beginCollecting(remembered: nil)
+        #expect(tray.collectingName != nil && tray.notice == nil)
+        // Gone while the name is being typed: the copy itself fails part-way (a missing file is
+        // otherwise caught before the question opens, #393).
+        try FileManager.default.removeItem(at: missing)
         tray.collectingName = "Collected"
         await tray.collectIntoFolder()
         #expect(tray.failure != nil && tray.collected == nil)

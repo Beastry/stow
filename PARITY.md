@@ -185,6 +185,7 @@ when unpinned. Functional code is local; Claude Code visual/motion review remain
 | Folder browsing, previews, multi-select, drag out | 🧪 browse into folders, Quick Look (Space) and Finder thumbnails, ⌘/⇧ selection, drags every selected item out | |
 | Actions: compress, extract, collect into a folder (then rename), share, reveal, send to main window | 🧪 Pack, Extract Here, Collect into a Folder (name asked first), Share, Show in Finder, Send to Main Window, Clear | ➕ Collect copies — the originals stay where they were |
 | Border colour setting | 🧪 Settings › Tray | accent, blue, green, pink, purple, graphite |
+| (Box rows are paths) | 🧪 rows follow their file by volume and file number (#393): a rename or move keeps the row under the new name, another file saved under the old name isn't taken for it, a file saved in place stays; rows say when a file can't be found, is in the Trash, is on a disk that isn't connected, or can't be read; actions stop before using them (Locate…, Remove from Tray, or go on with the rest), and a pack whose file vanished later fails as `PCK-103` without Try Again | ➕ Sandboxed probe: drop grants follow paths, so a renamed original is found by number and re-reached through a security-scoped bookmark only when it resolves to that same file. Native renamed/ejected-volume checks on a signed build remain in #393 |
 
 ## 9. System integration
 
