@@ -119,9 +119,15 @@ jobs:
           ALLOWED_SKIPS: "0"
           # Includes exclusive publication, caller recovery, Tray export, codec probes and
           # Finder-comment display (#399).
-          # 820 on main, plus 6 Archive Info ZIP-comment save tests (#396).
+          # 826 on main after the #396/#398-era Archive Info ZIP-comment notes.
+          # #404 added 4 @Test methods in Tests/TarPaxCompatibilityTests.swift:
+          # aLongNameSurvivesABinaryAttributeInTheSameHeader,
+          # aMacOSSparseFileExtractsAsTheRealFile,
+          # sparseFilesExtractFromACompressedTarball(oldGNULayout:) (one @Test, two argument
+          # cases), and anUnusableSparseMapFailsInsteadOfExtractingTheStoredForm.
+          # Count @Test methods, not executed cases: 826 + 4 = 830.
           # Raise it when test methods are added; a lower total means suites went missing.
-          MIN_TESTS: "826"
+          MIN_TESTS: "830"
         run: scripts/ci-assert-tests.sh build/Stow.xcresult
 
       - name: Every string has a Simplified Chinese translation
