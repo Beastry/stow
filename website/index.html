@@ -378,7 +378,7 @@ section { padding: 0 0 var(--gap); }
 .menu .check { width: 14px; opacity: 0; }
 .menu [aria-checked="true"] .check { opacity: 1; }
 
-.report { background: var(--bg-2); border-radius: var(--r-card); padding: 22px 24px; display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 16px 32px; align-items: start; }
+.report { background: var(--bg-2); border-radius: var(--r-card); padding: 22px 24px; display: grid; grid-template-columns: repeat(auto-fit, minmax(min(260px, 100%), 1fr)); gap: 16px 32px; align-items: start; }
 .report > .report-foot { grid-column: 1 / -1; }
 .report-row { display: grid; grid-template-columns: 20px 1fr; gap: 12px; font-size: 14.5px; line-height: 1.45; }
 .report-row b { display: block; font-weight: 600; font-size: 15px; color: var(--ink); }
@@ -388,6 +388,13 @@ section { padding: 0 0 var(--gap); }
 .report-changes s { color: var(--ink-3); }
 .report-foot { display: flex; align-items: center; justify-content: space-between; margin-top: 4px; padding-top: 14px; border-top: 1px solid var(--line); font-size: 14px; color: var(--ink-2); }
 .report-foot .btn { pointer-events: none; }
+/* Very narrow phones: three nested boxes leave the sentence and file list too little room,
+   and a choice like “without a password” would push its comma onto the next line. */
+@media (max-width: 420px) {
+  .pack-demo { padding-inline: 16px; }
+  .sentence { font-size: clamp(22px, 7vw, 26px); }
+  .report { padding: 18px 16px; }
+}
 .menu button:focus-visible, .menu button:hover { background: var(--accent-fill); }
 
 /* ───────────────────────── Tiles ───────────────────────── */
