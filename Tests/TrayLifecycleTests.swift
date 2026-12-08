@@ -155,6 +155,23 @@ struct TrayLifecycleTests {
         tray.endRelatedInteraction(picker)
     }
 
+    @Test func revealingTheDesktopLeavesTheTrayWhereItCameOut() throws {
+        let (settings, name) = store()
+        defer { settings.removePersistentDomain(forName: name) }
+        settings.set(true, forKey: SettingsKeys.trayEnabled)
+        settings.set(false, forKey: SettingsKeys.trayMenuBarIcon)
+        settings.set(false, forKey: SettingsKeys.trayShowWhileDragging)
+        let tray = TrayController(settings: settings, monitorsSystemEvents: false)
+        let before = Set(NSApp.windows.map(ObjectIdentifier.init))
+        tray.show()
+        defer { tray.hide() }
+        let panel = try #require(NSApp.windows.first { $0 is TrayPanel && !before.contains(ObjectIdentifier($0)) })
+        // A click on the wallpaper moves every window that isn't stationary off the screen.
+        #expect(panel.collectionBehavior.contains(.stationary))
+        #expect(panel.collectionBehavior.isSuperset(of: [.canJoinAllSpaces, .fullScreenAuxiliary]))
+        #expect(panel.collectionBehavior == TrayController.panelBehavior)
+    }
+
     @Test func lifetimeMatrixDoesNotConfuseWindowsWorkAndResidency() {
         #expect(AppLifetime.decide(hasWindow: true, hasWork: false, trayEnabled: false, mayTerminate: true) == .regular)
         #expect(AppLifetime.decide(hasWindow: false, hasWork: true, trayEnabled: false, mayTerminate: true) == .wait)
