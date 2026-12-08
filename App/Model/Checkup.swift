@@ -213,6 +213,13 @@ nonisolated enum Checkup {
                 detail: String(localized: "“\(first)” is a device file or pipe, which can’t be extracted safely.")
             ))
         }
+        if let first = report.unwritableItems.first {
+            findings.append(CheckupFinding(
+                severity: .caution,
+                title: String(localized: "\(report.unwritableItems.count) items macOS can’t create"),
+                detail: String(localized: "“\(first)” has a name or path that’s too long, or a file in the archive has the same name as one of its folders. The rest was extracted.")
+            ))
+        }
         return findings
     }
 

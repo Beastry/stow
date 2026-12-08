@@ -115,6 +115,9 @@ struct BrowserView: View {
             .toolbar { toolbar }
             // ⌘F (Edit › Find…) puts the keyboard in the search field.
             .onChange(of: model.searchFocusRequest) { activateSearch() }
+            .onChange(of: model.listedCount > 0, initial: true) { _, shown in
+                if shown { LaunchTiming.firstListingShown(entries: model.listedCount) }
+            }
             .onChange(of: isSearchFocused) { _, focused in if !focused { isSearchExpanded = false } }
             .onChange(of: titleBar.searchWidth, initial: true) { _, target in followSearchWidth(target) }
             .onKeyPress(.escape) {

@@ -34,7 +34,7 @@ nonisolated extension SevenZip {
 
     /// Extracts from the tar inside, like `extract` (paths empty means everything).
     func extractTarball(_ archive: ArchiveInput, into directory: URL, paths: [String],
-                        progress: @escaping @Sendable (Double) -> Void) async throws(EngineError) -> [RemovedLink] {
+                        progress: @escaping @Sendable (Double) -> Void) async throws(EngineError) -> Extracted {
         let input = try Prepared(archive)
         defer { input.cleanUp() }
         let path = input.path, descriptor = input.descriptor
@@ -63,12 +63,10 @@ nonisolated extension SevenZip {
                 try? FileManager.default.removeItem(at: placeholder)
             }
         }
-        let otherErrors = result.errors.split(whereSeparator: \.isNewline)
-            .filter { $0.hasPrefix("ERROR:") && !$0.contains("Dangerous link path was ignored") }
-        if result.status != 0, !(result.status == 2 && otherErrors.isEmpty && !refused.isEmpty) {
-            try Self.check(result)
-        }
-        return refused
+        let unwritable = Self.unwritableOutputs(in: result.errors, under: directory)
+        try Self.check(result, leaving: refused, unwritable)
+        Self.removeEmptyFolders(leading: unwritable, in: directory)
+        return Extracted(refusedLinks: refused, unwritable: unwritable)
     }
 
     /// `7zz x -so <archive> | 7zz <consumer>`. Returns the consumer's result; a producer that

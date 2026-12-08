@@ -112,7 +112,7 @@ struct EmbeddedZipTests {
                        prefix: prefix, adjustOffsetsForPrefix: false).write(to: zip)
         let out = folder.url.appending(path: "out")
         try FileManager.default.createDirectory(at: out, withIntermediateDirectories: false)
-        let removed = try await sevenZip.extract(zip, into: out) { _ in }
+        let removed = try await sevenZip.extract(zip, into: out) { _ in }.refusedLinks
         #expect(removed.map(\.path) == ["link"])
         #expect(TemporaryFolder.contents(of: out) == ["outside.txt"])
         #expect(!FileManager.default.fileExists(atPath: folder.url.appending(path: "outside.txt").path))

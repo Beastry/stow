@@ -34,7 +34,8 @@ enum Extraction {
         /// Skipped conflicts or safety-filtered payloads are incomplete extraction. In particular,
         /// a successful engine return is not permission to dispose of the only original (#313).
         var isComplete: Bool {
-            passwordSkipped.isEmpty && unplacedZIPEntries.isEmpty && placement.skipped == 0 && report.removedItems.isEmpty && report.removedLinks.isEmpty
+            passwordSkipped.isEmpty && unplacedZIPEntries.isEmpty && placement.skipped == 0 && report.removedItems.isEmpty
+                && report.removedLinks.isEmpty && report.unwritableItems.isEmpty
         }
 
         /// Checkup lines for what the audit removed and what Mac details came back.
@@ -69,6 +70,9 @@ enum Extraction {
     private static func publish(_ staged: Staged, archive: Archive, to destination: URL,
                                 options: Options) async throws(EngineError) -> Result {
         let items = staged.items(allFolder: options.allFolder, folderName: folderName(for: archive))
+        if items.isEmpty, let first = staged.report.unwritableItems.first {
+            throw EngineError(.failed, String(localized: "macOS can’t create “\(first)”: its name or path is too long, or a file in the archive has the same name as one of its folders."))
+        }
         guard !items.isEmpty else { throw EngineError(.failed, String(localized: "Nothing was extracted.")) }
         let placement = try await Placement.place(items, in: destination, resolve: options.resolve)
         if let source = archive.source?.url { Quarantine.propagate(from: source, to: placement.added) }

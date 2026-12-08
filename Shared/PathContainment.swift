@@ -85,7 +85,8 @@ nonisolated enum PathContainment {
 
     /// Walks an extracted tree and removes anything that could reach outside `root`: symbolic links
     /// whose target resolves outside it (following link chains on disk), and device files or pipes.
-    /// Clears set-user-ID and set-group-ID bits. Paths in the result are relative to `root`.
+    /// Clears set-user-ID and set-group-ID bits and keeps files readable by their owner (see
+    /// `normalizeMode`). Paths in the result are relative to `root`.
     static func audit(staging root: URL) throws -> Audit {
         let fileManager = FileManager.default
         let rootPath = resolvedPath(root.path)
@@ -106,7 +107,7 @@ nonisolated enum PathContainment {
                     audit.removedLinks.append(RemovedLink(path: relative, target: target))
                 }
             } else if values.isRegularFile == true {
-                try clearSetIDBits(item)
+                try normalizeMode(item)
             } else if values.isDirectory != true {
                 try fileManager.removeItem(at: item)
                 audit.removedItems.append(relative)
@@ -146,11 +147,32 @@ nonisolated enum PathContainment {
         return "/" + parts.joined(separator: "/")
     }
 
-    private static func clearSetIDBits(_ file: URL) throws {
+    /// 7-Zip lists a line break in a name as "_" (its listing is one name per line) but writes the
+    /// real character, so the browser showed one name and extraction made another (#329). Give
+    /// the output the listed name; one that's taken keeps the line break rather than replace it.
+    static func renameLineBreaks(in root: URL) {
+        guard let walker = FileManager.default.enumerator(atPath: root.path) else { return }
+        let paths = walker.compactMap { $0 as? String }.filter { $0.contains("\n") }
+        // Deepest first: renaming a folder first would move the paths below it.
+        for path in paths.sorted(by: { $0.split(separator: "/").count > $1.split(separator: "/").count }) {
+            let item = root.appending(path: path)
+            let name = item.lastPathComponent
+            guard name.contains("\n") else { continue }
+            let listed = item.deletingLastPathComponent().appending(path: name.replacingOccurrences(of: "\n", with: "_"))
+            _ = renamex_np(item.path, listed.path, UInt32(RENAME_EXCL))
+        }
+    }
+
+    /// Clears set-user-ID and set-group-ID, and lets the owner read the file. A ZIP that says it
+    /// was made on Unix but records no permissions (some Java and Android tools write these)
+    /// gives mode 000, which Stow couldn't hand over at all and nobody could open: such a file
+    /// gets the ordinary 644. A file that records some permissions keeps them, owner read added.
+    private static func normalizeMode(_ file: URL) throws {
         let attributes = try FileManager.default.attributesOfItem(atPath: file.path)
-        guard let mode = (attributes[.posixPermissions] as? NSNumber)?.uint16Value,
-              mode & UInt16(S_ISUID | S_ISGID) != 0 else { return }
-        try FileManager.default.setAttributes(
-            [.posixPermissions: NSNumber(value: mode & ~UInt16(S_ISUID | S_ISGID))], ofItemAtPath: file.path)
+        guard let mode = (attributes[.posixPermissions] as? NSNumber)?.uint16Value else { return }
+        var normalized = mode & ~UInt16(S_ISUID | S_ISGID)
+        if normalized & 0o777 == 0 { normalized |= 0o644 } else { normalized |= UInt16(S_IRUSR) }
+        guard normalized != mode else { return }
+        try FileManager.default.setAttributes([.posixPermissions: NSNumber(value: normalized)], ofItemAtPath: file.path)
     }
 }

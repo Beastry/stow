@@ -16,7 +16,7 @@ nonisolated enum EngineContract {
     /// 2: `create`.
     /// 3: `edit`, `sendFile`.
     /// 5: streaming list chunks.
-    static let version = 5
+    static let version = 6
 }
 
 @objc(StowEngineProtocol)
@@ -134,6 +134,8 @@ nonisolated struct ExtractReport: Codable, Sendable {
     var removedLinks: [RemovedLink] = []
     /// Anything that escaped the staging folder some other way and was removed.
     var removedItems: [String] = []
+    /// Entries whose name or path this Mac can't create, left out while the rest extracted.
+    var unwritableItems: [String] = []
     /// Relative path → extended attributes from the archive's AppleDouble files (Finder tags,
     /// comments, Finder info, resource forks), for Stow to put back. Quarantine never included.
     var macMetadata: [String: [String: Data]] = [:]

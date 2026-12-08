@@ -15650,6 +15650,60 @@
           }
         }
       }
+    },
+    "%lld items macOS can’t create": {
+      "localizations": {
+        "en": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld item macOS can’t create"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld items macOS can’t create"
+                }
+              }
+            }
+          }
+        },
+        "zh-Hans": {
+          "variations": {
+            "plural": {
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld 个项目无法在 macOS 上创建"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "“%@” has a name or path that’s too long, or a file in the archive has the same name as one of its folders. The rest was extracted.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "“%@”的名称或路径过长，或压缩包中有文件与它的某个上级文件夹同名。其余内容已解压缩。"
+          }
+        }
+      }
+    },
+    "macOS can’t create “%@”: its name or path is too long, or a file in the archive has the same name as one of its folders.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "macOS 无法创建“%@”：名称或路径过长，或压缩包中有文件与它的某个上级文件夹同名。"
+          }
+        }
+      }
     }
   },
   "version": "1.0"
