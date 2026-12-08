@@ -105,7 +105,7 @@ struct StreamingListingTests {
         let request = ListRequest(operationID: "list-test", password: "secret")
         let decoded = try JSONDecoder.engine.decode(ListRequest.self, from: JSONEncoder.engine.encode(request))
         #expect(decoded.operationID == request.operationID)
-        #expect(decoded.version == 5)
+        #expect(decoded.version == EngineContract.version)
     }
 
     @Test func drainingLargeFixtureMatchesFullParse() throws {
