@@ -73,7 +73,8 @@ while IFS= read -r -d '' engine; do
                   ./CPP/7zip/Compress/ZstdDecoder.cpp ./CPP/7zip/Compress/ZstdDecoder.h \
                   ./CPP/7zip/Bundles/Alone2/makefile.gcc ./C/var_mac_arm64.mak \
                   ./C/var_mac_x64.mak ./DOC/License.txt ./DOC/copying.txt ./build-stow-7zip.sh \
-                  ./STOW-MODIFICATIONS.txt ./zstd-7z-decoder.patch; do
+                  ./CPP/7zip/Archive/Tar/TarIn.cpp ./CPP/7zip/Archive/Tar/TarHandler.cpp \
+                  ./STOW-MODIFICATIONS.txt ./zstd-7z-decoder.patch ./tar-pax-headers.patch; do
       grep -Fxq "$member" <<< "$members" || fail "corresponding source omits $member"
     done
   fi

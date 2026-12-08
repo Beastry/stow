@@ -1,13 +1,16 @@
 # Third-party notices
 
-## 7-Zip 26.04 + Stow decoder registration (`7zz`, separate executable)
+## 7-Zip 26.04 + Stow decoder registration and TAR fixes (`7zz`, separate executable)
 
 Stow's sandboxed archive engine runs a Universal 2 build of the official 7-Zip 26.04
-source with the small, marked patch in `scripts/patches/7zip/zstd-7z-decoder.patch`.
+source with the small, marked patches in `scripts/patches/7zip/`.
 It is a modified executable, not the official prebuilt binary, and is not linked into Stow.
-The patch registers the existing upstream Zstd decoder for 7Z method `04F71101`, accepts
-known coder-property layouts, and bounds only that decoder's window to 512 MiB. It adds no
-Zstd 7Z encoder and leaves standalone `.zst` decoding unchanged.
+`zstd-7z-decoder.patch` registers the existing upstream Zstd decoder for 7Z method
+`04F71101`, accepts known coder-property layouts, and bounds only that decoder's window to
+512 MiB. It adds no Zstd 7Z encoder and leaves standalone `.zst` decoding unchanged.
+`tar-pax-headers.patch` changes TAR reading only: pax records may carry binary attribute
+values (as the macOS `tar` writes them), GNU sparse files described in pax headers extract as
+the real file, and sparse members also extract from a tar read from standard input.
 
 - Copyright © 1999–2026 Igor Pavlov; Stow modifications © 2026 Stow contributors
 - Licenses: GNU LGPL 2.1 or later (most code), GNU LGPL with the unRAR restriction (RAR

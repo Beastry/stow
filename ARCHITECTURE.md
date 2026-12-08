@@ -6,7 +6,9 @@ built that way. Build and test instructions are in [DEVELOPING.md](DEVELOPING.md
 ## Archive engine
 
 All archive parsing happens in `StowEngine.xpc`, a sandboxed XPC service that runs an official-source
-`7zz` build with a small Stow decoder-registration patch (LGPL — see `THIRD_PARTY_NOTICES.md`) as a child process inheriting its sandbox.
+`7zz` build with small Stow patches (LGPL — see `THIRD_PARTY_NOTICES.md`) as a child process inheriting its sandbox:
+a Zstd-in-7Z decoder registration, and TAR pax reading fixes for archives made by the macOS `tar`
+(binary attribute values, GNU sparse files, sparse members read from standard input).
 
 - **Contract** (`Shared/EngineContract.swift`): versioned; requests and replies are JSON. No paths
   cross the boundary — Stow sends the archive as an open, read-only `FileHandle` (7zz reads it as
