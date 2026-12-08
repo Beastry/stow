@@ -128,8 +128,10 @@ jobs:
           # Count @Test methods, not executed cases: 826 + 4 = 830.
           # #403 added aClickThatSlipsWithinTheDragDistanceStillDismisses (TrayDismissalTests): 831.
           # #287 follow-up added revealingTheDesktopLeavesTheTrayWhereItCameOut (TrayLifecycleTests): 832.
+          # #329 compatibility added five ExtractionCompatibilityTests and
+          # readsEachLegacyNameInItsOwnScript (LegacyNameTests, one @Test, 26 cases): 838.
           # Raise it when test methods are added; a lower total means suites went missing.
-          MIN_TESTS: "832"
+          MIN_TESTS: "838"
         run: scripts/ci-assert-tests.sh build/Stow.xcresult
 
       - name: Every string has a Simplified Chinese translation
