@@ -159,5 +159,28 @@ internal APFS SSD) with bundled 7-Zip 26.04. Milliseconds:
 - Revisit this if a profile of that pipeline shows the decoder dominating, or if a format-specific
   decoder brings a repeatable gain larger than the run-to-run spread.
 
-LAUNCH_SECTION
+`LaunchTiming` logs once per process: the time from the kernel's start time for the process to
+the first committed frame of a Browser with rows. It logs counts only.
+
+```sh
+log stream --predicate 'subsystem == "app.stow.Stow" && category == "launch"'
+```
+
+On the same Mac, a Release build was copied out of `~/Downloads`, given its own bundle
+identifier and stripped of its Finder and Quick Look extensions. Each archive was opened with
+`open -n -F -a <copy> <archive>` five times after one warm-up, quitting between runs. Milliseconds
+from process start:
+
+| Archive | Entries | Median | Range |
+| --- | ---: | ---: | ---: |
+| 1,000 small files | 1,010 | 740 | 735–747 |
+| mixed 10 MB | 21 | 721 | 709–726 |
+| 40 MB incompressible | 1 | 730 | 723–770 |
+
+Archive size changes this by under 30 ms, so the app's own startup sets it, not the listing. The
+file cache was warm (the app was copied just before, and no `purge` was run) and the screen was
+locked. The work before `main` that LaunchServices does is not included. A Debug build can't be
+measured this way: its rpath points into the build folder, and macOS asks for Downloads access
+before `main`. Large archives are covered by the streaming-listing benchmark
+(`StreamingListingBenchmark`).
 
