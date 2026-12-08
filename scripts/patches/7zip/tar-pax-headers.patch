@@ -1,0 +1,601 @@
+--- a/CPP/7zip/Archive/Tar/TarHandler.cpp
++++ b/CPP/7zip/Archive/Tar/TarHandler.cpp
+@@ -684,7 +684,7 @@
+         s.Add_OptSpaced("SCHILY.fflags=");
+         s += item->SCHILY_fflags;
+       }
+-      if (item->Is_Sparse())
++      if (item->Is_Sparse_Any()) // Stow: also pax sparse members
+         s.Add_OptSpaced("SPARSE");
+       if (item->IsThereWarning())
+         s.Add_OptSpaced("WARNING");
+@@ -720,6 +720,68 @@
+ }
+ 
+ 
++// Stow: reads a sparse member's stored blocks in order and fills the holes with zeros.
++// At the end it consumes the rest of the stored data and padding, so a sequential reader
++// is left at the next header.
++Z7_CLASS_IMP_COM_1(
++  CSparseSeqStream
++  , ISequentialInStream
++)
++  UInt64 _virtPos;
++  unsigned _block;
++public:
++  CMyComPtr<ISequentialInStream> Stream;
++  CRecordVector<CSparseBlock> Blocks;
++  UInt64 Size;
++  CSparseSeqStream(): _virtPos(0), _block(0), Size(0) {}
++};
++
++Z7_COM7F_IMF(CSparseSeqStream::Read(void *data, UInt32 size, UInt32 *processedSize))
++{
++  if (processedSize)
++    *processedSize = 0;
++  if (size == 0)
++    return S_OK;
++  if (_virtPos >= Size)
++  {
++    Byte buf[1 << 12];
++    for (;;)
++    {
++      UInt32 processed = 0;
++      RINOK(Stream->Read(buf, sizeof(buf), &processed))
++      if (processed == 0)
++        return S_OK;
++    }
++  }
++  {
++    const UInt64 rem = Size - _virtPos;
++    if (size > rem)
++      size = (UInt32)rem;
++  }
++  while (_block < Blocks.Size() && Blocks[_block].Offset + Blocks[_block].Size <= _virtPos)
++    _block++;
++  if (_block < Blocks.Size() && _virtPos >= Blocks[_block].Offset)
++  {
++    const UInt64 rem = Blocks[_block].Offset + Blocks[_block].Size - _virtPos;
++    if (size > rem)
++      size = (UInt32)rem;
++    RINOK(Stream->Read(data, size, &size))
++  }
++  else
++  {
++    const UInt64 next = _block < Blocks.Size() ? Blocks[_block].Offset : Size;
++    const UInt64 rem = next - _virtPos;
++    if (size > rem)
++      size = (UInt32)rem;
++    memset(data, 0, size);
++  }
++  _virtPos += size;
++  if (processedSize)
++    *processedSize = size;
++  return S_OK;
++}
++
++
+ Z7_COM7F_IMF(CHandler::Extract(const UInt32 *indices, UInt32 numItems,
+     Int32 testMode, IArchiveExtractCallback *extractCallback))
+ {
+@@ -812,19 +874,29 @@
+ 
+     Int32 opRes = NExtract::NOperationResult::kOK;
+     CMyComPtr<ISequentialInStream> inStream2;
+-    if (!item->Is_Sparse())
++    if (!item->Is_Sparse_Any())
+       inStream2 = inStream;
+-    else
++    else if (item->Method_Error)
+     {
+-      const HRESULT hres = GetStream(index, &inStream2);
+-      if (hres == E_NOTIMPL)
+-        opRes = NExtract::NOperationResult::kHeadersError; // kUnsupportedMethod
+-      else if (!inStream2)
++      opRes = NExtract::NOperationResult::kHeadersError; // kUnsupportedMethod
++      // Stow: a sequential reader still has to pass over the stored data.
++      if (seqMode)
+       {
+-        opRes = NExtract::NOperationResult::kDataError;
+-        // return E_FAIL;
++        inStream->Init(item->Get_PackSize_Aligned());
++        RINOK(copyCoder.Interface()->Code(inStream, NULL, NULL, NULL, NULL))
+       }
+     }
++    else
++    {
++      // Stow: expand the blocks while reading the stored data in order, so sparse members
++      // also extract from a tar read sequentially (standard input), which has no item list
++      // for GetStream() to seek in.
++      CSparseSeqStream *spec = new CSparseSeqStream;
++      inStream2 = spec;
++      spec->Stream = inStream;
++      spec->Blocks = item->SparseBlocks;
++      spec->Size = item->Size;
++    }
+     if (opRes == NExtract::NOperationResult::kOK)
+     {
+       if (item->Is_SymLink())
+@@ -972,7 +1044,7 @@
+   
+   const CItemEx &item = _items[index];
+ 
+-  if (item.Is_Sparse())
++  if (item.Is_Sparse_Any()) // Stow: also pax sparse members
+   {
+     if (item.Method_Error)
+       return E_NOTIMPL; // S_FALSE
+--- a/CPP/7zip/Archive/Tar/TarIn.cpp
++++ b/CPP/7zip/Archive/Tar/TarIn.cpp
+@@ -540,6 +540,23 @@
+   bool User_Defined;
+   bool Group_Defined;
+   bool SCHILY_fflags_Defined;
++
++  // Stow: GNU sparse files in pax headers. 0.0 lists GNU.sparse.offset/numbytes pairs,
++  // 0.1 has GNU.sparse.map, and 1.0 (the default of libarchive, so of the macOS tar)
++  // puts the map at the start of the file's data.
++  bool Sparse_Defined;
++  bool Sparse_Error;
++  bool Sparse_Major_Defined;
++  bool Sparse_Minor_Defined;
++  bool Sparse_Name_Defined;
++  bool Sparse_RealSize_Defined;
++  bool Sparse_OffsetPending;
++  UInt64 Sparse_Major;
++  UInt64 Sparse_Minor;
++  UInt64 Sparse_RealSize;
++  UInt64 Sparse_Offset;
++  AString Sparse_Name;
++  CRecordVector<CSparseBlock> Sparse_Blocks;
+   
+   UInt64 Size;
+   UInt32 UID;
+@@ -567,9 +584,126 @@
+   }
+ 
+   bool ParsePax(const CTempBuffer &tb, bool isFile);
++  bool ParseSparse(const AString &name, const AString &val, bool &isDetectedName);
+ };
+ 
+ 
++// Stow
++static bool ParsePaxNumber(const char *s, const char *limit, UInt64 &res)
++{
++  if (s == limit)
++    return false;
++  res = 0;
++  for (; s != limit; s++)
++  {
++    const unsigned c = (unsigned)(Byte)*s - '0';
++    if (c > 9 || res > (((UInt64)1 << 63) - 1 - c) / 10)
++      return false;
++    res = res * 10 + c;
++  }
++  return true;
++}
++
++static bool ParsePaxNumber(const AString &val, UInt64 &res)
++{
++  return ParsePaxNumber(val.Ptr(), val.Ptr() + val.Len(), res);
++}
++
++
++// Stow
++bool CPaxInfo::ParseSparse(const AString &name, const AString &val, bool &isDetectedName)
++{
++  isDetectedName = true;
++  UInt64 v;
++  if (name.IsEqualTo("GNU.sparse.major"))
++  {
++    if (Sparse_Major_Defined || !ParsePaxNumber(val, Sparse_Major))
++      return false;
++    Sparse_Major_Defined = true;
++  }
++  else if (name.IsEqualTo("GNU.sparse.minor"))
++  {
++    if (Sparse_Minor_Defined || !ParsePaxNumber(val, Sparse_Minor))
++      return false;
++    Sparse_Minor_Defined = true;
++  }
++  else if (name.IsEqualTo("GNU.sparse.name"))
++  {
++    if (Sparse_Name_Defined || val.IsEmpty())
++      return false;
++    Sparse_Name = val;
++    Sparse_Name_Defined = true;
++  }
++  else if (name.IsEqualTo("GNU.sparse.realsize") || name.IsEqualTo("GNU.sparse.size"))
++  {
++    if (!ParsePaxNumber(val, v) || (Sparse_RealSize_Defined && v != Sparse_RealSize))
++      return false;
++    Sparse_RealSize = v;
++    Sparse_RealSize_Defined = true;
++  }
++  else if (name.IsEqualTo("GNU.sparse.numblocks"))
++  {
++    if (!ParsePaxNumber(val, v))
++      return false;
++  }
++  else if (name.IsEqualTo("GNU.sparse.offset"))
++  {
++    if (Sparse_OffsetPending || !ParsePaxNumber(val, Sparse_Offset))
++      return false;
++    Sparse_OffsetPending = true;
++  }
++  else if (name.IsEqualTo("GNU.sparse.numbytes"))
++  {
++    if (!Sparse_OffsetPending || !ParsePaxNumber(val, v))
++      return false;
++    CSparseBlock sb;
++    sb.Offset = Sparse_Offset;
++    sb.Size = v;
++    Sparse_Blocks.Add(sb);
++    Sparse_OffsetPending = false;
++  }
++  else if (name.IsEqualTo("GNU.sparse.map"))
++  {
++    const char *s = val.Ptr();
++    const char *end = s + val.Len();
++    if (s == end)
++      return true;
++    for (;;)
++    {
++      UInt64 pair[2];
++      for (unsigned k = 0; k < 2; k++)
++      {
++        const char *comma = s;
++        while (comma != end && *comma != ',')
++          comma++;
++        if (!ParsePaxNumber(s, comma, pair[k]))
++          return false;
++        if (comma == end)
++        {
++          if (k == 0)
++            return false;
++          s = end;
++        }
++        else
++          s = comma + 1;
++      }
++      CSparseBlock sb;
++      sb.Offset = pair[0];
++      sb.Size = pair[1];
++      Sparse_Blocks.Add(sb);
++      if (s == end)
++        break;
++    }
++  }
++  else
++  {
++    isDetectedName = false;
++    return false;
++  }
++  return true;
++}
++
++
+ static bool ParsePaxTime(const AString &src, CPaxTime &pt, bool &doubleTagError)
+ {
+   if (pt.IsDefined())
+@@ -649,6 +783,14 @@
+   User_Defined = false;
+   Group_Defined = false;
+   SCHILY_fflags_Defined = false;
++  Sparse_Defined = false;
++  Sparse_Error = false;
++  Sparse_Major_Defined = false;
++  Sparse_Minor_Defined = false;
++  Sparse_Name_Defined = false;
++  Sparse_RealSize_Defined = false;
++  Sparse_OffsetPending = false;
++  Sparse_Blocks.Clear();
+   
+   // CPaxTimes::Clear();
+ 
+@@ -661,6 +803,9 @@
+ 
+   while (rem != 0)
+   {
++    // Stow: the records may be followed by zero padding up to the stored size.
++    if (s[0] == 0 && !IsBufNonZero(s, rem))
++      break;
+     unsigned i;
+     for (i = 0;; i++)
+     {
+@@ -680,22 +825,52 @@
+         || s[size - 1] != '\n')
+       return false;
+ 
+-    for (i = offset; i < size; i++)
+-      if (s[i] == 0)
+-        return false;
++    // Stow: SCHILY.xattr.* values written by libarchive (the macOS tar) are binary and may
++    // hold zero bytes. Records are length-delimited, so a zero byte only makes that value
++    // unusable as text; it must not discard the path, size and times of the same header.
++    unsigned firstZero;
++    for (firstZero = offset; firstZero < size; firstZero++)
++      if (s[firstZero] == 0)
++        break;
+ 
+     for (i = offset; i < size - 1; i++)
+       if (s[i] == '=')
+         break;
+-    if (i == size - 1)
++    if (i == size - 1 || firstZero < i)
+       return false;
++    const bool valueHasZero = (firstZero < size);
+ 
+     name.SetFrom(s + offset, i - offset);
+-    val.SetFrom(s + i + 1, (unsigned)(size - 1 - (i + 1)));
++    if (valueHasZero)
++      val.Empty();
++    else
++      val.SetFrom(s + i + 1, (unsigned)(size - 1 - (i + 1)));
+     
+     bool parsed = false;
+-    if (isFile)
++    if (isFile && valueHasZero)
+     {
++      // Stow: only binary attribute values are expected here.
++      if (!name.IsPrefixedBy("SCHILY.xattr.") && !name.IsPrefixedBy("LIBARCHIVE.xattr."))
++        TagParsingError = true;
++      parsed = true;
++    }
++    else if (isFile && name.IsPrefixedBy("GNU.sparse."))
++    {
++      // Stow
++      bool isDetectedName;
++      parsed = ParseSparse(name, val, isDetectedName);
++      if (isDetectedName)
++      {
++        Sparse_Defined = true;
++        if (!parsed)
++        {
++          Sparse_Error = true;
++          parsed = true; // reported through Sparse_Error
++        }
++      }
++    }
++    else if (isFile)
++    {
+       bool isDetectedName = true;
+       // only lower case (name) is supported
+       if (name.IsEqualTo("path"))
+@@ -773,7 +948,7 @@
+       if (isDetectedName && !parsed)
+         TagParsingError = true;
+     }
+-    if (!parsed)
++    if (!parsed && !valueHasZero) // Stow: binary values aren't kept as text
+     {
+       if (!UnknownLines_Overflow)
+       {
+@@ -792,6 +967,148 @@
+ }
+ 
+ 
++// Stow: turns a stored GNU sparse member into the real file: its name, its size, and the map
++// of the data blocks that follow. Format 1.0 keeps the map in decimal lines at the start of
++// the data; those records are consumed here and counted as header. A description that can't
++// be used leaves a member that refuses to extract (Method_Error), never the raw stored form
++// under the real name.
++static HRESULT ApplyPaxSparse(ISequentialInStream *stream, CItemEx &item, const CPaxInfo &pax, bool &unexpectedEnd)
++{
++  unexpectedEnd = false;
++  bool ok = !pax.Sparse_Error && !pax.Sparse_OffsetPending && pax.Sparse_RealSize_Defined;
++  bool mapInData = false;
++  if (pax.Sparse_Major_Defined || pax.Sparse_Minor_Defined)
++  {
++    if (!pax.Sparse_Major_Defined || !pax.Sparse_Minor_Defined)
++      ok = false;
++    else if (pax.Sparse_Major == 1 && pax.Sparse_Minor == 0)
++      mapInData = true;
++    else if (pax.Sparse_Major != 0)
++      ok = false;
++  }
++  if (item.LinkFlag != NFileHeader::NLinkFlag::kNormal
++      && item.LinkFlag != NFileHeader::NLinkFlag::kOldNormal
++      && item.LinkFlag != NFileHeader::NLinkFlag::kContiguous)
++    ok = false;
++
++  CRecordVector<CSparseBlock> blocks;
++  UInt64 mapSize = 0;
++
++  if (ok && mapInData)
++  {
++    Byte buf[NFileHeader::kRecordSize];
++    size_t pos = NFileHeader::kRecordSize;
++    UInt64 numbers[2];
++    UInt64 count = 0;
++    // The number of blocks, then an offset and a size for each.
++    for (UInt64 index = 0;; index++)
++    {
++      if (index != 0 && index > count * 2)
++        break;
++      UInt64 v = 0;
++      unsigned digits = 0;
++      for (;;)
++      {
++        if (pos == NFileHeader::kRecordSize)
++        {
++          if (mapSize + NFileHeader::kRecordSize > item.PackSize)
++          {
++            ok = false;
++            break;
++          }
++          size_t processed = NFileHeader::kRecordSize;
++          RINOK(ReadStream(stream, buf, &processed))
++          if (processed != NFileHeader::kRecordSize)
++          {
++            unexpectedEnd = true;
++            return S_OK;
++          }
++          mapSize += NFileHeader::kRecordSize;
++          pos = 0;
++        }
++        const Byte c = buf[pos++];
++        if (c == '\n')
++          break;
++        const unsigned d = (unsigned)c - '0';
++        if (d > 9 || ++digits > 19)
++        {
++          ok = false;
++          break;
++        }
++        v = v * 10 + d;
++      }
++      if (!ok)
++        break;
++      if (digits == 0)
++      {
++        ok = false;
++        break;
++      }
++      if (index == 0)
++      {
++        // Each block needs at least a few bytes of map: bound the count by the stored size.
++        if (v > item.PackSize / 4 + 1)
++        {
++          ok = false;
++          break;
++        }
++        count = v;
++        if (count == 0)
++          break;
++        continue;
++      }
++      numbers[(index - 1) & 1] = v;
++      if (((index - 1) & 1) == 1)
++      {
++        CSparseBlock sb;
++        sb.Offset = numbers[0];
++        sb.Size = numbers[1];
++        blocks.Add(sb);
++      }
++    }
++  }
++  else if (ok)
++    blocks = pax.Sparse_Blocks;
++
++  if (ok)
++  {
++    UInt64 end = 0, packSum = 0;
++    FOR_VECTOR (i, blocks)
++    {
++      const CSparseBlock &sb = blocks[i];
++      if (sb.Offset < end
++          || sb.Offset > pax.Sparse_RealSize
++          || pax.Sparse_RealSize - sb.Offset < sb.Size)
++      {
++        ok = false;
++        break;
++      }
++      end = sb.Offset + sb.Size;
++      packSum += sb.Size;
++    }
++    if (ok && packSum != item.PackSize - mapSize)
++      ok = false;
++  }
++
++  // The map records were read: they are header now, whatever they held.
++  item.HeaderSize += mapSize;
++  item.PackSize -= mapSize;
++  item.PaxSparse = true;
++  if (pax.Sparse_Name_Defined)
++    item.Name = pax.Sparse_Name;
++  if (!ok)
++  {
++    item.Method_Error = true;
++    item.Pax_Error = true;
++    item.SparseBlocks.Clear();
++    return S_OK;
++  }
++  item.SparseBlocks = blocks;
++  item.Size = pax.Sparse_RealSize;
++  return S_OK;
++}
++
++
+ HRESULT CArchive::ReadItem2(CItemEx &item)
+ {
+   // CItem
+@@ -820,6 +1137,7 @@
+   item.pax_path_WasUsed = false;
+   item.pax_link_WasUsed = false;
+   item.pax_size_WasUsed = false;
++  item.PaxSparse = false;
+   
+   item.PaxExtra.Clear();
+   item.SCHILY_fflags.Empty();
+@@ -936,6 +1254,17 @@
+       if (error != k_ErrorType_OK)
+         return S_OK;
+ 
++      // Stow: pax records are length-delimited text that can carry binary attribute values,
++      // so the records end at the stored size, not at the first zero byte.
++      if (item.Get_PackSize_Aligned() <= kParsingPaxSizeMax && tb->StringSize < item.PackSize)
++      {
++        const size_t stored = (size_t)item.PackSize;
++        const size_t aligned = (size_t)item.Get_PackSize_Aligned();
++        tb->StringSize = stored;
++        tb->StringSize_IsConfirmed = true;
++        tb->IsNonZeroTail = IsBufNonZero((const Byte *)tb->Buffer + stored, aligned - stored);
++      }
++
+       item.HeaderSize += item.Get_PackSize_Aligned();
+ 
+       if (tb->StringSize != item.PackSize
+@@ -1076,6 +1405,18 @@
+         item.Pax_Error = true;
+       if (paxInfo.DoubleTagError)
+         item.Pax_Error = true;
++
++      // Stow
++      if (paxInfo.Sparse_Defined && item.LinkFlag != NFileHeader::NLinkFlag::kSparse)
++      {
++        bool unexpectedEnd = false;
++        RINOK(ApplyPaxSparse(SeqStream, item, paxInfo, unexpectedEnd))
++        if (unexpectedEnd)
++        {
++          error = k_ErrorType_UnexpectedEnd;
++          return S_OK;
++        }
++      }
+     }
+   }
+ 
+--- a/CPP/7zip/Archive/Tar/TarItem.h
++++ b/CPP/7zip/Archive/Tar/TarItem.h
+@@ -332,6 +332,9 @@
+   bool pax_path_WasUsed;
+   bool pax_link_WasUsed;
+   bool pax_size_WasUsed;
++  // Stow: a GNU sparse file described in pax headers (formats 0.0, 0.1 and 1.0).
++  // Its SparseBlocks hold the map; Name and Size are the real file's.
++  bool PaxSparse;
+ 
+   bool MTime_IsBin;
+   bool PackSize_IsBin;
+@@ -356,6 +359,7 @@
+   CEncodingCharacts EncodingCharacts;
+ 
+   UInt64 Get_DataPos() const { return HeaderPos + HeaderSize; }
++  bool Is_Sparse_Any() const { return Is_Sparse() || PaxSparse; } // Stow
+   // UInt64 GetFullSize() const { return HeaderSize + PackSize; }
+   UInt64 Get_FullSize_Aligned() const { return HeaderSize + Get_PackSize_Aligned(); }
+ };
+--- a/CPP/7zip/Archive/Tar/TarUpdate.cpp
++++ b/CPP/7zip/Archive/Tar/TarUpdate.cpp
+@@ -506,6 +506,11 @@
+       const CItemEx &existItem = inputItems[(unsigned)ui.IndexInArc];
+       UInt64 size, pos;
+       
++      // Stow: a new header for a pax sparse member would drop its map and leave a plain file of
++      // its data blocks. Copying it unchanged (below) keeps it whole.
++      if (ui.NewProps && existItem.PaxSparse)
++        return E_NOTIMPL;
++
+       if (ui.NewProps)
+       {
+         // memcpy(item.Magic, NFileHeader::NMagic::kEmpty, 8);
