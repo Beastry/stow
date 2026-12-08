@@ -2,18 +2,28 @@ import AppKit
 
 /// A mouse press outside can become a drag. Decide only on release, and require both
 /// ends to be outside. A release from the gesture that revealed Tray cannot dismiss it.
+/// A press only becomes a drag past the distance where Tray rows and archive entries start
+/// dragging: a quick click often slips a point or two, and the app under it still takes it
+/// as a click, so Tray must too.
 nonisolated struct TrayOutsideClick {
+    static let dragDistance: CGFloat = 4
     private var button: Int?
+    private var origin: CGPoint?
     private var dragged = false
 
-    mutating func press(button: Int, outside: Bool) {
+    mutating func press(button: Int, outside: Bool, at point: CGPoint) {
         self.button = outside ? button : nil
+        origin = point
         dragged = false
     }
 
-    mutating func drag() { dragged = true }
+    mutating func drag(to point: CGPoint) {
+        guard let origin else { return }
+        if hypot(point.x - origin.x, point.y - origin.y) > Self.dragDistance { dragged = true }
+    }
 
-    mutating func release(button: Int, outside: Bool) -> Bool {
+    mutating func release(button: Int, outside: Bool, at point: CGPoint) -> Bool {
+        drag(to: point)
         let dismiss = self.button == button && outside && !dragged
         self = Self()
         return dismiss
@@ -91,19 +101,27 @@ final class TrayDismissalMonitor {
             outsidePress()
         }
         let outside = !related && !isTrackingMenu && canDismiss()
+        let point = Self.pointerLocation(event)
         switch event.type {
         case .leftMouseDown, .rightMouseDown, .otherMouseDown:
             relatedPress = related
             if related { interact() }
-            click.press(button: event.buttonNumber, outside: outside)
+            click.press(button: event.buttonNumber, outside: outside, at: point)
         case .leftMouseDragged, .rightMouseDragged, .otherMouseDragged:
-            click.drag()
+            click.drag(to: point)
         case .leftMouseUp, .rightMouseUp, .otherMouseUp:
-            if click.release(button: event.buttonNumber, outside: outside) { dismiss() }
+            if click.release(button: event.buttonNumber, outside: outside, at: point) { dismiss() }
             relatedPress = false
             mouseReleased()
         default: break
         }
+    }
+
+    /// The pointer in global display points, for this app's windows and other apps' alike; only
+    /// the distance between two of them is used.
+    static func pointerLocation(_ event: NSEvent) -> CGPoint {
+        if let location = event.cgEvent?.location { return location }
+        return event.window?.convertPoint(toScreen: event.locationInWindow) ?? event.locationInWindow
     }
 
     func stop() {
