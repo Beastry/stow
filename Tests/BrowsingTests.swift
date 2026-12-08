@@ -86,6 +86,26 @@ struct LegacyNameTests {
         #expect(NameEncoding.decode(Data("plain é".utf8), as: nil) == "plain é")
     }
 
+    /// Names as Windows, DOS and old Macs store them without the UTF-8 flag. Western names used to
+    /// read as Cyrillic or Hangul ("Rщsumщ" for "Résumé") (#329). Greek and Hebrew lowercase still
+    /// read as Cyrillic on their own; the encoding picker covers them.
+    @Test(arguments: [
+        ("cp437", "Café.txt"), ("cp437", "Résumé µm ½.txt"), ("cp437", "Übersicht Größe.doc"),
+        ("cp437", "Señor García/año.txt"), ("cp437", "Ångström 2°C ±5.txt"), ("cp437", "ÉTÉ 2024/CAFÉ.TXT"),
+        ("cp850", "Façade été.txt"), ("cp1252", "Crème brûlée €5.txt"), ("cp1252", "Ærø Ølstue.txt"),
+        ("macroman", "Café résumé.txt"), ("cp1250", "Žluťoučký kůň.txt"), ("cp1250", "Łódź raport.txt"),
+        ("cp1253", "Αναφορά.txt"), ("cp866", "Отчёт за год.txt"), ("cp866", "Отчет_v2.docx"),
+        ("cp1251", "Презентация.pptx"), ("cp1251", "Звіт про роботу.docx"), ("cp1251", "Фото/IMG_001.jpg"),
+        ("gbk", "2024年报告v2.docx"), ("gbk", "新建文件夹/照片.jpg"), ("big5", "專案資料/會議記錄.txt"),
+        ("sjis", "表示/能力.txt"), ("cp949", "보고서 2024.hwp"), ("cp949", "PDF파일.pdf"),
+        ("cp1256", "تقرير.txt"), ("cp874", "รายงาน.txt"),
+    ])
+    func readsEachLegacyNameInItsOwnScript(encoding: String, name: String) throws {
+        let legacy = try #require(NameEncoding.named(encoding))
+        let bytes = try #require(name.data(using: legacy.encoding))
+        #expect(NameEncoding.decode(bytes, as: nil) == name)
+    }
+
     @Test func readsAnArchiveWithoutTheUTF8FlagAndExtractsUnderTheShownNames() async throws {
         let folder = try TemporaryFolder()
         defer { folder.cleanUp() }

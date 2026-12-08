@@ -331,7 +331,7 @@ struct SevenZipTests {
         let archive = Archive(listing: listing, url: zip)
         #expect(archive.checkup.contains { $0.severity == .handled && $0.title == "2 paths tried to leave the folder" })
 
-        let refused = try await sevenZip.extract(zip, into: out) { _ in }
+        let refused = try await sevenZip.extract(zip, into: out) { _ in }.refusedLinks
         let audit = try PathContainment.audit(staging: out)
 
         #expect((refused + audit.removedLinks).map(\.path) == ["passwd"])

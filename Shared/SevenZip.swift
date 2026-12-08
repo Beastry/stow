@@ -110,15 +110,23 @@ nonisolated struct SevenZip: Sendable {
     }
 
     func extract(_ archive: URL, into directory: URL, paths: [String] = [], password: String? = nil,
-                 progress: @escaping @Sendable (Double) -> Void) async throws(EngineError) -> [RemovedLink] {
+                 progress: @escaping @Sendable (Double) -> Void) async throws(EngineError) -> Extracted {
         try await extract(.file(archive), into: directory, paths: paths, password: password, progress: progress)
     }
 
-    /// Extracts with full paths into `directory`. `paths` empty means everything. Returns the links
-    /// 7-Zip refused and Stow could not safely restore. 7-Zip also refuses contained parent-relative
-    /// links; verified ones are restored without enabling its unsafe-link extraction switch.
+    /// What an extraction left out without the archive being at fault.
+    struct Extracted: Sendable {
+        /// Links 7-Zip refused and Stow could not safely restore.
+        var refusedLinks: [RemovedLink] = []
+        /// Entries this Mac can't create (see `unwritableOutputs`); 7-Zip went on with the rest.
+        var unwritable: [String] = []
+    }
+
+    /// Extracts with full paths into `directory`. `paths` empty means everything. 7-Zip refuses
+    /// contained parent-relative links; verified ones are restored without enabling its unsafe-link
+    /// extraction switch.
     func extract(_ archive: ArchiveInput, into directory: URL, paths: [String] = [], password: String? = nil,
-                 progress: @escaping @Sendable (Double) -> Void) async throws(EngineError) -> [RemovedLink] {
+                 progress: @escaping @Sendable (Double) -> Void) async throws(EngineError) -> Extracted {
         if Self.isTarball(name: archive.name) {
             return try await extractTarball(archive, into: directory, paths: paths, progress: progress)
         }
@@ -151,15 +159,13 @@ nonisolated struct SevenZip: Sendable {
             if let fraction = parser.consume(chunk) { progress(fraction) }
         })
         let refused = Self.refusedLinks(in: result.errors)
+        let unwritable = Self.unwritableOutputs(in: result.errors, under: directory)
         // 7-Zip exits 2 when it refused a link; that alone is containment working, not a failure.
-        let otherErrors = result.errors.split(whereSeparator: \.isNewline)
-            .filter { $0.hasPrefix("ERROR:") && !$0.contains("Dangerous link path was ignored") }
-        if result.status != 0, !(result.status == 2 && otherErrors.isEmpty && !refused.isEmpty) {
-            try Self.check(result)
-        }
-        guard !refused.isEmpty, let restoration else { return refused }
+        try Self.check(result, leaving: refused, unwritable)
+        Self.removeEmptyFolders(leading: unwritable, in: directory)
+        guard !refused.isEmpty, let restoration else { return Extracted(refusedLinks: refused, unwritable: unwritable) }
         let verified = try await verifiedRefusedLinks(refused, input: input, password: password)
-        return restoration.finish(refused, verified: verified)
+        return Extracted(refusedLinks: restoration.finish(refused, verified: verified), unwritable: unwritable)
     }
 
     /// Never trust a diagnostic to replace a file. Confirm a unique clean listed symlink and
@@ -363,6 +369,52 @@ nonisolated struct SevenZip: Sendable {
             return RemovedLink(path: PathContainment.containedPath(for: String(rest[..<separator.lowerBound])),
                                target: String(rest[separator.upperBound...]))
         }
+    }
+
+    /// "ERROR: Cannot open output file : errno=63 : File name too long : /…/Extract-…/a/b.txt".
+    /// Names and paths this Mac can't create stop only that entry: a path over 1,024 bytes, a file
+    /// where the path needs a folder of the same name, or a name the volume refuses. Disk full,
+    /// permissions and the rest still fail the extraction.
+    static func unwritableOutputs(in errors: String, under directory: URL) -> [String] {
+        let roots = Set([directory.path, PathContainment.resolvedPath(directory.path)]).map { $0 + "/" }
+        return errors.split(whereSeparator: \.isNewline).compactMap { line -> String? in
+            guard isUnwritable(line), let start = line.range(of: " : /") else { return nil }
+            let path = String(line[line.index(after: start.lowerBound)...].dropFirst(2))
+            guard let root = roots.first(where: path.hasPrefix) else { return nil }
+            return String(path.dropFirst(root.count))
+        }
+    }
+
+    /// 7-Zip makes an entry's folders before it finds it can't create the entry itself. Take away
+    /// the ones left empty, so a path that was too long leaves nothing behind. `rmdir` never
+    /// removes anything with contents, nor the file that stood in a folder's way.
+    static func removeEmptyFolders(leading unwritable: [String], in directory: URL) {
+        for path in unwritable {
+            var folders = path.split(separator: "/").dropLast()
+            while !folders.isEmpty {
+                let folder = directory.path + "/" + folders.joined(separator: "/")
+                if rmdir(folder) != 0, errno != ENOENT, errno != ENAMETOOLONG { break }
+                folders.removeLast()
+            }
+        }
+    }
+
+    private static func isUnwritable(_ line: Substring) -> Bool {
+        let prefix = "ERROR: Cannot open output file : errno="
+        guard line.hasPrefix(prefix), let digits = line.dropFirst(prefix.count).split(separator: " ").first,
+              let code = Int32(digits) else { return false }
+        return [ENAMETOOLONG, ENOTDIR, EISDIR, EILSEQ].contains(code)
+    }
+
+    /// `check`, except that refused links and unwritable entries alone (7-Zip exits 2 for them)
+    /// are what's left out of the output, not a failure.
+    static func check(_ result: RunResult, leaving refused: [RemovedLink], _ unwritable: [String]) throws(EngineError) {
+        let otherErrors = result.errors.split(whereSeparator: \.isNewline).filter {
+            $0.hasPrefix("ERROR:") && !$0.contains("Dangerous link path was ignored") && !isUnwritable($0)
+        }
+        let accounted = !refused.isEmpty || !unwritable.isEmpty
+        guard result.status != 0, !(result.status == 2 && otherErrors.isEmpty && accounted) else { return }
+        try check(result)
     }
 
     static func check(_ result: RunResult) throws(EngineError) {

@@ -85,9 +85,13 @@ nonisolated struct NameEncoding: Hashable, Sendable, Identifiable {
 
     /// How much a decoded name looks like something a person typed: common characters of a real
     /// script score up, box drawing, control and private-use characters (the look of mojibake) down.
+    /// Misreadings also give themselves away by how letters sit together: a Cyrillic or Greek
+    /// letter inside a word of Latin letters ("CafВ" for "Café"), an accented capital after a
+    /// small letter ("GrцЯe"), Hangul between Latin letters, or a Greek final sigma mid-word.
     static func plausibility(of name: String) -> Double {
+        let scalars = Array(name.unicodeScalars)
         var score = 0.0, counted = 0
-        for scalar in name.unicodeScalars where !scalar.isASCII || scalar.value < 0x20 {
+        for (index, scalar) in scalars.enumerated() where !scalar.isASCII || scalar.value < 0x20 {
             counted += 1
             let value = scalar.value
             switch value {
@@ -100,16 +104,61 @@ nonisolated struct NameEncoding: Hashable, Sendable, Identifiable {
             case 0x3400...0x4DBF, 0x20000...: score -= 1                     // rare ideographs
             case 0x0400...0x045F: score += 1.5                                // Cyrillic letters
             case 0x0590...0x05FF, 0x0600...0x06FF, 0x0E00...0x0E7F: score += 1.5
-            case 0x0391...0x03C9: score += 0.5                                // Greek
+            case 0x0386...0x03CE: score += 1.5                                // Greek
             case 0xC0...0xFF where value != 0xD7 && value != 0xF7: score += 1  // accented Latin
             case 0x0100...0x017F: score += 0.5
             case 0x3000...0x303F, 0xFF01...0xFF5E: score += 1                // CJK punctuation, full width
             case 0xFF61...0xFF9F: score -= 1                                 // half-width kana: usually a misreading
+            case _ where Self.typed.contains(scalar): break                   // units, currency, quotes
             default: score -= 1.5
+            }
+            let script = Script(scalar)
+            let before = index > 0 ? Script(scalars[index - 1]) : .none
+            let after = index + 1 < scalars.count ? Script(scalars[index + 1]) : .none
+            switch script {
+            case .latin:
+                let ascii = { (i: Int) in i >= 0 && i < scalars.count && scalars[i].isASCII && Script(scalars[i]) == .latin }
+                if ascii(index - 1) || ascii(index + 1) { score += 1.5 }
+                else if before == .latin && after == .latin { score -= 1.5 }   // "Ïðåçåíòàöèÿ"
+                if scalar.properties.isUppercase, index > 0, scalars[index - 1].properties.isLowercase { score -= 2 }
+            case .cyrillic, .greek:
+                if before == .latin || after == .latin { score -= 4 }
+                if scalar.properties.isUppercase, index > 0, scalars[index - 1].properties.isLowercase { score -= 2 }
+                if value == 0x03C2, after == .greek { score -= 3 }            // ς only ends a word
+            case .hebrew, .arabic, .thai:
+                if before == .latin || after == .latin { score -= 4 }
+            case .hangul:
+                if before == .latin && after == .latin { score -= 4 }
+                if before == .han || after == .han { score -= 2 }
+            case .han:
+                if before == .hangul || after == .hangul { score -= 2 }
+            case .none, .other: break
             }
         }
         return counted == 0 ? 0 : score / Double(counted) + (name.contains("\u{FFFD}") ? -10 : 0)
     }
+
+    private enum Script: Equatable {
+        case none, latin, cyrillic, greek, hebrew, arabic, thai, hangul, han, other
+
+        init(_ scalar: Unicode.Scalar) {
+            switch scalar.value {
+            case 0x41...0x5A, 0x61...0x7A, 0xC0...0xD6, 0xD8...0xF6, 0xF8...0x24F, 0x1E00...0x1EFF: self = .latin
+            case 0x0400...0x04FF: self = .cyrillic
+            case 0x0370...0x03FF: self = .greek
+            case 0x0590...0x05FF: self = .hebrew
+            case 0x0600...0x06FF: self = .arabic
+            case 0x0E00...0x0E7F: self = .thai
+            case 0xAC00...0xD7A3, 0x1100...0x11FF, 0x3130...0x318F: self = .hangul
+            case 0x4E00...0x9FFF, 0x3400...0x4DBF: self = .han
+            default: self = scalar.properties.isAlphabetic ? .other : .none
+            }
+        }
+    }
+
+    /// Symbols people type in names on any Latin keyboard: degrees, units, fractions, currency and
+    /// typographic quotes and dashes. Neither evidence for nor against a reading.
+    private static let typed = Set("°±²³µ·¹º¼½¾£¥€§©®™«»‘’‚“”„–—…¢ª¬¡¿".unicodeScalars)
 
     /// Frequent Chinese characters in both simplified and traditional forms, and common kanji.
     private static let common = Set("""

@@ -127,7 +127,7 @@ struct ContainedLinkRestorationTests {
                                  .symlink("App/MacOS/escape", to: "../../../../outside")]).write(to: zip)
         let out = folder.url.appending(path: "out")
         try FileManager.default.createDirectory(at: out, withIntermediateDirectories: false)
-        let rejected = try await sevenZip.extract(zip, into: out) { _ in }
+        let rejected = try await sevenZip.extract(zip, into: out) { _ in }.refusedLinks
         #expect(rejected == [RemovedLink(path: "App/MacOS/escape", target: "../../../../outside")])
         #expect(try FileManager.default.destinationOfSymbolicLink(atPath: out.appending(path: "App/MacOS/public").path)
                 == "../Resources/public")
@@ -145,7 +145,7 @@ struct ContainedLinkRestorationTests {
                                  .symlink(folderName + "/link", to: "../target")]).write(to: zip)
         let out = folder.url.appending(path: "out")
         try FileManager.default.createDirectory(at: out, withIntermediateDirectories: false)
-        let rejected = try await sevenZip.extract(zip, into: out) { _ in }
+        let rejected = try await sevenZip.extract(zip, into: out) { _ in }.refusedLinks
         #expect(rejected.isEmpty)
         let link = out.appending(path: folderName + "/link")
         #expect(try FileManager.default.destinationOfSymbolicLink(atPath: link.path) == "../target")
@@ -163,7 +163,7 @@ struct ContainedLinkRestorationTests {
                                  .file("Bin/link", "")]).write(to: zip)
         let out = folder.url.appending(path: "out")
         try FileManager.default.createDirectory(at: out, withIntermediateDirectories: false)
-        let rejected = try await sevenZip.extract(zip, into: out) { _ in }
+        let rejected = try await sevenZip.extract(zip, into: out) { _ in }.refusedLinks
         #expect(rejected.contains { $0.path == "Bin/link" })
         #expect((try? FileManager.default.destinationOfSymbolicLink(atPath: out.appending(path: "Bin/link").path)) == nil)
     }
@@ -179,7 +179,7 @@ struct ContainedLinkRestorationTests {
                                  .file("target", "sealed")]).write(to: zip)
         let out = folder.url.appending(path: "out")
         try FileManager.default.createDirectory(at: out, withIntermediateDirectories: false)
-        let rejected = try await sevenZip.extract(zip, into: out) { _ in }
+        let rejected = try await sevenZip.extract(zip, into: out) { _ in }.refusedLinks
         #expect(rejected.contains { $0.path == "Folder/" + names.1 })
         let original = out.appending(path: "Folder/" + names.0)
         #expect(try FileManager.default.attributesOfItem(atPath: original.path)[.type]

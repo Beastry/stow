@@ -124,7 +124,7 @@ nonisolated enum ExclusivePublication {
         func rollbackSynchronously() throws {
             try lock.withLock {
                 guard !consumed else { return }
-                let parentFD = open(target.deletingLastPathComponent().path, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC)
+                let parentFD = ExclusivePublication.openDestination(target.deletingLastPathComponent().path)
                 guard parentFD >= 0 else { throw Failure.rollbackIncomplete([target]) }
                 defer { close(parentFD) }
                 var parentStatus = stat()
@@ -194,6 +194,16 @@ nonisolated enum ExclusivePublication {
         }
     }
 
+    /// The destination folder, for the `*at` calls that publish into it. A drop box (write and
+    /// search but no read, like Public › Drop Box at 733) can't be opened for reading, yet
+    /// everything publication does there needs only search and write: looking a name up, the
+    /// exclusive rename, creating, inspecting and removing its own items (#329).
+    static func openDestination(_ path: String) -> Int32 {
+        let readable = open(path, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC)
+        guard readable < 0, errno == EACCES else { return readable }
+        return open(path, O_SEARCH | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC)
+    }
+
     static func publish(source: URL, to target: URL, options: Options = .init()) async throws -> Receipt {
         let worker = Task.detached { try publishSynchronously(source: source, to: target, options: options) }
         return try await withTaskCancellationHandler(operation: { try await worker.value }, onCancel: { worker.cancel() })
@@ -201,7 +211,7 @@ nonisolated enum ExclusivePublication {
 
     static func publishSynchronously(source: URL, to target: URL, options: Options = .init(), checkCancellation: () throws -> Void = { try Task.checkCancellation() }) throws -> Receipt {
         try options.checkCancellation(); try checkCancellation()
-        let parent = open(target.deletingLastPathComponent().path, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC)
+        let parent = openDestination(target.deletingLastPathComponent().path)
         guard parent >= 0 else {
             let code = errno
             try options.destinationIdentity?.verify(target.deletingLastPathComponent())

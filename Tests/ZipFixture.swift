@@ -10,6 +10,9 @@ struct ZipFixture {
         var mode: UInt32
         /// Stored name bytes in an older encoding, without the UTF-8 flag (overrides `name`).
         var rawName: Data?
+        /// MS-DOS date and time fields; nil writes 2026-10-20 12:00.
+        var dosDate: UInt16?
+        var dosTime: UInt16?
 
         static func legacy(_ name: String, encoding: String.Encoding, _ text: String) -> Entry {
             Entry(name: name, data: Data(text.utf8), mode: 0o100644, rawName: name.data(using: encoding))
@@ -45,8 +48,8 @@ struct ZipFixture {
             let crc = Self.crc32(entry.data)
             let offset = UInt32((adjustOffsetsForPrefix ? prefix.count : 0) + body.count)
             // DOS time 12:00, date 2026-10-20.
-            let time: UInt16 = 12 << 11
-            let date: UInt16 = UInt16((2026 - 1980) << 9 | 10 << 5 | 20)
+            let time: UInt16 = entry.dosTime ?? 12 << 11
+            let date: UInt16 = entry.dosDate ?? UInt16((2026 - 1980) << 9 | 10 << 5 | 20)
 
             body.append(le: UInt32(0x0403_4b50))
             body.append(le: UInt16(10)); body.append(le: flags); body.append(le: UInt16(0))

@@ -107,8 +107,10 @@ reported progress until it returns. The test also checks that no archive was pub
 the three runs, sampled peak combined RSS was 346,512–440,880 KiB, sampled peak allocated
 engine staging was 78,660–126,160 KiB from a zero-block baseline, and cancellation took 3–9 ms.
 
-True cold launch through the first rendered listing, candidate engine comparisons,
-and the remaining compatibility corpus entries are still open.
+Launch through the first rendered listing and the candidate decoder comparison are in
+[Decoders and launch to first listing](#decoders-and-launch-to-first-listing). The
+compatibility corpus is covered by `ExtractionCompatibilityTests`, `LegacyNameTests` and
+`TarPaxCompatibilityTests`.
 
 ## Physical cross-device result
 
@@ -132,3 +134,30 @@ physical throughput. Whole-benchmark sampled peaks were 404,192 KiB combined RSS
 81,088 KiB allocated in engine staging. The sampler covers all phases, including preceding
 local runs. It does not measure an isolated physical-device phase, app-side temporary
 allocation, or filesystem-cache memory. Repeat this measurement before comparing devices.
+
+## Decoders and launch to first listing
+
+`scripts/compare-zip-decoders.py WORK` times raw extraction by the bundled `7zz` and the
+decoders macOS ships. It measures decoders only: no sandbox, staging, audit or publication. It
+builds three deterministic corpora, zips each with `ditto`, and reports the median of seven
+extractions after one warm-up. One run on 2026-12-08 used an M1 MacBook (16 GB, macOS 27.2.1,
+internal APFS SSD) with bundled 7-Zip 26.04. Milliseconds:
+
+| Archive | Bytes | 7zz (Stow engine) | ditto (Archive Utility) | bsdtar (libarchive) | unzip (Info-ZIP) |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 1,000 small files | 167,370 | 90 | 199 | 107 | 100 |
+| mixed 10 MB | 8,397,064 | 11 | 11 | 19 | 60 |
+| 40 MB incompressible | 41,955,995 | 43 | 27 | 57 | 252 |
+
+**Decision: no native ZIP fast path for now.**
+- No candidate decoder is faster across the board. `7zz` is fastest or level for many small
+  files and mixed content. `ditto` is 16 ms faster on 40 MB of incompressible data.
+- Stow's full extraction of the same 1,000-file shape takes about 350 ms (table above), of which
+  the decoder is about 90 ms. The rest is the sandbox hand-off, audit, transfer and
+  transactional publication. A native decoder in the app would still need all of those to keep
+  containment and the same guarantees.
+- Revisit this if a profile of that pipeline shows the decoder dominating, or if a format-specific
+  decoder brings a repeatable gain larger than the run-to-run spread.
+
+LAUNCH_SECTION
+

@@ -94,20 +94,22 @@ final class EngineService: NSObject, EngineXPCProtocol, Sendable {
                         .appending(path: "Extract-" + UUID().uuidString, directoryHint: .isDirectory)
                     try FileManager.default.createDirectory(at: output, withIntermediateDirectories: false)
                     outputs.withLock { $0[id] = output }
-                    let refused = try await Self.sevenZip().extract(
+                    let extracted = try await Self.sevenZip().extract(
                         .descriptor(archive.handle, name: name), into: output, paths: request.paths,
                         password: request.password
                     ) { fraction in
                         client.progress(id, fraction)
                     }
                     try Task.checkCancellation()
+                    PathContainment.renameLineBreaks(in: output)
                     let metadata = request.restoreMacMetadata ? AppleDouble.collect(in: output, preserving: request.preservedHelperPaths ?? []) : [:]
                     if request.excludeMacHelperFiles {
                         MacHelperFiles.remove(in: output, preserving: request.preservedHelperPaths ?? [])
                     }
                     let audit = try PathContainment.audit(staging: output)
-                    let report = ExtractReport(removedLinks: refused + audit.removedLinks,
-                                               removedItems: audit.removedItems, macMetadata: metadata)
+                    let report = ExtractReport(removedLinks: extracted.refusedLinks + audit.removedLinks,
+                                               removedItems: audit.removedItems, unwritableItems: extracted.unwritable,
+                                               macMetadata: metadata)
                     reply(try JSONEncoder.engine.encode(report), nil)
                 } catch {
                     self.discard(operation: id)
