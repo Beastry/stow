@@ -1377,12 +1377,17 @@ final class TrayController {
 
     // MARK: - Panel
 
+    /// Stationary: when macOS reveals the desktop (a click on the wallpaper, the default since
+    /// macOS 14), it moves the other windows off the screen. A Tray brought out from the menu bar
+    /// then went with them and showed only as a sliver at the bottom edge (#287).
+    static let panelBehavior: NSWindow.CollectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary]
+
     private func makePanel() -> TrayPanel {
         let panel = TrayPanel(contentRect: frame(),
                               styleMask: [.borderless, .nonactivatingPanel],
                               backing: .buffered, defer: true)
         panel.level = .floating
-        panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
+        panel.collectionBehavior = Self.panelBehavior
         panel.isMovableByWindowBackground = true
         panel.backgroundColor = .clear
         panel.isOpaque = false
