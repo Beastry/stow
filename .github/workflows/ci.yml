@@ -126,8 +126,9 @@ jobs:
           # sparseFilesExtractFromACompressedTarball(oldGNULayout:) (one @Test, two argument
           # cases), and anUnusableSparseMapFailsInsteadOfExtractingTheStoredForm.
           # Count @Test methods, not executed cases: 826 + 4 = 830.
+          # #403 added aClickThatSlipsWithinTheDragDistanceStillDismisses (TrayDismissalTests): 831.
           # Raise it when test methods are added; a lower total means suites went missing.
-          MIN_TESTS: "830"
+          MIN_TESTS: "831"
         run: scripts/ci-assert-tests.sh build/Stow.xcresult
 
       - name: Every string has a Simplified Chinese translation
