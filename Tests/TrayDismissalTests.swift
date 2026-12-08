@@ -6,27 +6,55 @@ import Testing
 struct TrayDismissalTests {
     @Test func outsideClickRequiresAnEntireClickNotADrag() {
         var click = TrayOutsideClick()
-        let released1 = click.release(button: 0, outside: true)
+        let here = CGPoint(x: 100, y: 100)
+        let away = CGPoint(x: 140, y: 100)
+        let released1 = click.release(button: 0, outside: true, at: here)
         #expect(!released1, "The drop that revealed Tray has no matching press")
-        click.press(button: 0, outside: true)
-        click.drag()
-        let released2 = click.release(button: 0, outside: true)
+        click.press(button: 0, outside: true, at: here)
+        click.drag(to: away)
+        let released2 = click.release(button: 0, outside: true, at: away)
         #expect(!released2, "Dragging in Finder must not hide Tray")
-        click.press(button: 0, outside: false)
-        let released3 = click.release(button: 0, outside: true)
+        click.press(button: 0, outside: false, at: here)
+        let released3 = click.release(button: 0, outside: true, at: here)
         #expect(!released3, "A drag starting in Tray must not dismiss it")
-        click.press(button: 0, outside: true)
-        let released4 = click.release(button: 0, outside: false)
+        click.press(button: 0, outside: true, at: here)
+        let released4 = click.release(button: 0, outside: false, at: here)
         #expect(!released4, "Releasing over Tray is not an outside click")
-        click.press(button: 1, outside: true)
-        let released5 = click.release(button: 1, outside: true)
+        click.press(button: 1, outside: true, at: here)
+        let released5 = click.release(button: 1, outside: true, at: here)
         #expect(released5)
-        let released6 = click.release(button: 1, outside: true)
+        let released6 = click.release(button: 1, outside: true, at: here)
         #expect(!released6, "A release cannot be reused")
-        click.press(button: 0, outside: true)
+        click.press(button: 0, outside: true, at: here)
         click.cancel()
-        let released7 = click.release(button: 0, outside: true)
+        let released7 = click.release(button: 0, outside: true, at: here)
         #expect(!released7, "Menu/open transitions discard stale presses")
+    }
+
+    /// #287: after many quick clicks an outside click sometimes needed a second one. A quick
+    /// click slips a little while the button is down; AppKit reports that as drag events, but
+    /// the app under the pointer (and Stow's own rows) still treat it as a click.
+    @Test func aClickThatSlipsWithinTheDragDistanceStillDismisses() {
+        var click = TrayOutsideClick()
+        let here = CGPoint(x: 100, y: 100)
+        let limit = TrayOutsideClick.dragDistance
+        click.press(button: 0, outside: true, at: here)
+        click.drag(to: CGPoint(x: 101, y: 99))
+        click.drag(to: CGPoint(x: 102, y: 101))
+        let slipped = click.release(button: 0, outside: true, at: CGPoint(x: 102, y: 102))
+        #expect(slipped, "A couple of points of movement is still a click")
+        click.press(button: 0, outside: true, at: here)
+        click.drag(to: CGPoint(x: here.x + limit, y: here.y))
+        let atLimit = click.release(button: 0, outside: true, at: CGPoint(x: here.x + limit, y: here.y))
+        #expect(atLimit, "Movement up to the drag distance is a click")
+        click.press(button: 0, outside: true, at: here)
+        click.drag(to: CGPoint(x: here.x + limit + 1, y: here.y))
+        click.drag(to: here)
+        let returned = click.release(button: 0, outside: true, at: here)
+        #expect(!returned, "A drag that comes back to where it started was still a drag")
+        click.press(button: 0, outside: true, at: here)
+        let releasedAway = click.release(button: 0, outside: true, at: CGPoint(x: here.x, y: here.y + limit + 1))
+        #expect(!releasedAway, "Movement reported only by the release still counts")
     }
 
     @Test @MainActor func eventAdapterDelaysDismissalAndProtectsRelatedWindows() throws {
@@ -40,15 +68,15 @@ struct TrayDismissalTests {
         monitor.dismiss = { dismissals += 1 }
         monitor.mouseReleased = { releases += 1 }
         monitor.isRelatedWindow = { $0 === related }
-        func event(_ type: NSEvent.EventType, window: NSWindow? = nil) throws -> NSEvent {
-            try #require(NSEvent.mouseEvent(with: type, location: .zero, modifierFlags: [], timestamp: 0,
+        func event(_ type: NSEvent.EventType, window: NSWindow? = nil, at location: NSPoint = .zero) throws -> NSEvent {
+            try #require(NSEvent.mouseEvent(with: type, location: location, modifierFlags: [], timestamp: 0,
                                             windowNumber: window?.windowNumber ?? 0, context: nil,
                                             eventNumber: 0, clickCount: 1, pressure: 0))
         }
         monitor.handle(try event(.leftMouseDown), local: false)
         #expect(dismissals == 0)
-        monitor.handle(try event(.leftMouseDragged), local: false)
-        monitor.handle(try event(.leftMouseUp), local: false)
+        monitor.handle(try event(.leftMouseDragged, at: NSPoint(x: 30, y: 0)), local: false)
+        monitor.handle(try event(.leftMouseUp, at: NSPoint(x: 30, y: 0)), local: false)
         #expect(dismissals == 0)
         monitor.handle(try event(.leftMouseDown), local: false)
         allowed = false // A picker or pin opened while this press was in flight.
@@ -61,7 +89,12 @@ struct TrayDismissalTests {
         monitor.handle(try event(.leftMouseDown), local: false)
         monitor.handle(try event(.leftMouseUp), local: false)
         #expect(dismissals == 1)
-        #expect(releases == 4, "Local releases must also finish inbound drags")
+        // A quick click that slips two points: AppKit sends a drag, the target still sees a click.
+        monitor.handle(try event(.leftMouseDown, at: NSPoint(x: 50, y: 50)), local: false)
+        monitor.handle(try event(.leftMouseDragged, at: NSPoint(x: 52, y: 51)), local: false)
+        monitor.handle(try event(.leftMouseUp, at: NSPoint(x: 52, y: 51)), local: false)
+        #expect(dismissals == 2)
+        #expect(releases == 5, "Local releases must also finish inbound drags")
     }
 
     @Test @MainActor func dismissalPreservesDraftFilesAndPinPreference() throws {
