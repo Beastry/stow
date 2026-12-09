@@ -393,4 +393,46 @@ struct ExclusivePublicationTests {
             receipt.commit()
         }
     }
+
+    @Test func quarantineMayDifferOnlyInItsCreationTime() {
+        func matches(_ source: String, _ output: String) -> Bool {
+            ExclusivePublication.quarantineMatchesExceptTime(Array(source.utf8), Array(output.utf8))
+        }
+        #expect(matches("0086;6b192127;Stow;", "0086;6b192127;Stow;"))
+        #expect(matches("0086;6b192127;Stow;", "0086;6b192129;Stow;"))
+        #expect(matches("0083;6b192127;Safari;8E4C1B2A-9F7D-4E5A-B1C3-2D6F0A9E8B71", "0083;6b19212a;Safari;8E4C1B2A-9F7D-4E5A-B1C3-2D6F0A9E8B71"))
+        #expect(!matches("0083;6b192127;Stow;", "0086;6b192127;Stow;"), "flags must match")
+        #expect(!matches("0086;6b192127;Stow;", "0086;6b192127;Other;"), "the agent must match")
+        #expect(!matches("0083;6b192127;Safari;8E4C1B2A-9F7D-4E5A-B1C3-2D6F0A9E8B71", "0083;6b192127;Safari;"), "the download event must match")
+        #expect(!matches("0086;6b192127;Stow;", "0086;6b192127;Stow"), "the field count must match")
+        #expect(!matches("0086;6b192127;Stow;", "0086;later;Stow;"), "the time must be hexadecimal")
+        #expect(!matches("0086;6b192127;Stow;", "0086;;Stow;"))
+        #expect(!matches("0086", "0086"), "a value without a time is compared exactly elsewhere")
+    }
+
+    /// The sandbox stamps each new file in Stow's container with its own quarantine and creation
+    /// time, which copyfile can't replace. A copy made in a later second must still publish, keeping
+    /// the source's flags and agent. On CI this failed whenever the clock ticked between the two.
+    @Test func fallbackCopyMadeInALaterSecondKeepsTheSandboxQuarantine() throws {
+        func quarantine(_ url: URL) -> [Substring]? {
+            var value = [UInt8](repeating: 0, count: 1024)
+            let size = getxattr(url.path, ExclusivePublication.quarantineKey, &value, value.count, 0, 0)
+            guard size >= 0 else { return nil }
+            return String(decoding: value.prefix(size), as: UTF8.self).split(separator: ";", omittingEmptySubsequences: false)
+        }
+        try fixture { source, target in
+            try Data("stamped by the sandbox".utf8).write(to: source)
+            let written = time(nil)
+            while time(nil) <= written { usleep(5_000) }
+            let receipt = try ExclusivePublication.publishSynchronously(source: source, to: target, options: .init(forceCopy: true))
+            #expect(try Data(contentsOf: target) == Data("stamped by the sandbox".utf8))
+            if let original = quarantine(source) {
+                let copied = try #require(quarantine(target), "the copy must stay quarantined")
+                #expect(copied.count == original.count)
+                #expect(copied.first == original.first)
+                #expect(copied.dropFirst(2).elementsEqual(original.dropFirst(2)))
+            }
+            receipt.commit()
+        }
+    }
 }

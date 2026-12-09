@@ -657,13 +657,36 @@ nonisolated enum ExclusivePublication {
             start = end + 1
             let size = fgetxattr(input, key, nil, 0, 0, 0)
             guard size >= 0, size <= 64 * 1024 * 1024 else { throw system("read source metadata", target, E2BIG) }
-            guard fgetxattr(output, key, nil, 0, 0, 0) == size else { throw system("verify output metadata", target, EIO) }
+            let mismatch = system("verify output metadata \(key)", target, EIO)
+            let outputSize = fgetxattr(output, key, nil, 0, 0, 0)
+            guard outputSize == size || (key == quarantineKey && (0...1024).contains(outputSize)) else { throw mismatch }
             var sourceValue = [UInt8](repeating: 0, count: max(1, size))
-            var outputValue = [UInt8](repeating: 0, count: max(1, size))
+            var outputValue = [UInt8](repeating: 0, count: max(1, outputSize))
             guard fgetxattr(input, key, &sourceValue, size, 0, 0) == size,
-                  fgetxattr(output, key, &outputValue, size, 0, 0) == size,
-                  sourceValue == outputValue else { throw system("verify output metadata", target, EIO) }
+                  fgetxattr(output, key, &outputValue, outputSize, 0, 0) == outputSize else { throw mismatch }
+            let expected = sourceValue.prefix(size), copied = outputValue.prefix(outputSize)
+            guard expected == copied || (key == quarantineKey && quarantineMatchesExceptTime(expected, copied)) else {
+                throw mismatch
+            }
         }
+    }
+
+    static let quarantineKey = "com.apple.quarantine"
+
+    /// The sandbox stamps every file Stow creates in its own container with a quarantine of its own
+    /// (`0086;<creation time>;Stow;`), and copyfile can't replace it. A source and copy made in
+    /// different seconds then differ only in that time, and refusing them failed the copy with an
+    /// I/O error. Everything else must still match: the flags, the agent and the download event.
+    static func quarantineMatchesExceptTime(_ source: some Collection<UInt8>, _ output: some Collection<UInt8>) -> Bool {
+        let separator = UInt8(ascii: ";")
+        let expected = source.split(separator: separator, omittingEmptySubsequences: false)
+        let copied = output.split(separator: separator, omittingEmptySubsequences: false)
+        guard expected.count == copied.count, expected.count >= 3 else { return false }
+        func isTime(_ field: some Collection<UInt8>) -> Bool {
+            (1...16).contains(field.count) && field.allSatisfy { Character(UnicodeScalar($0)).isHexDigit }
+        }
+        guard isTime(expected[1]), isTime(copied[1]) else { return false }
+        return expected.indices.allSatisfy { $0 == 1 || expected[$0].elementsEqual(copied[$0]) }
     }
 
     private static func system(_ operation: String, _ url: URL, _ code: Int32 = errno) -> Failure {
