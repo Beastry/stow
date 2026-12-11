@@ -123,15 +123,33 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         return false
     }
 
+    /// The keyboard now, and when each kind of input last happened, for Shift on a Finder open (#372).
+    private static func keyboardAndMouse() -> QuickExtraction.Input {
+        func since(_ type: CGEventType) -> TimeInterval {
+            CGEventSource.secondsSinceLastEventType(.combinedSessionState, eventType: type)
+        }
+        let flags = NSEvent.modifierFlags
+        return QuickExtraction.Input(
+            shift: flags.contains(.shift),
+            modifier: !flags.isDisjoint(with: [.shift, .control, .option, .command]),
+            sinceClick: min(since(.leftMouseDown), since(.rightMouseDown)),
+            sinceModifierChange: since(.flagsChanged),
+            sinceKeyDown: since(.keyDown))
+    }
+
     func application(_ application: NSApplication, open urls: [URL]) {
         var sender = Self.sender()
         #if DEBUG
         // Testing #328 without Finder: `-StowOpenSender com.apple.finder` treats every open as Finder's.
         if let forced = UserDefaults.standard.string(forKey: "StowOpenSender") { sender = forced }
         #endif
-        if let sender { Self.log.info("Open from \(sender, privacy: .public)") }
         // Capture both values at document-event delivery, before a cold start queues the request.
-        let origin = QuickExtraction.Origin(sender: sender, shiftHeld: NSEvent.modifierFlags.contains(.shift))
+        let input = Self.keyboardAndMouse()
+        let shift = QuickExtraction.shiftHeld(input)
+        if let sender {
+            Self.log.info("Open from \(sender, privacy: .public); Shift \(shift ? "counts" : "doesn't count", privacy: .public) (down: \(input.shift); click \(input.sinceClick, format: .fixed(precision: 3)) s ago, modifier change \(input.sinceModifierChange, format: .fixed(precision: 3)) s, key \(input.sinceKeyDown, format: .fixed(precision: 3)) s)")
+        }
+        let origin = QuickExtraction.Origin(sender: sender, shiftHeld: shift)
         receivedExternalRequest = true
         enqueue { $0.receive(urls, origin: origin) }
     }

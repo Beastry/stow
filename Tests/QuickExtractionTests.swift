@@ -58,6 +58,30 @@ struct QuickExtractionTests {
         }
     }
 
+    /// #372: Finder's open arrives 0.6–1 s after its click, often after a quick Shift is up. A
+    /// modifier let go after (or just before) the click, with nothing down and no key typed since,
+    /// counts.
+    @Test func shiftLetGoAfterTheClickCounts() {
+        typealias Input = QuickExtraction.Input
+        // Still down: counts, whatever came before.
+        #expect(QuickExtraction.shiftHeld(Input(shift: true, modifier: true, sinceClick: 30, sinceModifierChange: 31, sinceKeyDown: 0.1)))
+        // Measured quick Shift-click: let go 0.5 s after the click, open 1.8 s after it.
+        #expect(QuickExtraction.shiftHeld(Input(sinceClick: 1.8, sinceModifierChange: 1.3, sinceKeyDown: 5.3)))
+        // Let go together with the click, a few milliseconds before the button went down.
+        #expect(QuickExtraction.shiftHeld(Input(sinceClick: 0.75, sinceModifierChange: 0.754, sinceKeyDown: 5.25)))
+        #expect(!QuickExtraction.shiftHeld(Input(sinceClick: 0.75, sinceModifierChange: 0.75 + QuickExtraction.clickLead + 0.01, sinceKeyDown: 5.25)))
+        // A plain click: the last modifier change came before it.
+        #expect(!QuickExtraction.shiftHeld(Input(sinceClick: 0.7, sinceModifierChange: 3.2, sinceKeyDown: 9)))
+        // Command-Down, then Command let go: a key was typed after the last click.
+        #expect(!QuickExtraction.shiftHeld(Input(sinceClick: 40, sinceModifierChange: 0.2, sinceKeyDown: 0.4)))
+        #expect(!QuickExtraction.shiftHeld(Input(sinceClick: 1, sinceModifierChange: 0.2, sinceKeyDown: 0.5)))
+        // Another modifier is still down: the last change may have been pressing it.
+        #expect(!QuickExtraction.shiftHeld(Input(modifier: true, sinceClick: 1, sinceModifierChange: 0.2, sinceKeyDown: 9)))
+        // The click is too long ago to be this open's.
+        #expect(!QuickExtraction.shiftHeld(Input(sinceClick: QuickExtraction.clickWindow + 1, sinceModifierChange: 1, sinceKeyDown: 60)))
+        #expect(QuickExtraction.shiftHeld(Input(sinceClick: QuickExtraction.clickWindow, sinceModifierChange: 1, sinceKeyDown: 60)))
+    }
+
     /// Disk images, installer packages and files Stow doesn't list as archives open; the rest of
     /// the same double-click still extracts, in order.
     @Test func exceptionsOpenAndTheRestExtract() {
