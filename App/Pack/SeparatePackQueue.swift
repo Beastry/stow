@@ -11,7 +11,9 @@ final class SeparatePackQueue {
 
     struct Row: Identifiable {
         let id = UUID()
-        let name: String
+        /// The planned archive name until it is packed, then the first file actually written:
+        /// "Report 2.zip" when "Report.zip" was taken, as a single pack's "Packed" title shows it.
+        var name: String
         var phase: Phase = .waiting
         var placed: [URL] = []
         var verified = false
@@ -138,6 +140,7 @@ final class SeparatePackQueue {
                 current = work
                 switch await work.result {
                 case .success(let result):
+                    if let written = result.placed.first { rows[index].name = written.lastPathComponent }
                     rows[index].placed = result.placed
                     rows[index].verified = result.report.verified
                     rows[index].phase = .completed

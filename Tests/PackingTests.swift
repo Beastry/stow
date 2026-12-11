@@ -984,6 +984,7 @@ struct SeparatePackingTests {
         let second = try #require(queue.rows[1].placed.first)
         #expect(first.lastPathComponent == "Photos.v1.7z.001")
         #expect(second.lastPathComponent == "Café 2.7z.001")
+        #expect(queue.rows.map(\.name) == ["Photos.v1.7z.001", "Café 2.7z.001"])
         await expectEngineFailure(.passwordRequired) { _ = try await ArchiveEngine.shared.list(first) }
         let operation = try await ArchiveEngine.shared.extract(first, paths: [], password: password) { _ in }
         defer { ArchiveEngine.shared.discard(operation) }
@@ -993,6 +994,27 @@ struct SeparatePackingTests {
         #expect(try Data(contentsOf: extracted.appending(path: "Photos.v1/photo.txt")) == bytes)
         #expect(try Data(contentsOf: existing) == Data("existing".utf8))
         #expect(try Data(contentsOf: source) == bytes)
+    }
+
+    /// The results panel names what was written, not what was planned: an existing "Report.zip"
+    /// makes the row read "Report 2.zip", the file Show in Finder selects.
+    @Test func finishedRowNamesTheArchiveActuallyWritten() async throws {
+        let temp = try TemporaryFolder()
+        defer { temp.cleanUp() }
+        let existing = temp.url.appending(path: "Report.zip")
+        let source = temp.url.appending(path: "Report.pdf")
+        try Data("existing".utf8).write(to: existing)
+        try Data("report".utf8).write(to: source)
+        let queue = SeparatePackQueue()
+        queue.start([job("Report", items: [.init(source: source, path: "Report.pdf")], in: temp.url)],
+                    cleanupDirectory: nil, cleanupOnlyOnSuccess: false, cleaned: { _ in }, completion: { _ in })
+        #expect(queue.rows.map(\.name) == ["Report.zip"])
+        try await wait(for: queue)
+        let row = try #require(queue.rows.first)
+        #expect(row.phase == .completed)
+        #expect(row.placed.map(\.lastPathComponent) == ["Report 2.zip"])
+        #expect(row.name == "Report 2.zip")
+        #expect(try Data(contentsOf: existing) == Data("existing".utf8))
     }
 
     @Test func failureAndCancellationKeepSourcesUntilRetryFinishes() async throws {
