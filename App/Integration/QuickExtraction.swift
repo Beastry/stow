@@ -25,6 +25,44 @@ nonisolated enum QuickExtraction {
         var shiftHeld = false
     }
 
+    /// The keyboard and mouse as a document open arrives (#372).
+    struct Input: Equatable, Sendable {
+        /// Shift is down now.
+        var shift = false
+        /// Shift, Control, Option or Command is down now.
+        var modifier = false
+        /// Seconds since a mouse button last went down.
+        var sinceClick: TimeInterval = .infinity
+        /// Seconds since a modifier key last went down or up.
+        var sinceModifierChange: TimeInterval = .infinity
+        /// Seconds since a key was last typed.
+        var sinceKeyDown: TimeInterval = .infinity
+    }
+
+    /// How long after its click a Finder open still counts a modifier let go since.
+    static let clickWindow: TimeInterval = 5
+    /// A modifier let go this soon before the click still belongs to it: a quick Shift-click lets
+    /// go of Shift and presses the button at about the same moment, in either order. The system
+    /// also keeps these times coarsely (to the half second on the Mac tested), so the two often
+    /// read exactly the same.
+    static let clickLead: TimeInterval = 0.1
+
+    /// Whether Shift counts as held for a Finder open (#372). Shift still down counts. But
+    /// Finder's Open With acts 0.6–0.8 s after the click, and a cold start takes another 0.3 s
+    /// before the open arrives, so a Shift pressed for the click is often up by then. The open
+    /// carries no key state; the system only keeps when each kind of input last happened. So a
+    /// modifier let go after the click (or just before it), with nothing still down and no key
+    /// typed since, counts as Shift held for it. An Option or Command click let go as quickly
+    /// reads the same and counts too. A keyboard open (Command-Down, Command-O) types a key, so
+    /// letting go of Command after it doesn't count.
+    static func shiftHeld(_ input: Input) -> Bool {
+        if input.shift { return true }
+        return !input.modifier
+            && input.sinceClick <= clickWindow
+            && input.sinceModifierChange < input.sinceClick + clickLead
+            && input.sinceKeyDown > input.sinceClick
+    }
+
     /// Which archives to extract right away, and which to open as before, in the order given.
     static func route(_ urls: [URL], enabled: Bool, origin: Origin?,
                       isOpen: (URL) -> Bool) -> (extract: [URL], open: [URL]) {
