@@ -45,7 +45,36 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
+  # Publishing a draft creates its tag, and that tag push starts this workflow again. The release
+  # has already shipped: re-signing and re-notarizing it only ends at generate-appcast.sh's "not
+  # newer than the published appcast" check (or the draft step's refusal). Skip the build then.
+  # Anything else (no release yet, a draft, an unreadable answer) builds as before.
+  published:
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      published: ${{ steps.check.outputs.published }}
+    steps:
+      - id: check
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          set -uo pipefail
+          draft=$(gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json isDraft --jq .isDraft 2>/dev/null) || draft=""
+          if [[ "$draft" == false ]]; then
+            echo "published=true" >> "$GITHUB_OUTPUT"
+            echo "::notice::Release $TAG is already published, so there is nothing to build. A new release needs a new commit (or a higher build number) and a new draft."
+            echo "Release \`$TAG\` is already published: the tag push that publishing made skips the build." >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "published=false" >> "$GITHUB_OUTPUT"
+          fi
+
   package:
+    needs: published
+    # !cancelled(): still build when the check is skipped (dispatch, pull requests) or fails.
+    if: ${{ !cancelled() && needs.published.outputs.published != 'true' }}
     runs-on: xcode-27
     timeout-minutes: 120
     permissions:
