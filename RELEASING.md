@@ -133,7 +133,8 @@ Install from the tap: `brew install --cask Beastry/tap/stow`.
 3. The run uploads the DMG, its `.sha256`, `appcast.xml`, dSYMs and notary logs as an artifact. If it
    is notarized (and *draft-release* is on, or a tag was pushed) it also creates or updates the
    **draft** release `v<version>` with the DMG, `.sha256` and `appcast.xml`. A draft doesn't create
-   the tag; publishing it does. The workflow refuses to touch a release that is already published.
+   the tag; publishing it does. The workflow refuses to touch a release that is already published,
+   and the tag push that publishing makes skips the build (a short check job, then nothing).
 4. Download the DMG on a clean Mac, open it, drag Stow to Applications and launch: Gatekeeper must
    not warn (ROADMAP tests #17). Then publish the draft by hand. Publishing starts the **Homebrew
    cask** workflow: it audits/installs the cask and (with `HOMEBREW_TAP_TOKEN`) pushes
