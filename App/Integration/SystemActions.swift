@@ -66,7 +66,11 @@ final class SystemActions {
         guard !archives.isEmpty else { return }
         Self.log.info("Quick extraction of \(archives.count) archives opened from Finder")
         let afterwards = QuickExtraction.afterwards(Preferences.current.afterExtractAll)
-        launch { await self.extract(archives, to: nil, afterwards: afterwards) }
+        launch {
+            await Prompts.$comesForward.withValue(true) {
+                await self.extract(archives, to: nil, afterwards: afterwards)
+            }
+        }
     }
 
     /// Services › Send to Stow: archives open in the browser, everything else goes to the Tray.
@@ -96,12 +100,18 @@ final class SystemActions {
         let options = Extraction.Options.current(resolve: policy.resolver)
         let session = BatchPasswordSession()
         defer { session.clear() }
-        let passwords = app.map { owner in
+        var passwords = app.map { owner in
             PasswordHook(prompt: owner.passwords, prepare: { [weak owner] in
                 guard let owner, !owner.glance.isShown else { return }
                 owner.showMainWindow()
             })
         } ?? .none
+        if Prompts.comesForward {
+            passwords.ask = { [ask = passwords.ask] name, purpose, isRetry in
+                await ApplicationLifecycle.shared.comeForward()
+                return await ask(name, purpose, isRetry)
+            }
+        }
         for url in archives {
             // A Finder document event grants the source independently of its destination.
             let scoped = url.startAccessingSecurityScopedResource()

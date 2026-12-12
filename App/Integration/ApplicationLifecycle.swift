@@ -5,8 +5,12 @@ import Observation
 nonisolated enum AppLifetime {
     enum Decision: Equatable { case regular, resident, wait, terminate }
 
-    static func decide(hasWindow: Bool, hasWork: Bool, trayEnabled: Bool, mayTerminate: Bool) -> Decision {
+    /// `isHidden`: hidden with ⌘H, Stow's windows aren't on screen, but they're still open. Nothing
+    /// is decided until it's shown again.
+    static func decide(hasWindow: Bool, hasWork: Bool, trayEnabled: Bool, mayTerminate: Bool,
+                       isHidden: Bool = false) -> Decision {
         if hasWindow { return .regular }
+        if isHidden { return .wait }
         if hasWork { return .wait }
         if trayEnabled { return .resident }
         return mayTerminate ? .terminate : .wait
@@ -46,6 +50,10 @@ final class ApplicationLifecycle {
                 }
             })
         }
+        observers.append(NotificationCenter.default.addObserver(forName: NSApplication.didUnhideNotification,
+                                                                object: nil, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated { self?.schedule() }
+        })
         schedule()
     }
 
@@ -81,7 +89,8 @@ final class ApplicationLifecycle {
                 || NSApp.windows.contains { $0.isVisible && $0.sheetParent != nil }
                 || !pendingWindows.isEmpty
             return AppLifetime.decide(hasWindow: window, hasWork: work,
-                                      trayEnabled: app.tray.isEnabled, mayTerminate: mayTerminate)
+                                      trayEnabled: app.tray.isEnabled, mayTerminate: mayTerminate,
+                                      isHidden: NSApp.isHidden)
         } onChange: { [weak self] in
             Task { @MainActor in
                 guard let self, self.generation == current else { return }
@@ -111,6 +120,27 @@ final class ApplicationLifecycle {
         guard NSClassFromString("XCTestCase") == nil else { return }
         if NSApp.activationPolicy() != .regular { NSApp.setActivationPolicy(.regular) }
         NSApp.activate()
+    }
+
+    /// Set while `comeForward` reopens Stow, so that the reopen doesn't present a window as well.
+    private var comingForwardUntil: ContinuousClock.Instant?
+    var isComingForward: Bool { comingForwardUntil.map { ContinuousClock.now < $0 } ?? false }
+
+    /// Makes Stow active to ask something when another app is in front, as after a quick extraction
+    /// gave Finder its place back (#413). macOS turns down `NSApp.activate()` then; opening the
+    /// running app through Launch Services, as the Dock does, still works.
+    func comeForward() async {
+        guard NSClassFromString("XCTestCase") == nil, !NSApp.isActive else { return }
+        let deadline = ContinuousClock.now + .seconds(2)
+        comingForwardUntil = deadline
+        let configuration = NSWorkspace.OpenConfiguration()
+        configuration.activates = true
+        configuration.createsNewApplicationInstance = false
+        _ = try? await NSWorkspace.shared.openApplication(at: Bundle.main.bundleURL, configuration: configuration)
+        // The key window is back once Stow is active, so a sheet finds its window.
+        while !NSApp.isActive, ContinuousClock.now < deadline {
+            do { try await Task.sleep(for: .milliseconds(20)) } catch { return }
+        }
     }
 
     /// Explicit user requests must order the requested window after SwiftUI creates it and

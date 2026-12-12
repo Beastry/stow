@@ -179,6 +179,11 @@ struct TrayLifecycleTests {
         #expect(AppLifetime.decide(hasWindow: false, hasWork: false, trayEnabled: true, mayTerminate: true) == .resident)
         #expect(AppLifetime.decide(hasWindow: false, hasWork: false, trayEnabled: false, mayTerminate: true) == .terminate)
         #expect(AppLifetime.decide(hasWindow: false, hasWork: false, trayEnabled: false, mayTerminate: false) == .wait)
+        // Hidden with ⌘H, the open windows aren't visible: neither quit nor leave the Dock (#413).
+        for trayEnabled in [false, true] {
+            #expect(AppLifetime.decide(hasWindow: false, hasWork: false, trayEnabled: trayEnabled, mayTerminate: true,
+                                       isHidden: true) == .wait)
+        }
     }
     @Test func aRunningArchiveOperationSurvivesCloseAndCanBeReopened() throws {
         let app = AppState()

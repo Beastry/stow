@@ -25,6 +25,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // Before launching finishes, or a Services request that launched Stow times out.
         NSApp.servicesProvider = services
         NSUpdateDynamicServices()
+        OpenActivation.shared.install()
     }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
@@ -116,6 +117,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     /// Clicking Stow in Finder, Launchpad or the Dock with no window open brings the window back.
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows: Bool) -> Bool {
+        // Stow reopened itself to ask something; the question is what comes forward.
+        if ApplicationLifecycle.shared.isComingForward { return false }
         guard !hasVisibleWindows, let app else { return true }
         app.presentMostRecentArchive()
         // We routed the reopen ourselves. Default handling can also present another scene,

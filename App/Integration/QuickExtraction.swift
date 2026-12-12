@@ -74,6 +74,12 @@ nonisolated enum QuickExtraction {
         return (extract, open)
     }
 
+    /// Whether opening `urls` came to nothing but extraction, so Finder gets its place back (#413).
+    /// Anything that opens, or a hand-off among them, leaves Stow in front.
+    static func onlyExtracts(_ urls: [URL], route: (extract: [URL], open: [URL])) -> Bool {
+        !route.extract.isEmpty && route.extract.count == urls.count
+    }
+
     /// Archives only; never disk images or installer packages, which have better homes.
     static func extracts(_ url: URL) -> Bool {
         guard url.isFileURL, let type = ArchiveTypes.type(forFileName: url.lastPathComponent) else { return false }

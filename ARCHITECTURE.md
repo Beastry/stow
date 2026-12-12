@@ -38,6 +38,11 @@ a Zstd-in-7Z decoder registration, and TAR pax reading fixes for archives made b
 - **Finder menu** (`FinderSync/`): Extract Here, Extract To…, Open in Stow, Compress with Stow…;
   external drives are opt-in.
 - **Services**: Stow: Extract Here, Extract To…, Quick Compress, Compress…, and Send to Stow.
+- **Activation on a Finder open**: Launch Services makes Stow active, and its key window is raised,
+  about 50 ms before the `odoc` event arrives. `OpenActivation` notes the window order as Stow is
+  about to become active. When the open only extracts, it puts Stow's windows back and yields
+  activation to Finder (#413). `NSApp.activate()` is refused after that, so a question comes
+  forward through Launch Services instead (`ApplicationLifecycle.comeForward`).
 - **File types**: Settings › File Types sets Stow as the default per type, remembers the previous
   app and switches back. macOS confirms each change in its own dialog.
 - **Login item & residency**: `SMAppService` remains opt-in. Enable Tray to keep a menu-bar resident

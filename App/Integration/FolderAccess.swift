@@ -148,6 +148,7 @@ final class FolderAccess {
     }
 
     private func ask(for folder: URL, purpose: Purpose) async -> URL? {
+        await ApplicationLifecycle.shared.comeForward()
         let panel = NSOpenPanel()
         panel.canChooseFiles = false
         panel.canChooseDirectories = true
