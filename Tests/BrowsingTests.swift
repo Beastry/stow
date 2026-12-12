@@ -497,6 +497,39 @@ struct TarballTests {
         #expect(try String(contentsOf: preview, encoding: .utf8) == "bravo")
     }
 
+    /// #419: a cancelled 7-Zip has to end, not work on and have its result thrown away. Its own
+    /// benchmark stands in for a slow archive; it takes 20 seconds or more.
+    @Test(.timeLimit(.minutes(2)))
+    func cancellingEndsSevenZip() async throws {
+        let sevenZip = try #require(SevenZip.bundled())
+        let clock = ContinuousClock()
+        let work = Task.detached { try await sevenZip.run(["b"], input: nil, password: nil) }
+        try await Task.sleep(for: .seconds(1))
+        let ending = await clock.measure {
+            work.cancel()
+            await expectEngineFailure(.cancelled) { _ = try await work.value }
+        }
+        #expect(ending < .seconds(10))
+    }
+
+    /// The same for the two processes a compressed tarball runs on.
+    @Test(.timeLimit(.minutes(2)))
+    func sigtermReachesATarballsProcesses() async throws {
+        let sevenZip = try #require(SevenZip.bundled())
+        let ending = try await Task.detached {
+            let null = open("/dev/null", O_RDWR)
+            defer { close(null) }
+            let pid = try #require(sevenZip.spawn(["b"], stdin: null, stdout: null, stderr: null, fd3: -1))
+            try await Task.sleep(for: .seconds(1))
+            return ContinuousClock().measure {
+                kill(pid, SIGTERM)
+                var status: Int32 = 0
+                while waitpid(pid, &status, 0) == -1, errno == EINTR {}
+            }
+        }.value
+        #expect(ending < .seconds(10))
+    }
+
     /// #419: 7-Zip's numbers come on the stream its errors use, so they must arrive without leaking
     /// into what a damaged tarball's failure says.
     @Test(arguments: ["-czf", "-cJf"])

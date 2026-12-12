@@ -506,10 +506,8 @@ nonisolated struct SevenZip: Sendable {
         let spare = input.map { fcntl($0, F_DUPFD_CLOEXEC, 10) } ?? -1
         if spare >= 0 { posix_spawn_file_actions_adddup2(&actions, spare, 3) }
         if let directory { posix_spawn_file_actions_addchdir_np(&actions, directory.path) }
-        var attributes: posix_spawnattr_t?
-        posix_spawnattr_init(&attributes)
+        var attributes = Self.childAttributes()
         defer { posix_spawnattr_destroy(&attributes) }
-        posix_spawnattr_setflags(&attributes, Int16(POSIX_SPAWN_CLOEXEC_DEFAULT))
 
         let argv = ([executable.path] + arguments).map { strdup($0) } + [nil]
         let environment = ProcessInfo.processInfo.environment.merging(locale.map { ["LC_ALL": $0, "LANG": $0] } ?? [:]) { $1 }
@@ -563,6 +561,20 @@ nonisolated struct SevenZip: Sendable {
         let (out, err) = collected.withLock { ($0.output, $0.errors) }
         return RunResult(status: status, output: String(decoding: out, as: UTF8.self),
                          errors: String(decoding: err, as: UTF8.self))
+    }
+
+    /// What every 7zz starts with: no descriptor but the ones it's given, and SIGTERM let through.
+    /// macOS blocks signals on the threads tasks run on, and a child inherits that. Left alone, a
+    /// cancelled 7zz never sees SIGTERM and works on to the end (#419).
+    static func childAttributes() -> posix_spawnattr_t? {
+        var attributes: posix_spawnattr_t?
+        posix_spawnattr_init(&attributes)
+        var blocked = sigset_t()
+        pthread_sigmask(SIG_BLOCK, nil, &blocked)
+        sigdelset(&blocked, SIGTERM)
+        posix_spawnattr_setsigmask(&attributes, &blocked)
+        posix_spawnattr_setflags(&attributes, Int16(POSIX_SPAWN_CLOEXEC_DEFAULT | POSIX_SPAWN_SETSIGMASK))
+        return attributes
     }
 
     /// Reads a pipe until EOF on GCD's handler queue; the returned task finishes at EOF.
