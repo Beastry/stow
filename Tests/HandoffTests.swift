@@ -28,6 +28,12 @@ struct HandoffTests {
         #expect(request.paths == ["/Users/a/Downloads/secret plan.zip"])
     }
 
+    /// #417: the extension activates Stow only for actions that show a window or a panel.
+    @Test func actionsThatNeedNoWindowLeaveFinderInFront() {
+        let staysBehind = HandoffAction.allCases.filter { !$0.bringsStowForward }
+        #expect(staysBehind == [.extractHere, .quickCompress])
+    }
+
     @Test func tokensWorkOnce() throws {
         let handoff = Handoff(mailbox: MemoryMailbox())
         let url = try handoff.send(HandoffRequest(action: .open, paths: ["/a.zip"]))

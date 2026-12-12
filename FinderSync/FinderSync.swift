@@ -57,7 +57,7 @@ nonisolated final class FinderSync: FIFinderSync {
         do {
             let url = try Handoff().send(HandoffRequest(action: action, paths: selection.map(\.path)))
             let configuration = NSWorkspace.OpenConfiguration()
-            configuration.activates = true
+            configuration.activates = action.bringsStowForward
             NSWorkspace.shared.open([url], withApplicationAt: Self.containingApp, configuration: configuration) { _, error in
                 if let error { Self.log.error("Couldn’t reach Stow: \(error.localizedDescription, privacy: .public)") }
             }
