@@ -448,6 +448,8 @@ final class AppState {
         let route = QuickExtraction.route(urls.filter(\.isFileURL), enabled: Preferences.current.quickExtractOnOpen,
                                           origin: origin, isOpen: { [workspace] in workspace.shouldBrowseInsteadOfQuickExtracting($0) })
         // No window and no activation: the result is shown in Finder, where the open came from.
+        // macOS has activated Stow for the open all the same, so Finder gets its place back first.
+        if QuickExtraction.onlyExtracts(urls, route: route) { OpenActivation.shared.giveBack(to: QuickExtraction.finder) }
         if !route.extract.isEmpty { system.quickExtract(route.extract) }
         for archive in route.open {
             NSApp.activate()

@@ -287,10 +287,16 @@ extension Prompt {
 // MARK: - Presenting
 
 extension Prompts {
+    /// Questions asked within a quick extraction bring Stow to the front: it runs behind Finder
+    /// (#413), where a sheet on one of Stow's windows could go unseen. Elsewhere a question waits on
+    /// its window and never interrupts another app.
+    @TaskLocal static var comesForward = false
+
     /// Shows `prompt` as a sheet on Stow's window (or, with no window, on its own) and waits.
     /// Escape picks the `.cancel` choice.
     /// `window`, when given and free, takes the sheet instead of the front window.
     static func present(_ prompt: Prompt, on window: NSWindow? = nil) async -> Prompt.Answer {
+        if comesForward { await ApplicationLifecycle.shared.comeForward() }
         let preferred = window?.attachedSheet == nil ? window : nil
         return await withCheckedContinuation { continuation in
             let window = PromptWindow()

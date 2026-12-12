@@ -792,7 +792,11 @@ transition frame by frame, by click and as after a key press, for review.
   Finder, so its footer carries the ways back to browsing (hold Shift as you open, or Open in
   Stow), the formats that always open, and what happens to the original. It never asks anything
   after extracting: Ask each time keeps the archive. No window and no activation; the result is
-  selected in Finder, as Extract Here does.
+  selected in Finder, as Extract Here does. macOS activates Stow for every open before saying what
+  it's for, raising its front window, so a quick extraction puts Stow's windows back under whatever
+  covered them and makes Finder active again at once (#413). The window may show for about a tenth
+  of a second. A question it has to ask (a password, a conflict, folder access, a failure) still
+  brings Stow forward.
 
 - **A batch's own folder** (#326): the panel that asks where several archives go has one
   checkbox under the browser, **Collect them in a new folder**, with a line of secondary text saying
