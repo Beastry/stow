@@ -1,4 +1,4 @@
-import Foundation
+import AppKit
 import Testing
 @testable import Stow
 
@@ -49,6 +49,24 @@ struct OpenActivationTests {
         #expect(OpenActivation.isRecent(now - .milliseconds(50), now: now))
         #expect(!OpenActivation.isRecent(now - .seconds(3), now: now))
         #expect(!OpenActivation.isRecent(nil, now: now))
+    }
+
+    /// #421: the open that starts Stow arrives before AppKit first says Stow is about to be active.
+    @Test func anOpenThatStartsStowCountsWithNoDesktopNoted() {
+        let activation = OpenActivation()
+        activation.install(center: NotificationCenter())
+        #expect(activation.isActiveForOpen())
+        #expect(activation.isActiveForOpen(now: .now + .seconds(10)), "However long launching takes")
+    }
+
+    @Test func onceStowHasStartedOnlyARecentActivationCounts() {
+        let center = NotificationCenter(), activation = OpenActivation()
+        activation.install(center: center)
+        center.post(name: NSApplication.willBecomeActiveNotification, object: nil)
+        #expect(activation.isActiveForOpen(), "Just came forward")
+        #expect(!activation.isActiveForOpen(now: .now + .seconds(3)), "In use since")
+        center.post(name: NSApplication.didResignActiveNotification, object: nil)
+        #expect(!activation.isActiveForOpen(), "Another app is in front")
     }
 
     @Test func finderGetsItsPlaceBackOnlyWhenNothingOpens() {
