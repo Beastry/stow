@@ -497,6 +497,84 @@ struct TarballTests {
         #expect(try String(contentsOf: preview, encoding: .utf8) == "bravo")
     }
 
+    /// #419: a cancelled 7-Zip has to end, not work on and have its result thrown away. Its own
+    /// benchmark stands in for a slow archive; it takes 20 seconds or more.
+    @Test(.timeLimit(.minutes(2)))
+    func cancellingEndsSevenZip() async throws {
+        let sevenZip = try #require(SevenZip.bundled())
+        let clock = ContinuousClock()
+        let work = Task.detached { try await sevenZip.run(["b"], input: nil, password: nil) }
+        try await Task.sleep(for: .seconds(1))
+        let ending = await clock.measure {
+            work.cancel()
+            await expectEngineFailure(.cancelled) { _ = try await work.value }
+        }
+        #expect(ending < .seconds(10))
+    }
+
+    /// The same for the two processes a compressed tarball runs on.
+    @Test(.timeLimit(.minutes(2)))
+    func sigtermReachesATarballsProcesses() async throws {
+        let sevenZip = try #require(SevenZip.bundled())
+        let ending = try await Task.detached {
+            let null = open("/dev/null", O_RDWR)
+            defer { close(null) }
+            let pid = try #require(sevenZip.spawn(["b"], stdin: null, stdout: null, stderr: null, fd3: -1))
+            try await Task.sleep(for: .seconds(1))
+            return ContinuousClock().measure {
+                kill(pid, SIGTERM)
+                var status: Int32 = 0
+                while waitpid(pid, &status, 0) == -1, errno == EINTR {}
+            }
+        }.value
+        #expect(ending < .seconds(10))
+    }
+
+    /// #419: 7-Zip's numbers come on the stream its errors use, so they must arrive without leaking
+    /// into what a damaged tarball's failure says.
+    @Test(arguments: ["-czf", "-cJf"])
+    func reportsProgressAndKeepsItOutOfErrors(flag: String) async throws {
+        let folder = try TemporaryFolder()
+        defer { folder.cleanUp() }
+        let source = folder.url.appending(path: "src", directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: source, withIntermediateDirectories: false)
+        var generator = SystemRandomNumberGenerator()
+        let noise = Data((0..<250_000).flatMap { _ in withUnsafeBytes(of: generator.next(), Array.init) })
+        try noise.write(to: source.appending(path: "noise.bin"))
+        let tarball = folder.url.appending(path: flag == "-czf" ? "noise.tar.gz" : "noise.tar.xz")
+        let tar = try Process.run(URL(filePath: "/usr/bin/tar"),
+                                  arguments: ["--no-mac-metadata", flag, tarball.path, "-C", source.path, "noise.bin"])
+        tar.waitUntilExit()
+        try #require(tar.terminationStatus == 0)
+        func extract(_ archive: URL, _ progress: @escaping @Sendable (Double) -> Void) async throws {
+            let out = folder.url.appending(path: UUID().uuidString, directoryHint: .isDirectory)
+            try FileManager.default.createDirectory(at: out, withIntermediateDirectories: false)
+            _ = try await #require(SevenZip.bundled()).extract(archive, into: out, progress: progress)
+        }
+
+        let seen = Mutex<[Double]>([])
+        try await extract(tarball) { fraction in seen.withLock { $0.append(fraction) } }
+        // A small archive may be done before a second number; there were none at all.
+        let numbers = seen.withLock { $0 }
+        #expect(!numbers.isEmpty)
+
+        let cut = folder.url.appending(path: "cut-" + tarball.lastPathComponent)
+        try Data(contentsOf: tarball).prefix(1_000_000).write(to: cut)
+        do {
+            try await extract(cut) { _ in }
+            Issue.record("A cut-off tarball extracted")
+        } catch let error as EngineError {
+            #expect(!"\(error)".contains("%") && !"\(error)".contains("\u{8}"), "\(error)")
+        }
+    }
+
+    @Test func errorsAreReadPastErasedProgress() {
+        let erased = "  0M Scan\u{8}\u{8}\u{8}   \u{8}\u{8}\u{8}  0%\u{8}\u{8}\u{8}\u{8}    \u{8}\u{8}\u{8}\u{8}ERROR: Data Error : a.tar\n 12% - a.tar\u{8}\u{8}"
+        #expect(SevenZip.withoutProgress(erased) == "ERROR: Data Error : a.tar\n")
+        #expect(SevenZip.withoutProgress("ERROR: CRC Failed : a.tar\nmore") == "ERROR: CRC Failed : a.tar\nmore")
+        #expect(SevenZip.withoutProgress("").isEmpty)
+    }
+
     @Test func aPlainGzipStaysOneFile() async throws {
         let folder = try TemporaryFolder()
         defer { folder.cleanUp() }

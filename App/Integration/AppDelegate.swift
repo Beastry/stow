@@ -119,7 +119,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows: Bool) -> Bool {
         // Stow reopened itself to ask something; the question is what comes forward.
         if ApplicationLifecycle.shared.isComingForward { return false }
-        guard !hasVisibleWindows, let app else { return true }
+        // The progress panel (#419) may be on screen, but it's no window to come back to.
+        guard !hasVisibleWindows || BackgroundProgressPanel.isAlone(among: sender.windows), let app else { return true }
         app.presentMostRecentArchive()
         // We routed the reopen ourselves. Default handling can also present another scene,
         // briefly showing both Welcome and Browser.

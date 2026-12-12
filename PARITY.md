@@ -192,7 +192,7 @@ when unpinned. Functional code is local; Claude Code visual/motion review remain
 | ArcZip | Stow | Notes |
 | --- | --- | --- |
 | Finder context menu (Finder Sync) incl. optional external drives; Repair Finder menu (re-register, restart Finder) | ✅ menu, external-drive setting · 🎨 repair (sandbox: LSRegisterURL/pluginkit refused, so it opens the extension switch and explains relaunching Finder) | Extract Here, Extract To…, Open in Stow, Compress with Stow… |
-| Services: Extract Here, Extract To…, Quick Compress, Compress…, Send to app | ✅ (Quick Compress waits on the create engine) | results revealed in Finder; progress on the Dock icon |
+| Services: Extract Here, Extract To…, Quick Compress, Compress…, Send to app | ✅ (Quick Compress waits on the create engine) | results revealed in Finder; progress on the Dock icon and, after half a second, in a panel at the bottom right of the screen (#419) |
 | File associations UI: choose formats, set/restore default app, report result | ✅ implemented; user exercised per-type confirmation · 🧪 exact result/restore matrix | Settings › File Types; remembers previous apps, skips types already assigned and reports refusals. User confirmed the macOS confirmation-per-type flow; full selected-format/restore acceptance is not claimed. |
 | Launch at login, optional Box-only residency | 🧪 optional Tray residency (#289); login remains opt-in | Last-window/active-work coordination implemented; full native/signed matrix remains #38 |
 | URL scheme for extension → app hand-off (one-time requests) | ✅ | ➕ 128-bit one-time tokens, 60 s, no paths in URLs |

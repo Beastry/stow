@@ -7,9 +7,13 @@ import OSLog
 final class SystemActions {
     weak var app: AppState?
     var packer: any ArchivePacking = Packers.current
-    /// Jobs in flight; the Dock icon shows their combined progress.
-    private(set) var running = 0
+    /// What runs with no window of Stow's, on the Dock icon and in the panel (#419).
+    private let jobs: BackgroundJobs
     private(set) var pendingRequests = 0
+
+    init(jobs: BackgroundJobs = .shared) {
+        self.jobs = jobs
+    }
 
     private func launch(_ operation: @escaping () async -> Void) {
         pendingRequests += 1
@@ -18,7 +22,6 @@ final class SystemActions {
             await operation()
         }
     }
-    private var progress: [UUID: Double] = [:]
 
     private static let log = Logger(subsystem: "app.stow.Stow", category: "system")
 
@@ -97,6 +100,14 @@ final class SystemActions {
     /// `destination` nil: next to each archive. `afterwards` nil: Settings › Extraction's choice.
     private func extract(_ archives: [URL], to destination: URL?,
                          afterwards: Preferences.AfterwardsArchive? = nil) async {
+        guard let first = archives.first else { return }
+        let job = jobs.begin(.extract, name: first.lastPathComponent, count: archives.count)
+        defer { jobs.end(job) }
+        await jobs.serving(job) { await extract(archives, to: destination, afterwards: afterwards, as: job) }
+    }
+
+    private func extract(_ archives: [URL], to destination: URL?, afterwards: Preferences.AfterwardsArchive?,
+                         as job: BackgroundJob.ID) async {
         var placed: [URL] = []
         var completed: [ArchiveAftercare.Source] = []
         // Share conflict answers across this request, as the batch queue does.
@@ -110,13 +121,15 @@ final class SystemActions {
                 owner.showMainWindow()
             })
         } ?? .none
-        if Prompts.comesForward {
-            passwords.ask = { [ask = passwords.ask] name, purpose, isRetry in
-                await ApplicationLifecycle.shared.comeForward()
-                return await ask(name, purpose, isRetry)
-            }
+        passwords.ask = { [ask = passwords.ask, comesForward = Prompts.comesForward] name, purpose, isRetry in
+            BackgroundJobs.current?.pause()
+            defer { BackgroundJobs.current?.resume() }
+            if comesForward { await ApplicationLifecycle.shared.comeForward() }
+            return await ask(name, purpose, isRetry)
         }
-        for url in archives {
+        for (index, url) in archives.enumerated() {
+            // Stop ends the request: what's already out stays, and the rest isn't started.
+            if jobs.isStopping(job) { break }
             // A Finder document event grants the source independently of its destination.
             let scoped = url.startAccessingSecurityScopedResource()
             defer { if scoped { url.stopAccessingSecurityScopedResource() } }
@@ -128,7 +141,7 @@ final class SystemActions {
             guard await FolderAccess.shared.readable(url, for: .extract(url.lastPathComponent)) else { return }
             do {
                 var source: ArchiveAftercare.Source?
-                let result = try await track { report in
+                let result = try await jobs.run(job, name: url.lastPathComponent, position: index + 1) { report in
                     try await session.retrying(url, passwords: passwords) { password in
                         let listing = try await ArchiveEngine.shared.list(url, password: password)
                         var archive = await Self.makeArchive(listing, url: url)
@@ -154,6 +167,8 @@ final class SystemActions {
             }
         }
         session.clear()
+        // The row makes way for the result, selected in Finder.
+        jobs.end(job)
         _ = await ArchiveAftercare.apply(afterwards ?? Preferences.current.afterExtractAll, key: Preferences.Key.afterExtractAll,
                                          sources: completed, action: String(localized: "It was extracted."))
         Self.log.info("Extracted \(archives.count) archives into \(placed.count) items")
@@ -168,13 +183,17 @@ final class SystemActions {
         let target = QuickCompress.destination(for: items.map { writable.appending(path: $0.lastPathComponent) }, format: options.format) {
             FileManager.default.fileExists(atPath: $0.path)
         }
+        let job = jobs.begin(.compress, name: target.lastPathComponent)
+        defer { jobs.end(job) }
         do {
             let packer = packer
-            try await track { report in
+            try await jobs.run(job, name: target.lastPathComponent) { report in
                 try await packer.pack(items, options: options, to: target, onProgress: report)
             }
+            jobs.end(job)
             NSWorkspace.shared.activateFileViewerSelecting([target])
         } catch {
+            jobs.end(job)
             await explain(EngineError(error), archive: nil, destination: target.deletingLastPathComponent())
         }
     }
@@ -202,35 +221,6 @@ final class SystemActions {
         case .tryAgain:
             await extract([archive], to: destination, afterwards: afterwards)
         }
-    }
-
-    /// Runs a job while the Dock icon shows overall progress.
-    private func track<T>(_ job: (@escaping @Sendable (Double) -> Void) async throws -> T) async throws -> T {
-        let id = UUID()
-        running += 1
-        progress[id] = 0
-        updateDock()
-        defer {
-            running -= 1
-            progress[id] = nil
-            updateDock()
-        }
-        return try await job { fraction in
-            Task { @MainActor in
-                guard self.progress[id] != nil else { return }
-                self.progress[id] = fraction
-                self.updateDock()
-            }
-        }
-    }
-
-    private func updateDock() {
-        guard running > 0 else {
-            NSApp.dockTile.badgeLabel = nil
-            return
-        }
-        let overall = progress.values.reduce(0, +) / Double(max(progress.count, 1))
-        NSApp.dockTile.badgeLabel = "\(Int(overall * 100))%"
     }
 
     @concurrent

@@ -80,7 +80,8 @@ nonisolated extension SevenZip {
         }
         let devNull = open("/dev/null", O_RDWR)
         let spare = descriptor.map { fcntl($0, F_DUPFD_CLOEXEC, 10) } ?? -1
-        let producer = spawn(["x", "-so", "-bd", "-bsp2", path], stdin: devNull, stdout: stream[1], stderr: progress[1], fd3: spare)
+        // Without `-bd`, which would silence `-bsp2` as well (#419).
+        let producer = spawn(["x", "-so", "-bsp2", path], stdin: devNull, stdout: stream[1], stderr: progress[1], fd3: spare)
         let reader = spawn(consumer, stdin: stream[0], stdout: output[1], stderr: errors[1], fd3: -1)
         for fd in [stream[0], stream[1], output[1], errors[1], progress[1], spare, devNull] where fd >= 0 { close(fd) }
         let outputHandle = FileHandle(fileDescriptor: output[0], closeOnDealloc: true)
@@ -104,14 +105,24 @@ nonisolated extension SevenZip {
         }
         let (consumerOutput, consumerErrors, decompressorErrors) = await (out, err, producerErrors)
         if Task.isCancelled { throw EngineError(.cancelled) }
-        let decompressor = RunResult(status: statuses.0, output: "", errors: String(decoding: decompressorErrors, as: UTF8.self))
+        let decompressor = RunResult(status: statuses.0, output: "",
+                                     errors: Self.withoutProgress(String(decoding: decompressorErrors, as: UTF8.self)))
         // A broken stream ends the tar early: say what was wrong with the stream.
         if statuses.0 != 0, statuses.1 != 0 { try Self.check(decompressor) }
         return RunResult(status: statuses.1, output: String(decoding: consumerOutput, as: UTF8.self),
                          errors: String(decoding: consumerErrors, as: UTF8.self))
     }
 
-    private func spawn(_ arguments: [String], stdin: Int32, stdout: Int32, stderr: Int32, fd3: Int32) -> pid_t? {
+    /// The decompressor's errors share a stream with its progress, which is written and then erased
+    /// with backspaces: "  0%", four of them, four spaces, four more, and "ERROR: Data Error : a.tar"
+    /// on the same line. What's left after a line's last backspace is what a terminal would show.
+    static func withoutProgress(_ errors: String) -> String {
+        errors.split(separator: "\n", omittingEmptySubsequences: false)
+            .map { $0[($0.lastIndex(of: "\u{8}").map($0.index(after:)) ?? $0.startIndex)...] }
+            .joined(separator: "\n")
+    }
+
+    func spawn(_ arguments: [String], stdin: Int32, stdout: Int32, stderr: Int32, fd3: Int32) -> pid_t? {
         var actions: posix_spawn_file_actions_t?
         posix_spawn_file_actions_init(&actions)
         defer { posix_spawn_file_actions_destroy(&actions) }
@@ -119,10 +130,8 @@ nonisolated extension SevenZip {
         posix_spawn_file_actions_adddup2(&actions, stdout, 1)
         posix_spawn_file_actions_adddup2(&actions, stderr, 2)
         if fd3 >= 0 { posix_spawn_file_actions_adddup2(&actions, fd3, 3) }
-        var attributes: posix_spawnattr_t?
-        posix_spawnattr_init(&attributes)
+        var attributes = Self.childAttributes()
         defer { posix_spawnattr_destroy(&attributes) }
-        posix_spawnattr_setflags(&attributes, Int16(POSIX_SPAWN_CLOEXEC_DEFAULT))
         let argv = ([executable.path] + arguments).map { strdup($0) } + [nil]
         let environment = ProcessInfo.processInfo.environment.map { strdup("\($0)=\($1)") } + [nil]
         defer { (argv + environment).forEach { free($0) } }

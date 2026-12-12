@@ -61,6 +61,8 @@ import SwiftUI
 /// Batch outcomes: batch (running), batch-done, batch-stopped, batch-mixed (done + stopped),
 /// batch-failed-stopped, batch-results (done + stopped + a fifth that failed), batch-last-failed (six,
 /// only the last failed). `-StowBatchExpanded YES` opens Show All.
+/// finder-progress, finder-progress-start, finder-progress-several, finder-progress-compress: the panel
+/// for what runs behind Finder (#419), over a stand-in desktop (the -desk capture).
 /// install-preparing: an install that has started but measured nothing yet (the turning ring).
 /// archive-app and glance-app: an archive that's one app with nothing selected, where Actions offers
 /// Install App (fictional, so it only simulates).
@@ -309,6 +311,34 @@ enum DemoScene {
                 app.showMainWindow()
                 app.extractArchives(urls)
             }
+        case "finder-progress", "finder-progress-start", "finder-progress-several", "finder-progress-compress":
+            // What runs for Finder with no window (#419): one archive, one nothing can be measured
+            // for yet, several at once, and Quick Compress.
+            let jobs: [BackgroundJob] = switch scene {
+            case "finder-progress-start":
+                [BackgroundJob(id: UUID(), kind: .extract, name: "server-logs.tar.xz")]
+            case "finder-progress-several":
+                [BackgroundJob(id: UUID(), kind: .extract, name: "Field Recordings.7z", position: 2, count: 5, measured: 0.6),
+                 BackgroundJob(id: UUID(), kind: .compress, name: "Site Photos.zip", measured: 0.71)]
+            case "finder-progress-compress":
+                [BackgroundJob(id: UUID(), kind: .compress, name: "Site Photos.zip", measured: 0.71)]
+            default:
+                [BackgroundJob(id: UUID(), kind: .extract, name: "Field Recordings.7z", measured: 0.42)]
+            }
+            let progress = BackgroundProgressView(jobs: jobs, stop: { _ in })
+            let panel = BackgroundProgressPanel(content: progress)
+            // A stand-in desktop behind it: glass shows what's under it, so alone it reads grey.
+            let desk = NSWindow(contentRect: CGRect(x: 0, y: 0, width: 980, height: 600), styleMask: .borderless,
+                                backing: .buffered, defer: false)
+            desk.isReleasedWhenClosed = false
+            desk.level = .floating
+            desk.contentView = NSHostingView(rootView: BackgroundProgressBackdrop(name: jobs[0].name))
+            if let screen = NSScreen.main { desk.setFrameOrigin(CGPoint(x: screen.visibleFrame.minX + 60, y: screen.visibleFrame.minY + 60)) }
+            panel.place(in: desk.frame, size: NSHostingView(rootView: progress).fittingSize)
+            desk.orderFrontRegardless()
+            panel.orderFrontRegardless()
+            demoDesk = desk
+            demoPanel = panel
         case "batch":
             app.openArchive(named: SampleArchive.make().name)
             app.batch.preview([
@@ -928,6 +958,7 @@ enum DemoScene {
                 for window in windows where window.sheetParent == nil {
                     if let sheet = window.attachedSheet, let url = snapshot([sheet, window], name: "\(label)-combined") { print(url.path) }
                 }
+                if let demoDesk, let demoPanel, let url = snapshot([demoPanel, demoDesk], name: "\(label)-desk") { print(url.path) }
                 if scene == "glance", let url = glancePlacement(app, name: "\(label)-screen") { print(url.path) }
                 if scene == "next-steps-more", let url = NextStepsDemo.captureWithMenu(name: "\(label)-menu") { print(url.path) }
                 if scene.hasPrefix("tray-more"), let url = trayCaptureWithMenu(name: "\(label)-menu") { print(url.path) }
@@ -936,6 +967,10 @@ enum DemoScene {
             }
         }
     }
+
+    /// Keeps a scene's own panel alive.
+    private static var demoPanel: NSPanel?
+    private static var demoDesk: NSWindow?
 
     private static var trayPanel: NSWindow? {
         NSApp.windows.first { $0 is NSPanel && $0.isVisible && !$0.className.contains("StatusBar") }
@@ -1385,5 +1420,38 @@ enum DemoScene {
               let data = NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:]) else { return nil }
         let url = FileManager.default.temporaryDirectory.appending(path: "\(name).png")
         return (try? data.write(to: url)) != nil ? url : nil
+    }
+}
+
+/// Review only: a plain desktop with a file window, drawn rather than captured, for a panel that
+/// shows over whatever is on screen.
+private struct BackgroundProgressBackdrop: View {
+    let name: String
+    @Environment(\.colorScheme) private var scheme
+
+    var body: some View {
+        ZStack(alignment: .topLeading) {
+            LinearGradient(colors: scheme == .dark ? [Color(red: 0.10, green: 0.16, blue: 0.27), Color(red: 0.24, green: 0.20, blue: 0.33)]
+                                                   : [Color(red: 0.55, green: 0.74, blue: 0.90), Color(red: 0.93, green: 0.82, blue: 0.74)],
+                           startPoint: .topLeading, endPoint: .bottomTrailing)
+            VStack(alignment: .leading, spacing: 0) {
+                Text(verbatim: "Downloads").font(.headline).padding(Space.m)
+                Divider()
+                ForEach(Array(["Contracts", name, "Invoice October.pdf", "Pier at Dawn.jpg", "Site Photos"].enumerated()), id: \.offset) { index, item in
+                    Text(verbatim: item)
+                        .font(.callout)
+                        .foregroundStyle(index == 1 ? AnyShapeStyle(.white) : AnyShapeStyle(.primary))
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(.horizontal, Space.m).padding(.vertical, 6)
+                        .background(index == 1 ? AnyShapeStyle(.blue) : AnyShapeStyle(.clear), in: .rect(cornerRadius: 5))
+                        .padding(.horizontal, Space.xs)
+                }
+                Spacer(minLength: 0)
+            }
+            .frame(width: 560, height: 360)
+            .background(Color(nsColor: .textBackgroundColor), in: .rect(cornerRadius: Radius.card))
+            .shadow(color: .black.opacity(0.25), radius: 18, y: 8)
+            .padding(.leading, 90).padding(.top, 60)
+        }
     }
 }

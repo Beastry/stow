@@ -237,7 +237,7 @@ struct ArchiveOpeningStatus: View {
 /// The opening card's track: a soft band of the accent crossing it again and again, since reading
 /// a listing measures nothing to fill it with. Constant motion, so linear. Under Reduce Motion the
 /// band rests in the middle.
-private struct OpeningSweep: View {
+struct OpeningSweep: View {
     @Environment(\.reducesMotion) private var reduceMotion
     private static let period = 1.6
 
