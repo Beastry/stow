@@ -334,9 +334,21 @@ extension Prompts {
     /// Stow's front window, when it can take a sheet. An app-modal prompt would stop everything
     /// else (progress, the batch queue) until it's answered.
     static func sheetParent() -> NSWindow? {
-        let window = [NSApp.keyWindow, NSApp.mainWindow].compactMap(\.self).first { !($0 is NSPanel) }
-            ?? NSApp.windows.first { $0.isVisible && !($0 is NSPanel) && $0.sheetParent == nil }
+        sheetParent(current: [NSApp.keyWindow, NSApp.mainWindow], windows: NSApp.windows)
+    }
+
+    /// The first of `current` (the key window, then the main one) that can hold a sheet, otherwise
+    /// the first visible one of `windows`; nil when there's none, or a sheet is on it already.
+    static func sheetParent(current: [NSWindow?], windows: [NSWindow]) -> NSWindow? {
+        let window = current.compactMap(\.self).first(where: canHoldSheet)
+            ?? windows.first { $0.isVisible && $0.sheetParent == nil && canHoldSheet($0) }
         return window?.attachedSheet == nil ? window : nil
+    }
+
+    /// Ordinary windows, and Glance pinned above them. The menu-bar icon has a window of its own, at
+    /// the status-bar level: a sheet there hangs off the top of the screen (#415).
+    private static func canHoldSheet(_ window: NSWindow) -> Bool {
+        !(window is NSPanel) && [.normal, .floating].contains(window.level)
     }
 }
 
