@@ -1,5 +1,4 @@
 import Foundation
-import Synchronization
 
 /// Compressed tarballs (`.tar.gz`, `.tgz`, `.tar.xz`, `.tar.bz2`, `.tar.zst`, …) browse as the tar
 /// inside, not as one compressed stream. 7-Zip can't open a tar through a gzip or xz stream (it
@@ -53,7 +52,7 @@ nonisolated extension SevenZip {
         defer { if let listFile { try? FileManager.default.removeItem(at: listFile) } }
 
         let parser = ProgressParser()
-        let result = try await pipeline(path: path, descriptor: descriptor, consumer: arguments) { chunk in
+        let result = try await pipeline(path: path, descriptor: descriptor, consumer: arguments, checksStream: true) { chunk in
             if let fraction = parser.consume(chunk) { progress(fraction) }
         }
         let refused = Self.refusedLinks(in: result.errors)
@@ -72,7 +71,11 @@ nonisolated extension SevenZip {
     /// `7zz x -so <archive> | 7zz <consumer>`. Returns the consumer's result; a producer that
     /// failed first (a damaged stream) is reported instead. `onProducerProgress` gets the
     /// decompressor's `-bsp2` output — the only progress there is, since the tar's size is unknown.
-    private func pipeline(path: String, descriptor: Int32?, consumer: [String],
+    ///
+    /// `checksStream`: damage fails the run even when the tar still reads (#423). The checksum is
+    /// the stream's, at its end, so only the decompressor can tell that a file's contents are wrong.
+    /// Listing does without: a damaged tarball still shows what can be read.
+    private func pipeline(path: String, descriptor: Int32?, consumer: [String], checksStream: Bool = false,
                           onProducerProgress: (@Sendable (Data) -> Void)? = nil) async throws(EngineError) -> RunResult {
         var stream: [Int32] = [-1, -1], output: [Int32] = [-1, -1], errors: [Int32] = [-1, -1], progress: [Int32] = [-1, -1]
         guard pipe(&stream) == 0, pipe(&output) == 0, pipe(&errors) == 0, pipe(&progress) == 0 else {
@@ -83,7 +86,8 @@ nonisolated extension SevenZip {
         // Without `-bd`, which would silence `-bsp2` as well (#419).
         let producer = spawn(["x", "-so", "-bsp2", path], stdin: devNull, stdout: stream[1], stderr: progress[1], fd3: spare)
         let reader = spawn(consumer, stdin: stream[0], stdout: output[1], stderr: errors[1], fd3: -1)
-        for fd in [stream[0], stream[1], output[1], errors[1], progress[1], spare, devNull] where fd >= 0 { close(fd) }
+        for fd in [stream[1], output[1], errors[1], progress[1], spare, devNull] where fd >= 0 { close(fd) }
+        let streamHandle = FileHandle(fileDescriptor: stream[0], closeOnDealloc: true)
         let outputHandle = FileHandle(fileDescriptor: output[0], closeOnDealloc: true)
         let errorsHandle = FileHandle(fileDescriptor: errors[0], closeOnDealloc: true)
         let progressHandle = FileHandle(fileDescriptor: progress[0], closeOnDealloc: true)
@@ -92,25 +96,41 @@ nonisolated extension SevenZip {
             throw EngineError(.engineMissing)
         }
 
-        let processes = Mutex([producer, reader])
+        let decompressing = ChildProcess(producer), reading = ChildProcess(reader)
         async let out = Self.readAll(outputHandle)
         async let err = Self.readAll(errorsHandle)
         async let producerErrors = Self.readAll(progressHandle, onChunk: onProducerProgress)
         let statuses = await withTaskCancellationHandler {
-            async let first = Self.exitStatus(producer)
-            async let second = Self.exitStatus(reader)
+            async let first = decompressing.exitStatus()
+            let second = await reading.exitStatus()
+            // The reader stops at the tar's end marker, and more can follow it. Cut off there, the
+            // decompressor never gets to the checksum. With this end closed it can't wait for a
+            // reader that's gone.
+            if checksStream, second == 0 { await Self.readToEnd(streamHandle) }
+            try? streamHandle.close()
             return await (first, second)
         } onCancel: {
-            processes.withLock { $0.forEach { kill($0, SIGTERM) } }
+            decompressing.terminate()
+            reading.terminate()
         }
         let (consumerOutput, consumerErrors, decompressorErrors) = await (out, err, producerErrors)
         if Task.isCancelled { throw EngineError(.cancelled) }
         let decompressor = RunResult(status: statuses.0, output: "",
                                      errors: Self.withoutProgress(String(decoding: decompressorErrors, as: UTF8.self)))
-        // A broken stream ends the tar early: say what was wrong with the stream.
-        if statuses.0 != 0, statuses.1 != 0 { try Self.check(decompressor) }
+        // A broken stream usually ends the tar early: say what was wrong with the stream.
+        if checksStream || statuses.1 != 0, !Self.isIntact(decompressor) { try Self.check(decompressor) }
         return RunResult(status: statuses.1, output: String(decoding: consumerOutput, as: UTF8.self),
                          errors: String(decoding: consumerErrors, as: UTF8.self))
+    }
+
+    /// Whether the stream itself was fine, going by how its decompressor ended. Data after its end
+    /// (padding, a signature) is an error to 7-Zip, but everything before it was checked. 1 is
+    /// 7-Zip's exit code for a warning.
+    static func isIntact(_ decompressor: RunResult) -> Bool {
+        guard decompressor.status != 0, decompressor.status != 1 else { return true }
+        let errors = decompressor.errors.split(whereSeparator: \.isNewline).filter { $0.hasPrefix("ERROR") }
+        return decompressor.status == 2 && !errors.isEmpty
+            && errors.allSatisfy { $0.hasPrefix("ERROR: There are some data after the end of the payload data") }
     }
 
     /// The decompressor's errors share a stream with its progress, which is written and then erased
@@ -155,12 +175,12 @@ nonisolated extension SevenZip {
         }
     }
 
-    private static func exitStatus(_ pid: pid_t) async -> Int32 {
+    /// Takes and drops what's left in a pipe, off the cooperative pool.
+    private static func readToEnd(_ handle: FileHandle) async {
         await withCheckedContinuation { continuation in
-            DispatchQueue.global().async {
-                var status: Int32 = 0
-                while waitpid(pid, &status, 0) == -1, errno == EINTR {}
-                continuation.resume(returning: status & 0x7f == 0 ? (status >> 8) & 0xff : -1)
+            DispatchQueue.global(qos: .userInitiated).async {
+                while !handle.availableData.isEmpty {}
+                continuation.resume()
             }
         }
     }

@@ -299,11 +299,13 @@ struct Failure: Equatable, Sendable {
     }
 
     /// 7-Zip's damage reports: "Data Error : Docs/a.txt", "CRC Failed : …", "Unexpected end of
-    /// archive", "Headers Error". Returns the damaged file's name ("" when 7-Zip didn't name one).
+    /// data : …", "Unexpected end of archive", "Headers Error". Returns the damaged file's name (""
+    /// when 7-Zip didn't name one).
     static func damagedFile(in message: String) -> String? {
-        let markers = ["Data Error", "CRC Failed", "Unexpected end of archive", "Headers Error", "Unconfirmed start of archive"]
+        let naming = ["Data Error", "CRC Failed", "Unexpected end of data"] // " : " and the file follow
+        let markers = naming + ["Unexpected end of archive", "Headers Error", "Unconfirmed start of archive"]
         guard let marker = markers.first(where: message.contains) else { return nil }
-        guard marker == "Data Error" || marker == "CRC Failed",
+        guard naming.contains(marker),
               let separator = message.range(of: " : ", options: .backwards) else { return "" }
         return message[separator.upperBound...].trimmingCharacters(in: .whitespaces)
     }

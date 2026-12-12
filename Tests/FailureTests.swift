@@ -45,6 +45,7 @@ struct FailureTests {
         let failure = Failure(EngineError(.failed, "7-Zip couldn’t finish: Unexpected end of archive"), .open, name: "Backup.zip")
         #expect(failure.kind == .damaged && failure.action == .showInFinder)
         #expect(Failure.damagedFile(in: "Headers Error") == "")
+        #expect(Failure.damagedFile(in: "ERROR: Unexpected end of data : logs.tar") == "logs.tar")
         #expect(Failure.damagedFile(in: "Something else") == nil)
     }
 

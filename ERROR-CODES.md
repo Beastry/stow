@@ -29,7 +29,7 @@ Codes are `<area>-<reason>`. Numbers are never reused or renumbered; new reasons
 | `103` | A file being packed was moved or deleted after it was chosen; packing the same list again can't succeed, so there's no Try Again | Stow's check of the pack's sources after a failure (`ENOENT`) |
 | `110` | Needs a password | engine (`passwordRequired`) |
 | `111` | Wrong password | engine (`wrongPassword`) |
-| `120` | Damaged data (a file's data or checksum doesn't match) | 7-Zip "Data Error", "CRC Failed" |
+| `120` | Damaged data (a file's data or checksum doesn't match, or its data ends early) | 7-Zip "Data Error", "CRC Failed", "Unexpected end of data" |
 | `121` | Damaged structure (headers, unexpected end of archive) | 7-Zip "Headers Error", "Unexpected end of archive", "Unconfirmed start of archive" |
 | `130` | Not enough space | `ENOSPC`, `EDQUOT`, Cocoa out-of-space, 7-Zip's words, or a nearly full destination |
 | `140` | Can't write to the destination | `EACCES`, `EPERM`, `EROFS`, Cocoa no-permission, or a folder Stow can't write to |
