@@ -130,7 +130,9 @@ final class ApplicationLifecycle {
     /// gave Finder its place back (#413). macOS turns down `NSApp.activate()` then; opening the
     /// running app through Launch Services, as the Dock does, still works.
     func comeForward() async {
-        guard NSClassFromString("XCTestCase") == nil, !NSApp.isActive else { return }
+        // Right after giving back, Stow can still read as active while Finder already is (#421).
+        guard NSClassFromString("XCTestCase") == nil,
+              !NSApp.isActive || OpenActivation.shared.isGivingBack else { return }
         let deadline = ContinuousClock.now + .seconds(2)
         comingForwardUntil = deadline
         let configuration = NSWorkspace.OpenConfiguration()

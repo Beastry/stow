@@ -795,9 +795,9 @@ transition frame by frame, by click and as after a key press, for review.
   after extracting: Ask each time keeps the archive. No window and no activation; the result is
   selected in Finder, as Extract Here does. macOS activates Stow for every open before saying what
   it's for, raising its front window, so a quick extraction puts Stow's windows back under whatever
-  covered them and makes Finder active again at once (#413). The window may show for about a tenth
-  of a second. A question it has to ask (a password, a conflict, folder access, a failure) still
-  brings Stow forward.
+  covered them and makes Finder active again at once (#413), also when the open had to start Stow
+  (#421). The window may show for about a tenth of a second. A question it has to ask (a password, a
+  conflict, folder access, a failure) still brings Stow forward.
 - **Progress for what runs behind Finder** (#419): Extract Here, Extract To…, a quick extraction,
   Quick Compress and the Tray's Extract show no window, so after half a second a small glass panel
   comes up in the bottom trailing corner of the screen being pointed at, clear of the Dock. One row

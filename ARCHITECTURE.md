@@ -41,10 +41,13 @@ a Zstd-in-7Z decoder registration, and TAR pax reading fixes for archives made b
 - **Activation on a Finder open**: Launch Services makes Stow active, and its key window is raised,
   about 50 ms before the `odoc` event arrives. `OpenActivation` notes the window order as Stow is
   about to become active. When the open only extracts, it puts Stow's windows back and yields
-  activation to Finder (#413). `NSApp.activate()` is refused after that, so a question comes
-  forward through Launch Services instead (`ApplicationLifecycle.comeForward`). The Finder menu
-  can say it up front: Extract Here opens its hand-off without activating Stow, and Extract To…,
-  Open in Stow and Compress… open theirs with activation (`HandoffAction.bringsStowForward`, #417).
+  activation to Finder (#413). An open that starts Stow arrives while it launches, about 130 ms
+  before AppKit first posts `willBecomeActive`, although Stow is already active; there is nothing to
+  put back then, and Finder becomes active straight away (#421). `NSApp.activate()` is refused after
+  that, so a question comes forward through Launch Services instead
+  (`ApplicationLifecycle.comeForward`). The Finder menu can say it up front: Extract Here opens its
+  hand-off without activating Stow, and Extract To…, Open in Stow and Compress… open theirs with
+  activation (`HandoffAction.bringsStowForward`, #417).
 - **File types**: Settings › File Types sets Stow as the default per type, remembers the previous
   app and switches back. macOS confirms each change in its own dialog.
 - **Login item & residency**: `SMAppService` remains opt-in. Enable Tray to keep a menu-bar resident

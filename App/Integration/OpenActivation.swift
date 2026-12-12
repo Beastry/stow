@@ -8,6 +8,10 @@ import AppKit
 /// that down. It can put things back: the notification that it's about to become active still sees
 /// the old order of windows, so each of Stow's windows returns under the one that covered it, and
 /// Finder becomes the active app again.
+///
+/// An open that starts Stow is different (#421): Stow is active from the beginning, the open arrives
+/// while it launches, and that notification only follows once launching has finished. There are no
+/// windows to put back then, only Finder to make active.
 final class OpenActivation {
     static let shared = OpenActivation()
 
@@ -31,6 +35,12 @@ final class OpenActivation {
     }
 
     private var before: Before?
+    /// No `willBecomeActive` yet. The first one follows once launching has finished, even though
+    /// Stow has been active from the start; until then it's only active because it was started.
+    private(set) var isStarting = true
+    /// Finder has been asked to take over, and AppKit hasn't said yet that Stow is no longer active:
+    /// `NSApp.isActive` is out of date, by up to 0.2 s while Stow launches (#421).
+    private(set) var isGivingBack = false
     private var unhid: ContinuousClock.Instant?
     private var observers: [NSObjectProtocol] = []
 
@@ -38,11 +48,11 @@ final class OpenActivation {
     /// choosing Stow, and its windows stay where they are.
     nonisolated static let recent: Duration = .seconds(2)
 
-    func install() {
+    func install(center: NotificationCenter = .default) {
         guard observers.isEmpty else { return }
         func observe(_ name: Notification.Name, _ act: @escaping @MainActor (OpenActivation) -> Void) {
             // No queue: delivered in place, before AppKit raises anything.
-            observers.append(NotificationCenter.default.addObserver(forName: name, object: nil, queue: nil) { [weak self] _ in
+            observers.append(center.addObserver(forName: name, object: nil, queue: nil) { [weak self] _ in
                 MainActor.assumeIsolated { if let self { act(self) } }
             })
         }
@@ -51,15 +61,33 @@ final class OpenActivation {
         observe(NSApplication.willBecomeActiveNotification) {
             $0.before = Before(windows: Self.onScreen(), wasHidden: Self.isRecent($0.unhid), taken: .now)
             $0.unhid = nil
+            $0.isStarting = false
         }
-        observe(NSApplication.didResignActiveNotification) { $0.before = nil }
+        observe(NSApplication.didResignActiveNotification) {
+            $0.before = nil
+            $0.isGivingBack = false
+        }
     }
 
     /// Puts Stow's windows back where they were and makes `bundleIdentifier` active, when Stow only
     /// came forward for the open being handled.
     func giveBack(to bundleIdentifier: String) {
-        guard NSApp.isActive, let before, Self.isRecent(before.taken) else { return }
-        self.before = nil
+        guard NSApp.isActive, isActiveForOpen() else { return }
+        if let before { putBack(before) }
+        before = nil
+        guard let app = NSRunningApplication.runningApplications(withBundleIdentifier: bundleIdentifier).first else { return }
+        NSApp.yieldActivation(to: app)
+        // Hiding may already have taken Stow out of the way.
+        isGivingBack = app.activate(from: .current) && NSApp.isActive
+    }
+
+    /// Whether an active Stow is only active for the open being handled: the open started it, or
+    /// macOS brought it forward just now.
+    func isActiveForOpen(now: ContinuousClock.Instant = .now) -> Bool {
+        isStarting || Self.isRecent(before?.taken, now: now)
+    }
+
+    private func putBack(_ before: Before) {
         if before.wasHidden {
             NSApp.hide(nil)
         } else {
@@ -73,9 +101,6 @@ final class OpenActivation {
                 windows.first { $0.windowNumber == place.window }?.order(.below, relativeTo: place.below)
             }
         }
-        guard let app = NSRunningApplication.runningApplications(withBundleIdentifier: bundleIdentifier).first else { return }
-        NSApp.yieldActivation(to: app)
-        app.activate(from: .current)
     }
 
     /// Where each of Stow's windows goes back: under the window directly above it before, front to
