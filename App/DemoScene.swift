@@ -61,6 +61,8 @@ import SwiftUI
 /// Batch outcomes: batch (running), batch-done, batch-stopped, batch-mixed (done + stopped),
 /// batch-failed-stopped, batch-results (done + stopped + a fifth that failed), batch-last-failed (six,
 /// only the last failed). `-StowBatchExpanded YES` opens Show All.
+/// finder-progress, finder-progress-start, finder-progress-several, finder-progress-compress: the panel
+/// for what runs behind Finder (#419), over a stand-in desktop (the -desk capture).
 /// install-preparing: an install that has started but measured nothing yet (the turning ring).
 /// archive-app and glance-app: an archive that's one app with nothing selected, where Actions offers
 /// Install App (fictional, so it only simulates).
@@ -316,14 +318,15 @@ enum DemoScene {
             case "finder-progress-start":
                 [BackgroundJob(id: UUID(), kind: .extract, name: "server-logs.tar.xz")]
             case "finder-progress-several":
-                [BackgroundJob(id: UUID(), kind: .extract, name: "Field Recordings.7z", fraction: 0.42, position: 2, count: 5),
-                 BackgroundJob(id: UUID(), kind: .compress, name: "Site Photos.zip", fraction: 0.71)]
+                [BackgroundJob(id: UUID(), kind: .extract, name: "Field Recordings.7z", position: 2, count: 5, measured: 0.6),
+                 BackgroundJob(id: UUID(), kind: .compress, name: "Site Photos.zip", measured: 0.71)]
             case "finder-progress-compress":
-                [BackgroundJob(id: UUID(), kind: .compress, name: "Site Photos.zip", fraction: 0.71)]
+                [BackgroundJob(id: UUID(), kind: .compress, name: "Site Photos.zip", measured: 0.71)]
             default:
-                [BackgroundJob(id: UUID(), kind: .extract, name: "Field Recordings.7z", fraction: 0.42)]
+                [BackgroundJob(id: UUID(), kind: .extract, name: "Field Recordings.7z", measured: 0.42)]
             }
-            let panel = BackgroundProgressPanel(content: BackgroundProgressView(jobs: jobs, stop: { _ in }))
+            let progress = BackgroundProgressView(jobs: jobs, stop: { _ in })
+            let panel = BackgroundProgressPanel(content: progress)
             // A stand-in desktop behind it: glass shows what's under it, so alone it reads grey.
             let desk = NSWindow(contentRect: CGRect(x: 0, y: 0, width: 980, height: 600), styleMask: .borderless,
                                 backing: .buffered, defer: false)
@@ -331,7 +334,7 @@ enum DemoScene {
             desk.level = .floating
             desk.contentView = NSHostingView(rootView: BackgroundProgressBackdrop(name: jobs[0].name))
             if let screen = NSScreen.main { desk.setFrameOrigin(CGPoint(x: screen.visibleFrame.minX + 60, y: screen.visibleFrame.minY + 60)) }
-            panel.place(in: desk.frame)
+            panel.place(in: desk.frame, size: NSHostingView(rootView: progress).fittingSize)
             desk.orderFrontRegardless()
             panel.orderFrontRegardless()
             demoDesk = desk

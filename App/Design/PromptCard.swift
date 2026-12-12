@@ -297,6 +297,8 @@ extension Prompts {
     /// Escape picks the `.cancel` choice.
     /// `window`, when given and free, takes the sheet instead of the front window.
     static func present(_ prompt: Prompt, on window: NSWindow? = nil) async -> Prompt.Answer {
+        BackgroundJobs.current?.pause()
+        defer { BackgroundJobs.current?.resume() }
         if comesForward { await ApplicationLifecycle.shared.comeForward() }
         let preferred = window?.attachedSheet == nil ? window : nil
         return await withCheckedContinuation { continuation in

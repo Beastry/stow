@@ -148,6 +148,8 @@ final class FolderAccess {
     }
 
     private func ask(for folder: URL, purpose: Purpose) async -> URL? {
+        BackgroundJobs.current?.pause()
+        defer { BackgroundJobs.current?.resume() }
         await ApplicationLifecycle.shared.comeForward()
         let panel = NSOpenPanel()
         panel.canChooseFiles = false

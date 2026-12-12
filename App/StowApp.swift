@@ -146,7 +146,7 @@ final class AppState {
         if additionalSessions.contains(where: \.isBusy) { return true }
         if tray.isSavingTemporaryResult { return true }
         if archiveDraft?.isImporting == true || archiveDraft?.isSaving == true { return true }
-        if pendingCommands > 0 || system.pendingRequests > 0 || system.running > 0
+        if pendingCommands > 0 || system.pendingRequests > 0
             || finishingBrowsers.contains(where: { if $0.model.isTransferring { true } else if case .running = $0.model.activity?.phase { true } else { false } }) { return true }
         if packing.isRunning || batch.isActive || isOpening || browser?.isUnlocking == true || browser?.isTransferring == true || passwords.question != nil { return true }
         if case .running = browser?.activity?.phase { return true }

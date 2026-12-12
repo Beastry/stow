@@ -671,6 +671,7 @@ Values from Apple's fluid-interface guidance and Emil Kowalski's design-engineer
 | Preparing-a-preview capsule appears / goes (after 0.4 s) | Ease-out fade with a 4 pt drop and scale 0.96 → 1 from its top; fades out. Its ring as Actions' | `status` in, `exit` out |
 | An archive's opening card (Browser, Glance) | A Liquid Glass card over the files' column: the format badge, the name, what's being read (“Reading the disk image…”, then “Preparing the installer window…” for a laid-out image; the words swap with a blur) and a soft accent band crossing its track, linear, 1.6 s a pass (resting mid-track under Reduce Motion), as ArcZip's opening card has. Waits 0.4 s, then settles in: 4 pt drop, scale 0.96 → 1 + opacity. The title bar and Details' column are already in place, so the window keeps its shape | `status` in; band linear |
 | The archive arrives after the card was seen | The window's first frame keeps the same card over the files, laid out but hidden; after 60 ms the card steps back (scale 0.97) and fades, and 60 ms later the files fade in (fade only: the list and columns are AppKit tables, which mustn't be scaled), about 300 ms in all. Glance's window controls stay put. An archive that arrives before the card shows appears at once | `exit` card, `status` files |
+| The panel for what runs behind Finder (#419) | After 0.5 s, rises 12 pt with scale 0.96 → 1 from its bottom edge + opacity; fades out with a 6 pt drop. A row of a second request fades in as the panel grows upwards. A question hides it at once, unanimated. The track fills linearly over 200 ms between 7-Zip's numbers. Under Reduce Motion the panel only fades, rows come and go without moving it, and the track jumps | `status` in, `exit` out |
 | Glance opens (click, Finder) | Content springs out of the pointer, scale 0.96 → 1 + opacity; glass fades in | `response 0.32, damping 1.0` |
 | Glance via ⌥⌘G, Esc, Glance ↔ full window by keyboard | **None** | — |
 | Pack sentence token change | Blur-crossfade of the token text (the chevron stays put) | 180 ms |
@@ -797,6 +798,20 @@ transition frame by frame, by click and as after a key press, for review.
   covered them and makes Finder active again at once (#413). The window may show for about a tenth
   of a second. A question it has to ask (a password, a conflict, folder access, a failure) still
   brings Stow forward.
+- **Progress for what runs behind Finder** (#419): Extract Here, Extract To…, a quick extraction,
+  Quick Compress and the Tray's Extract show no window, so after half a second a small glass panel
+  comes up in the bottom trailing corner of the screen being pointed at, clear of the Dock. One row
+  per request, in the batch panel's width: the format badge, the name, the opening card's track
+  filled to the share that's done, “Extracting…”, “Extracting 2 of 5” or “Compressing…” with the
+  percentage, and Stop (×). The track sweeps while nothing can be measured: while the archive is
+  read, and at the end, while the files are put in place. Several archives of one request fill one
+  track, each counting the same. Four rows show, then “and 2 more”. Stop ends the whole request,
+  says “Stopping…” until the unfinished files are cleaned up, and keeps the archives that were
+  already extracted. The panel never takes the keyboard and never brings Stow forward, not even
+  for a click on Stop; a question puts its request's row away at once. It goes when the work ends,
+  as Finder selects the result; a failure says so in the usual prompt. Finder's own progress bar
+  was the other candidate: it needs an item to draw on, and Stow has none in the folder until the
+  engine is done.
 
 - **A batch's own folder** (#326): the panel that asks where several archives go has one
   checkbox under the browser, **Collect them in a new folder**, with a line of secondary text saying
