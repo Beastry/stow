@@ -13,6 +13,17 @@ import AppKit
 /// binaries.
 nonisolated enum HandoffAction: String, Codable, CaseIterable, Sendable {
     case extractHere, extractTo, open, compress, quickCompress
+
+    /// Whether Stow comes to the front for it (#417): to show a window or a panel. The others only
+    /// leave a result in Finder. Opened with activation, Stow would have its key window raised by
+    /// macOS over what the person was looking at, and stay the active app until it's done. If one of
+    /// them has to ask something, Stow comes forward then (`SystemActions.receive`).
+    var bringsStowForward: Bool {
+        switch self {
+        case .extractTo, .open, .compress: true
+        case .extractHere, .quickCompress: false
+        }
+    }
 }
 
 nonisolated struct HandoffRequest: Codable, Equatable, Sendable {

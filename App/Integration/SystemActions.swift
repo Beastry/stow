@@ -29,7 +29,11 @@ final class SystemActions {
         do {
             let request = try Handoff().receive(url)
             Self.log.info("Hand-off: \(request.action.rawValue, privacy: .public), \(request.paths.count) items")
-            perform(request.action, on: request.urls)
+            // Finder stays in front for an action that needs no window, so a question it has to ask
+            // (a password, a conflict, folder access, a failure) brings Stow forward itself (#417).
+            Prompts.$comesForward.withValue(!request.action.bringsStowForward) {
+                perform(request.action, on: request.urls)
+            }
         } catch {
             // Unknown, used or stale tokens are dropped without a word: they're replays, or pages
             // poking at the URL scheme. Nothing behind them was ever trusted.

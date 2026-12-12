@@ -287,9 +287,10 @@ extension Prompt {
 // MARK: - Presenting
 
 extension Prompts {
-    /// Questions asked within a quick extraction bring Stow to the front: it runs behind Finder
-    /// (#413), where a sheet on one of Stow's windows could go unseen. Elsewhere a question waits on
-    /// its window and never interrupts another app.
+    /// Questions asked within a quick extraction, or within Extract Here from Finder's context menu,
+    /// bring Stow to the front: both run behind Finder (#413, #417), where a sheet on one of Stow's
+    /// windows could go unseen. Elsewhere a question waits on its window and never interrupts
+    /// another app.
     @TaskLocal static var comesForward = false
 
     /// Shows `prompt` as a sheet on Stow's window (or, with no window, on its own) and waits.
