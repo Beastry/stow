@@ -575,6 +575,116 @@ struct TarballTests {
         #expect(SevenZip.withoutProgress("").isEmpty)
     }
 
+    /// #423: a changed byte or a cut-off end often leaves the tar readable, so only the
+    /// decompressor knows. The archive fails as damaged instead of extracting wrong contents.
+    @Test(arguments: [("-czf", "tar.gz"), ("-cJf", "tar.xz"), ("-cjf", "tar.bz2")], [Damage.changedByte, .changedEnd, .cutEnd])
+    func aDamagedTarballNeverExtracts(form: (flag: String, suffix: String), damage: Damage) async throws {
+        let folder = try TemporaryFolder()
+        defer { folder.cleanUp() }
+        let (source, noise) = try Self.noise(in: folder)
+        let tarball = folder.url.appending(path: "noise." + form.suffix)
+        try Self.run("/usr/bin/tar", ["--no-mac-metadata", form.flag, tarball.path, "-C", source.path, "noise.bin"])
+        let whole = try await Self.extract(tarball, in: folder)
+        #expect(try Data(contentsOf: whole.appending(path: "noise.bin")) == noise)
+
+        let archive = Archive(listing: try await ArchiveEngine.shared.list(tarball), url: tarball)
+        try damage.apply(to: tarball)
+        let out = folder.url.appending(path: "Out", directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: out, withIntermediateDirectories: false)
+        do {
+            _ = try await Extraction.run(archive, selection: nil, to: out) { _ in }
+            Issue.record("A damaged tarball extracted")
+        } catch let error as EngineError {
+            #expect(Failure(error, .extract, name: tarball.lastPathComponent).kind == .damaged, "\(error)")
+        }
+        #expect(try FileManager.default.contentsOfDirectory(atPath: out.path).isEmpty)
+    }
+
+    enum Damage: CaseIterable {
+        case changedByte, changedEnd, cutEnd
+
+        func apply(to file: URL) throws {
+            var bytes = try Data(contentsOf: file)
+            switch self {
+            case .changedByte: bytes[bytes.count / 2] ^= 0xff
+            case .changedEnd: bytes[bytes.count - 5] ^= 0xff
+            case .cutEnd: bytes.removeLast(6)
+            }
+            try bytes.write(to: file)
+        }
+    }
+
+    /// Padding or a signature after the compressed stream is an error to 7-Zip, but not damage.
+    @Test func dataAfterATarballsStreamIsNotDamage() async throws {
+        let folder = try TemporaryFolder()
+        defer { folder.cleanUp() }
+        let (source, noise) = try Self.noise(in: folder)
+        let tarball = folder.url.appending(path: "signed.tar.gz")
+        try Self.run("/usr/bin/tar", ["--no-mac-metadata", "-czf", tarball.path, "-C", source.path, "noise.bin"])
+        try (Data(contentsOf: tarball) + Data("-----SIGNATURE-----\n".utf8)).write(to: tarball)
+        let whole = try await Self.extract(tarball, in: folder)
+        #expect(try Data(contentsOf: whole.appending(path: "noise.bin")) == noise)
+
+        try Damage.changedByte.apply(to: tarball)
+        await expectEngineFailure(.failed) { _ = try await Self.extract(tarball, in: folder) }
+    }
+
+    /// The tar's reader stops at its end marker. More than a pipe holds behind it must neither fail
+    /// a good tarball nor hide the damage in another.
+    @Test func dataBehindTheTarsEndIsReadToo() async throws {
+        let folder = try TemporaryFolder()
+        defer { folder.cleanUp() }
+        let (source, noise) = try Self.noise(in: folder)
+        let tar = folder.url.appending(path: "long.tar")
+        try Self.run("/usr/bin/tar", ["--no-mac-metadata", "-cf", tar.path, "-C", source.path, "noise.bin"])
+        try (Data(contentsOf: tar) + noise + noise).write(to: tar)
+        try Self.run("/usr/bin/gzip", [tar.path])
+        let tarball = folder.url.appending(path: "long.tar.gz")
+        let whole = try await Self.extract(tarball, in: folder)
+        #expect(try Data(contentsOf: whole.appending(path: "noise.bin")) == noise)
+
+        var bytes = try Data(contentsOf: tarball)
+        bytes[bytes.count / 6] ^= 0xff // in noise.bin, which comes first
+        try bytes.write(to: tarball)
+        await expectEngineFailure(.failed) { _ = try await Self.extract(tarball, in: folder) }
+    }
+
+    @Test func onlyDataAfterTheEndLeavesAStreamIntact() {
+        func isIntact(_ status: Int32, _ errors: String) -> Bool {
+            SevenZip.isIntact(SevenZip.RunResult(status: status, output: "", errors: errors))
+        }
+        let after = "ERROR: There are some data after the end of the payload data : a.tar"
+        #expect(isIntact(0, "") && isIntact(1, "WARNING: a.tar.gz") && isIntact(2, after + "\n"))
+        #expect(!isIntact(2, "ERROR: CRC Failed : a.tar"))
+        #expect(!isIntact(2, after + "\nERROR: CRC Failed : a.tar"))
+        #expect(!isIntact(2, "ERROR: CRC Failed : There are some data after the end of the payload data.tar"))
+        #expect(!isIntact(2, ""), "It failed without saying why")
+        #expect(!isIntact(-1, ""), "Something else ended it")
+    }
+
+    /// Two megabytes nothing can compress: a changed byte in the archive is one in the file.
+    private static func noise(in folder: TemporaryFolder) throws -> (source: URL, noise: Data) {
+        let source = folder.url.appending(path: "src", directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: source, withIntermediateDirectories: false)
+        var generator = SystemRandomNumberGenerator()
+        let noise = Data((0..<250_000).flatMap { _ in withUnsafeBytes(of: generator.next(), Array.init) })
+        try noise.write(to: source.appending(path: "noise.bin"))
+        return (source, noise)
+    }
+
+    private static func run(_ tool: String, _ arguments: [String]) throws {
+        let process = try Process.run(URL(filePath: tool), arguments: arguments)
+        process.waitUntilExit()
+        try #require(process.terminationStatus == 0)
+    }
+
+    private static func extract(_ archive: URL, in folder: TemporaryFolder) async throws -> URL {
+        let out = folder.url.appending(path: UUID().uuidString, directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: out, withIntermediateDirectories: false)
+        _ = try await #require(SevenZip.bundled()).extract(archive, into: out) { _ in }
+        return out
+    }
+
     @Test func aPlainGzipStaysOneFile() async throws {
         let folder = try TemporaryFolder()
         defer { folder.cleanUp() }

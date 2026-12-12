@@ -426,7 +426,9 @@ nonisolated struct SevenZip: Sendable {
         if let structural = ["Unexpected end of archive", "Headers Error", "Missing volume"].first(where: all.contains) {
             throw EngineError(.failed, structural)
         }
-        if let damaged = result.errors.split(whereSeparator: \.isNewline).first(where: { $0.contains("Data Error") || $0.contains("CRC Failed") }) {
+        if let damaged = result.errors.split(whereSeparator: \.isNewline).first(where: { line in
+            ["Data Error", "CRC Failed", "Unexpected end of data"].contains(where: line.contains)
+        }) {
             throw EngineError(.failed, String(damaged))
         }
         // With `-bso0` the prompt itself isn't printed; 7-Zip reads EOF from standard input (the
@@ -655,7 +657,7 @@ nonisolated struct SevenZip: Sendable {
 }
 
 /// A spawned 7zz: waits for it off the cooperative pool, and stops it at most once while running.
-private nonisolated final class ChildProcess: Sendable {
+nonisolated final class ChildProcess: Sendable {
     private let pid: pid_t
     private let running = Mutex(true)
 
