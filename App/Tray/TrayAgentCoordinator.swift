@@ -257,7 +257,7 @@ final class TrayAgentCoordinator {
                 guard let app else { return }
                 Self.present(destination: destination, statusFrame: statusFrame, in: app)
             }
-            writeAck(for: packet.id, token: received.token, to: received.replyMailbox)
+            acknowledge(packet.id, token: received.token, to: received.replyMailbox, once: app.tray)
             return .wake
 
         case .adoptTransfer(let nonce, let snapshot):
@@ -267,7 +267,7 @@ final class TrayAgentCoordinator {
             }
             app.tray.restoreFromAgent(snapshot, replaceExisting: app.tray.items.isEmpty)
             app.tray.setStatusItemDeferred(false)
-            writeAck(for: packet.id, token: received.token, to: received.replyMailbox)
+            acknowledge(packet.id, token: received.token, to: received.replyMailbox, once: app.tray)
             if pendingAdoptNonce == nonce {
                 adoptCompleted = true
                 resumeAdoptionWaiter()
@@ -296,6 +296,20 @@ final class TrayAgentCoordinator {
             app.beginNewArchive()
         case .settingsTray:
             SettingsRouter.shared.show(.tray)
+        }
+    }
+
+    /// The agent takes its menu-bar icon away as soon as this ACK arrives, so a hand-back is
+    /// acknowledged once Stow's own icon is on screen (see `TrayController.statusItemOnScreen`).
+    private func acknowledge(_ packetID: UUID, token: TrayHandoffToken, to mailbox: any TrayHandoffMailbox,
+                             once tray: TrayController) {
+        guard tray.isStatusItemPending else {
+            writeAck(for: packetID, token: token, to: mailbox)
+            return
+        }
+        Task { @MainActor [weak self, weak tray] in
+            await tray?.statusItemOnScreen()
+            self?.writeAck(for: packetID, token: token, to: mailbox)
         }
     }
 

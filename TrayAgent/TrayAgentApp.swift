@@ -122,14 +122,10 @@ final class TrayAgentApp: NSObject, NSApplicationDelegate, NSWindowDelegate, NSD
         }
     }
 
+    /// Stow.app removes its own icon as soon as this ACK arrives, so it waits until the agent's is
+    /// drawn (see `TrayStatusItemDisplay`).
     private func waitForStatusItemReady() async {
-        let deadline = ContinuousClock.now + .milliseconds(300)
-        while ContinuousClock.now < deadline {
-            if let window = statusItem?.button?.window, window.frame.width > 0 {
-                return
-            }
-            try? await Task.sleep(for: .milliseconds(10))
-        }
+        await TrayStatusItemDisplay.waitUntilOnScreen { [weak self] in self?.statusItem }
     }
 
     // MARK: - Localization & settings

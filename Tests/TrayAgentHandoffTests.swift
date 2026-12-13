@@ -1452,7 +1452,9 @@ struct TrayAgentHandoffTests {
         #expect(app.tray.items.map(\.id) == [droppedID])
         #expect(!app.tray.isShown)
         #expect(app.tray.hasMenuBarIcon, "Status item must be installed before acknowledging adoption")
-        #expect(TrayHandoffChannel.readAck(for: adoptToken, from: mailbox)?.id == adoptPacket.id)
+        // The ACK waits until Stow's menu-bar icon is drawn, so the agent never leaves the menu bar without one.
+        let adoptTokenAck = await TrayHandoffChannel.waitForAck(id: adoptPacket.id, token: adoptToken, in: mailbox, timeout: .seconds(3))
+        #expect(adoptTokenAck?.id == adoptPacket.id)
 
         // Replaying the same URL a second time fails because the token was already taken.
         #expect(coordinator.handleIncomingURLs([adoptURL], in: app, sender: trustedSender, mailbox: mailbox) == .rejected)
@@ -1480,7 +1482,9 @@ struct TrayAgentHandoffTests {
         #expect(coordinator.handleIncomingURLs([wakeURL], in: app, sender: trustedSender, mailbox: mailbox) == .wake)
         #expect(app.tray.items.map(\.id) == [droppedID])
         #expect(app.tray.hasMenuBarIcon, "Status item must be installed before acknowledging wake")
-        #expect(TrayHandoffChannel.readAck(for: wakeToken, from: mailbox)?.id == wakePacket.id)
+        // The ACK waits until Stow's menu-bar icon is drawn, so the agent never leaves the menu bar without one.
+        let wakeTokenAck = await TrayHandoffChannel.waitForAck(id: wakePacket.id, token: wakeToken, in: mailbox, timeout: .seconds(3))
+        #expect(wakeTokenAck?.id == wakePacket.id)
 
         let deadline = ContinuousClock.now + .seconds(1)
         while !presentedWelcome && ContinuousClock.now < deadline {
@@ -1537,7 +1541,9 @@ struct TrayAgentHandoffTests {
         await queuedTask?.value
         #expect(queuedSendCount == 0, "Queued adoption must be cancelled before running")
         #expect(app.tray.hasMenuBarIcon, "Cancelled startup adoption must never re-defer Stow's status item")
-        #expect(TrayHandoffChannel.readAck(for: wakeTokenA, from: mailbox)?.id == wakePacketA.id)
+        // The ACK waits until Stow's menu-bar icon is drawn, so the agent never leaves the menu bar without one.
+        let wakeTokenAAck = await TrayHandoffChannel.waitForAck(id: wakePacketA.id, token: wakeTokenA, in: mailbox, timeout: .seconds(3))
+        #expect(wakeTokenAAck?.id == wakePacketA.id)
 
         // Case B: `.wake` arrives while startup adoption is suspended awaiting `.adoptTransfer`.
         let coordinatorB = TrayAgentCoordinator()
@@ -1570,7 +1576,9 @@ struct TrayAgentHandoffTests {
         #expect(cancelElapsed < .seconds(1), ".wake must resume adoption waiter immediately instead of hitting the 3s timeout")
         #expect(!coordinatorB.isAdopting)
         #expect(app.tray.hasMenuBarIcon)
-        #expect(TrayHandoffChannel.readAck(for: wakeTokenB, from: mailbox)?.id == wakePacketB.id)
+        // The ACK waits until Stow's menu-bar icon is drawn, so the agent never leaves the menu bar without one.
+        let wakeTokenBAck = await TrayHandoffChannel.waitForAck(id: wakePacketB.id, token: wakeTokenB, in: mailbox, timeout: .seconds(3))
+        #expect(wakeTokenBAck?.id == wakePacketB.id)
 
         // Drain the scheduled presentation turns cleanly.
         let presentDeadline = ContinuousClock.now + .seconds(1)

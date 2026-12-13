@@ -17,6 +17,35 @@ nonisolated enum TrayTiming {
     static let dropConfirmation: Duration = .seconds(1)
 }
 
+/// Whether a Tray menu-bar icon has reached the screen (#393). Stow and the agent hand the icon
+/// over by acknowledging a packet, and the sender removes its own icon as soon as the ACK arrives.
+/// Each side therefore acknowledges only once its new icon is drawn: acknowledging as soon as the
+/// item existed left the menu bar without a Tray icon for a moment, and the icons beside it shifted
+/// over and back (for several hundred milliseconds on a cold wake, while Stow was still launching).
+@MainActor
+enum TrayStatusItemDisplay {
+    /// The window reports itself visible a little before the menu bar draws the icon. Without this
+    /// pause the icon still went missing for about a frame; with 150 ms both icons showed briefly.
+    static let settle = Duration.milliseconds(100)
+
+    /// True while `item` exists but isn't on screen yet.
+    static func isPending(_ item: NSStatusItem?) -> Bool {
+        guard let item else { return false }
+        guard let window = item.button?.window else { return true }
+        return window.frame.width <= 0 || !window.occlusionState.contains(.visible)
+    }
+
+    /// Returns once the icon `item()` gives is on screen, or after `limit` (the menu bar can be
+    /// hidden, in full screen or when it hides itself), then waits `settle`.
+    static func waitUntilOnScreen(_ item: () -> NSStatusItem?, within limit: Duration = .seconds(1)) async {
+        let deadline = ContinuousClock.now + limit
+        while isPending(item()), ContinuousClock.now < deadline {
+            try? await Task.sleep(for: .milliseconds(10))
+        }
+        try? await Task.sleep(for: settle)
+    }
+}
+
 /// Bundle identities, URL schemes, and App Group shared by `Stow.app` and `StowTrayAgent.app` (#393).
 nonisolated enum TrayAgentIdentity {
     static let hostBundleIdentifier = "app.stow.Stow"

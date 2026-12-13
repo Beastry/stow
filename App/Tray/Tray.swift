@@ -259,6 +259,15 @@ final class TrayController {
 
     var hasMenuBarIcon: Bool { statusItem != nil }
 
+    /// True while Stow has a menu-bar icon that isn't drawn yet. A cold wake creates it while Stow
+    /// is still launching, and it reaches the screen only once the launch work is done.
+    var isStatusItemPending: Bool { TrayStatusItemDisplay.isPending(statusItem) }
+
+    /// Returns once Stow's menu-bar icon is on screen (see `TrayStatusItemDisplay`).
+    func statusItemOnScreen() async {
+        await TrayStatusItemDisplay.waitUntilOnScreen { [weak self] in self?.statusItem }
+    }
+
     /// Defers installing Stow's status item while adopting a running `StowTrayAgent` so macOS
     /// never shows two Tray icons in the menu bar simultaneously (#393).
     func setStatusItemDeferred(_ deferred: Bool) {
