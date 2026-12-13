@@ -44,7 +44,7 @@ nonisolated extension SevenZip {
             do {
                 try paths.joined(separator: "\n").write(to: file, atomically: true, encoding: .utf8)
             } catch {
-                throw EngineError(.failed, error.localizedDescription)
+                throw EngineError(error)
             }
             listFile = file
             arguments += ["-spd", "-scsUTF-8", "@" + file.path]
@@ -117,10 +117,17 @@ nonisolated extension SevenZip {
         if Task.isCancelled { throw EngineError(.cancelled) }
         let decompressor = RunResult(status: statuses.0, output: "",
                                      errors: Self.withoutProgress(String(decoding: decompressorErrors, as: UTF8.self)))
-        // A broken stream usually ends the tar early: say what was wrong with the stream.
-        if checksStream || statuses.1 != 0, !Self.isIntact(decompressor) { try Self.check(decompressor) }
-        return RunResult(status: statuses.1, output: String(decoding: consumerOutput, as: UTF8.self),
-                         errors: String(decoding: consumerErrors, as: UTF8.self))
+        let consumed = RunResult(status: statuses.1, output: String(decoding: consumerOutput, as: UTF8.self),
+                                 errors: String(decoding: consumerErrors, as: UTF8.self))
+        try Self.checkStream(decompressor, consumer: consumed, checksStream: checksStream)
+        return consumed
+    }
+
+    /// A broken stream usually ends the tar early: say what was wrong with the stream. But when the
+    /// consumer was stopped (a full disk), that cut the stream off, and the reason is the consumer's.
+    static func checkStream(_ decompressor: RunResult, consumer: RunResult, checksStream: Bool) throws(EngineError) {
+        if consumer.status != 0, stoppingError(in: consumer.errors) != nil { return }
+        if checksStream || consumer.status != 0, !isIntact(decompressor) { try check(decompressor) }
     }
 
     /// Whether the stream itself was fine, going by how its decompressor ended. Data after its end
@@ -129,7 +136,7 @@ nonisolated extension SevenZip {
     static func isIntact(_ decompressor: RunResult) -> Bool {
         guard decompressor.status != 0, decompressor.status != 1 else { return true }
         let errors = decompressor.errors.split(whereSeparator: \.isNewline).filter { $0.hasPrefix("ERROR") }
-        return decompressor.status == 2 && !errors.isEmpty
+        return decompressor.status == 2 && !errors.isEmpty && stoppingError(in: decompressor.errors) == nil
             && errors.allSatisfy { $0.hasPrefix("ERROR: There are some data after the end of the payload data") }
     }
 

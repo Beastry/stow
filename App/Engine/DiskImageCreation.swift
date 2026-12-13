@@ -68,7 +68,7 @@ enum DiskImageCreation {
             staging = try FileManager.default.url(for: .itemReplacementDirectory, in: .userDomainMask,
                                                   appropriateFor: destination, create: true)
         } catch {
-            throw EngineError(.failed, error.localizedDescription)
+            throw EngineError(error)
         }
         defer { try? FileManager.default.removeItem(at: staging) }
         let volume = staging.appending(path: "Volume", directoryHint: .isDirectory)
@@ -149,10 +149,8 @@ enum DiskImageCreation {
                 let link = folder.appending(path: "Applications")
                 try manager.createSymbolicLink(atPath: link.path, withDestinationPath: "/Applications")
             }
-        } catch let error as EngineError {
-            throw error
         } catch {
-            throw EngineError(.failed, error.localizedDescription)
+            throw EngineError(error)
         }
     }
 

@@ -129,7 +129,7 @@ nonisolated enum SplitArchive {
         } catch {
             try? output.close()
             try? reader.close()
-            throw error is CancellationError ? EngineError(.cancelled) : EngineError(error)
+            throw error is CancellationError ? EngineError(.cancelled) : EngineError(error).onWorkingDisk
         }
     }
 
@@ -140,7 +140,8 @@ nonisolated enum SplitArchive {
             let text = error.message.lowercased()
             // A complete split archive may use an unavailable codec (#316). The generic
             // 7-Zip failure prefix is not evidence that a volume is missing in that case.
-            if text.contains("unsupported method") { return error }
+            // Nor is the Mac's own error, such as a disk that can't be read (#426).
+            if text.contains("unsupported method") || text.contains("errno=") { return error }
             if ["unexpected end", "headers error", "data error", "crc failed", "cannot find volume", "missing volume", "7-zip couldn’t finish"].contains(where: text.contains) {
                 return EngineError(.missingVolume)
             }

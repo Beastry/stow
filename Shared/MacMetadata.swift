@@ -49,7 +49,7 @@ nonisolated enum MacMetadata {
             do {
                 try fileManager.createDirectory(at: folder, withIntermediateDirectories: true)
             } catch {
-                throw EngineError(.failed, error.localizedDescription)
+                throw EngineError(error)
             }
             guard pack(root.appending(path: path).path, into: double.path) else {
                 throw EngineError(.failed, String(localized: "Couldn’t keep the Finder details of “\((path as NSString).lastPathComponent)”."))

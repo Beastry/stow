@@ -131,8 +131,9 @@ final class ArchiveEngine {
             }
             return Creation(operationID: id, report: try decode(CreateReport.self, from: data))
         case .failure(let error):
-            // A file Stow couldn't read explains more than the engine's view of a cut-off stream.
-            if error.failure != .cancelled, case .failure(let sendError) = sent,
+            // A file Stow couldn't read explains more than the engine's view of a cut-off stream. A full
+            // disk is what cut it off.
+            if error.failure != .cancelled, error.failure != .workingDiskFull, case .failure(let sendError) = sent,
                EngineError(sendError).failure != .cancelled {
                 throw EngineError(sendError)
             }
@@ -191,8 +192,9 @@ final class ArchiveEngine {
             }
             return try decode(EditReport.self, from: data)
         case .failure(let error):
-            // A file Stow couldn't read explains more than the engine's view of a cut-off stream.
-            if error.failure != .cancelled, case .failure(let sendError) = sent,
+            // A file Stow couldn't read explains more than the engine's view of a cut-off stream. A full
+            // disk is what cut it off.
+            if error.failure != .cancelled, error.failure != .workingDiskFull, case .failure(let sendError) = sent,
                EngineError(sendError).failure != .cancelled {
                 throw EngineError(sendError)
             }
@@ -265,7 +267,10 @@ final class ArchiveEngine {
         } catch {
             try? writing.handle.close()
             received.cancel()
-            _ = await received.result
+            // The engine only sees that nobody reads any more; the full disk is on this side.
+            if case .failure(let failure) = await received.result, EngineError(failure).failure == .diskFull {
+                throw EngineError(failure)
+            }
             throw EngineError(error)
         }
         // The engine closed its copy; closing ours lets the reader see the end.

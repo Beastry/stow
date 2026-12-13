@@ -20,7 +20,8 @@ nonisolated enum PublicationRecovery {
             return retained(paths)
         case ExclusivePublication.Failure.system(_, let path, let code):
             let name = URL(filePath: path).lastPathComponent
-            return EngineError(.failed, String(localized: "Couldn’t move “\(name)” into place: \(String(cString: strerror(code)))."))
+            return EngineError([ENOSPC, EDQUOT].contains(code) ? .diskFull : .failed,
+                               String(localized: "Couldn’t move “\(name)” into place: \(String(cString: strerror(code)))."))
         case ExclusivePublication.Failure.unsupportedSource(let path):
             return EngineError(.failed, String(localized: "“\(URL(filePath: path).lastPathComponent)” could not be copied safely. It may have changed, or this disk may not support its file type or metadata."))
         case ExclusivePublication.Failure.collision:

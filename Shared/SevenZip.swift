@@ -145,7 +145,7 @@ nonisolated struct SevenZip: Sendable {
             do {
                 try paths.joined(separator: "\n").write(to: file, atomically: true, encoding: .utf8)
             } catch {
-                throw EngineError(.failed, error.localizedDescription)
+                throw EngineError(error)
             }
             listFile = file
             arguments += ["-spd", "-scsUTF-8", input.path, "@" + file.path]
@@ -406,19 +406,44 @@ nonisolated struct SevenZip: Sendable {
         return [ENAMETOOLONG, ENOTDIR, EISDIR, EILSEQ].contains(code)
     }
 
+    /// What stopped 7-Zip altogether, rather than one entry ("ERROR: …"): the line below
+    /// "System ERROR:", such as "errno=28 : No space left on device", or an error of its own. It exits
+    /// 2 either way, and whatever it hadn't written yet is missing.
+    static func stoppingError(in errors: String) -> String? {
+        let lines = errors.split(whereSeparator: \.isNewline)
+        guard let index = lines.firstIndex(where: { line in
+            ["System ERROR:", "Internal Error", "Unknown Error"].contains(where: line.hasPrefix)
+        }) else { return nil }
+        let reason = lines[index].hasPrefix("System ERROR:") ? index + 1 : index
+        return String(lines[min(reason, lines.count - 1)])
+    }
+
+    /// A full disk, as what stopped 7-Zip or as what kept one entry from being created:
+    /// "ERROR: Cannot open output file : errno=28 : No space left on device : /…/b.txt".
+    static func ranOutOfSpace(_ errors: String) -> Bool {
+        let codes = [ENOSPC, EDQUOT].map { "errno=\($0)" }
+        if let reason = stoppingError(in: errors), codes.contains(where: { reason.hasPrefix($0 + " ") }) { return true }
+        return errors.split(whereSeparator: \.isNewline).contains { line in
+            // The code comes before the path, whose name could hold anything.
+            let parts = line.split(separator: " : ", maxSplits: 2)
+            return line.hasPrefix("ERROR:") && parts.count == 3 && codes.contains { parts[1] == $0 }
+        }
+    }
+
     /// `check`, except that refused links and unwritable entries alone (7-Zip exits 2 for them)
-    /// are what's left out of the output, not a failure.
+    /// are what's left out of the output, not a failure. Stopped early, it left out more than those.
     static func check(_ result: RunResult, leaving refused: [RemovedLink], _ unwritable: [String]) throws(EngineError) {
         let otherErrors = result.errors.split(whereSeparator: \.isNewline).filter {
             $0.hasPrefix("ERROR:") && !$0.contains("Dangerous link path was ignored") && !isUnwritable($0)
         }
-        let accounted = !refused.isEmpty || !unwritable.isEmpty
+        let accounted = (!refused.isEmpty || !unwritable.isEmpty) && stoppingError(in: result.errors) == nil
         guard result.status != 0, !(result.status == 2 && otherErrors.isEmpty && accounted) else { return }
         try check(result)
     }
 
     static func check(_ result: RunResult) throws(EngineError) {
         guard result.status != 0 else { return }
+        if ranOutOfSpace(result.errors) { throw EngineError(.diskFull) }
         let all = result.output + "\n" + result.errors
         // Before damage: a wrong password on encrypted 7z contents reads
         // "Data Error in encrypted file. Wrong password? : …".
@@ -441,7 +466,7 @@ nonisolated struct SevenZip: Sendable {
             || all.contains("Is not archive") {
             throw EngineError(.notAnArchive)
         }
-        let detail = result.errors.split(whereSeparator: \.isNewline)
+        let detail = stoppingError(in: result.errors) ?? result.errors.split(whereSeparator: \.isNewline)
             .first { $0.hasPrefix("ERROR:") }
             .map { String($0.dropFirst("ERROR:".count)).trimmingCharacters(in: .whitespaces) }
         throw EngineError(.failed, detail.map { String(localized: "7-Zip couldn’t finish: \($0)") })

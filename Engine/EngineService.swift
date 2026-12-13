@@ -59,7 +59,7 @@ final class EngineService: NSObject, EngineXPCProtocol, Sendable {
                     if Task.isCancelled { throw EngineError(.cancelled) }
                     reply(try JSONEncoder.engine.encode(listing), nil)
                 } catch {
-                    reply(nil, EngineError(error).nsError)
+                    reply(nil, EngineError(error).onWorkingDisk.nsError)
                 }
             }
         }
@@ -114,7 +114,7 @@ final class EngineService: NSObject, EngineXPCProtocol, Sendable {
                 } catch {
                     self.discard(operation: id)
                     let error = error is CancellationError ? EngineError(.cancelled) : EngineError(error)
-                    reply(nil, error.nsError)
+                    reply(nil, error.onWorkingDisk.nsError)
                 }
             }
         }
@@ -159,7 +159,7 @@ final class EngineService: NSObject, EngineXPCProtocol, Sendable {
                 } catch {
                     self.discard(operation: id)
                     let error = error is CancellationError || Task.isCancelled ? EngineError(.cancelled) : EngineError(error)
-                    reply(nil, error.nsError)
+                    reply(nil, error.onWorkingDisk.nsError)
                 }
             }
         }
@@ -278,7 +278,7 @@ final class EngineService: NSObject, EngineXPCProtocol, Sendable {
                     try? tree?.handle.close()
                     self.discard(operation: id)
                     _ = self.running.withLock { $0.removeValue(forKey: id) }
-                    reply(nil, (Task.isCancelled ? EngineError(.cancelled) : EngineError(error)).nsError)
+                    reply(nil, (Task.isCancelled ? EngineError(.cancelled) : EngineError(error)).onWorkingDisk.nsError)
                 }
             }
         }

@@ -40,11 +40,22 @@ nonisolated enum TreeStream {
             try decoder.close()
             try bytes.close()
         } catch {
+            // Apple Archive says only "ioError". Look now: the caller clears away what did fit.
+            let isFull = isNearlyFull(folder)
             try? extractor.close()
             try? decoder.close()
             try? bytes.close()
-            throw EngineError(.failed, String(localized: "Couldn’t receive the files: \(error.localizedDescription)"))
+            throw isFull ? EngineError(.diskFull)
+                : EngineError(.failed, String(localized: "Couldn’t receive the files: \(error.localizedDescription)"))
         }
+    }
+
+    /// Whether `folder`'s disk has no room for another block of a file. Apple Archive writes
+    /// megabytes at a time, so up to 2 MB were still free when a full disk stopped it.
+    private static func isNearlyFull(_ folder: URL) -> Bool {
+        var info = statfs()
+        guard statfs(folder.path, &info) == 0 else { return false }
+        return UInt64(info.f_bavail) * UInt64(info.f_bsize) < 8 << 20
     }
 
     // MARK: - Files to pack
