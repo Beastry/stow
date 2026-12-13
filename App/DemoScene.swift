@@ -38,7 +38,7 @@ import SwiftUI
 /// tray-more and tray-more-selected (the More menu open over real files; also captured as -menu.png).
 /// Source access (#213): source-access (the recovery picker, folder mode), source-access-file ("Allow only this
 /// archive" checked; `-StowSourcePath <file>` or `-StowSourceName <name>` for either), source-access-unsaved (the grant couldn't be saved).
-/// Empty and error states: open-failed, open-damaged, open-unreadable, finder-failed, extract-damaged, extract-full, extract-denied, extract-retry,
+/// Empty and error states: open-failed, open-damaged, open-unreadable, finder-failed, extract-damaged, extract-full, extract-full-working, extract-denied, extract-retry,
 /// pack-failed, pack-failed-dmg, empty-archive, empty-folder, search-empty, tray-empty.
 /// Editing states: editing, editing-saving (Save part-way), editing-refused (an edit Stow can't make), external, readonly,
 /// rename-archive (File › Rename Archive…), save-changes (closing with unsaved edits).
@@ -501,7 +501,7 @@ enum DemoScene {
                 try? await Task.sleep(for: .milliseconds(300))
                 _ = await Prompts.explain(demoFailure("extract-damaged", name: "Quarterly Backup.zip"))
             }
-        case "extract-damaged", "extract-full", "extract-denied", "extract-retry":
+        case "extract-damaged", "extract-full", "extract-full-working", "extract-denied", "extract-retry":
             app.openArchive(named: SampleArchive.make().name)
             app.browser?.folder = "Photos"
             app.browser?.selection = ["Photos/Lighthouse.jpg", "Photos/Pier at Dawn.jpg"]
@@ -1079,6 +1079,8 @@ enum DemoScene {
         case "extract-damaged": Failure(EngineError(.failed, "Data Error : Photos/Lighthouse.jpg"), .extract, name: name)
         case "extract-full": Failure(NSError(domain: NSPOSIXErrorDomain, code: Int(ENOSPC)), .extract, name: name,
                                      destination: downloads, needs: 189_000_000)
+        case "extract-full-working": Failure(EngineError(.workingDiskFull), .extract, name: name, destination: downloads,
+                                             needs: 9_000_000_000_000)
         case "pack-failed": Failure(NSError(domain: NSPOSIXErrorDomain, code: Int(ENOSPC)), .pack, name: name,
                                     destination: downloads, needs: 0)
         case "extract-denied": Failure(NSError(domain: NSCocoaErrorDomain, code: NSFileWriteNoPermissionError), .extract,

@@ -45,7 +45,7 @@ enum ArchiveCreation {
             staging = try FileManager.default.url(for: .itemReplacementDirectory, in: .userDomainMask,
                                                   appropriateFor: destination, create: true)
         } catch {
-            throw EngineError(.failed, error.localizedDescription)
+            throw EngineError(error)
         }
         defer { try? FileManager.default.removeItem(at: staging) }
         try await engine.receive(operation: creation.operationID, into: staging)

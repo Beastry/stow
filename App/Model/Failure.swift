@@ -178,7 +178,7 @@ struct Failure: Equatable, Sendable {
         case (_, .damaged(let file)):
             return file == nil && !message.contains("Data Error") && !message.contains("CRC Failed") ? .damagedStructure : .damagedData
         case (_, .noReadAccess): return .noReadAccess
-        case (_, .diskFull): return .diskFull
+        case (_, .diskFull), (_, .workingDiskFull): return .diskFull
         case (_, .noWriteAccess): return .noWriteAccess
         default: return .unknown
         }
@@ -215,15 +215,15 @@ struct Failure: Equatable, Sendable {
                       advice: part + " " + String(localized: "Download it again, or ask the sender for a fresh copy."),
                       action: operation == .open ? .showInFinder : nil)
         case (_, .diskFull(let volume)):
-            var needed = ""
-            if bytes > 0, let free = destination.flatMap(Self.availableCapacity), free < bytes {
-                needed = String(localized: "It needs about \(bytes.bytes); \(free.bytes) is free.") + " "
-            }
-            self.init(kind: .diskFull,
-                      title: volume.map { String(localized: "There isn’t enough space on “\($0)”") }
-                          ?? String(localized: "There isn’t enough space"),
-                      advice: needed + String(localized: "Free up some space, or choose a folder on another disk. Nothing was left half-written."),
+            self.init(kind: .diskFull, title: Self.full(volume),
+                      advice: Self.needed(bytes, at: destination) + String(localized: "Free up some space, or choose a folder on another disk. Nothing was left half-written."),
                       action: .chooseFolder)
+        case (_, .workingDiskFull(let volume)):
+            // No "choose another folder": wherever the files go, the engine needs this disk first.
+            self.init(kind: .diskFull, title: Self.full(volume),
+                      advice: Self.needed(bytes, at: FileManager.default.temporaryDirectory)
+                          + String(localized: "Stow works there first, whichever folder you choose. Free up some space, then try again. Nothing was left half-written."),
+                      action: .tryAgain)
         case (_, .noReadAccess):
             self.init(kind: .noReadAccess, title: operation.couldNot(name),
                       advice: String(localized: "Stow couldn’t read the archive. Try opening it again. Your files weren’t changed."),
@@ -247,11 +247,23 @@ struct Failure: Equatable, Sendable {
         }
     }
 
+    private static func full(_ volume: String?) -> String {
+        volume.map { String(localized: "There isn’t enough space on “\($0)”") } ?? String(localized: "There isn’t enough space")
+    }
+
+    /// "It needs about 189 MB; 12 MB is free. ", when both are known and it doesn't fit.
+    private static func needed(_ bytes: Int64, at folder: URL?) -> String {
+        guard bytes > 0, let free = folder.flatMap(availableCapacity), free < bytes else { return "" }
+        return String(localized: "It needs about \(bytes.bytes); \(free.bytes) is free.") + " "
+    }
+
     // MARK: - Diagnosis
 
     enum Cause: Equatable {
         case damaged(file: String?)
         case diskFull(volume: String?)
+        /// The disk the engine works on, whatever the destination (#426).
+        case workingDiskFull(volume: String?)
         case noWriteAccess(folder: String?)
         case noReadAccess
     }
@@ -262,6 +274,11 @@ struct Failure: Equatable, Sendable {
         let volume = destination.flatMap(volumeName)
         let folder = destination.map { FileManager.default.displayName(atPath: $0.path) }
         let lower = message.lowercased()
+        switch EngineError(error).failure {
+        case .workingDiskFull: return .workingDiskFull(volume: volumeName(FileManager.default.temporaryDirectory))
+        case .diskFull: return .diskFull(volume: volume)
+        default: break
+        }
         // Cocoa write/read codes must win before the destination heuristic: tests and alerts
         // often pass a write-permission NSError with no destination URL.
         let cocoa = error as NSError
@@ -283,11 +300,13 @@ struct Failure: Equatable, Sendable {
             }
         }
         if let damage = damagedFile(in: message) { return .damaged(file: damage.isEmpty ? nil : damage) }
-        if ["no space left", "not enough space", "errno=28", "disk is full", "out of space"].contains(where: lower.contains) {
+        // 7-Zip's "errno=13 : Permission denied". The whole number: 12 is no memory, not 1.
+        let number = lower.firstMatch(of: /errno=([0-9]+)/).flatMap { Int32($0.1) }
+        if number == ENOSPC || ["no space left", "not enough space", "disk is full", "out of space"].contains(where: lower.contains) {
             return .diskFull(volume: volume)
         }
-        if ["permission denied", "operation not permitted", "read-only file system", "errno=1", "errno=13", "errno=30", "don’t have permission"]
-            .contains(where: lower.contains) {
+        if number.map([EPERM, EACCES, EROFS].contains) == true
+            || ["permission denied", "operation not permitted", "read-only file system", "don’t have permission"].contains(where: lower.contains) {
             return destination == nil || lower.contains(" : opening :") ? .noReadAccess : .noWriteAccess(folder: folder)
         }
         guard let destination else { return nil }

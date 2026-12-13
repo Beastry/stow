@@ -304,7 +304,7 @@ enum Extraction {
             do {
                 try FileManager.default.createDirectory(at: root, withIntermediateDirectories: false)
             } catch {
-                throw EngineError(.failed, error.localizedDescription)
+                throw EngineError(error)
             }
             try await engine.receive(output, into: root)
             if Task.isCancelled { throw EngineError(.cancelled) }
@@ -327,7 +327,8 @@ enum Extraction {
             return Staged(folder: folder, root: root, selection: selection, report: report, restoredMetadata: restored)
         } catch {
             try? FileManager.default.removeItem(at: folder)
-            throw EngineError(error)
+            let error = EngineError(error)
+            throw destination == FileManager.default.temporaryDirectory ? error.onWorkingDisk : error
         }
     }
 
@@ -345,7 +346,7 @@ enum Extraction {
             return try FileManager.default.url(for: .itemReplacementDirectory, in: .userDomainMask,
                                                appropriateFor: destination, create: true)
         } catch {
-            throw EngineError(.failed, error.localizedDescription)
+            throw EngineError(error)
         }
     }
 

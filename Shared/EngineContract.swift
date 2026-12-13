@@ -255,6 +255,11 @@ nonisolated enum EngineFailure: Int, Sendable {
     case failed
     case changedOnDisk
     case missingVolume
+    /// The disk being written to filled up.
+    case diskFull
+    /// The same, where Stow works before anything reaches its destination: the engine's container,
+    /// on the startup disk. Another destination doesn't help (#426).
+    case workingDiskFull
 }
 
 nonisolated struct EngineError: LocalizedError, Sendable, Equatable {
@@ -279,9 +284,24 @@ nonisolated struct EngineError: LocalizedError, Sendable, Equatable {
         } else if error.domain == NSCocoaErrorDomain, error.code == NSUserCancelledError {
             self.init(.cancelled)
         } else {
-            self.init(.failed, error.localizedDescription)
+            self.init(Self.isOutOfSpace(error) ? .diskFull : .failed, error.localizedDescription)
         }
     }
+
+    /// Whether `error`, or one it was made from, says the disk (or the user's share of it) is full.
+    /// By code: the words are in the user's language.
+    private static func isOutOfSpace(_ error: NSError) -> Bool {
+        var current: NSError? = error
+        while let error = current {
+            if error.domain == NSPOSIXErrorDomain, [Int(ENOSPC), Int(EDQUOT)].contains(error.code) { return true }
+            if error.domain == NSCocoaErrorDomain, error.code == NSFileWriteOutOfSpaceError { return true }
+            current = error.userInfo[NSUnderlyingErrorKey] as? NSError
+        }
+        return false
+    }
+
+    /// The same error, when what it was writing is on the disk Stow works on.
+    var onWorkingDisk: EngineError { failure == .diskFull ? EngineError(.workingDiskFull) : self }
 
     var errorDescription: String? { message }
 
@@ -301,6 +321,7 @@ nonisolated struct EngineError: LocalizedError, Sendable, Equatable {
         case .wrongPassword: String(localized: "The password is incorrect.")
         case .cancelled: String(localized: "Cancelled.")
         case .changedOnDisk: String(localized: "The archive changed on disk. Reload it or save a copy.")
+        case .diskFull, .workingDiskFull: String(localized: "There isn’t enough space on the disk. Free up some space, then try again.")
         case .failed: String(localized: "Something went wrong reading the archive.")
         }
     }

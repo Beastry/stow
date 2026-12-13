@@ -24,10 +24,12 @@ struct ErrorCodeTests {
             (.incompatibleVersion, .engineOutdated), (.engineMissing, .engineMissing), (.connectionLost, .engineStopped),
             (.notAnArchive, .notAnArchive), (.passwordRequired, .passwordRequired), (.wrongPassword, .wrongPassword),
             (.missingVolume, .missingVolume), (.cancelled, .cancelled), (.failed, .unknown), (.changedOnDisk, .changedOnDisk),
+            (.diskFull, .diskFull), (.workingDiskFull, .diskFull),
         ]
         for (failure, reason) in pairs { #expect(ErrorCode.reason(for: failure) == reason) }
         // Engine raw values cross XPC; they're part of the contract too.
         #expect(EngineFailure.incompatibleVersion.rawValue == 1 && EngineFailure.changedOnDisk.rawValue == 9)
+        #expect(EngineFailure.diskFull.rawValue == 11 && EngineFailure.workingDiskFull.rawValue == 12)
     }
 
     @Test func failuresCarryStableCodes() {

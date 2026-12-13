@@ -31,7 +31,7 @@ Codes are `<area>-<reason>`. Numbers are never reused or renumbered; new reasons
 | `111` | Wrong password | engine (`wrongPassword`) |
 | `120` | Damaged data (a file's data or checksum doesn't match, or its data ends early) | 7-Zip "Data Error", "CRC Failed", "Unexpected end of data" |
 | `121` | Damaged structure (headers, unexpected end of archive) | 7-Zip "Headers Error", "Unexpected end of archive", "Unconfirmed start of archive" |
-| `130` | Not enough space | `ENOSPC`, `EDQUOT`, Cocoa out-of-space, 7-Zip's words, or a nearly full destination |
+| `130` | Not enough space, at the destination or on the startup disk, where the engine works first | engine (`diskFull`, `workingDiskFull`), `ENOSPC`, `EDQUOT`, Cocoa out-of-space, 7-Zip's `errno=28`, or a nearly full destination |
 | `140` | Can't write to the destination | `EACCES`, `EPERM`, `EROFS`, Cocoa no-permission, or a folder Stow can't write to |
 | `150` | Archive engine missing | engine (`engineMissing`) |
 | `151` | Archive engine out of date | engine (`incompatibleVersion`) |
@@ -42,5 +42,5 @@ Codes are `<area>-<reason>`. Numbers are never reused or renumbered; new reasons
 | `181` | Installed app is running; quit it before replacing it | Stow's application installer |
 | `199` | Anything else | the details hold the error's own words |
 
-The engine's `EngineFailure` raw values (1–9) cross the XPC connection unchanged and map into the
+The engine's `EngineFailure` raw values (1–12) cross the XPC connection unchanged and map into the
 reasons above, so engine, extraction and packing failures share one table.

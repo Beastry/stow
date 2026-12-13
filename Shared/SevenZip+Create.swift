@@ -190,9 +190,10 @@ extension SevenZip {
     }
 
     /// 7-Zip exits 1 for warnings, e.g. a file it couldn't read. A partial archive isn't a success.
-    private static func checkCreated(_ result: RunResult) throws(EngineError) {
+    static func checkCreated(_ result: RunResult) throws(EngineError) {
         guard result.status != 0 else { return }
-        let detail = (result.errors + "\n" + result.output).split(whereSeparator: \.isNewline)
+        if ranOutOfSpace(result.errors) { throw EngineError(.diskFull) }
+        let detail = stoppingError(in: result.errors) ?? (result.errors + "\n" + result.output).split(whereSeparator: \.isNewline)
             .first { $0.hasPrefix("ERROR:") || $0.hasPrefix("WARNING:") }
             .map { line in
                 line.drop { $0 != ":" }.dropFirst().trimmingCharacters(in: .whitespaces)

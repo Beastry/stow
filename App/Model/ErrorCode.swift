@@ -55,6 +55,7 @@ nonisolated struct ErrorCode: Hashable, Sendable, CustomStringConvertible {
         case .cancelled: .cancelled
         case .failed: .unknown
         case .changedOnDisk: .changedOnDisk
+        case .diskFull, .workingDiskFull: .diskFull
         }
     }
 }
