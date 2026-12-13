@@ -282,10 +282,16 @@ final class TrayController {
         }
     }
 
-    /// Removes Stow's status item and drag monitors right before handing residency to `StowTrayAgent`.
+    /// Stops the drag monitors right before Stow hands residency to `StowTrayAgent` and exits, and
+    /// drops Undo and Redo for earlier Tray edits: the agent doesn't carry them, and a removed row's
+    /// file access was already given up when it was removed (#393). The icon stays until Stow
+    /// exits, as any menu-bar app's does when it quits: removing it makes macOS clear the place
+    /// the user ⌘-dragged it to, and Stow would lose it on every handoff. If the exit is
+    /// cancelled, the icon is still there.
     func suspendStatusItemForAgent() {
         stopWatchingDrags()
-        removeStatusItem()
+        iconDragExited()
+        undoManager.removeAllActions()
     }
 
     /// The menu-bar icon; while files are dragged it shows the tray taking something in, and
@@ -822,12 +828,14 @@ final class TrayController {
 
     // MARK: - Background agent handoff (#393)
 
-    /// True only when Tray has no open UI, active interaction, undo history, or owned temporary
-    /// state that cannot move cleanly to the lightweight menu-bar agent.
+    /// True only when Tray has no open UI, active interaction, or owned temporary state that
+    /// cannot move cleanly to the lightweight menu-bar agent. Undo history doesn't hold Stow back:
+    /// handing off drops it (`suspendStatusItemForAgent`), as removing a row would otherwise keep
+    /// Stow running for the rest of the session.
     var canSuspendToAgent: Bool {
         isEnabled && hasMenuBarIcon && !isShown && !hasRelatedInteraction && !isDragging && !dragStarted
             && !isDropTargeted && !isSavingTemporaryResult && collectingName == nil && path.isEmpty
-            && !undoManager.canUndo && !undoManager.canRedo && failure == nil && notice == nil
+            && failure == nil && notice == nil
             && exportedResultScopes.isEmpty && springTask == nil
             && !items.contains(where: { $0.isTemporaryGroup || $0.url == nil })
     }

@@ -181,11 +181,9 @@ final class TrayAgentApp: NSObject, NSApplicationDelegate, NSWindowDelegate, NSD
         confirmTask?.cancel()
         confirmTask = nil
         stopWatchingDrags()
-        if let statusItem {
-            statusItem.button?.window?.delegate = nil
-            NSStatusBar.system.removeStatusItem(statusItem)
-        }
-        statusItem = nil
+        // Only ever called on the way out. The icon goes when the agent exits: removing it makes
+        // macOS forget where the user put it (see `TrayController.suspendStatusItemForAgent`).
+        statusItem?.button?.window?.delegate = nil
     }
 
     private func updateIcon(receiving: Bool) {

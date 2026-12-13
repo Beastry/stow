@@ -1163,13 +1163,16 @@ struct TrayAgentHandoffTests {
         tray.goBack()
         #expect(tray.path.isEmpty && tray.canSuspendToAgent)
 
-        // 8. Undo / Redo history present.
+        // 8. Undo / Redo history doesn't hold Stow back; handing off drops it.
         tray.remove(tray.items[1])
-        #expect(tray.undoManager.canUndo && !tray.canSuspendToAgent)
+        #expect(tray.undoManager.canUndo && tray.canSuspendToAgent)
         tray.undoManager.undo()
-        #expect(tray.undoManager.canRedo && !tray.canSuspendToAgent)
-        tray.undoManager.removeAllActions()
-        #expect(!tray.undoManager.canUndo && !tray.undoManager.canRedo && tray.canSuspendToAgent)
+        #expect(tray.undoManager.canRedo && tray.canSuspendToAgent)
+        tray.suspendStatusItemForAgent()
+        // The icon stays until Stow exits, so macOS keeps the place the user gave it.
+        #expect(!tray.undoManager.canUndo && !tray.undoManager.canRedo && tray.hasMenuBarIcon)
+        tray.setStatusItemDeferred(false)
+        #expect(tray.hasMenuBarIcon && tray.canSuspendToAgent)
 
         // 9. App-owned temporary group row.
         tray.items.append(TrayItem(url: folder, isTemporaryGroup: true))
