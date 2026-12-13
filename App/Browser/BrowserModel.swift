@@ -42,7 +42,11 @@ final class BrowserModel {
         let edits: EditSession
         /// Where this archive sits in the level above; nil for the archive that was opened.
         fileprivate(set) var entryPath: String?
-        fileprivate(set) var search: SearchIndex
+        fileprivate(set) var search: SearchIndex {
+            didSet { indexTask?.cancel(); indexTask = nil }
+        }
+        fileprivate var indexTask: Task<Void, Never>?
+        isolated deinit { indexTask?.cancel() }
         fileprivate(set) var indexed = 0
         /// The archives inside this one, read the first time someone searches (#21).
         fileprivate(set) var nested: NestedSearch?
@@ -281,7 +285,6 @@ final class BrowserModel {
         if let suggested = Self.suggestedSelection(in: archive) { select([suggested]) }
         openingViewMode = viewMode
         if !isListing {
-            startIndexing(root)
             loadInstallerCanvas(start)
         } else {
             start.cancel()
@@ -305,7 +308,7 @@ final class BrowserModel {
         refresh()
         if complete {
             quickLook.prepareSelectedPreview()
-            startIndexing(root)
+            if isSearching { runSearch() }
             loadInstallerCanvas(start)
         } else {
             start.cancel()
@@ -462,7 +465,6 @@ final class BrowserModel {
                 self.runSearch()
             }
             self.editingWindow?.isDocumentEdited = self.levels.contains { $0.edits.isEdited }
-            self.startIndexing(target)
         }
         previews.originalFile = { [weak self] entry, archive in
             guard let target = self?.levels.first(where: { $0.archive.id == archive.id }), target.edits.isEdited else { return nil }
@@ -711,7 +713,6 @@ final class BrowserModel {
         target.savedArchive = archive
         target.search = SearchIndex(total: archive.index.visible.count + archive.index.helpers.count)
         target.indexed = 0
-        startIndexing(target)
         guard !isClosed, level === target else { return false }
         folder = EditSession.nearestExistingParent(folderBefore, in: target.edits.base)
         selection = Set(selectionBefore.filter { target.archive.entry(at: $0) != nil })
@@ -732,7 +733,6 @@ final class BrowserModel {
             target.savedArchive = archive
             target.search = SearchIndex(total: archive.index.visible.count + archive.index.helpers.count)
             target.indexed = 0
-            startIndexing(target)
             selection = selection.filter { archive.entry(at: $0) != nil }
             refresh()
             runSearch()
@@ -1026,7 +1026,7 @@ final class BrowserModel {
             return nested.pending == 1 ? String(localized: "Looking inside 1 more archive…")
                 : String(localized: "Looking inside \(nested.pending) more archives…")
         }
-        guard level.indexed < search.total, search.total > 2_000 else { return nil }
+        guard level.indexTask != nil, level.indexed < search.total, search.total > 2_000 else { return nil }
         return String(localized: "Indexing… \(level.indexed.formatted()) of \(search.total.formatted())")
     }
 
@@ -1056,6 +1056,7 @@ final class BrowserModel {
             refresh()
             return
         }
+        prepareSearch()
         let level = level, query = query, helpers = showHelperItems
         let index = level.search
         startNestedSearch(level)
@@ -1106,10 +1107,14 @@ final class BrowserModel {
         openInside(hit.container, revealing: hit.inner)
     }
 
-    private func startIndexing(_ level: Level) {
+    /// Folding every path can cost more than the listing itself. Start when Search opens,
+    /// or when a query arrives directly (including a restored history location).
+    func prepareSearch() {
+        let level = level
+        guard !isClosed, !isListing, level.indexTask == nil, !level.search.isComplete else { return }
         let entries = level.archive.index.visible + level.archive.index.helpers
         let search = level.search
-        Task { [weak self, weak level] in
+        level.indexTask = Task { [weak self, weak level] in
             var lastSearch = ContinuousClock.now
             await search.build(entries) { count in
                 await MainActor.run {
@@ -1537,7 +1542,6 @@ final class BrowserModel {
                 } else {
                     navigate(to: target?.parent ?? "", levels: parentLevels + [level], selecting: target.map { [$0.id] } ?? [])
                 }
-                startIndexing(level)
             } catch {
                 report(error, step: .openInside, count: 1, name: entry.name)
             }
@@ -1588,7 +1592,6 @@ final class BrowserModel {
         level.indexed = 0
         level.nestedTask?.cancel()
         level.nested = nil
-        startIndexing(level)
         selection = []
         if !folder.isEmpty, reread.entry(at: folder) == nil { folder = "" } else { refresh() }
         runSearch()

@@ -188,6 +188,7 @@ struct BrowserView: View {
 
     /// Opens Search, then gives it the keyboard once the field exists.
     private func activateSearch() {
+        model.prepareSearch()
         withAnimation(Motion.current(Motion.appear)) { isSearchExpanded = true }
         Task { @MainActor in
             await Task.yield()

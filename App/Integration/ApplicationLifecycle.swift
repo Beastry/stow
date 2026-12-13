@@ -28,6 +28,8 @@ final class ApplicationLifecycle {
     private var pendingWindows: Set<String> = []
     private var foregroundTask: Task<Void, Never>?
     private var foregroundRequest = UUID()
+    /// One deferred trim per idle period. Reopening a surface cancels it.
+    private var idleTrim: Task<Void, Never>?
 
     func install(app: AppState, backgroundLaunch: Bool) {
         // Test hosts and screenshot scenes must never terminate the host or alter Dock policy.
@@ -83,14 +85,8 @@ final class ApplicationLifecycle {
         guard let app else { return }
         generation += 1
         let current = generation
-        let decision = withObservationTracking {
-            let window = app.glance.isShown || NSApp.windows.contains(where: Self.countsAsWorkWindow)
-            let work = app.hasLifetimeWork || NSApp.modalWindow != nil
-                || NSApp.windows.contains { $0.isVisible && $0.sheetParent != nil }
-                || !pendingWindows.isEmpty
-            return AppLifetime.decide(hasWindow: window, hasWork: work,
-                                      trayEnabled: app.tray.isEnabled, mayTerminate: mayTerminate,
-                                      isHidden: NSApp.isHidden)
+        let state = withObservationTracking {
+            residency(of: app)
         } onChange: { [weak self] in
             Task { @MainActor in
                 guard let self, self.generation == current else { return }
@@ -98,7 +94,25 @@ final class ApplicationLifecycle {
             }
         }
         app.releaseFinishedWork()
-        switch decision {
+        if !state.canTrim {
+            idleTrim?.cancel()
+            idleTrim = nil
+        } else if idleTrim == nil {
+            idleTrim = Task { [weak self, weak app] in
+                // Let a quick reopen reuse its presentation and the last close finish animating.
+                do { try await Task.sleep(for: .seconds(2)) } catch { return }
+                guard let self, let app else { return }
+                guard residency(of: app).canTrim else { idleTrim = nil; return }
+                app.releaseIdleResources()
+                // Give AppKit a turn to drain autoreleased views before returning free pages.
+                await Task.yield()
+                guard !Task.isCancelled else { return }
+                await Task.detached(priority: .utility) { _ = malloc_zone_pressure_relief(nil, 0) }.value
+                guard !Task.isCancelled, residency(of: app).canTrim else { return }
+                await TrayAgentCoordinator.shared.suspendIfPossible(app: app)
+            }
+        }
+        switch state.decision {
         case .regular:
             if NSApp.activationPolicy() != .regular { NSApp.setActivationPolicy(.regular) }
         case .resident:
@@ -107,6 +121,17 @@ final class ApplicationLifecycle {
         case .terminate:
             NSApp.terminate(nil)
         }
+    }
+
+    private func residency(of app: AppState) -> (decision: AppLifetime.Decision, canTrim: Bool) {
+        let window = app.archiveSessions.contains { $0.glance.isShown } || NSApp.windows.contains(where: Self.countsAsWorkWindow)
+        let work = app.hasLifetimeWork || NSApp.modalWindow != nil
+            || NSApp.windows.contains { $0.isVisible && $0.sheetParent != nil }
+            || !pendingWindows.isEmpty
+        let decision = AppLifetime.decide(hasWindow: window, hasWork: work,
+                                          trayEnabled: app.tray.isEnabled, mayTerminate: mayTerminate,
+                                          isHidden: NSApp.isHidden)
+        return (decision, decision == .resident && !app.tray.isShown)
     }
 
     static func countsAsWorkWindow(_ window: NSWindow) -> Bool {

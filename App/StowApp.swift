@@ -581,6 +581,17 @@ final class AppState {
         }
     }
 
+    /// The menu-bar item, Tray contents and any resumable archive session stay live.
+    func releaseIdleResources() {
+        tray.releaseHiddenPanel()
+        for session in archiveSessions {
+            session.glance.releaseHiddenWindow()
+            session.browser?.previews.releaseCachedImages()
+        }
+        DraftIcon.clearCache()
+        DraftFacts.clearCache()
+    }
+
     func releaseFinishedWork() {
         for session in additionalSessions { session.releaseFinishedWork() }
         // Write these lists only when something leaves them. ApplicationLifecycle observes both and
@@ -590,6 +601,7 @@ final class AppState {
         if additionalSessions.contains(where: \.isFinishedSession) {
             additionalSessions.removeAll {
                 guard $0.isFinishedSession else { return false }
+                $0.glance.releaseHiddenWindow()
                 $0.archiveWindow?.contentViewController = nil
                 $0.archiveWindowController = nil
                 return true
@@ -764,7 +776,7 @@ struct RootView: View {
     /// Where the Browser's frame is kept (`NSWindow Frame Browser`).
     static let frameName = "Browser"
     @Environment(AppState.self) private var app
-    @State private var rootWindow: NSWindow?
+    @State private var windowID: ObjectIdentifier?
 
     var body: some View {
         Group {
@@ -779,7 +791,7 @@ struct RootView: View {
         }
         .background {
             WindowReader { window in
-                rootWindow = window
+                windowID = ObjectIdentifier(window)
                 app.archiveWindow = window
                 window.tabbingMode = .disallowed
                 // State restoration is off, so the Browser keeps its size and place this way. Only
@@ -789,7 +801,7 @@ struct RootView: View {
             }
         }
         .onReceive(NotificationCenter.default.publisher(for: NSWindow.willCloseNotification)) { notification in
-            guard let window = notification.object as? NSWindow, window === rootWindow else { return }
+            guard let window = notification.object as? NSWindow, ObjectIdentifier(window) == windowID else { return }
             app.mainWindowDidClose(.browser)
         }
         .modifier(AppRoot(host: .browser))

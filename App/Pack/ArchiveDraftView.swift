@@ -584,6 +584,8 @@ struct DraftIcon: View {
     let file: PackFile
     @MainActor private static var cache: [String: NSImage] = [:]
 
+    @MainActor static func clearCache() { cache.removeAll() }
+
     var body: some View {
         if let url = file.source {
             Image(nsImage: Self.icon(for: url))
@@ -611,6 +613,8 @@ enum DraftFacts {
         var modified: Date?
     }
     @MainActor private static var cache: [String: Facts] = [:]
+
+    @MainActor static func clearCache() { cache.removeAll() }
 
     /// A new import or Undo can refer to changed originals at a previously displayed path.
     @MainActor static func invalidate(for files: [PackFile]) {

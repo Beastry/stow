@@ -41,6 +41,11 @@ final class PreviewService {
     private var appIconBatchTask: Task<[String: NSImage], Never>?
     private var appIconBatchArchive: Archive.ID?
 
+    func releaseCachedImages() {
+        thumbnails.removeAllObjects()
+        appIcons.removeAllObjects()
+    }
+
     func passwordDidChange() {
         failed.removeAll()
         appIconFailures.removeAll()

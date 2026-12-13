@@ -110,7 +110,7 @@ struct TrayLifecycleTests {
         let (settings, name) = store()
         defer { settings.removePersistentDomain(forName: name) }
         settings.set(true, forKey: SettingsKeys.trayEnabled)
-        let tray = TrayController(settings: settings)
+        let tray = TrayController(settings: settings, monitorsSystemEvents: false)
         defer { tray.hide() }
         let files = filePasteboard(["/tmp/held.txt"])
         defer { files.releaseGlobally() }
@@ -170,6 +170,56 @@ struct TrayLifecycleTests {
         #expect(panel.collectionBehavior.contains(.stationary))
         #expect(panel.collectionBehavior.isSuperset(of: [.canJoinAllSpaces, .fullScreenAuxiliary]))
         #expect(panel.collectionBehavior == TrayController.panelBehavior)
+    }
+
+    @Test func idleTrayRebuildsItsPanelAndKeepsItsContentsAndUndo() async throws {
+        let (settings, name) = store()
+        defer { settings.removePersistentDomain(forName: name) }
+        settings.set(true, forKey: SettingsKeys.trayEnabled)
+        let tray = TrayController(settings: settings, monitorsSystemEvents: false)
+        tray.add([URL(filePath: "/tmp/one.txt"), URL(filePath: "/tmp/two.txt")])
+        let original = tray.items.map(\.id)
+        tray.remove(tray.items[0])
+        tray.click(tray.items[0], command: false, shift: false)
+        tray.show()
+        defer { tray.hide() }
+        let panel = try #require(NSApp.windows.first { $0 is TrayPanel && tray.isRelatedWindow($0) })
+        tray.releaseHiddenPanel()
+        #expect(tray.isRelatedWindow(panel))
+        let interaction = tray.beginRelatedInteraction()
+        tray.hide()
+        let deadline = ContinuousClock.now + .seconds(2)
+        while panel.isVisible && ContinuousClock.now < deadline { try await Task.sleep(for: .milliseconds(20)) }
+        #expect(!panel.isVisible)
+        tray.releaseHiddenPanel()
+        #expect(tray.isRelatedWindow(panel))
+        tray.endRelatedInteraction(interaction)
+        tray.releaseHiddenPanel()
+        #expect(!tray.isRelatedWindow(panel))
+        #expect(panel.contentView == nil)
+
+        tray.show()
+        #expect(tray.isShown && tray.selection == [original[1]])
+        tray.undoManager.undo()
+        #expect(tray.items.map(\.id) == original)
+    }
+
+    @Test func idleGlanceRebuildsItsWindowWithTheSameArchive() throws {
+        let app = AppState()
+        app.openArchive(named: "Idle.zip")
+        let model = try #require(app.browser)
+        let glance = app.glance
+        glance.show(near: .zero, animated: false)
+        let first = try #require(glance.window)
+        glance.releaseHiddenWindow()
+        #expect(glance.window === first)
+        glance.close()
+        glance.releaseHiddenWindow()
+        #expect(glance.window == nil && first.contentViewController == nil)
+        glance.show(near: .zero, animated: false)
+        #expect(glance.window?.isVisible == true && glance.window !== first && glance.model === model)
+        glance.close()
+        glance.releaseHiddenWindow()
     }
 
     @Test func lifetimeMatrixDoesNotConfuseWindowsWorkAndResidency() {

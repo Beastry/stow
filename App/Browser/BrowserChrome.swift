@@ -346,7 +346,7 @@ struct ArchiveActions: View {
 private struct FilesTakeKeyboard: ViewModifier {
     var isFocused: FocusState<Bool>.Binding
     var isSearchFocused: Binding<Bool>
-    @State private var window: NSWindow?
+    @State private var windowID: ObjectIdentifier?
     @State private var tookInitialFocus = false
 
     func body(content: Content) -> some View {
@@ -356,9 +356,9 @@ private struct FilesTakeKeyboard: ViewModifier {
             .onChange(of: isSearchFocused.wrappedValue) { _, searching in
                 isFocused.wrappedValue = !searching
             }
-            .background { WindowReader { window = $0 } }
+            .background { WindowReader { windowID = ObjectIdentifier($0) } }
             .onReceive(NotificationCenter.default.publisher(for: NSWindow.didBecomeKeyNotification)) { note in
-                guard !tookInitialFocus, let window, note.object as? NSWindow === window else { return }
+                guard !tookInitialFocus, let window = note.object as? NSWindow, ObjectIdentifier(window) == windowID else { return }
                 tookInitialFocus = true
                 guard !isSearchFocused.wrappedValue else { return }
                 // Re-assert: SwiftUI may already think the files have it.

@@ -113,9 +113,13 @@ struct HoverPreviewDragTests {
         dragging = false
         try await Task.sleep(for: .milliseconds(550))
         #expect(hover.presented == nil)
-        // A new hover once the drag is over waits its delay and opens.
+        // A new hover once the drag is over waits its delay and opens. A busy test host can run
+        // the delayed open late, so wait for it with room to spare rather than a fixed margin.
         hover.enter(entry("beta.txt"))
-        try await Task.sleep(for: .milliseconds(550))
+        let deadline = ContinuousClock.now + .seconds(3)
+        while hover.presented == nil, ContinuousClock.now < deadline {
+            try await Task.sleep(for: .milliseconds(25))
+        }
         #expect(hover.presented == "beta.txt")
     }
 

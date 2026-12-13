@@ -69,6 +69,11 @@ targets:
       - target: StowEngine
       - target: StowQuickLook
       - target: StowFinderSync
+      - target: StowTrayAgent
+        embed: true
+        copy:
+          destination: wrapper
+          subpath: Contents/Helpers
       - package: zstd
         product: libzstd
       - package: Sparkle
@@ -396,6 +401,42 @@ targets:
         ENABLE_HARDENED_RUNTIME: YES
         ENABLE_APP_SANDBOX: YES
         CODE_SIGN_ENTITLEMENTS: FinderSync/StowFinderSync.entitlements
+        SKIP_INSTALL: YES
+  # Pure AppKit/Foundation menu-bar agent embedded in Contents/Helpers (#393). Keeps the status
+  # item, direct drops, and menu responsive while Stow.app is absent without SwiftUI, Sparkle,
+  # zstd, DSStore, or StowEngine.
+  StowTrayAgent:
+    type: application
+    platform: macOS
+    sources:
+      - path: Resources/Localizable.xcstrings
+        buildPhase: resources
+      - path: TrayAgent/InfoPlist.xcstrings
+        buildPhase: resources
+      - path: TrayAgent
+        excludes: ["InfoPlist.xcstrings", "Info.plist", "*.entitlements"]
+      - path: App/Tray/TrayFileLocator.swift
+      - path: App/Tray/TrayHandoff.swift
+      - path: App/Tray/TrayAgentShelf.swift
+    info:
+      path: TrayAgent/Info.plist
+      properties:
+        CFBundleLocalizations: [en, zh-Hans]
+        CFBundleDisplayName: Stow Tray
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        LSUIElement: true
+        # Distinct URL scheme so macOS never routes Finder's stow://handoff/... URLs to the agent.
+        CFBundleURLTypes:
+          - CFBundleURLName: app.stow.tray-agent
+            CFBundleURLSchemes: [stow-tray-agent]
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: app.stow.Stow.TrayAgent
+        PRODUCT_NAME: StowTrayAgent
+        ENABLE_HARDENED_RUNTIME: YES
+        ENABLE_APP_SANDBOX: YES
+        CODE_SIGN_ENTITLEMENTS: TrayAgent/StowTrayAgent.entitlements
         SKIP_INSTALL: YES
   StowTests:
     type: bundle.unit-test

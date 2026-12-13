@@ -153,7 +153,7 @@ nonisolated enum TrayExport {
 
 /// One thing on the Tray: a real file or folder, or a sample row for design review.
 nonisolated struct TrayItem: Identifiable, Hashable, Sendable {
-    let id = UUID()
+    let id: UUID
     var name: String
     var size: Int64
     var url: URL?
@@ -168,13 +168,16 @@ nonisolated struct TrayItem: Identifiable, Hashable, Sendable {
     var availability: TrayAvailability = .available
     var isAvailable: Bool { availability.isAvailable }
 
-    init(name: String, size: Int64, url: URL? = nil, isFolder: Bool = false, isTemporaryGroup: Bool = false,
+    init(id: UUID = UUID(), name: String, size: Int64, url: URL? = nil, isFolder: Bool = false,
+         isTemporaryGroup: Bool = false, identity: TrayFileIdentity? = nil,
          availability: TrayAvailability = .available) {
+        self.id = id
         self.name = name
         self.size = size
         self.url = url
         self.isFolder = isFolder
         self.isTemporaryGroup = isTemporaryGroup
+        self.identity = identity
         self.availability = availability
     }
 
@@ -257,12 +260,11 @@ nonisolated enum TrayRules {
     /// own width ~160 pt down (ArcZip 1.1.5, 2026-10-26), and on a laptop screen an area like that,
     /// or Stow's earlier hint at the screen's edge, caught drags only passing by.
     static func springDelay(system: Double?) -> Duration {
-        let seconds = min(max(system ?? 0.5, 0.2), 1.5)
-        return .milliseconds(Int((seconds * 1000).rounded()))
+        TrayTiming.springDelay(system: system)
     }
 
     /// How long the menu-bar icon shows a full tray after files are dropped on it.
-    static let dropConfirmation: Duration = .seconds(1)
+    static let dropConfirmation: Duration = TrayTiming.dropConfirmation
 
     /// How long a Tray that a drag brought out waits after the drag ends before it goes back, if
     /// nothing was dropped on it: long enough to see a drop land, short enough not to linger.
