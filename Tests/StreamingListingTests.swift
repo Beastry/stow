@@ -184,6 +184,25 @@ struct StreamingListingTests {
         #expect(browser.editSession.base.entries == final.entries)
     }
 
+    @Test func browsingWithoutSearchDoesNotAllocateFoldedPaths() async throws {
+        let listing = ArchiveListing(type: "zip", entries: (0..<2_100).map {
+            ListedEntry(path: "file-\($0).txt", isFolder: false, size: 1)
+        })
+        let archive = Archive(listing: listing, url: URL(filePath: "/tmp/search.zip"))
+        let browser = BrowserModel(archive: archive)
+        #expect(browser.indexingProgress == nil)
+        #expect(browser.level.search.indexed == 0)
+        browser.prepareSearch()
+        browser.prepareSearch()
+        browser.query = "file-2099"
+        let deadline = ContinuousClock.now + .seconds(3)
+        while browser.visibleEntries.map(\.path) != ["file-2099.txt"] && ContinuousClock.now < deadline {
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        #expect(browser.visibleEntries.map(\.path) == ["file-2099.txt"])
+        #expect(browser.level.search.indexed == listing.entries.count)
+    }
+
     @Test func provisionalBrowserCannotStageEdits() {
         let listing = ArchiveListing(type: "zip", entries: [
             ListedEntry(path: "a.txt", isFolder: false, size: 1)

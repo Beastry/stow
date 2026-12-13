@@ -6,7 +6,7 @@ import UniformTypeIdentifiers
 struct WelcomeWindow: View {
     static let size = CGSize(width: 640, height: 600)
     @Environment(AppState.self) private var app
-    @State private var window: NSWindow?
+    @State private var windowID: ObjectIdentifier?
     @State private var trafficLights = TrafficLights.standard
 
     var body: some View {
@@ -24,7 +24,7 @@ struct WelcomeWindow: View {
             }
             .background {
                 WindowReader { window in
-                    self.window = window
+                    windowID = ObjectIdentifier(window)
                     app.welcomeWindow = window
                     window.animationBehavior = WindowSwitch.animation
                     // Once AppKit has laid out the title bar.
@@ -37,7 +37,7 @@ struct WelcomeWindow: View {
             // does. The hand-over only closes it once the archive is in, and an archive opening into
             // Glance isn't this window's to cancel.
             .onReceive(NotificationCenter.default.publisher(for: NSWindow.willCloseNotification)) { notification in
-                guard let closing = notification.object as? NSWindow, closing === window else { return }
+                guard let closing = notification.object as? NSWindow, ObjectIdentifier(closing) == windowID else { return }
                 app.mainWindowDidClose(.welcome)
             }
             .modifier(AppRoot(host: .welcome))

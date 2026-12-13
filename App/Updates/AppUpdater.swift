@@ -16,6 +16,11 @@ final class AppUpdater: NSObject {
 
     var isAvailable: Bool { unavailable == nil }
 
+    /// True while Sparkle has an active update session or a postponed relaunch waiting on Stow.
+    var hasActiveUpdateWork: Bool {
+        installGate.pending != nil || controller?.updater.sessionInProgress == true
+    }
+
     let installGate = UpdateInstallGate()
     @ObservationIgnored private var controller: SPUStandardUpdaterController?
     private static let log = Logger(subsystem: "app.stow.Stow", category: "updates")

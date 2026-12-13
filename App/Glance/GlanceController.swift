@@ -144,14 +144,20 @@ final class GlanceController: NSObject, NSWindowDelegate {
     /// The browser Glance shows — always the app's own, never a copy.
     var model: BrowserModel? { app?.browser }
 
+    @ObservationIgnored private var observers: [NSObjectProtocol] = []
+
+    isolated deinit {
+        for observer in observers { NotificationCenter.default.removeObserver(observer) }
+    }
+
     override init() {
         super.init()
         closeMainWindow = { [weak self] in self?.ownedMainWindows.forEach { $0.close() } }
         for name in [NSWindow.didBecomeKeyNotification, NSWindow.didChangeOcclusionStateNotification] {
-            NotificationCenter.default.addObserver(forName: name, object: nil, queue: .main) { [weak self] note in
+            observers.append(NotificationCenter.default.addObserver(forName: name, object: nil, queue: .main) { [weak self] note in
                 let window = (note.object as? NSWindow).map(WindowBox.init)
                 MainActor.assumeIsolated { if let window = window?.window { self?.mainWindowAppeared(window) } }
-            }
+            })
         }
     }
 
@@ -346,6 +352,12 @@ final class GlanceController: NSObject, NSWindowDelegate {
         pendingName = nil
         model?.quickLook.close()
         window?.orderOut(nil)
+    }
+
+    func releaseHiddenWindow() {
+        guard !isShown, let window, !window.isVisible, !window.isMiniaturized else { return }
+        window.contentViewController = nil
+        self.window = nil
     }
 
     /// Close while the archive is still opening: the opening stops too, so it doesn't finish in a

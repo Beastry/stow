@@ -7,7 +7,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     weak var app: AppState? {
         didSet {
             guard oldValue !== app else { return }
-            app?.tray.applySettings()
+            if let app {
+                if TrayAgentCoordinator.shared.shouldDeferStatusItemAtLaunch() {
+                    app.tray.setStatusItemDeferred(true)
+                }
+                app.tray.applySettings()
+            }
             flush()
         }
     }
@@ -30,12 +35,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         IntegrationSettings.shared.publishFinderSettings()
+        TrayHandoffChannel.sweepStaleFiles()
         // Starts Sparkle only in Developer ID release builds (UpdatePolicy); a relaunch into an
         // update waits until nothing is running.
         AppUpdater.shared.start { [weak self] in self?.app?.isBusy ?? false }
         let isDefault = (notification.userInfo?[NSApplication.launchIsDefaultUserInfoKey] as? NSNumber)?.boolValue ?? true
         Task { @MainActor [weak self] in
             guard let self, let app else { return }
+            TrayAgentCoordinator.shared.adoptRunningAgentIfNeeded(app: app)
             ApplicationLifecycle.shared.install(app: app, backgroundLaunch: !isDefault || receivedExternalRequest)
             DemoScene.apply(to: app)
             // Finder, a hand-off or a Service already chose a window (#372). Don't add Welcome.
@@ -65,12 +72,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
         let reply = terminationReply(sender)
         // A refused quit also refuses a language restart (AppRestart); a later ⌘Q only quits.
-        if reply == .terminateCancel { AppRestart.cancel() }
+        if reply == .terminateCancel {
+            AppRestart.cancel()
+            if let app { TrayAgentCoordinator.shared.cancelPendingSuspend(app: app) }
+        }
         return reply
     }
 
     /// After Stow's own quit checks, with a language restart (Settings › General) waiting for them.
     func applicationWillTerminate(_ notification: Notification) {
+        TrayAgentCoordinator.shared.willTerminate()
         AppRestart.relaunchIfRequested()
     }
 
@@ -109,7 +120,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 }
             }
             checkingTermination = false
-            if !allowed { AppRestart.cancel() }
+            if !allowed {
+                AppRestart.cancel()
+                if let app { TrayAgentCoordinator.shared.cancelPendingSuspend(app: app) }
+            }
             sender.reply(toApplicationShouldTerminate: allowed)
         }
         return .terminateLater
@@ -142,6 +156,33 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     func application(_ application: NSApplication, open urls: [URL]) {
+        // Intercept private stow://tray/<token> handoff URLs at Apple Event delivery time while
+        // `currentAppleEvent` is live, before cold-start queueing or Finder stow://handoff/ routing (#393).
+        if let app {
+            switch TrayAgentCoordinator.shared.handleIncomingURLs(urls, in: app) {
+            case .notAgentPacket:
+                break
+            case .wake:
+                receivedExternalRequest = true
+                return
+            case .silentHandoff, .rejected:
+                return
+            }
+        } else {
+            switch TrayAgentCoordinator.shared.classifyIncomingURLs(urls) {
+            case .notAgentPacket:
+                break
+            case .accepted(let received, let isWake):
+                if isWake { receivedExternalRequest = true }
+                pending.append { app in
+                    _ = TrayAgentCoordinator.shared.applyVerifiedPacket(received, in: app)
+                }
+                return
+            case .rejected:
+                return
+            }
+        }
+
         var sender = Self.sender()
         #if DEBUG
         // Testing #328 without Finder: `-StowOpenSender com.apple.finder` treats every open as Finder's.
