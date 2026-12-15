@@ -42,4 +42,8 @@ and the rendered cask's URL and GitHub Pages homepage. The template's `@REPOSITO
 - macOS 26 (Tahoe) or later (`depends_on macos: :tahoe` — Homebrew reads a bare symbol as a
   minimum); bundle ID `app.stow.Stow` and its Engine / Quick Look / Finder extension containers for
   `zap`.
-- `auto_updates true` stays commented out until Sparkle ships (#35).
+- `auto_updates true`: Stow updates itself with Sparkle (#35), so `brew upgrade` skips it unless
+  `--greedy` is passed, and `brew outdated` doesn't list it.
+- `uninstall quit` also quits the menu-bar Tray agent (`app.stow.Stow.TrayAgent`, #393), which keeps
+  running from inside `Stow.app` after Stow itself quits; `zap` removes its containers and the
+  App Group container Stow shares with its extensions and the agent.

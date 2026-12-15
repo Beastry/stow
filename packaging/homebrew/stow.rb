@@ -14,22 +14,29 @@ cask "stow" do
     strategy :github_latest
   end
 
-  # Uncomment once Sparkle updates ship (#35): Homebrew then leaves upgrades to the app.
-  # auto_updates true
+  # Stow updates itself with Sparkle (#35), so `brew upgrade` leaves it to the app.
+  auto_updates true
   depends_on macos: :tahoe
 
   app "Stow.app"
 
-  uninstall quit: "app.stow.Stow"
+  # The menu-bar Tray agent (#393) runs from inside Stow.app while Stow itself is quit.
+  uninstall quit: [
+    "app.stow.Stow",
+    "app.stow.Stow.TrayAgent",
+  ]
 
   zap trash: [
     "~/Library/Application Scripts/app.stow.Stow",
     "~/Library/Application Scripts/app.stow.Stow.Engine",
     "~/Library/Application Scripts/app.stow.Stow.FinderSync",
     "~/Library/Application Scripts/app.stow.Stow.QuickLook",
+    "~/Library/Application Scripts/app.stow.Stow.TrayAgent",
     "~/Library/Containers/app.stow.Stow",
     "~/Library/Containers/app.stow.Stow.Engine",
     "~/Library/Containers/app.stow.Stow.FinderSync",
     "~/Library/Containers/app.stow.Stow.QuickLook",
+    "~/Library/Containers/app.stow.Stow.TrayAgent",
+    "~/Library/Group Containers/YNQ2233752.app.stow.Stow",
   ]
 end
