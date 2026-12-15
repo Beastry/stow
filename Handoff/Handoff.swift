@@ -74,32 +74,6 @@ nonisolated protocol HandoffMailbox: Sendable {
     func take(_ token: HandoffToken) -> Data?
 }
 
-/// Shared App Group for the Finder hand-off and Finder-menu settings (#32).
-///
-/// Team-ID-prefixed (`<Team ID>.<bundle prefix>`), not `group.…`: Stow ships with Developer ID and
-/// no provisioning profile, and macOS only honours `group.` identifiers that a profile authorizes.
-/// A Team-ID-prefixed group is authorized by the code signature itself.
-nonisolated enum AppGroup {
-    static let teamID = "YNQ2233752"
-    /// Both Stow and StowFinderSync list it in their entitlements.
-    static let identifier = "\(teamID).app.stow.Stow"
-
-    /// The group container, only when this process can actually write to it. macOS hands back a
-    /// path even for builds the sandbox won't let in (ad-hoc, CI, tests), so this checks first;
-    /// `nil` means callers fall back to the pasteboard.
-    static var containerURL: URL? {
-        guard let url = FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: identifier)
-        else { return nil }
-        return isUsable(url) ? url : nil
-    }
-
-    static func isUsable(_ url: URL) -> Bool {
-        let fm = FileManager.default
-        guard (try? fm.createDirectory(at: url, withIntermediateDirectories: true)) != nil else { return false }
-        return fm.isWritableFile(atPath: url.path)
-    }
-}
-
 nonisolated struct Handoff: Sendable {
     static let scheme = "stow"
     static let host = "handoff"

@@ -51,8 +51,8 @@ nonisolated enum TrayAgentIdentity {
     static let hostBundleIdentifier = "app.stow.Stow"
     static let bundleIdentifier = "app.stow.Stow.TrayAgent"
     static let helperRelativePath = "Contents/Helpers/StowTrayAgent.app"
-    /// Team-ID-prefixed App Group matching `Handoff/Handoff.swift` (#32).
-    static let appGroupIdentifier = "YNQ2233752.app.stow.Stow"
+    /// The Team-ID-prefixed App Group (`Handoff/AppGroup.swift`, #32).
+    static let appGroupIdentifier = AppGroup.identifier
     /// `StowTrayAgent` -> `Stow.app`: `stow://tray/<32-hex-token>` (leaves `stow://handoff/...` untouched).
     static let hostURLScheme = "stow"
     /// `Stow.app` -> `StowTrayAgent`: `stow-tray-agent://tray/<32-hex-token>` (distinct so macOS never
@@ -463,16 +463,8 @@ nonisolated enum TrayHandoffChannel {
         var replyMailbox: any TrayHandoffMailbox
     }
 
-    /// The shared App Group container, only when this sandbox can actually write to it.
-    static var appGroupContainerURL: URL? {
-        guard let url = FileManager.default.containerURL(
-            forSecurityApplicationGroupIdentifier: TrayAgentIdentity.appGroupIdentifier
-        ) else { return nil }
-        let fm = FileManager.default
-        guard (try? fm.createDirectory(at: url, withIntermediateDirectories: true)) != nil,
-              fm.isWritableFile(atPath: url.path) else { return nil }
-        return url
-    }
+    /// The shared App Group container in builds signed by Stow's team (`AppGroup.containerURL`).
+    static var appGroupContainerURL: URL? { AppGroup.containerURL }
 
     static func defaultMailbox() -> any TrayHandoffMailbox {
         if let root = appGroupContainerURL {
@@ -694,9 +686,7 @@ nonisolated enum TrayHandoffChannel {
     }
 
     static func currentTeamIdentifier() -> String? {
-        var code: SecCode?
-        guard SecCodeCopySelf([], &code) == errSecSuccess, let code else { return nil }
-        return teamIdentifier(of: code)
+        AppGroup.currentTeamIdentifier()
     }
 
     static func teamIdentifier(of pid: Int32) -> String? {

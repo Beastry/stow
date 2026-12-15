@@ -418,6 +418,7 @@ targets:
       - path: App/Tray/TrayFileLocator.swift
       - path: App/Tray/TrayHandoff.swift
       - path: App/Tray/TrayAgentShelf.swift
+      - path: Handoff/AppGroup.swift
     info:
       path: TrayAgent/Info.plist
       properties:

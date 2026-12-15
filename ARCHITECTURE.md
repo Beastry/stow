@@ -58,11 +58,15 @@ a Zstd-in-7Z decoder registration, and TAR pax reading fixes for archives made b
 The Finder extension never opens files. It posts the selection (action + paths) under a random
 128-bit token and opens `stow://handoff/<token>`; Stow takes the request once and refuses unknown,
 reused or older-than-60-s tokens and any other URL shape. No path ever travels in a URL, so a web
-page that opens `stow://…` can't make Stow do anything. The mailbox is a private named pasteboard:
-an App Group container would be the textbook choice, but macOS refuses group containers to builds
-without a Team ID (ad-hoc builds get `EPERM`), while named pasteboards work between any sandboxed
-processes and `releaseGlobally()` makes them single-use. A Team-signed release could move the
-mailbox into a group container without touching the token rules (`HandoffMailbox`).
+page that opens `stow://…` can't make Stow do anything. In builds signed with Stow's Team ID the
+mailbox is a file in the App Group container (`Handoff/AppGroup.swift`), which the menu-bar Tray
+agent's handoff (#393) shares. macOS refuses group containers to builds without a Team ID (ad-hoc
+builds get `EPERM`), so those use a private named pasteboard, which works between any sandboxed
+processes and which `releaseGlobally()` makes single-use. A post that fails on the container falls
+back to the pasteboard, and Stow takes a token from both, so the token rules (`HandoffMailbox`) are
+the same either way. The signature decides, not a probe of the folder: in a signed, sandboxed Stow
+`access(W_OK)` on the container fails with `EPERM` even though writing there works, and that check
+kept every release up to 0.1.16 on the pasteboard (#431).
 
 ### Sandbox and Finder actions: why Stow asks once per folder
 
