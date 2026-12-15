@@ -137,12 +137,24 @@ struct HandoffTests {
         #expect(!FileManager.default.fileExists(atPath: file.path))
     }
 
-    @Test func defaultMailboxUsesTheGroupOnlyWhenWritable() {
+    @Test func defaultMailboxUsesTheGroupOnlyForTeamSignedBuilds() {
         let mailbox = Handoff.defaultMailbox()
         if AppGroup.containerURL != nil {
             #expect(mailbox is GroupMailbox)
         } else {
             #expect(mailbox is PasteboardMailbox)
+        }
+    }
+
+    /// #431: the signature picks the container, not a probe of it (`access(W_OK)` fails with
+    /// `EPERM` in a signed, sandboxed Stow even though writing there works). The ad-hoc test host
+    /// therefore stays on the pasteboard without touching the group container.
+    @Test func appGroupFollowsTheTeamSignature() {
+        #expect(AppGroup.isSignedByTeam == (AppGroup.currentTeamIdentifier() == AppGroup.teamID))
+        if !AppGroup.isSignedByTeam {
+            #expect(AppGroup.containerURL == nil)
+            #expect(TrayHandoffChannel.appGroupContainerURL == nil)
+            #expect(Handoff.defaultMailbox() is PasteboardMailbox)
         }
     }
 

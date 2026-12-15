@@ -170,14 +170,16 @@ Install from the tap: `brew install --cask Beastry/tap/stow`.
 
 ### App Group Finder hand-off (#32)
 
-`App/Stow.entitlements` and `FinderSync/StowFinderSync.entitlements` both list
-`YNQ2233752.app.stow.Stow`, Team-ID-prefixed rather than `group.…`: Stow ships with Developer ID
-and no provisioning profile, and macOS only honours `group.` ids that a profile authorizes (otherwise
-a launch prompt or a refused launch). If the Team ID ever changes, update both entitlements and
-`AppGroup.teamID` in `Handoff/Handoff.swift`. Team-signed builds share that container for the one-time Finder mailbox and
-menu settings (`Handoff/`); ad-hoc / CI builds fall back to the private pasteboard because macOS
-only opens the group to binaries signed with a Team ID. `scripts/verify-app-bundle.sh` checks the
-group is on the app and the Finder extension in every mode.
+`App/Stow.entitlements`, `FinderSync/StowFinderSync.entitlements` and
+`TrayAgent/StowTrayAgent.entitlements` all list `YNQ2233752.app.stow.Stow`, Team-ID-prefixed rather
+than `group.…`: Stow ships with Developer ID and no provisioning profile, and macOS only honours
+`group.` ids that a profile authorizes (otherwise a launch prompt or a refused launch). If the Team
+ID ever changes, update the three entitlements and `AppGroup.teamID` in `Handoff/AppGroup.swift`.
+Builds signed with that Team ID share the container for the one-time Finder mailbox, the menu
+settings and the Tray agent's handoff; ad-hoc / CI builds fall back to the private pasteboard
+because macOS only opens the group to binaries signed with the Team ID (#431).
+`scripts/verify-app-bundle.sh` checks the group is on the app, the Finder extension and the Tray
+agent in every mode.
 
 What each credential state produces:
 
