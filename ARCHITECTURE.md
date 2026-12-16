@@ -66,7 +66,11 @@ processes and which `releaseGlobally()` makes single-use. A post that fails on t
 back to the pasteboard, and Stow takes a token from both, so the token rules (`HandoffMailbox`) are
 the same either way. The signature decides, not a probe of the folder: in a signed, sandboxed Stow
 `access(W_OK)` on the container fails with `EPERM` even though writing there works, and that check
-kept every release up to 0.1.16 on the pasteboard (#431).
+kept every release up to 0.1.16 on the pasteboard (#431). An automatic update installs when Stow
+quits, which can leave a Tray helper from one of those releases running beside a newer Stow, so
+the Tray packets that carry no files (take the Tray back, quit) go to both mailboxes. A current
+helper takes the file and empties the pasteboard copy, and the sender clears what is left. Packets
+with the Tray's rows and bookmarks stay in the container (#434).
 
 ### Sandbox and Finder actions: why Stow asks once per folder
 

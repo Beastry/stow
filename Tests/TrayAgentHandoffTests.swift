@@ -411,6 +411,60 @@ struct TrayAgentHandoffTests {
         #expect(autoReceived.packet.id == autoFallbackPacket.id)
     }
 
+    /// An automatic update can install 0.1.17 or later while a helper from 0.1.16 or earlier, which
+    /// reads only the pasteboard, keeps the Tray (#434).
+    @Test func controlPacketsAlsoReachPasteboardOnlyHelpers() throws {
+        let root = try tempFolder()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let pbMailbox = TrayPasteboardHandoffMailbox()
+        let fileMailbox = TrayFileHandoffMailbox(root: root)
+        let groupMailbox = TrayGroupHandoffMailbox(file: fileMailbox, fallback: pbMailbox)
+
+        #expect(TrayHandoffPacket.Kind.adoptRequest(nonce: UUID()).carriesNoFiles)
+        #expect(TrayHandoffPacket.Kind.quit.carriesNoFiles)
+        #expect(!TrayHandoffPacket.Kind.suspend(TrayHandoffSnapshot()).carriesNoFiles)
+        #expect(!TrayHandoffPacket.Kind.appendDrops(rows: []).carriesNoFiles)
+
+        // A helper from 0.1.16 or earlier takes the pasteboard copy; the sender's cleanup removes the file.
+        let adopt = TrayHandoffPacket(kind: .adoptRequest(nonce: UUID()))
+        let adoptToken = try TrayHandoffChannel.postControlPacket(adopt, in: groupMailbox)
+        defer { groupMailbox.removeAll(for: adoptToken) }
+        let legacy = try #require(TrayHandoffChannel.takePacket(for: adoptToken, from: pbMailbox))
+        #expect(legacy.packet == adopt)
+        groupMailbox.removeAll(for: adoptToken)
+        #expect(TrayHandoffChannel.takePacket(for: adoptToken, from: fileMailbox) == nil)
+
+        // A current helper takes the file, empties the pasteboard copy and replies on the file.
+        let quit = TrayHandoffPacket(kind: .quit)
+        let quitToken = try TrayHandoffChannel.postControlPacket(quit, in: groupMailbox)
+        defer { groupMailbox.removeAll(for: quitToken) }
+        let current = try #require(TrayHandoffChannel.takePacket(for: quitToken, from: groupMailbox))
+        #expect(current.packet == quit)
+        #expect(current.replyMailbox is TrayFileHandoffMailbox)
+        #expect(TrayHandoffChannel.takePacket(for: quitToken, from: pbMailbox) == nil,
+                "The pasteboard copy must not deliver the same packet again")
+
+        // The Tray's rows and bookmarks stay in the container.
+        let suspend = TrayHandoffPacket(kind: .suspend(TrayHandoffSnapshot()))
+        let suspendToken = try TrayHandoffChannel.postControlPacket(suspend, in: groupMailbox)
+        defer { groupMailbox.removeAll(for: suspendToken) }
+        #expect(TrayHandoffChannel.takePacket(for: suspendToken, from: pbMailbox) == nil)
+        #expect(TrayHandoffChannel.takePacket(for: suspendToken, from: fileMailbox)?.packet == suspend)
+
+        // When the container can't be written, the pasteboard copy still gets through.
+        let blockerFile = root.appending(path: "not-a-directory")
+        try write("block", to: blockerFile)
+        let brokenGroup = TrayGroupHandoffMailbox(file: TrayFileHandoffMailbox(root: blockerFile), fallback: pbMailbox)
+        let brokenToken = try TrayHandoffChannel.postControlPacket(quit, in: brokenGroup)
+        defer { brokenGroup.removeAll(for: brokenToken) }
+        #expect(TrayHandoffChannel.takePacket(for: brokenToken, from: pbMailbox)?.packet == quit)
+
+        // Without the App Group (unsigned builds), the packet uses the one mailbox there is.
+        let pbToken = try TrayHandoffChannel.postControlPacket(quit, in: pbMailbox)
+        defer { pbMailbox.removeAll(for: pbToken) }
+        #expect(TrayHandoffChannel.takePacket(for: pbToken, from: pbMailbox)?.packet == quit)
+    }
+
     // MARK: - 2. Sender verification
 
     @Test func senderVerificationAcceptsExactBundleOrSymlinkOrMatchingTeamID() throws {

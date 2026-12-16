@@ -181,6 +181,15 @@ nonisolated struct TrayHandoffPacket: Codable, Equatable, Sendable {
         case appendDrops(rows: [TrayHandoffRow])
         /// `Stow.app` explicit Quit while an agent process is still alive.
         case quit
+
+        /// Packets without files or bookmarks. Only these also travel on the pasteboard, for
+        /// Tray helpers from Stow 0.1.16 or earlier, which read nothing else (#434).
+        var carriesNoFiles: Bool {
+            switch self {
+            case .adoptRequest, .quit: true
+            case .suspend, .wake, .adoptTransfer, .appendDrops: false
+            }
+        }
     }
 
     var version: Int = Self.currentVersion
@@ -400,6 +409,18 @@ nonisolated struct TrayGroupHandoffMailbox: TrayHandoffMailbox {
         }
     }
 
+    /// Posts one packet to the file and to the pasteboard (`TrayHandoffChannel.postControlPacket`).
+    /// A current receiver takes the file and empties the pasteboard copy; a helper from 0.1.16 or
+    /// earlier takes the pasteboard copy, and the sender's `removeAll(for:)` clears the file.
+    func postPacketOnBothTransports(_ data: Data, for token: TrayHandoffToken) throws {
+        let postedFile = (try? file.postPacket(data, for: token)) != nil
+        do {
+            try fallback.postPacket(data, for: token)
+        } catch {
+            if !postedFile { throw error }
+        }
+    }
+
     func takePacket(for token: TrayHandoffToken) -> Data? {
         let fromFile = file.takePacket(for: token)
         let fromFallback = fallback.takePacket(for: token)
@@ -510,6 +531,21 @@ nonisolated enum TrayHandoffChannel {
                            in mailbox: any TrayHandoffMailbox = defaultMailbox()) throws -> TrayHandoffToken {
         let data = try JSONEncoder().encode(packet)
         try mailbox.postPacket(data, for: token)
+        return token
+    }
+
+    /// Posts a packet that carries no files (`adoptRequest`, `quit`). With the App Group mailbox it
+    /// goes on the pasteboard too: a Tray helper from Stow 0.1.16 or earlier reads only the
+    /// pasteboard, and an automatic update can install while that helper is still running (#434).
+    /// Packets with files stay in the container.
+    @discardableResult
+    static func postControlPacket(_ packet: TrayHandoffPacket,
+                                  for token: TrayHandoffToken = .random(),
+                                  in mailbox: any TrayHandoffMailbox = defaultMailbox()) throws -> TrayHandoffToken {
+        guard packet.kind.carriesNoFiles, let group = mailbox as? TrayGroupHandoffMailbox else {
+            return try postPacket(packet, for: token, in: mailbox)
+        }
+        try group.postPacketOnBothTransports(try JSONEncoder().encode(packet), for: token)
         return token
     }
 
