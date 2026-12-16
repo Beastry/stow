@@ -107,8 +107,11 @@ final class TrayAgentCoordinator {
 
     // MARK: - Idle suspend to agent
 
-    func suspendIfPossible(app: AppState) async {
-        guard !isSuspending, !isAdopting, canSuspend(app: app) else { return }
+    /// Returns false when it declines without trying (`ApplicationLifecycle` tries again once the
+    /// blocker clears), true once it has tried, whether or not the helper took the Tray.
+    @discardableResult
+    func suspendIfPossible(app: AppState) async -> Bool {
+        guard !isSuspending, !isAdopting, canSuspend(app: app) else { return false }
         isSuspending = true
         defer { isSuspending = false }
 
@@ -122,7 +125,7 @@ final class TrayAgentCoordinator {
             token = try TrayHandoffChannel.postPacket(packet, in: mailbox)
         } catch {
             Self.log.error("Could not post suspend handoff packet: \(error.localizedDescription, privacy: .public)")
-            return
+            return true
         }
         defer { mailbox.removeAll(for: token) }
 
@@ -141,7 +144,7 @@ final class TrayAgentCoordinator {
                 continuation.resume(returning: runningApp != nil && error == nil)
             }
         }
-        guard launched else { return }
+        guard launched else { return true }
 
         let ack = await TrayHandoffChannel.waitForAck(id: packet.id, token: token, in: mailbox, timeout: .seconds(5))
         mailbox.removeAll(for: token)
@@ -151,18 +154,19 @@ final class TrayAgentCoordinator {
             if !runningTrustedAgents().isEmpty {
                 startRecoveryAdoption(app: app)
             }
-            return
+            return true
         }
 
         if !Task.isCancelled, canSuspend(app: app), app.tray.mutationCount == mutationBefore {
             isSuspendingToAgent = true
             app.tray.suspendStatusItemForAgent()
             NSApp.terminate(nil)
-            return
+            return true
         }
 
         // Stow woke or mutated while the agent was launching: stay alive and ask the agent to hand back and exit.
         startRecoveryAdoption(app: app)
+        return true
     }
 
     /// Reverts a pending suspend if `applicationShouldTerminate` unexpectedly cancels quit.
@@ -408,6 +412,8 @@ final class TrayAgentCoordinator {
                 resumeAdoptionWaiter()
             }
             app.tray.setStatusItemDeferred(false)
+            // An idle handoff declined during the adoption can try again now (#434).
+            ApplicationLifecycle.shared.idleHandoffBlockerCleared()
         }
 
         guard await sendRequest(nonce) else { return }
@@ -444,7 +450,8 @@ final class TrayAgentCoordinator {
         let mailbox = TrayHandoffChannel.defaultMailbox()
         let token: TrayHandoffToken
         do {
-            token = try TrayHandoffChannel.postPacket(packet, in: mailbox)
+            // Also on the pasteboard: the running helper may predate the App Group mailbox (#434).
+            token = try TrayHandoffChannel.postControlPacket(packet, in: mailbox)
         } catch {
             Self.log.error("Could not post adoptRequest handoff packet: \(error.localizedDescription, privacy: .public)")
             return false
@@ -500,7 +507,7 @@ final class TrayAgentCoordinator {
 
         for agent in agents {
             let packet = TrayHandoffPacket(kind: .quit)
-            guard let token = try? TrayHandoffChannel.postPacket(packet, in: mailbox) else { continue }
+            guard let token = try? TrayHandoffChannel.postControlPacket(packet, in: mailbox) else { continue }
             defer { mailbox.removeAll(for: token) }
             let url = TrayHandoffChannel.url(for: token, target: .agent)
             let targetURL = agent.bundleURL ?? embeddedAgentURL

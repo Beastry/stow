@@ -76,6 +76,12 @@ extension AppUpdater: SPUUpdaterDelegate {
                  untilInvokingBlock installHandler: @escaping () -> Void) -> Bool {
         installGate.postpone(installHandler)
     }
+
+    /// The idle handoff to the Tray helper waits while an update session is open, and a
+    /// background check can overlap it. Sparkle has ended the session by now (#434).
+    func updater(_ updater: SPUUpdater, didFinishUpdateCycleFor updateCheck: SPUUpdateCheck, error: (any Error)?) {
+        ApplicationLifecycle.shared.idleHandoffBlockerCleared()
+    }
 }
 
 extension AppUpdater: SPUStandardUserDriverDelegate {
