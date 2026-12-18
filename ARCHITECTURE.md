@@ -169,6 +169,15 @@ and its installer service replaces the app; a restart into an update waits until
 packing or opening finishes (`App/Updates`). Debug, ad-hoc, test and `-Stow…` demo runs never
 start Sparkle, so they never contact the update feed or show an update prompt.
 
+The Tray isn't saved across a quit; its rows outlive Stow only in the menu-bar helper (#393). When
+Stow quits to relaunch itself, it hands the Tray to the helper once its quit checks pass, and the
+new Stow takes it back at launch, as after an idle handoff (#437). That covers Install and
+Relaunch, where Sparkle calls `updaterWillRelaunchApplication` before its installer quits Stow,
+and a language restart (`AppRestart`). A language restart opens the new copy while the old one is
+still quitting, and the helper sends the Tray to whichever Stow runs from its bundle path, so the
+new copy asks for it only once the old one is gone. An ordinary Quit still empties the Tray, and so
+does a relaunch without the menu-bar icon or the helper.
+
 The main app has the network-client entitlement required to launch WebKit for system
 Quick Look Office/HTML previews, including local documents. Without it, the renderer fails
 to launch and a small DOCX can spend roughly a minute spinning before showing only file
