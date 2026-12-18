@@ -1135,6 +1135,73 @@ struct TrayAgentHandoffTests {
         #expect(!TrayAgentCoordinator().canSuspend(app: app), "Test host must never auto-suspend")
     }
 
+    /// Install and Relaunch and the language restart hand the Tray to the helper as Stow quits,
+    /// whatever is on screen, when the helper can hold its rows (#437).
+    @Test func relaunchHandsOffTheTrayWheneverTheHelperCanHoldIt() throws {
+        func decide(
+            isRelaunching: Bool = true,
+            hasRows: Bool = true,
+            rowsCanMove: Bool = true,
+            hasMenuBarIcon: Bool = true,
+            agentEnabled: Bool = true,
+            agentBundleExists: Bool = true
+        ) -> Bool {
+            TrayAgentCoordinator.handsOffBeforeRelaunch(
+                isRelaunching: isRelaunching,
+                hasRows: hasRows,
+                rowsCanMove: rowsCanMove,
+                hasMenuBarIcon: hasMenuBarIcon,
+                agentEnabled: agentEnabled,
+                agentBundleExists: agentBundleExists
+            )
+        }
+
+        #expect(decide())
+        #expect(!decide(isRelaunching: false), "An ordinary Quit still empties the Tray")
+        #expect(!decide(hasRows: false), "Nothing to keep")
+        #expect(!decide(rowsCanMove: false), "Temporary group, sample row or a save into the Tray")
+        #expect(!decide(hasMenuBarIcon: false), "The helper lives in the menu bar")
+        #expect(!decide(agentEnabled: false), "tray.backgroundAgent opt-out")
+        #expect(!decide(agentBundleExists: false), "Embedded StowTrayAgent.app missing")
+
+        let root = try tempFolder()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let (store, suiteName) = try defaultsSuite()
+        defer { store.removePersistentDomain(forName: suiteName) }
+        let file = root.appending(path: "Doc.txt")
+        let folder = root.appending(path: "Docs", directoryHint: .isDirectory)
+        try write("hello", to: file)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: false)
+
+        let tray = makeEnabledTray(in: store)
+        defer { tray.setEnabled(false) }
+        tray.add([file])
+        #expect(tray.rowsCanMoveToAgent)
+
+        // What holds back an idle handoff doesn't hold back a relaunch.
+        tray.show()
+        tray.collectingName = "My Folder"
+        #expect(!tray.canSuspendToAgent && tray.rowsCanMoveToAgent, "A shown Tray closes anyway")
+        tray.collectingName = nil
+        tray.hide()
+
+        // Rows the helper can't carry.
+        tray.items.append(TrayItem(url: folder, isTemporaryGroup: true))
+        #expect(!tray.rowsCanMoveToAgent && !tray.canSuspendToAgent, "Owned temporary group (#179)")
+        tray.items.removeLast()
+        tray.items.append(TrayItem(name: "Sample.pdf", size: 100, url: nil))
+        #expect(!tray.rowsCanMoveToAgent && !tray.canSuspendToAgent, "Sample row without a file")
+        tray.items.removeLast()
+        #expect(tray.rowsCanMoveToAgent && tray.canSuspendToAgent)
+
+        // The test host never hands off, so tests never leave a helper running.
+        let app = AppState(traySettings: store)
+        app.tray.applySettings()
+        defer { app.tray.setEnabled(false) }
+        app.tray.add([file])
+        #expect(!TrayAgentCoordinator().handsOffBeforeRelaunch(app: app))
+    }
+
     @Test func trayControllerSuspendEligibilityTracksEveryBlockerAndMutationCount() throws {
         let root = try tempFolder()
         defer { try? FileManager.default.removeItem(at: root) }

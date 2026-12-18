@@ -107,7 +107,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             app.discardArchiveDraft()
         }
         let dirty = app?.archiveSessions.filter { $0.browser?.levels.contains(where: { $0.edits.isEdited }) == true } ?? []
-        guard !dirty.isEmpty else { return .terminateNow }
+        // Quitting to relaunch (Install and Relaunch, a language restart): the Tray goes to the
+        // helper last, and the new Stow takes it back at launch (#437).
+        let handsOffTray = app.map { TrayAgentCoordinator.shared.handsOffBeforeRelaunch(app: $0) } ?? false
+        guard !dirty.isEmpty || handsOffTray else { return .terminateNow }
         guard !checkingTermination else { return .terminateLater }
         checkingTermination = true
         Task {
@@ -118,6 +121,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                     allowed = false
                     break
                 }
+            }
+            if allowed, let app {
+                await TrayAgentCoordinator.shared.handOffBeforeRelaunch(app: app)
             }
             checkingTermination = false
             if !allowed {

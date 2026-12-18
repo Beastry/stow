@@ -116,16 +116,42 @@ final class TrayAgentCoordinator {
         defer { isSuspending = false }
 
         let mutationBefore = app.tray.mutationCount
-        let snapshot = app.tray.exportSnapshotForAgent()
-        let packet = TrayHandoffPacket(kind: .suspend(snapshot))
+        switch await sendSuspend(app.tray.exportSnapshotForAgent()) {
+        case .notSent:
+            return true
+        case .unanswered:
+            if !runningTrustedAgents().isEmpty {
+                startRecoveryAdoption(app: app)
+            }
+            return true
+        case .accepted:
+            break
+        }
 
+        if !Task.isCancelled, canSuspend(app: app), app.tray.mutationCount == mutationBefore {
+            isSuspendingToAgent = true
+            app.tray.suspendStatusItemForAgent()
+            NSApp.terminate(nil)
+            return true
+        }
+
+        // Stow woke or mutated while the agent was launching: stay alive and ask the agent to hand back and exit.
+        startRecoveryAdoption(app: app)
+        return true
+    }
+
+    private enum SuspendResult { case notSent, unanswered, accepted }
+
+    /// Posts the Tray as a `.suspend` packet, opens the embedded helper with it and waits for its ACK.
+    private func sendSuspend(_ snapshot: TrayHandoffSnapshot) async -> SuspendResult {
+        let packet = TrayHandoffPacket(kind: .suspend(snapshot))
         let mailbox = TrayHandoffChannel.defaultMailbox()
         let token: TrayHandoffToken
         do {
             token = try TrayHandoffChannel.postPacket(packet, in: mailbox)
         } catch {
             Self.log.error("Could not post suspend handoff packet: \(error.localizedDescription, privacy: .public)")
-            return true
+            return .notSent
         }
         defer { mailbox.removeAll(for: token) }
 
@@ -144,29 +170,60 @@ final class TrayAgentCoordinator {
                 continuation.resume(returning: runningApp != nil && error == nil)
             }
         }
-        guard launched else { return true }
+        guard launched else { return .notSent }
 
         let ack = await TrayHandoffChannel.waitForAck(id: packet.id, token: token, in: mailbox, timeout: .seconds(5))
         mailbox.removeAll(for: token)
-
         guard let ack, ack.accepted else {
             Self.log.error("Timed out waiting for Tray agent suspend ACK")
-            if !runningTrustedAgents().isEmpty {
-                startRecoveryAdoption(app: app)
-            }
-            return true
+            return .unanswered
         }
+        return .accepted
+    }
 
-        if !Task.isCancelled, canSuspend(app: app), app.tray.mutationCount == mutationBefore {
-            isSuspendingToAgent = true
-            app.tray.suspendStatusItemForAgent()
-            NSApp.terminate(nil)
-            return true
+    // MARK: - Handoff before a relaunch (#437)
+
+    /// Whether the Tray goes to the helper as Stow quits to relaunch itself: Install and Relaunch
+    /// for an update, or a language restart. Rows aren't saved across a quit, so without this they
+    /// are lost. Unlike an idle handoff, open windows, a shown Tray or a sheet don't hold it back:
+    /// they close anyway. The helper lives in the menu bar, so it needs Stow's menu-bar icon.
+    nonisolated static func handsOffBeforeRelaunch(
+        isRelaunching: Bool,
+        hasRows: Bool,
+        rowsCanMove: Bool,
+        hasMenuBarIcon: Bool,
+        agentEnabled: Bool,
+        agentBundleExists: Bool
+    ) -> Bool {
+        isRelaunching && hasRows && rowsCanMove && hasMenuBarIcon && agentEnabled && agentBundleExists
+    }
+
+    func handsOffBeforeRelaunch(app: AppState) -> Bool {
+        guard NSClassFromString("XCTestCase") == nil,
+              UserDefaults.standard.string(forKey: "StowScene") == nil,
+              !isSuspending, !isSuspendingToAgent, !isAdopting else {
+            return false
         }
+        return Self.handsOffBeforeRelaunch(
+            isRelaunching: AppRestart.isRequested || AppUpdater.shared.isRelaunchingIntoUpdate,
+            hasRows: !app.tray.items.isEmpty,
+            rowsCanMove: app.tray.rowsCanMoveToAgent,
+            hasMenuBarIcon: app.tray.isEnabled && app.tray.hasMenuBarIcon,
+            agentEnabled: SettingsKeys.usesBackgroundTrayAgent(),
+            agentBundleExists: FileManager.default.fileExists(atPath: embeddedAgentURL.path)
+        )
+    }
 
-        // Stow woke or mutated while the agent was launching: stay alive and ask the agent to hand back and exit.
-        startRecoveryAdoption(app: app)
-        return true
+    /// From `applicationShouldTerminate`, once Stow's quit checks have passed. When the helper takes
+    /// the Tray, `willTerminate` leaves it running and the new Stow adopts it at launch, as after an
+    /// idle handoff. When it doesn't answer, Stow quits anyway and the Tray is lost, as before.
+    func handOffBeforeRelaunch(app: AppState) async {
+        guard handsOffBeforeRelaunch(app: app) else { return }
+        isSuspending = true
+        defer { isSuspending = false }
+        guard await sendSuspend(app.tray.exportSnapshotForAgent()) == .accepted else { return }
+        isSuspendingToAgent = true
+        app.tray.suspendStatusItemForAgent()
     }
 
     /// Reverts a pending suspend if `applicationShouldTerminate` unexpectedly cancels quit.
@@ -354,7 +411,29 @@ final class TrayAgentCoordinator {
         }
         app.tray.setStatusItemDeferred(true)
         _ = startAdoption(app: app, deferStatusItem: true) { [weak self] nonce in
-            await self?.sendAdoptRequest(nonce: nonce) ?? false
+            // A language restart opens this copy while the old one is still quitting. The helper
+            // sends the Tray to whichever Stow runs from its bundle path, so ask once the old one
+            // is gone (#437).
+            await Self.waitForEarlierCopiesToExit()
+            guard !Task.isCancelled else { return false }
+            return await self?.sendAdoptRequest(nonce: nonce) ?? false
+        }
+    }
+
+    /// Waits up to `timeout` for other running copies of this same Stow.app to exit.
+    private static func waitForEarlierCopiesToExit(timeout: Duration = .seconds(3)) async {
+        let ownPID = ProcessInfo.processInfo.processIdentifier
+        let ownPath = Bundle.main.bundleURL.resolvingSymlinksInPath().standardizedFileURL.path
+        let deadline = ContinuousClock.now.advanced(by: timeout)
+        while !Task.isCancelled, ContinuousClock.now < deadline {
+            let earlier = NSRunningApplication
+                .runningApplications(withBundleIdentifier: TrayAgentIdentity.hostBundleIdentifier)
+                .contains { other in
+                    other.processIdentifier != ownPID && !other.isTerminated
+                        && other.bundleURL?.resolvingSymlinksInPath().standardizedFileURL.path == ownPath
+                }
+            guard earlier else { return }
+            try? await Task.sleep(for: .milliseconds(50))
         }
     }
 

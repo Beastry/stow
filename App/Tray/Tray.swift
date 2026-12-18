@@ -834,10 +834,17 @@ final class TrayController {
     /// Stow running for the rest of the session.
     var canSuspendToAgent: Bool {
         isEnabled && hasMenuBarIcon && !isShown && !hasRelatedInteraction && !isDragging && !dragStarted
-            && !isDropTargeted && !isSavingTemporaryResult && collectingName == nil && path.isEmpty
+            && !isDropTargeted && collectingName == nil && path.isEmpty
             && failure == nil && notice == nil
             && exportedResultScopes.isEmpty && springTask == nil
-            && !items.contains(where: { $0.isTemporaryGroup || $0.url == nil })
+            && rowsCanMoveToAgent
+    }
+
+    /// The rows themselves can move to `StowTrayAgent`: nothing is being saved into the Tray, and no
+    /// row is a temporary group Stow owns (#179, deleted at the next launch) or a row without a file.
+    /// Before a relaunch only this counts: whatever is on screen closes anyway (#437).
+    var rowsCanMoveToAgent: Bool {
+        !isSavingTemporaryResult && !items.contains(where: { $0.isTemporaryGroup || $0.url == nil })
     }
 
     /// Exports the Tray shelf for `StowTrayAgent`. Never throws: unavailable or vanished rows omit
