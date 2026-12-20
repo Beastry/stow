@@ -18,9 +18,10 @@
 	<true/>
 	<key>com.apple.security.files.user-selected.executable</key>
 	<true/>
-	<!-- Shared with StowFinderSync (Finder hand-off, #32) and StowTrayAgent (Tray handoff,
-	     #393). Ad-hoc builds fall back to a private pasteboard because macOS only opens the
-	     group to Team-signed binaries; see Handoff/AppGroup.swift. -->
+	<!-- Shared with StowFinderSync (Finder hand-off, #32), and with the Tray helper from
+	     Stow 0.1.16-0.1.19 while one may still be running (#393, #440). Ad-hoc builds fall back
+	     to a private pasteboard because macOS only opens the group to Team-signed binaries; see
+	     Handoff/AppGroup.swift. -->
 	<key>com.apple.security.application-groups</key>
 	<array>
 		<string>YNQ2233752.app.stow.Stow</string>

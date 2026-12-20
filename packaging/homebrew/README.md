@@ -44,6 +44,7 @@ and the rendered cask's URL and GitHub Pages homepage. The template's `@REPOSITO
   `zap`.
 - `auto_updates true`: Stow updates itself with Sparkle (#35), so `brew upgrade` skips it unless
   `--greedy` is passed, and `brew outdated` doesn't list it.
-- `uninstall quit` also quits the menu-bar Tray agent (`app.stow.Stow.TrayAgent`, #393), which keeps
-  running from inside `Stow.app` after Stow itself quits; `zap` removes its containers and the
-  App Group container Stow shares with its extensions and the agent.
+- `uninstall quit` also quits the menu-bar Tray helper (`app.stow.Stow.TrayAgent`, #393) that Stow
+  0.1.16–0.1.19 kept the Tray in after Stow itself quit. Stow no longer has it (#440), but one an
+  update left running can remain; `zap` removes its old containers too, and the App Group
+  container Stow shares with its extensions.

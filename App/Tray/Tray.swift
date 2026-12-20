@@ -10,16 +10,13 @@ import UniformTypeIdentifiers
 @Observable
 final class TrayController {
     /// What was dropped on the Tray (the top level).
-    var items: [TrayItem] = [] { didSet { if items != oldValue { mutationCount &+= 1 } } }
+    var items: [TrayItem] = []
     /// Folders browsed into, outermost first; empty at the top level.
-    private(set) var path: [TrayItem] = [] { didSet { if path != oldValue { mutationCount &+= 1 } } }
-    var selection: Set<UUID> = [] { didSet { if selection != oldValue { mutationCount &+= 1 } } }
+    private(set) var path: [TrayItem] = []
+    var selection: Set<UUID> = []
     private(set) var anchor: UUID?
-    private(set) var isShown = false { didSet { if isShown != oldValue { mutationCount &+= 1 } } }
-    private(set) var isEnabled: Bool { didSet { if isEnabled != oldValue { mutationCount &+= 1 } } }
-
-    /// Monotonic counter incremented on user/state mutations so a suspend handshake detects concurrent changes.
-    @ObservationIgnored private(set) var mutationCount: UInt64 = 0
+    private(set) var isShown = false
+    private(set) var isEnabled: Bool
 
     func setEnabled(_ enabled: Bool) {
         settings.set(enabled, forKey: SettingsKeys.trayEnabled)
@@ -33,16 +30,15 @@ final class TrayController {
     }
     var isPinned: Bool {
         didSet {
-            if isPinned != oldValue { mutationCount &+= 1 }
             settings.set(isPinned, forKey: SettingsKeys.trayPinned)
             retainAfterInteraction()
         }
     }
     /// Something that went wrong, told inside the Tray (it has no window to hang a sheet on).
-    var failure: Failure? { didSet { if failure != oldValue { mutationCount &+= 1 } } }
+    var failure: Failure?
     /// Rows an action needed whose files aren't there or can't be read (#393), and the action
     /// waiting on them. Said in the footer, with Locate, Remove, or going on without them.
-    private(set) var notice: TrayUnavailableNotice? { didSet { if notice != oldValue { mutationCount &+= 1 } } }
+    private(set) var notice: TrayUnavailableNotice?
     /// Security-scoped bookmarks made while each drop's grant was good. They bring a renamed file
     /// back within reach; see `TrayLocator`.
     @ObservationIgnored private var bookmarks: [UUID: Data] = [:]
@@ -51,14 +47,7 @@ final class TrayController {
     @ObservationIgnored private var availabilityTask: Task<Void, Never>?
     @ObservationIgnored private var availabilityObservers: [(NotificationCenter, any NSObjectProtocol)] = []
     /// The folder name being typed for Collect into a Folder; nil when not asking.
-    var collectingName: String? {
-        didSet {
-            if collectingName != oldValue {
-                collectProblem = nil
-                mutationCount &+= 1
-            }
-        }
-    }
+    var collectingName: String? { didSet { if collectingName != oldValue { collectProblem = nil } } }
     /// Why that name can't be used, said under the field so the question stays open.
     private(set) var collectProblem: String?
     /// The folder the new folder goes in, shown in the question's Where menu. Defaults to the
@@ -118,16 +107,17 @@ final class TrayController {
     private var relatedInteractions: Set<UUID> = []
     var hasRelatedInteraction: Bool { !relatedInteractions.isEmpty }
     @ObservationIgnored private var shareSessions: [UUID: TrayShareSession] = [:]
-    var isDropTargeted = false { didSet { if isDropTargeted != oldValue { mutationCount &+= 1 } } }
+    var isDropTargeted = false
     @ObservationIgnored private var rowMonitor: Any?
     @ObservationIgnored private var moveObserver: (any NSObjectProtocol)?
     /// Where people dragged the Tray to, if they did; it comes back out there until Stow quits.
     @ObservationIgnored var placedFrame: CGRect?
     /// True while Stow itself positions the panel, so that move isn't taken as the person's.
     @ObservationIgnored private var isPlacing = false
-    /// Temporary menu-bar icon frame handed over by `StowTrayAgent` during a wake (#393).
+    /// Where the icon of a menu-bar helper from Stow 0.1.19 or earlier is, while that helper hands
+    /// the Tray over (`LegacyTrayAgent`).
     @ObservationIgnored private var pendingAgentStatusFrame: CGRect?
-    /// Skips installing Stow's status item while adopting a running `StowTrayAgent` at launch (#393).
+    /// Keeps Stow's icon out of the menu bar while such a helper still shows its own (#440).
     @ObservationIgnored private var isStatusItemDeferred = false
     @ObservationIgnored private var press: (point: NSPoint, id: UUID)?
     @ObservationIgnored private var dragStarted = false
@@ -174,7 +164,6 @@ final class TrayController {
         isApplying = true
         defer { isApplying = false }
         applied = wanted
-        mutationCount &+= 1
         isEnabled = wanted.enabled
         if isPinned != wanted.pinned { isPinned = wanted.pinned }
         if !wanted.enabled {
@@ -211,7 +200,6 @@ final class TrayController {
 
     func showStatusMenu() {
         guard let statusItem, let button = statusItem.button, let target = statusTarget else { return }
-        mutationCount &+= 1
         let token = beginRelatedInteraction()
         defer { endRelatedInteraction(token) }
         // Native and short (#290), grouped the way an app menu is: what it opens, then Settings…,
@@ -268,8 +256,8 @@ final class TrayController {
         await TrayStatusItemDisplay.waitUntilOnScreen { [weak self] in self?.statusItem }
     }
 
-    /// Defers installing Stow's status item while adopting a running `StowTrayAgent` so macOS
-    /// never shows two Tray icons in the menu bar simultaneously (#393).
+    /// Keeps Stow's icon out of the menu bar while a helper from Stow 0.1.19 or earlier still
+    /// shows the Tray's icon, so there's never two (`LegacyTrayAgent`, #440).
     func setStatusItemDeferred(_ deferred: Bool) {
         isStatusItemDeferred = deferred
         if deferred {
@@ -280,18 +268,6 @@ final class TrayController {
                 startWatchingDrags()
             }
         }
-    }
-
-    /// Stops the drag monitors right before Stow hands residency to `StowTrayAgent` and exits, and
-    /// drops Undo and Redo for earlier Tray edits: the agent doesn't carry them, and a removed row's
-    /// file access was already given up when it was removed (#393). The icon stays until Stow
-    /// exits, as any menu-bar app's does when it quits: removing it makes macOS clear the place
-    /// the user ⌘-dragged it to, and Stow would lose it on every handoff. If the exit is
-    /// cancelled, the icon is still there.
-    func suspendStatusItemForAgent() {
-        stopWatchingDrags()
-        iconDragExited()
-        undoManager.removeAllActions()
     }
 
     /// The menu-bar icon; while files are dragged it shows the tray taking something in, and
@@ -342,7 +318,6 @@ final class TrayController {
 
     func beginFileDrag() {
         guard isEnabled else { return }
-        mutationCount &+= 1
         isDragging = true
         if !isShown { showReceiving(true) }
     }
@@ -390,7 +365,6 @@ final class TrayController {
 
     func iconDragEntered(_ pasteboard: NSPasteboard) -> Bool {
         guard iconAccepts(pasteboard) else { return false }
-        mutationCount &+= 1
         statusItem?.button?.highlight(true)
         springTask?.cancel()
         guard !isShown, SettingsKeys.flag(SettingsKeys.trayShowWhileDragging, in: settings) else { return true }
@@ -456,8 +430,8 @@ final class TrayController {
     /// The edge the Tray comes from and goes back to: the menu bar, or the screen's right edge.
     private(set) var edge: UnitPoint = .top
 
-    /// Brings the Tray out in response to `StowTrayAgent`, anchoring under the agent's status item
-    /// frame on the exact matching display (including secondary displays with negative coordinates).
+    /// Brings the Tray out for a helper from Stow 0.1.19 or earlier that was clicked (`LegacyTrayAgent`),
+    /// under that helper's icon on its display (secondary displays have negative coordinates too).
     func showFromAgent(at statusFrame: CGRect?, fromDrag: Bool) {
         pendingAgentStatusFrame = statusFrame
         defer { pendingAgentStatusFrame = nil }
@@ -471,7 +445,6 @@ final class TrayController {
     /// asking for it (menu-bar icon, toolbar, ⌥⌘T) makes it key, so its controls show as active.
     func show(fromDrag: Bool = false) {
         guard isEnabled || UserDefaults.standard.string(forKey: "StowScene") != nil else { return }
-        mutationCount &+= 1
         let panel = panel ?? makePanel()
         self.panel = panel
         panel.border = SettingsKeys.trayBorder(in: settings)
@@ -511,7 +484,6 @@ final class TrayController {
     }
 
     func hide() {
-        mutationCount &+= 1
         isShown = false
         notice = nil
         revealedByDrag = false
@@ -608,7 +580,6 @@ final class TrayController {
     /// A token spans synchronous panels and asynchronous permission/share flows alike.
     @discardableResult
     func beginRelatedInteraction() -> UUID {
-        mutationCount &+= 1
         retainAfterInteraction()
         let token = UUID()
         relatedInteractions.insert(token)
@@ -826,32 +797,15 @@ final class TrayController {
         }
     }
 
-    // MARK: - Background agent handoff (#393)
+    // MARK: - Rows outside this process
 
-    /// True only when Tray has no open UI, active interaction, or owned temporary state that
-    /// cannot move cleanly to the lightweight menu-bar agent. Undo history doesn't hold Stow back:
-    /// handing off drops it (`suspendStatusItemForAgent`), as removing a row would otherwise keep
-    /// Stow running for the rest of the session.
-    var canSuspendToAgent: Bool {
-        isEnabled && hasMenuBarIcon && !isShown && !hasRelatedInteraction && !isDragging && !dragStarted
-            && !isDropTargeted && collectingName == nil && path.isEmpty
-            && failure == nil && notice == nil
-            && exportedResultScopes.isEmpty && springTask == nil
-            && rowsCanMoveToAgent
-    }
-
-    /// The rows themselves can move to `StowTrayAgent`: nothing is being saved into the Tray, and no
-    /// row is a temporary group Stow owns (#179, deleted at the next launch) or a row without a file.
-    /// Before a relaunch only this counts: whatever is on screen closes anyway (#437).
-    var rowsCanMoveToAgent: Bool {
-        !isSavingTemporaryResult && !items.contains(where: { $0.isTemporaryGroup || $0.url == nil })
-    }
-
-    /// Exports the Tray shelf for `StowTrayAgent`. Never throws: unavailable or vanished rows omit
-    /// `transferBookmark` while preserving identity and `hostBookmark` so valid siblings still transfer.
-    func exportSnapshotForAgent() -> TrayHandoffSnapshot {
+    /// The Tray's rows, to restore in the Stow that a relaunch opens (`TrayRelaunchCheckpoint`).
+    /// Never throws: a row whose file is gone or offline keeps its identity and bookmark without a
+    /// `transferBookmark`, so it comes back marked and the rows beside it come back usable.
+    /// Temporary groups (#179) are left out, since the next launch deletes them.
+    func exportSnapshot() -> TrayHandoffSnapshot {
         let rows: [TrayHandoffRow] = items.compactMap { item in
-            guard let url = item.url else { return nil }
+            guard let url = item.url, !item.isTemporaryGroup else { return nil }
             let selected = selection.contains(item.id)
             let existingHostBookmark = bookmarks[item.id]
 
@@ -879,8 +833,7 @@ final class TrayController {
                 let hostBookmark: Data?
                 if let existingHostBookmark {
                     hostBookmark = existingHostBookmark
-                } else if !item.isTemporaryGroup,
-                          let created = try? url.bookmarkData(options: .withSecurityScope) {
+                } else if let created = try? url.bookmarkData(options: .withSecurityScope) {
                     bookmarks[item.id] = created
                     hostBookmark = created
                 } else {
@@ -907,8 +860,7 @@ final class TrayController {
                     let hostBookmark: Data?
                     if let existingHostBookmark {
                         hostBookmark = existingHostBookmark
-                    } else if !item.isTemporaryGroup,
-                              let created = try? found.url.bookmarkData(options: .withSecurityScope) {
+                    } else if let created = try? found.url.bookmarkData(options: .withSecurityScope) {
                         bookmarks[item.id] = created
                         hostBookmark = created
                     } else {
@@ -971,14 +923,14 @@ final class TrayController {
         )
     }
 
-    private struct RestoredAgentRow {
+    private struct RestoredRow {
         var item: TrayItem
         var scopedURL: URL?
         var hostBookmark: Data?
         var needsNewBookmark: Bool
     }
 
-    private func restoreAgentRow(_ row: TrayHandoffRow) -> RestoredAgentRow {
+    private func restoreRow(_ row: TrayHandoffRow) -> RestoredRow {
         if let data = row.transferBookmark,
            let resolved = TrayHandoffChannel.resolveTransferBookmark(data, expectedIdentity: row.identity) {
             let url = resolved.url
@@ -998,7 +950,7 @@ final class TrayController {
             )
             let moved = TrayLocator.canonical(url.path) != TrayLocator.canonical(row.path)
             let needsNewBookmark = availability.isAvailable && (row.hostBookmark == nil || moved)
-            return RestoredAgentRow(
+            return RestoredRow(
                 item: item,
                 scopedURL: resolved.scopedURL,
                 hostBookmark: row.hostBookmark,
@@ -1017,7 +969,7 @@ final class TrayController {
                 identity: row.identity,
                 availability: row.availability
             )
-            return RestoredAgentRow(
+            return RestoredRow(
                 item: item,
                 scopedURL: nil,
                 hostBookmark: row.hostBookmark,
@@ -1038,7 +990,7 @@ final class TrayController {
                 availability: .available
             )
             let moved = TrayLocator.canonical(found.url.path) != TrayLocator.canonical(row.path)
-            return RestoredAgentRow(
+            return RestoredRow(
                 item: item,
                 scopedURL: found.scope,
                 hostBookmark: row.hostBookmark,
@@ -1056,7 +1008,7 @@ final class TrayController {
                 identity: row.identity,
                 availability: state
             )
-            return RestoredAgentRow(
+            return RestoredRow(
                 item: item,
                 scopedURL: nil,
                 hostBookmark: row.hostBookmark,
@@ -1065,9 +1017,10 @@ final class TrayController {
         }
     }
 
-    /// Restores rows, scopes, bookmarks, selection, anchor, placement, and pin from `StowTrayAgent`.
-    /// Resolves each row independently so unavailable rows never block valid sibling rows.
-    func restoreFromAgent(_ snapshot: TrayHandoffSnapshot, replaceExisting: Bool) {
+    /// Restores rows, scopes, bookmarks, selection, anchor, placement and pin from `exportSnapshot()`
+    /// or from a helper from Stow 0.1.19 or earlier. Each row resolves on its own, so a missing file
+    /// never holds back the rows beside it.
+    func restore(_ snapshot: TrayHandoffSnapshot, replaceExisting: Bool) {
         availabilityTask?.cancel()
         availabilityTask = nil
 
@@ -1087,7 +1040,7 @@ final class TrayController {
             var needsBookmarks: [TrayItem] = []
 
             for row in snapshot.rows {
-                let restored = restoreAgentRow(row)
+                let restored = restoreRow(row)
                 restoredItems.append(restored.item)
                 if let scope = restored.scopedURL { keepAccess(scope, for: restored.item.id) }
                 if let hostBookmark = restored.hostBookmark { bookmarks[restored.item.id] = hostBookmark }
@@ -1101,7 +1054,6 @@ final class TrayController {
             anchor = snapshot.anchorID.flatMap { validIDs.contains($0) ? $0 : nil }
             placedFrame = snapshot.placement
             if isPinned != snapshot.isPinned { isPinned = snapshot.isPinned }
-            mutationCount &+= 1
             makeBookmarks(for: needsBookmarks)
             scheduleAvailabilityCheck()
             return
@@ -1110,7 +1062,7 @@ final class TrayController {
         // Merge into an existing shelf without dropping rows already added to Stow.
         var needsBookmarks: [TrayItem] = []
         for row in snapshot.rows {
-            let restored = restoreAgentRow(row)
+            let restored = restoreRow(row)
             if let index = matchingRowIndex(for: restored.item) {
                 let existingID = items[index].id
                 if restored.item.isAvailable || !items[index].isAvailable {
@@ -1150,12 +1102,11 @@ final class TrayController {
         if anchor == nil, let candidate = snapshot.anchorID, items.contains(where: { $0.id == candidate }) {
             anchor = candidate
         }
-        mutationCount &+= 1
         makeBookmarks(for: needsBookmarks)
         scheduleAvailabilityCheck()
     }
 
-    /// Merges extra drops that landed on `StowTrayAgent` while Stow was launching or adopting.
+    /// Adds files dropped on a helper from Stow 0.1.19 or earlier while it was handing the Tray over.
     func appendDropsFromAgent(_ rows: [TrayHandoffRow]) {
         guard !rows.isEmpty else { return }
         retainAfterInteraction()
@@ -1167,7 +1118,7 @@ final class TrayController {
         var needsBookmarks: [TrayItem] = []
 
         for row in rows {
-            let restored = restoreAgentRow(row)
+            let restored = restoreRow(row)
             if let index = matchingRowIndex(for: restored.item) {
                 let existingID = items[index].id
                 items[index].name = restored.item.name
@@ -1197,7 +1148,6 @@ final class TrayController {
         }
 
         if !path.isEmpty { path = [] }
-        mutationCount &+= 1
         pointOut(touchedIDs, added: addedCount)
         makeBookmarks(for: needsBookmarks)
         scheduleAvailabilityCheck()
@@ -1906,7 +1856,6 @@ final class TrayController {
             MainActor.assumeIsolated {
                 guard let self, let panel, !self.isPlacing else { return }
                 self.placedFrame = panel.frame
-                self.mutationCount &+= 1
             }
         }
         return panel

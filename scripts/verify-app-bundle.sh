@@ -4,12 +4,12 @@
 #   scripts/verify-app-bundle.sh [--mode adhoc|signed|notarized] path/to/Stow.app [path/to/Stow.dmg]
 #
 # Every mode: the bundle layout (app, StowEngine.xpc + 7zz, Quick Look and Finder extensions,
-# StowTrayAgent.app, Sparkle.framework and its helpers), Universal 2 binaries, App Sandbox on every
-# executable we build (Sparkle's helpers run outside the sandbox by design), the App Group on
-# Stow.app, StowFinderSync (#32), and StowTrayAgent (#393), StowTrayAgent's sandbox entitlements and
-# URL scheme, no get-task-allow, the Sparkle configuration (feed, public key, installer service,
-# mach-lookup exceptions), and `codesign --verify --deep --strict`. The DMG, when given, must hold
-# Stow.app and an /Applications link.
+# Sparkle.framework and its helpers, and no Tray helper since #440), Universal 2 binaries, App
+# Sandbox on every executable we build (Sparkle's helpers run outside the sandbox by design), the
+# App Group on Stow.app and StowFinderSync (#32), no get-task-allow, the Sparkle configuration
+# (feed, public key, installer service, mach-lookup exceptions), and
+# `codesign --verify --deep --strict`. The DMG, when given, must hold Stow.app and an
+# /Applications link.
 # signed:    also Developer ID authority, the expected Team ID (TEAM_ID env, if set), hardened
 #            runtime and a secure timestamp on every piece; the DMG itself is signed.
 # notarized: also stapled tickets on app and DMG, and Gatekeeper (`spctl`) accepts both.
@@ -53,7 +53,6 @@ for p in "$app/Contents/XPCServices/StowEngine.xpc" \
          "$app/Contents/XPCServices/StowEngine.xpc/Contents/MacOS/7zz" \
          "$app/Contents/PlugIns/StowQuickLook.appex" \
          "$app/Contents/PlugIns/StowFinderSync.appex" \
-         "$app/Contents/Helpers/StowTrayAgent.app" \
          "$sparkle" \
          "$sparkle_b/XPCServices/Installer.xpc" \
          "$sparkle_b/XPCServices/Downloader.xpc" \
@@ -61,6 +60,8 @@ for p in "$app/Contents/XPCServices/StowEngine.xpc" \
          "$sparkle_b/Updater.app"; do
   [[ -e $p ]] || fail "missing ${p#"$app"/}"
 done
+# Stow 0.1.16-0.1.19 embedded a menu-bar Tray helper here; Stow no longer has one (#440).
+[[ ! -e "$app/Contents/Helpers" ]] || fail "unexpected Contents/Helpers (the Tray helper was removed in #440)"
 
 # Every engine copy must carry the modified executable's license and corresponding source.
 while IFS= read -r -d '' engine; do
@@ -123,10 +124,9 @@ else fail "Sparkle configuration (see above)"
 fi
 
 
-# --- App Group hand-off (#32, #393) ------------------------------------------------------------
-# Stow.app, StowFinderSync, and StowTrayAgent share YNQ2233752.app.stow.Stow so the Finder and
-# Tray hand-off mailboxes can use the container (pasteboard remains the ad-hoc fallback when macOS
-# won't open the group).
+# --- App Group hand-off (#32) ------------------------------------------------------------------
+# Stow.app and StowFinderSync share YNQ2233752.app.stow.Stow so the Finder mailbox can use the
+# container (pasteboard remains the ad-hoc fallback when macOS won't open the group).
 if python3 - "$app" <<'PY'
 import plistlib, subprocess, sys
 app = sys.argv[1]
@@ -135,7 +135,6 @@ problems = []
 for rel, label in (
     ("", "Stow.app"),
     ("Contents/PlugIns/StowFinderSync.appex", "StowFinderSync.appex"),
-    ("Contents/Helpers/StowTrayAgent.app", "StowTrayAgent.app"),
 ):
     path = app if not rel else f"{app}/{rel}"
     xml = subprocess.run(["codesign", "-d", "--entitlements", "-", "--xml", path], capture_output=True).stdout
@@ -148,51 +147,8 @@ for rel, label in (
 for p in problems: print(p)
 sys.exit(1 if problems else 0)
 PY
-then ok "App Group YNQ2233752.app.stow.Stow on Stow.app, StowFinderSync, and StowTrayAgent"
+then ok "App Group YNQ2233752.app.stow.Stow on Stow.app and StowFinderSync"
 else fail "App Group hand-off entitlements (see above)"
-fi
-
-# --- Menu-bar Tray Agent (#393) ----------------------------------------------------------------
-# Embedded pure-AppKit helper: sandboxed with user-selected read/write, app-scoped bookmarks,
-# shared App Group mailbox, dedicated stow-tray-agent URL scheme, and no network access.
-if python3 - "$app" <<'PY'
-import plistlib, subprocess, sys
-agent = f"{sys.argv[1]}/Contents/Helpers/StowTrayAgent.app"
-want_group = "YNQ2233752.app.stow.Stow"
-problems = []
-info = plistlib.load(open(f"{agent}/Contents/Info.plist", "rb"))
-if info.get("CFBundleIdentifier") != "app.stow.Stow.TrayAgent":
-    problems.append(f"StowTrayAgent.app: CFBundleIdentifier is {info.get('CFBundleIdentifier')!r}")
-if info.get("LSUIElement") is not True:
-    problems.append("StowTrayAgent.app: LSUIElement is not YES")
-schemes = [s for entry in info.get("CFBundleURLTypes", []) for s in entry.get("CFBundleURLSchemes", [])]
-if "stow-tray-agent" not in schemes:
-    problems.append(f"StowTrayAgent.app: missing URL scheme stow-tray-agent (has {schemes})")
-if "stow" in schemes:
-    problems.append("StowTrayAgent.app: must not register stow:// (reserved for Stow.app)")
-xml = subprocess.run(["codesign", "-d", "--entitlements", "-", "--xml", agent], capture_output=True).stdout
-ents = plistlib.loads(xml) if xml.strip() else {}
-for key in (
-    "com.apple.security.app-sandbox",
-    "com.apple.security.files.user-selected.read-write",
-    "com.apple.security.files.bookmarks.app-scope",
-):
-    if ents.get(key) is not True:
-        problems.append(f"StowTrayAgent.app: missing entitlement {key}")
-groups = ents.get("com.apple.security.application-groups", [])
-if want_group not in groups:
-    problems.append(f"StowTrayAgent.app: missing application-group {want_group} (has {groups})")
-for forbidden in (
-    "com.apple.security.network.client",
-    "com.apple.security.network.server",
-):
-    if ents.get(forbidden):
-        problems.append(f"StowTrayAgent.app: unexpected entitlement {forbidden}")
-for p in problems: print(p)
-sys.exit(1 if problems else 0)
-PY
-then ok "StowTrayAgent.app sandbox entitlements, App Group, URL scheme, LSUIElement, and bundle ID"
-else fail "StowTrayAgent.app entitlements/config (see above)"
 fi
 
 # --- Signatures --------------------------------------------------------------------------------
