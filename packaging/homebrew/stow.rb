@@ -20,7 +20,8 @@ cask "stow" do
 
   app "Stow.app"
 
-  # The menu-bar Tray agent (#393) runs from inside Stow.app while Stow itself is quit.
+  # Stow 0.1.16–0.1.19 kept the Tray in a menu-bar helper that ran on after Stow quit (#393).
+  # Stow no longer has it (#440), but one an update left running, and its containers, may remain.
   uninstall quit: [
     "app.stow.Stow",
     "app.stow.Stow.TrayAgent",

@@ -76,13 +76,6 @@ nonisolated enum SettingsKeys {
     static let trayShowWhileDragging = "tray.showWhileDragging"
     static let trayBorder = "tray.border"
     static let trayPinned = "tray.pinned"
-    /// Opt-out switch for the lightweight background menu-bar Tray agent (#393). Intentionally
-    /// excluded from `resettable` so UI preference resets preserve an explicit opt-out.
-    static let trayBackgroundAgent = "tray.backgroundAgent"
-
-    static func usesBackgroundTrayAgent(in store: UserDefaults = .standard) -> Bool {
-        store.object(forKey: trayBackgroundAgent) as? Bool ?? true
-    }
     static let nextStepsShown = "nextSteps.shown"
     static let nextStepsHidden = "nextSteps.hidden"
     /// Sparkle reads and writes these itself; Stow only resets them.

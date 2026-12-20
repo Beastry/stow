@@ -3,7 +3,13 @@ import Darwin
 import Foundation
 import Security
 
-/// Pure timing constants shared between Stow's Tray controller and the lightweight menu-bar agent.
+// The Tray's handoff format and transport, from Stow 0.1.16–0.1.19, which handed the Tray to a
+// menu-bar helper (`StowTrayAgent.app`, #393) while Stow was quit. Stow no longer has the helper
+// (#440): it reads these packets only to take the Tray back from one that an update left running
+// (`LegacyTrayAgent`), and keeps the row format for the Tray it saves across a relaunch
+// (`TrayRelaunchCheckpoint`). The packet layout must not change while such helpers may be about.
+
+/// Timing for the Tray's menu-bar icon.
 nonisolated enum TrayTiming {
     /// How long files are held over the menu-bar icon before the Tray comes out: the system's
     /// spring-loading delay (System Settings › Accessibility › Pointer Control, as Finder uses for
@@ -17,11 +23,10 @@ nonisolated enum TrayTiming {
     static let dropConfirmation: Duration = .seconds(1)
 }
 
-/// Whether a Tray menu-bar icon has reached the screen (#393). Stow and the agent hand the icon
-/// over by acknowledging a packet, and the sender removes its own icon as soon as the ACK arrives.
-/// Each side therefore acknowledges only once its new icon is drawn: acknowledging as soon as the
-/// item existed left the menu bar without a Tray icon for a moment, and the icons beside it shifted
-/// over and back (for several hundred milliseconds on a cold wake, while Stow was still launching).
+/// Whether a Tray menu-bar icon has reached the screen (#393). An old helper hands the icon over
+/// by waiting for Stow's ACK and removes its own as soon as it arrives, so Stow acknowledges only
+/// once its icon is drawn: acknowledging as soon as the item existed left the menu bar without a
+/// Tray icon for a moment, and the icons beside it shifted over and back.
 @MainActor
 enum TrayStatusItemDisplay {
     /// The window reports itself visible a little before the menu bar draws the icon. Without this
@@ -91,7 +96,7 @@ nonisolated struct TrayHandoffToken: Hashable, Codable, Sendable, CustomStringCo
     var description: String { value }
 }
 
-/// Settings mirrored from Stow into the lightweight menu-bar agent during idle handoff.
+/// Settings Stow 0.1.19 and earlier sent along to their helper. Decoded so its packets still parse.
 nonisolated struct TrayAgentSettings: Codable, Equatable, Sendable {
     var showWhileDragging: Bool
     /// Stow's explicit language override ("en" or "zh-Hans"), or nil to follow the system.
@@ -103,7 +108,7 @@ nonisolated struct TrayAgentSettings: Codable, Equatable, Sendable {
     }
 }
 
-/// One Tray row transferred between Stow and the menu-bar agent (#393).
+/// One Tray row, as an old helper sends it and as a relaunch keeps it (#393).
 ///
 /// Valid rows carry a fresh implicit `transferBookmark` so the receiving sandbox can read them.
 /// Unavailable rows (deleted, trashed, offline volume, or no access) omit `transferBookmark` and
@@ -128,7 +133,7 @@ nonisolated struct TrayHandoffRow: Codable, Equatable, Sendable {
     }
 }
 
-/// Complete representable Tray shelf passed across an idle/wake handoff.
+/// The Tray's rows and placement, from an old helper or kept across a relaunch.
 nonisolated struct TrayHandoffSnapshot: Codable, Equatable, Sendable {
     var rows: [TrayHandoffRow]
     var anchorID: UUID?
@@ -146,25 +151,17 @@ nonisolated struct TrayHandoffSnapshot: Codable, Equatable, Sendable {
     }
 }
 
-/// What surface the user asked Stow to present when waking from the menu-bar agent.
+/// What an old helper's click, held drag or menu item asks Stow to show.
 nonisolated enum TrayWakeDestination: String, Codable, Equatable, Sendable {
     case tray
     case trayFromDrag
     case welcome
     case createArchive
     case settingsTray
-
-    /// Only full windows bring Stow to the foreground. Tray is a non-activating floating panel, and
-    /// spring-loading during a drag must never activate Stow or interrupt the source app's drag.
-    var activatesHost: Bool {
-        switch self {
-        case .tray, .trayFromDrag: false
-        case .welcome, .createArchive, .settingsTray: true
-        }
-    }
 }
 
-/// Handoff message exchanged across the two sandboxes via URL + Mailbox (#393).
+/// Handoff message exchanged across the two sandboxes via URL + Mailbox (#393). Stow now takes
+/// only `wake` and `appendDrops`; the rest stay so every packet an old helper sends still decodes.
 nonisolated struct TrayHandoffPacket: Codable, Equatable, Sendable {
     static let currentVersion = 1
 
@@ -181,15 +178,6 @@ nonisolated struct TrayHandoffPacket: Codable, Equatable, Sendable {
         case appendDrops(rows: [TrayHandoffRow])
         /// `Stow.app` explicit Quit while an agent process is still alive.
         case quit
-
-        /// Packets without files or bookmarks. Only these also travel on the pasteboard, for
-        /// Tray helpers from Stow 0.1.16 or earlier, which read nothing else (#434).
-        var carriesNoFiles: Bool {
-            switch self {
-            case .adoptRequest, .quit: true
-            case .suspend, .wake, .adoptTransfer, .appendDrops: false
-            }
-        }
     }
 
     var version: Int = Self.currentVersion
@@ -409,18 +397,6 @@ nonisolated struct TrayGroupHandoffMailbox: TrayHandoffMailbox {
         }
     }
 
-    /// Posts one packet to the file and to the pasteboard (`TrayHandoffChannel.postControlPacket`).
-    /// A current receiver takes the file and empties the pasteboard copy; a helper from 0.1.16 or
-    /// earlier takes the pasteboard copy, and the sender's `removeAll(for:)` clears the file.
-    func postPacketOnBothTransports(_ data: Data, for token: TrayHandoffToken) throws {
-        let postedFile = (try? file.postPacket(data, for: token)) != nil
-        do {
-            try fallback.postPacket(data, for: token)
-        } catch {
-            if !postedFile { throw error }
-        }
-    }
-
     func takePacket(for token: TrayHandoffToken) -> Data? {
         let fromFile = file.takePacket(for: token)
         let fromFallback = fallback.takePacket(for: token)
@@ -457,7 +433,7 @@ nonisolated struct TrayGroupHandoffMailbox: TrayHandoffMailbox {
 
 // MARK: - Handoff channel
 
-/// URL + Mailbox Launch Services handoff channel between `Stow.app` and `StowTrayAgent.app`.
+/// URL + Mailbox Launch Services handoff channel that `StowTrayAgent.app` from Stow 0.1.16–0.1.19 uses.
 ///
 /// Opening a custom URL (`stow://tray/<token>` / `stow-tray-agent://tray/<token>`) instead of a
 /// sandbox-container document avoids macOS `CoreServicesUIAgent` quarantine/XProtect alerts while
@@ -531,21 +507,6 @@ nonisolated enum TrayHandoffChannel {
                            in mailbox: any TrayHandoffMailbox = defaultMailbox()) throws -> TrayHandoffToken {
         let data = try JSONEncoder().encode(packet)
         try mailbox.postPacket(data, for: token)
-        return token
-    }
-
-    /// Posts a packet that carries no files (`adoptRequest`, `quit`). With the App Group mailbox it
-    /// goes on the pasteboard too: a Tray helper from Stow 0.1.16 or earlier reads only the
-    /// pasteboard, and an automatic update can install while that helper is still running (#434).
-    /// Packets with files stay in the container.
-    @discardableResult
-    static func postControlPacket(_ packet: TrayHandoffPacket,
-                                  for token: TrayHandoffToken = .random(),
-                                  in mailbox: any TrayHandoffMailbox = defaultMailbox()) throws -> TrayHandoffToken {
-        guard packet.kind.carriesNoFiles, let group = mailbox as? TrayGroupHandoffMailbox else {
-            return try postPacket(packet, for: token, in: mailbox)
-        }
-        try group.postPacketOnBothTransports(try JSONEncoder().encode(packet), for: token)
         return token
     }
 
@@ -741,16 +702,5 @@ nonisolated enum TrayHandoffChannel {
                                             &information) == errSecSuccess,
               let dictionary = information as? [String: Any] else { return nil }
         return dictionary[kSecCodeInfoTeamIdentifier as String] as? String
-    }
-
-    /// Current process physical memory footprint in bytes (matching Activity Monitor / `footprint`).
-    static func physicalFootprint() -> UInt64 {
-        var info = rusage_info_v2()
-        let result = withUnsafeMutablePointer(to: &info) {
-            $0.withMemoryRebound(to: rusage_info_t?.self, capacity: 1) {
-                proc_pid_rusage(getpid(), RUSAGE_INFO_V2, $0)
-            }
-        }
-        return result == 0 ? info.ri_phys_footprint : 0
     }
 }

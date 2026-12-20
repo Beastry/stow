@@ -30,9 +30,6 @@ final class ApplicationLifecycle {
     private var foregroundRequest = UUID()
     /// One deferred trim per idle period. Reopening a surface cancels it.
     private var idleTrim: Task<Void, Never>?
-    /// The idle handoff to the Tray helper declined without trying, held back by an adoption or an
-    /// update session that ends without changing what this class observes.
-    private var idleHandoffDeclined = false
 
     func install(app: AppState, backgroundLaunch: Bool) {
         // Test hosts and screenshot scenes must never terminate the host or alter Dock policy.
@@ -73,16 +70,6 @@ final class ApplicationLifecycle {
         schedule()
     }
 
-    /// A Tray adoption or a Sparkle update cycle has ended. If the idle handoff declined while it
-    /// ran, start the idle period again, so that Stow doesn't stay resident with no window (#434).
-    /// A handoff that was tried and failed isn't repeated.
-    func idleHandoffBlockerCleared() {
-        guard idleHandoffDeclined else { return }
-        idleHandoffDeclined = false
-        idleTrim = nil
-        schedule()
-    }
-
     func schedule() {
         guard app != nil, !scheduled else { return }
         scheduled = true
@@ -110,7 +97,6 @@ final class ApplicationLifecycle {
         if !state.canTrim {
             idleTrim?.cancel()
             idleTrim = nil
-            idleHandoffDeclined = false
         } else if idleTrim == nil {
             idleTrim = Task { [weak self, weak app] in
                 // Let a quick reopen reuse its presentation and the last close finish animating.
@@ -122,9 +108,6 @@ final class ApplicationLifecycle {
                 await Task.yield()
                 guard !Task.isCancelled else { return }
                 await Task.detached(priority: .utility) { _ = malloc_zone_pressure_relief(nil, 0) }.value
-                guard !Task.isCancelled, residency(of: app).canTrim else { return }
-                let tried = await TrayAgentCoordinator.shared.suspendIfPossible(app: app)
-                if !Task.isCancelled { idleHandoffDeclined = !tried }
             }
         }
         switch state.decision {

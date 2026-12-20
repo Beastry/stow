@@ -16,13 +16,8 @@ final class AppUpdater: NSObject {
 
     var isAvailable: Bool { unavailable == nil }
 
-    /// True while Sparkle has an active update session or a postponed relaunch waiting on Stow.
-    var hasActiveUpdateWork: Bool {
-        installGate.pending != nil || controller?.updater.sessionInProgress == true
-    }
-
     /// True once Sparkle is about to quit Stow and relaunch it into an installed update, so Stow
-    /// hands its Tray to the helper as it quits and the new Stow takes it back (#437).
+    /// keeps the Tray for the new Stow as it quits (`TrayRelaunchCheckpoint`, #437).
     @ObservationIgnored private(set) var isRelaunchingIntoUpdate = false
 
     let installGate = UpdateInstallGate()
@@ -79,12 +74,6 @@ extension AppUpdater: SPUUpdaterDelegate {
     func updater(_ updater: SPUUpdater, shouldPostponeRelaunchForUpdate item: SUAppcastItem,
                  untilInvokingBlock installHandler: @escaping () -> Void) -> Bool {
         installGate.postpone(installHandler)
-    }
-
-    /// The idle handoff to the Tray helper waits while an update session is open, and a
-    /// background check can overlap it. Sparkle has ended the session by now (#434).
-    func updater(_ updater: SPUUpdater, didFinishUpdateCycleFor updateCheck: SPUUpdateCheck, error: (any Error)?) {
-        ApplicationLifecycle.shared.idleHandoffBlockerCleared()
     }
 
     /// Install and Relaunch: Sparkle calls this before its installer asks Stow to quit, and not when

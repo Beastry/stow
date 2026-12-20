@@ -2,14 +2,15 @@ import Foundation
 import Security
 
 /// The App Group Stow shares with its Finder extension (the Finder hand-off and Finder-menu
-/// settings, #32) and the menu-bar Tray agent (its handoff mailbox, #393).
+/// settings, #32). The Tray helper from Stow 0.1.17–0.1.19 also used it for its handoff mailbox
+/// (#393), which Stow still reads while one may be running after an update (#440).
 ///
 /// Team-ID-prefixed (`<Team ID>.<bundle prefix>`), not `group.…`: Stow ships with Developer ID and
 /// no provisioning profile, and macOS only honours `group.` identifiers that a profile authorizes.
 /// A Team-ID-prefixed group is authorized by the code signature itself.
 nonisolated enum AppGroup {
     static let teamID = "YNQ2233752"
-    /// Stow, StowFinderSync and StowTrayAgent all list it in their entitlements.
+    /// Stow and StowFinderSync list it in their entitlements, as StowTrayAgent did.
     static let identifier = "\(teamID).app.stow.Stow"
 
     /// The group container, for builds signed by Stow's team; `nil` means callers fall back to the

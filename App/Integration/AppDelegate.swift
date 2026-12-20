@@ -8,7 +8,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         didSet {
             guard oldValue !== app else { return }
             if let app {
-                if TrayAgentCoordinator.shared.shouldDeferStatusItemAtLaunch() {
+                if LegacyTrayAgent.shared.shouldDeferStatusItemAtLaunch() {
                     app.tray.setStatusItemDeferred(true)
                 }
                 app.tray.applySettings()
@@ -42,7 +42,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let isDefault = (notification.userInfo?[NSApplication.launchIsDefaultUserInfoKey] as? NSNumber)?.boolValue ?? true
         Task { @MainActor [weak self] in
             guard let self, let app else { return }
-            TrayAgentCoordinator.shared.adoptRunningAgentIfNeeded(app: app)
+            if NSClassFromString("XCTestCase") == nil, UserDefaults.standard.string(forKey: "StowScene") == nil {
+                app.tray.restoreAfterRelaunch()
+            }
+            LegacyTrayAgent.shared.start(app: app)
             ApplicationLifecycle.shared.install(app: app, backgroundLaunch: !isDefault || receivedExternalRequest)
             DemoScene.apply(to: app)
             // Finder, a hand-off or a Service already chose a window (#372). Don't add Welcome.
@@ -72,16 +75,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
         let reply = terminationReply(sender)
         // A refused quit also refuses a language restart (AppRestart); a later ⌘Q only quits.
-        if reply == .terminateCancel {
-            AppRestart.cancel()
-            if let app { TrayAgentCoordinator.shared.cancelPendingSuspend(app: app) }
-        }
+        if reply == .terminateCancel { AppRestart.cancel() }
         return reply
     }
 
     /// After Stow's own quit checks, with a language restart (Settings › General) waiting for them.
+    /// Quitting to relaunch (that, or Install and Relaunch) keeps the Tray for the new Stow.
     func applicationWillTerminate(_ notification: Notification) {
-        TrayAgentCoordinator.shared.willTerminate()
+        if AppRestart.isRequested || AppUpdater.shared.isRelaunchingIntoUpdate {
+            app?.tray.saveForRelaunch()
+        }
         AppRestart.relaunchIfRequested()
     }
 
@@ -107,10 +110,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             app.discardArchiveDraft()
         }
         let dirty = app?.archiveSessions.filter { $0.browser?.levels.contains(where: { $0.edits.isEdited }) == true } ?? []
-        // Quitting to relaunch (Install and Relaunch, a language restart): the Tray goes to the
-        // helper last, and the new Stow takes it back at launch (#437).
-        let handsOffTray = app.map { TrayAgentCoordinator.shared.handsOffBeforeRelaunch(app: $0) } ?? false
-        guard !dirty.isEmpty || handsOffTray else { return .terminateNow }
+        guard !dirty.isEmpty else { return .terminateNow }
         guard !checkingTermination else { return .terminateLater }
         checkingTermination = true
         Task {
@@ -122,14 +122,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                     break
                 }
             }
-            if allowed, let app {
-                await TrayAgentCoordinator.shared.handOffBeforeRelaunch(app: app)
-            }
             checkingTermination = false
-            if !allowed {
-                AppRestart.cancel()
-                if let app { TrayAgentCoordinator.shared.cancelPendingSuspend(app: app) }
-            }
+            if !allowed { AppRestart.cancel() }
             sender.reply(toApplicationShouldTerminate: allowed)
         }
         return .terminateLater
@@ -162,10 +156,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     func application(_ application: NSApplication, open urls: [URL]) {
-        // Intercept private stow://tray/<token> handoff URLs at Apple Event delivery time while
-        // `currentAppleEvent` is live, before cold-start queueing or Finder stow://handoff/ routing (#393).
+        // A Tray helper from Stow 0.1.19 or earlier handing the Tray over (`LegacyTrayAgent`): take
+        // its stow://tray/<token> URLs while `currentAppleEvent` is live, before cold-start queueing
+        // or Finder stow://handoff/ routing (#393).
         if let app {
-            switch TrayAgentCoordinator.shared.handleIncomingURLs(urls, in: app) {
+            switch LegacyTrayAgent.shared.handleIncomingURLs(urls, in: app) {
             case .notAgentPacket:
                 break
             case .wake:
@@ -175,13 +170,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 return
             }
         } else {
-            switch TrayAgentCoordinator.shared.classifyIncomingURLs(urls) {
+            switch LegacyTrayAgent.shared.classifyIncomingURLs(urls) {
             case .notAgentPacket:
                 break
             case .accepted(let received, let isWake):
                 if isWake { receivedExternalRequest = true }
                 pending.append { app in
-                    _ = TrayAgentCoordinator.shared.applyVerifiedPacket(received, in: app)
+                    _ = LegacyTrayAgent.shared.applyVerifiedPacket(received, in: app)
                 }
                 return
             case .rejected:

@@ -51,7 +51,12 @@ a Zstd-in-7Z decoder registration, and TAR pax reading fixes for archives made b
 - **File types**: Settings › File Types sets Stow as the default per type, remembers the previous
   app and switches back. macOS confirms each change in its own dialog.
 - **Login item & residency**: `SMAppService` remains opt-in. Enable Tray to keep a menu-bar resident
-  after normal windows close; with Tray disabled and no pending work, Stow exits.
+  after normal windows close; with Tray disabled and no pending work, Stow exits. A resident Stow
+  gives back what it holds for windows shortly after the last one closes (hidden panels, cached
+  previews and images, then free pages; `ApplicationLifecycle`). From 0.1.16 to 0.1.19 Stow quit
+  instead and kept the Tray in a small menu-bar helper (#393). It saved about 17 MB but made two
+  processes share one icon and one drag, so it was removed (#440); memory is kept low within the
+  app (#441).
 
 ### The Finder → Stow hand-off
 
@@ -59,18 +64,14 @@ The Finder extension never opens files. It posts the selection (action + paths) 
 128-bit token and opens `stow://handoff/<token>`; Stow takes the request once and refuses unknown,
 reused or older-than-60-s tokens and any other URL shape. No path ever travels in a URL, so a web
 page that opens `stow://…` can't make Stow do anything. In builds signed with Stow's Team ID the
-mailbox is a file in the App Group container (`Handoff/AppGroup.swift`), which the menu-bar Tray
-agent's handoff (#393) shares. macOS refuses group containers to builds without a Team ID (ad-hoc
+mailbox is a file in the App Group container (`Handoff/AppGroup.swift`), which the Tray helper of
+0.1.17–0.1.19 also used (#393). macOS refuses group containers to builds without a Team ID (ad-hoc
 builds get `EPERM`), so those use a private named pasteboard, which works between any sandboxed
 processes and which `releaseGlobally()` makes single-use. A post that fails on the container falls
 back to the pasteboard, and Stow takes a token from both, so the token rules (`HandoffMailbox`) are
 the same either way. The signature decides, not a probe of the folder: in a signed, sandboxed Stow
 `access(W_OK)` on the container fails with `EPERM` even though writing there works, and that check
-kept every release up to 0.1.16 on the pasteboard (#431). An automatic update installs when Stow
-quits, which can leave a Tray helper from one of those releases running beside a newer Stow, so
-the Tray packets that carry no files (take the Tray back, quit) go to both mailboxes. A current
-helper takes the file and empties the pasteboard copy, and the sender clears what is left. Packets
-with the Tray's rows and bookmarks stay in the container (#434).
+kept every release up to 0.1.16 on the pasteboard (#431).
 
 ### Sandbox and Finder actions: why Stow asks once per folder
 
@@ -169,14 +170,20 @@ and its installer service replaces the app; a restart into an update waits until
 packing or opening finishes (`App/Updates`). Debug, ad-hoc, test and `-Stow…` demo runs never
 start Sparkle, so they never contact the update feed or show an update prompt.
 
-The Tray isn't saved across a quit; its rows outlive Stow only in the menu-bar helper (#393). When
-Stow quits to relaunch itself, it hands the Tray to the helper once its quit checks pass, and the
-new Stow takes it back at launch, as after an idle handoff (#437). That covers Install and
-Relaunch, where Sparkle calls `updaterWillRelaunchApplication` before its installer quits Stow,
-and a language restart (`AppRestart`). A language restart opens the new copy while the old one is
-still quitting, and the helper sends the Tray to whichever Stow runs from its bundle path, so the
-new copy asks for it only once the old one is gone. An ordinary Quit still empties the Tray, and so
-does a relaunch without the menu-bar icon or the helper.
+The Tray isn't saved across a quit, except one Stow makes to relaunch itself (#437, #440): Install
+and Relaunch, where Sparkle calls `updaterWillRelaunchApplication` before its installer quits Stow,
+and a language restart (`AppRestart`). Once the quit checks pass, Stow writes the Tray's rows, with
+their bookmarks, to a file in its container that only it can read (`TrayRelaunchCheckpoint`), and
+the new Stow takes them back at launch and deletes it. A file older than ten minutes is ignored,
+so a relaunch that never happened doesn't bring rows back later. An ordinary Quit still empties
+the Tray.
+
+Stow 0.1.16–0.1.19 held the Tray in a menu-bar helper while quit (#393), and an update can leave
+one running, holding rows, with its bundle gone. Stow can't open it to ask for them, so while one
+runs it keeps its own icon out of the menu bar; the helper's next click, held drag or menu item
+sends its rows to Stow as before, and Stow's icon comes back once the helper exits
+(`LegacyTrayAgent`). That code, and the packet format in `TrayHandoff.swift`, can go once updates
+from those releases no longer matter.
 
 The main app has the network-client entitlement required to launch WebKit for system
 Quick Look Office/HTML previews, including local documents. Without it, the renderer fails
