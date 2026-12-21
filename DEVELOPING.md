@@ -40,7 +40,7 @@ scripts/snapshot.sh <scene> [light|dark]   # → snapshots/
 Scenes: `editing`, `readonly`, `welcome`, `grid`, `list`, `fonts`, `search`, `search-open`, `activity`, `pack`, `draft-empty`, `draft`, `draft-save` (the new-archive draft and its Save sheet), `tray`, `tray-saving`, `tray-unavailable`, `tray-unavailable-pack`, `tray-unavailable-one`, `tray-unavailable-live`, `quicklook`
 (`-StowPreview encrypted|slow`), `associations`, `integration` (`-StowRepair YES`), `batch`,
 `conflict`, `conflict-folder`, `signature-warning`, `replace-app`, `extract-options`, `install-options`,
-`packing`, `packed`, `packrun`, `pack-queue`, `pack-queue-mixed`, `pack-queue-done` (separate packing's results; `pack` takes `-StowPackSeparate YES`, and `-StowPackComment <text>` fills the ZIP comment, `\n` for a new line), `import-conflict`, `import-conflict-folder`, `import-conflict-many`, `jar-signed`, `checkup`, `install-preparing`, `install-done`, `open-unreadable`, Details and archive notices (`details-clean`, `details-planned`,
+`packing`, `packed`, `packrun`, `pack-queue`, `pack-queue-mixed`, `pack-queue-done` (separate packing's results; `pack` takes `-StowPackSeparate YES`, and `-StowPackComment <text>` fills the ZIP comment, `\n` for a new line, and `-StowPackIgnoreRules YES` turns the exclusion rules off for that archive), `import-conflict`, `import-conflict-folder`, `import-conflict-many`, `jar-signed`, `checkup`, `install-preparing`, `install-done`, `open-unreadable`, Details and archive notices (`details-clean`, `details-planned`,
 `details-more`, `details-notices-open`, `details-folder`, `details-multi`, `details-edited`, `details-app`,
 `details-app-signed`, `details-long`; `-StowNoticesOpen YES` opens the notice card in any scene, `-StowArchiveInfoOpen YES` the title menu's Archive Info popover; `details-*` scenes take `-StowComment <text>` for an archive comment, `\n` for a new line), `source-access`, `source-access-file` (both take `-StowSourcePath <file>` or
 `-StowSourceName <name>`), `source-access-unsaved`, `browser-opening` and `glance-opening` (an archive still opening), `finder-progress`, `finder-progress-start` (nothing measured yet), `finder-progress-several` and `finder-progress-compress` (the panel for what runs behind Finder; the `-desk` capture has a stand-in desktop under its glass). Browsing scenes take `-StowOpen <path>`
@@ -92,6 +92,7 @@ Settings keys (UserDefaults; the resettable list and defaults are in `SettingsKe
 | `PackLevel.<audience>` | `5` (Balanced) | One compression level per audience |
 | `PackVolumeSize` | `0` | `0`, `100000000`, `700000000`, `4000000000` bytes |
 | `PackVerify` / `PackCPUCores` | `false` / `0` | 0 cores means all |
+| `PackExclusions` | absent (no rules) | JSON string, `{"rules":[{"id":…,"isEnabled":true,"kind":"name\|suffix\|wildcard","pattern":…,"scope":"anything\|folders\|files"}],"version":1}` (#446; ARCHITECTURE.md › Packing exclusions). As a launch argument it needs a quoted string inside the shell's quotes: `-PackExclusions '"{\"rules\":…}"'` |
 | `FinderMenuOnExternalDrives` | `false` | |
 | `tray.enabled` | `false` for fresh installs | Existing effective Tray availability is migrated once; reset does not remigrate |
 | `tray.menuBarIcon` / `tray.showWhileDragging` | `true` / `true` | Subordinate to the master switch; no idle timer |

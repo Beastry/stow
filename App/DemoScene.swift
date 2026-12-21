@@ -20,7 +20,8 @@ import SwiftUI
 /// runs Repair for real).
 /// `-StowScene associations -StowAssociationsCheck <UTI>` makes Stow the real default for one
 /// type, switches it back, prints both reports and quits — a live check of Launch Services.
-/// settings (`-StowSettingsPane packing` selects a pane in the real Settings window; any `SettingsPane`
+/// settings (`-StowSettingsPane packing` selects a pane in the real Settings window, where
+/// `-StowRuleEditor new|<number>` opens an exclusion rule's editor; any `SettingsPane`
 /// raw value: general, extraction, installing, packing, nextSteps, glance, previews, passwords, fileTypes,
 /// integration, advanced, licenses; `-StowLongLists YES` fills Passwords and Integration with made-up
 /// entries, in memory only; `-StowActionsExample app` picks the Actions preview's sample: photos, app,
@@ -888,7 +889,9 @@ enum DemoScene {
                 for _ in 0..<20 where scene != "settings" && !NSApp.windows.contains(where: { $0.identifier?.rawValue.hasPrefix(identifier) == true && $0.isVisible }) {
                     try? await Task.sleep(for: .milliseconds(100))
                 }
-                let targetWindow = scene == "settings" ? NSApp.keyWindow
+                let targetWindow = scene == "settings"
+                    // The welcome window may be up as well, and nothing is key while the screen is locked.
+                    ? NSApp.windows.first(where: { $0.identifier?.rawValue.contains("Settings") == true }) ?? NSApp.keyWindow
                     : NSApp.windows.first(where: { $0.identifier?.rawValue.hasPrefix(identifier) == true && $0.isVisible })
                     ?? NSApp.windows.first(where: { !($0 is NSPanel) && $0.isVisible })
                 guard let window = targetWindow else { return }
@@ -1102,7 +1105,7 @@ enum DemoScene {
             exit(2)
         }
         Task {
-            let request = await PackRequest.gather([URL(filePath: source)])
+            guard let request = try? await PackRequest.gather([URL(filePath: source)], exclusions: .load()) else { exit(1) }
             var options = PackOptions()
             options.setAudience(PackPreferences.audience)
             if let format = defaults.string(forKey: "StowFormat").flatMap(PackFormat.init(rawValue:)) {
@@ -1136,7 +1139,7 @@ enum DemoScene {
             // Design review (#395): -StowPackComment <text> stores a ZIP comment ("\n" for a new line).
             let packComment = defaults.string(forKey: "StowPackComment")?
                 .replacingOccurrences(of: "\\n", with: "\n") ?? ""
-            let report = Compatibility.report(for: request.files, options: options, password: password ?? "")
+            let report = request.report(options: options, password: password ?? "")
             var create = CreateRequest(operationID: UUID().uuidString, archiveName: name, format: options.format,
                                        level: options.level, password: options.usesPassword ? password : nil,
                                        volumeSize: split > 0 ? split : nil, keepsMacMetadata: keepsMetadata,
@@ -1151,7 +1154,7 @@ enum DemoScene {
                                                            attributes: keepsMetadata, request: create, named: name,
                                                            in: URL(filePath: target)) { _ in }
                 result.placed.forEach { print($0.path) }
-                print("renamed \(report.renames.count), left out \(report.excluded.count + report.leftOutLinks.count), verified \(result.report.verified)")
+                print("renamed \(report.renames.count), left out \(report.excluded.count + report.leftOutLinks.count) and \(report.leftOut.count) by rules, verified \(result.report.verified)")
                 print("threads \(create.threads.map(String.init) ?? "all"), metadata \(keepsMetadata), encrypt names \(create.encryptFilenames)")
                 report.notes.forEach { print("note: \($0.title) — \($0.detail)") }
                 fflush(stdout)

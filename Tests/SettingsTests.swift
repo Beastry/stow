@@ -18,7 +18,7 @@ struct SettingsTests {
                 "extract.allFolder", "extract.afterExtractAll", "extract.closeWindowAfter",
                 "extract.folderConflict", "extract.fileConflict", "extract.skipSystemFiles", "extract.quickExtractOnOpen",
                 "install.afterInstall", "install.removeQuarantine", "PackAudience", "PackVerify",
-                "PackCPUCores", "FinderMenuOnExternalDrives",
+                "PackCPUCores", "PackExclusions", "FinderMenuOnExternalDrives",
                 "general.appearance", "browse.defaultView", "PackVolumeSize",
                 "browse.hoverPreviews", "password.showByDefault", "password.rememberInKeychain", "password.automaticallyUnlockArchives",
                 "glance.openFromFinder", "browse.archiveWindowMode", "browse.lastArchiveWindow", "glance.pinned", "glance.colourfulControls", "glance.material", "glance.defaultView",
@@ -290,7 +290,7 @@ struct SettingsTests {
         try withStore { store in
             let entries = SettingsKeys.resettableEntries(for: .packing)
             #expect(Set(entries.map(\.key)) == Set([
-                "PackAudience", "PackVerify", "PackCPUCores", SettingsKeys.volumeSize,
+                "PackAudience", "PackVerify", "PackCPUCores", "PackExclusions", SettingsKeys.volumeSize,
                 "PackLevel.general", "PackLevel.windows", "PackLevel.mac", "PackLevel.linux", "PackLevel.web",
                 "PackFormat.general", "PackFormat.windows", "PackFormat.mac", "PackFormat.linux", "PackFormat.web"
             ]))
@@ -298,6 +298,7 @@ struct SettingsTests {
             store.set(true, forKey: "PackVerify")
             store.set(2, forKey: "PackCPUCores")
             store.set(123456, forKey: SettingsKeys.volumeSize)
+            store.set(PackExclusions(rules: PackExclusions.suggested).encoded, forKey: PackExclusions.key)
             for audience in Audience.allCases {
                 store.set(-1, forKey: "PackLevel.\(audience.rawValue)")
                 store.set("invalid", forKey: "PackFormat.\(audience.rawValue)")
@@ -317,6 +318,7 @@ struct SettingsTests {
             }
             #expect(SettingsKeys.splitSize(in: store) == .none)
             #expect(!SettingsKeys.flag("PackVerify", in: store))
+            #expect(PackExclusions.load(from: store) == PackExclusions())
             #expect(SettingsKeys.appearance(in: store) == .dark)
             #expect(store.object(forKey: SettingsKeys.nextStepsShown) as? Bool == false)
         }

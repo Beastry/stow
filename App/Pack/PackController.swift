@@ -220,6 +220,7 @@ enum PackPreferences {
         }
         options.verify = store.bool(forKey: "PackVerify")
         options.split = options.format.supportsSplit ? SettingsKeys.splitSize(in: store) : .none
+        options.exclusions = PackExclusions.load(from: store)
         return options
     }
 
