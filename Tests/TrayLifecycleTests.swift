@@ -235,12 +235,13 @@ struct TrayLifecycleTests {
                                        isHidden: true) == .wait)
         }
     }
-    @Test func aRunningArchiveOperationSurvivesCloseAndCanBeReopened() throws {
+    @Test func aRunningArchiveOperationSurvivesCloseAndCanBeReopened() async throws {
         let app = AppState()
         app.openArchive(named: "Working.zip")
         let model = try #require(app.browser)
         model.previewActivity(.init(step: .extract, itemCount: 1, phase: .running(0.5)))
         app.mainWindowDidClose(.browser)
+        await app.closingArchive?.value
         #expect(app.browser == nil && app.isBusy)
         app.prepareToShowMainWindow()
         #expect(app.browser === model && app.isBusy)
@@ -263,12 +264,13 @@ struct TrayLifecycleTests {
         #expect(!tray.isEnabled && !tray.isPinned && !tray.hasMenuBarIcon)
     }
 
-    @Test func failedBackgroundWorkRemainsAvailableForRecovery() throws {
+    @Test func failedBackgroundWorkRemainsAvailableForRecovery() async throws {
         let app = AppState()
         app.openArchive(named: "Working.zip")
         let model = try #require(app.browser)
         model.previewActivity(.init(step: .extract, itemCount: 1, phase: .running(0.5)))
         app.mainWindowDidClose(.browser)
+        await app.closingArchive?.value
         let failure = Failure(EngineError(.failed, "fixture failure"), .extract, name: "Working.zip")
         model.previewActivity(.init(step: .extract, itemCount: 1, phase: .failed(failure)))
         app.releaseFinishedWork()
