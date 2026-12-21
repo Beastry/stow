@@ -51,7 +51,7 @@ struct ArchiveWindowModeTests {
         #expect(SettingsKeys.archiveWindow(in: restored) == .browser)
     }
 
-    @Test func externalOpenEstablishesBrowserOwnershipBeforePresentation() throws {
+    @Test func externalOpenEstablishesBrowserOwnershipBeforePresentation() async throws {
         let name = "WindowMode.\(UUID().uuidString)"
         let store = try #require(UserDefaults(suiteName: name))
         defer { store.removePersistentDomain(forName: name) }
@@ -68,6 +68,7 @@ struct ArchiveWindowModeTests {
         app.mainWindowDidClose(.welcome)
         #expect(app.isOpening) // An obsolete Welcome cannot cancel Browser's load.
         app.mainWindowDidClose(.browser)
+        await app.closingArchive?.value
         #expect(!app.isOpening && app.mainWindowDismissed)
     }
 }

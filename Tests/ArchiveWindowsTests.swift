@@ -32,6 +32,7 @@ struct ArchiveWindowsTests {
         try FileManager.default.createSymbolicLink(at: alias, withDestinationURL: a)
         #expect(app.sessionForOpening(alias) === app)
         second.mainWindowDidClose(.browser)
+        await second.closingArchive?.value
         #expect(second.browser == nil && app.browser?.archive.name == "a.zip")
         app.releaseFinishedWork()
         #expect(app.additionalSessions.isEmpty)
@@ -68,7 +69,7 @@ struct ArchiveWindowsTests {
     /// ApplicationLifecycle observes the sessions and calls this on every evaluation. A pass that
     /// releases nothing must not count as a change, or it re-evaluates forever and rebuilds the
     /// menu bar each time (File › Open Recent flickered and couldn't open).
-    @Test func releasingNothingLeavesObserversAlone() throws {
+    @Test func releasingNothingLeavesObserversAlone() async throws {
         let app = AppState()
         app.presentsArchiveWindows = false
         app.openArchive(named: "First.zip")
@@ -88,6 +89,7 @@ struct ArchiveWindowsTests {
         #expect(app.additionalSessions.count == 1)
 
         other.mainWindowDidClose(.browser)
+        await other.closingArchive?.value
         app.releaseFinishedWork()
         #expect(app.additionalSessions.isEmpty)
     }
@@ -106,6 +108,7 @@ struct ArchiveWindowsTests {
         #expect(!other.browser!.editSession.isEdited)
         #expect(other.browser!.editingUndoManager !== first.editingUndoManager)
         other.mainWindowDidClose(.browser)
+        await other.closingArchive?.value
         #expect(first.editSession.isEdited)
         first.editingUndoManager.undo()
         #expect(!first.editSession.isEdited)
