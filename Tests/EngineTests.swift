@@ -83,7 +83,7 @@ struct PathContainmentTests {
 @Suite("Listing parser")
 struct ListingParserTests {
     static let output = """
-    7-Zip (z) 26.04 (arm64) : Copyright (c) 1999-2026 Igor Pavlov : 2026-10-05
+    7-Zip (z) 26.06 (arm64) : Copyright (c) 1999-2026 Igor Pavlov : 2026-11-06
 
     Scanning the drive for archives:
     1 file, 297 bytes (1 KiB)

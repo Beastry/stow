@@ -2025,7 +2025,8 @@ final class BrowserModel {
                 }
                 guard let self, !Task.isCancelled else { return staged.discard() }
                 if let password { rememberPassword(password) }
-                var request = await PackRequest.gather(staged.items(allFolder: .automatic, folderName: archive.name).map(\.0))
+                let items = staged.items(allFolder: .automatic, folderName: archive.name).map(\.0)
+                guard var request = try? await PackRequest.gather(items, exclusions: .load()) else { return staged.discard() }
                 request.directory = directory
                 request.cleanupDirectory = staged.folder
                 activity = nil

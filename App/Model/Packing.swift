@@ -8,6 +8,8 @@ nonisolated struct PackFile: Hashable, Sendable {
     var isLink = false
     /// Nil for sample data: there is nothing on disk to pack.
     var source: URL?
+    /// Named like Finder's "._" files but not one of them (`AppleDouble.isLookalike`).
+    var isAppleDoubleLookalike = false
 }
 
 /// What people asked to pack: the items they chose, and everything inside them.
@@ -27,6 +29,16 @@ nonisolated struct PackRequest: Identifiable, Sendable {
     /// groups, #179). Extract-and-repack keeps the default (also remove on cancel/failure).
     var cleanupOnlyOnSuccess = false
     var initialFormat: PackFormat?
+    /// The rules as they were when the items were read (#446). Editing them later changes nothing here.
+    var exclusions = PackExclusions()
+    /// What those rules left out of `files`, by path.
+    var leftOut: [LeftOut] = []
+
+    struct LeftOut: Hashable, Sendable {
+        /// A folder stands for everything in it, which nobody has looked at.
+        var file: PackFile
+        var rule: PackExclusions.Rule
+    }
 
     /// Sample files: roots are their top-level names.
     init(files: [PackFile]) {
@@ -80,7 +92,9 @@ nonisolated struct PackRequest: Identifiable, Sendable {
 
     /// Each top-level input keeps its own tree and gets its own compatibility pass.
     func separateReports(options: PackOptions, password: String, overrides: [String: String]) -> [(String, PackReport)] {
-        let grouped = Dictionary(grouping: files) { $0.path.split(separator: "/", maxSplits: 1).first.map(String.init) ?? "" }
+        func root(of path: String) -> String { path.split(separator: "/", maxSplits: 1).first.map(String.init) ?? "" }
+        let grouped = Dictionary(grouping: files) { root(of: $0.path) }
+        let groupedLeftOut = Dictionary(grouping: leftOut) { root(of: $0.file.path) }
         return roots.enumerated().map { index, root in
             let group = grouped[root] ?? []
             let sourceName = origins.indices.contains(index) ? origins[index].lastPathComponent : root
@@ -90,8 +104,14 @@ nonisolated struct PackRequest: Identifiable, Sendable {
             // Separate archives can restore each input's original name inside its own tree.
             var localOverrides = overrides
             if sourceName != root, localOverrides[root] == nil { localOverrides[root] = sourceName }
-            return (name, Compatibility.report(for: group, options: options, password: password, overrides: localOverrides))
+            return (name, Compatibility.report(for: group, leftOut: groupedLeftOut[root] ?? [], options: options,
+                                               password: password, overrides: localOverrides))
         }
+    }
+
+    /// Everything as one archive.
+    func report(options: PackOptions, password: String = "", overrides: [String: String] = [:]) -> PackReport {
+        Compatibility.report(for: files, leftOut: leftOut, options: options, password: password, overrides: overrides)
     }
 
     static func separateName(_ sourceName: String, isFolder: Bool, audience: Audience) -> String {
@@ -116,14 +136,42 @@ nonisolated struct PackRequest: Identifiable, Sendable {
     }
 
     /// Walks the chosen items (without following links). Two items with the same name get numbered.
+    /// `exclusions` is the caller's snapshot of the rules (#446); the folders they leave out aren't
+    /// opened. `groups` are folders whose items were picked one by one, as in the Tray.
     @concurrent
-    static func gather(_ urls: [URL]) async -> PackRequest {
-        collect(urls)
+    static func gather(_ urls: [URL], exclusions: PackExclusions, groups: [URL] = []) async throws(CancellationError) -> PackRequest {
+        try read(urls, exclusions: exclusions, groups: groups, remembered: GatherDestination.remembered())
     }
 
-    static func collect(_ urls: [URL], remembered: URL? = GatherDestination.remembered()) -> PackRequest {
-        var files: [PackFile] = []
-        var roots: [String] = []
+    /// `gather` for a caller that isn't a task: never cancelled.
+    static func collect(_ urls: [URL], exclusions: PackExclusions = PackExclusions(), groups: [URL] = [],
+                        remembered: URL? = GatherDestination.remembered()) -> PackRequest {
+        // Reading stops only for a cancelled task, whose request nobody waits for.
+        (try? read(urls, exclusions: exclusions, groups: groups, remembered: remembered))
+            ?? PackRequest(files: [], roots: [], directory: nil)
+    }
+
+    /// The same items with nothing left out. Only now are the folders the rules passed over read.
+    @concurrent
+    func includingLeftOut() async throws(CancellationError) -> PackRequest {
+        var request = self
+        request.leftOut = []
+        for item in leftOut {
+            request.files.append(item.file)
+            guard item.file.isFolder, let source = item.file.source else { continue }
+            var walk = PackExclusionWalk(.init(PackExclusions()), root: source)
+            try Self.read(source, as: item.file.path, walk: &walk, into: &request)
+        }
+        return request
+    }
+
+    private static func read(_ urls: [URL], exclusions: PackExclusions, groups: [URL],
+                             remembered: URL?) throws(CancellationError) -> PackRequest {
+        let matcher = PackExclusions.Matcher(exclusions)
+        let groups = Set(groups.map(\.standardizedFileURL.path))
+        var request = PackRequest(files: [], roots: [], directory: GatherDestination.suggestion(for: urls, remembered: remembered))
+        request.origins = urls
+        request.exclusions = exclusions
         var taken = Set<String>()
         for url in urls {
             var name = url.lastPathComponent
@@ -132,22 +180,47 @@ nonisolated struct PackRequest: Identifiable, Sendable {
                 attempt += 1
                 name = Compatibility.numbered(url.lastPathComponent, attempt)
             }
-            roots.append(name)
+            request.roots.append(name)
             guard let root = file(at: url, path: name) else { continue }
-            files.append(root)
+            request.files.append(root)
             guard root.isFolder else { continue }
-            let keys: [URLResourceKey] = [.isDirectoryKey, .isSymbolicLinkKey, .fileSizeKey]
-            guard let walker = FileManager.default.enumerator(at: url, includingPropertiesForKeys: keys) else { continue }
-            let base = url.standardizedFileURL.path
-            for case let child as URL in walker {
-                let relative = String(child.standardizedFileURL.path.dropFirst(base.count))
-                    .trimmingCharacters(in: CharacterSet(charactersIn: "/"))
-                if let file = file(at: child, path: name + "/" + relative) { files.append(file) }
+            var walk = PackExclusionWalk(matcher, root: url, choseChildren: groups.contains(url.standardizedFileURL.path))
+            try read(url, as: name, walk: &walk, into: &request)
+        }
+        request.leftOut.sort { $0.file.path < $1.file.path }
+        return request
+    }
+
+    /// Reads what's inside one folder, leaving out what `walk` says.
+    private static func read(_ folder: URL, as name: String, walk: inout PackExclusionWalk,
+                             into request: inout PackRequest) throws(CancellationError) {
+        let keys: [URLResourceKey] = [.isDirectoryKey, .isSymbolicLinkKey, .fileSizeKey]
+        guard let walker = FileManager.default.enumerator(at: folder, includingPropertiesForKeys: keys) else { return }
+        let base = folder.standardizedFileURL.path
+        /// Whether the item goes in.
+        func add(_ file: PackFile, level: Int) -> Bool {
+            if let rule = walk.rule(for: file, level: level) {
+                request.leftOut.append(.init(file: file, rule: rule))
+                return false
+            }
+            request.files.append(file)
+            return true
+        }
+        func addLookalikes(in folder: URL, path: String, level: Int) {
+            for item in AppleDouble.lookalikeFiles(in: folder) {
+                if let file = file(at: item, path: path + "/" + item.lastPathComponent) { _ = add(file, level: level) }
             }
         }
-        var request = PackRequest(files: files, roots: roots, directory: GatherDestination.suggestion(for: urls, remembered: remembered))
-        request.origins = urls
-        return request
+        addLookalikes(in: folder, path: name, level: 1)
+        for case let child as URL in walker {
+            if Task.isCancelled { throw CancellationError() }
+            let relative = String(child.standardizedFileURL.path.dropFirst(base.count))
+                .trimmingCharacters(in: CharacterSet(charactersIn: "/"))
+            guard let file = file(at: child, path: name + "/" + relative) else { continue }
+            let goesIn = add(file, level: walker.level)
+            guard file.isFolder else { continue }
+            if goesIn { addLookalikes(in: child, path: file.path, level: walker.level + 1) } else { walker.skipDescendants() }
+        }
     }
 
     /// Archive edits accept a source tree only when every item can be staged.
@@ -190,7 +263,7 @@ nonisolated struct PackRequest: Identifiable, Sendable {
         }
         let isLink = values.isSymbolicLink ?? false
         return PackFile(path: path, size: Int64(values.fileSize ?? 0), isFolder: !isLink && (values.isDirectory ?? false),
-                        isLink: isLink, source: url)
+                        isLink: isLink, source: url, isAppleDoubleLookalike: AppleDouble.isLookalike(url))
     }
 }
 
@@ -463,6 +536,11 @@ nonisolated struct PackOptions: Equatable, Sendable {
     /// DMG only (#85). Writes Finder layout into staging without mounting.
     var diskImageFinderChrome = false
 
+    /// The rules these options were read with (#446), for a job without a Pack window (Quick
+    /// Compress). A request that's already been gathered carries its own.
+    var exclusions = PackExclusions()
+    /// Takes everything into this one archive, whatever the rules say.
+    var ignoresExclusions = false
     /// Per-job Mac helper-file policy (#152). `nil` follows the audience default.
     var includeMacHelperFiles: Bool? = nil
     /// Per-job AppleDouble metadata for ZIP (#152). `nil` follows the audience default.
@@ -519,6 +597,7 @@ nonisolated struct PackOptions: Equatable, Sendable {
         keepsMacMetadata = nil
         encryptFilenames = true
         threads = nil
+        ignoresExclusions = false
         level = format.isCompressed ? PackPreferences.level(for: audience) : .store
         verify = PackPreferences.verify
         split = format.supportsSplit ? SettingsKeys.splitSize() : .none
@@ -620,6 +699,34 @@ nonisolated struct PackReport: Equatable, Sendable {
     var notes: [Note]
     /// Mac helper files that go in anyway, because More Options kept them (#152).
     var includedMacHelperFiles = 0
+    /// What people's own rules left out (#446). None of it is counted or checked anywhere else here.
+    var leftOut: [PackRequest.LeftOut] = []
+    /// Chosen folders, by their names in the archive, with nothing in them once the rules are applied.
+    var emptied: [String] = []
+
+    /// Nothing but empty folders would go in, because of the rules.
+    var isEmptiedByRules: Bool { !emptied.isEmpty && emptied.count == included.count }
+
+    /// "“Logs” and “Cache”", for a sentence about them.
+    var emptiedNames: String {
+        let names = emptied.map { "“\($0)”" }
+        guard names.count > 3 else { return names.formatted(.list(type: .and)) }
+        let shown = names.prefix(2).joined(separator: String(localized: "list.separator", defaultValue: ", ",
+                                                            comment: "Between names in a short list (Chinese uses 、)."))
+        return String(localized: "\(shown) and \(names.count - 2) more")
+    }
+
+    /// How many items each rule left out, the busiest rule first.
+    var leftOutByRule: [(rule: PackExclusions.Rule, files: [PackFile])] {
+        var order: [PackExclusions.Rule] = []
+        var files: [PackExclusions.Rule: [PackFile]] = [:]
+        for item in leftOut {
+            if files[item.rule] == nil { order.append(item.rule) }
+            files[item.rule, default: []].append(item.file)
+        }
+        return order.map { ($0, files[$0] ?? []) }
+            .enumerated().sorted { ($1.element.1.count, $0.offset) < ($0.element.1.count, $1.offset) }.map(\.element)
+    }
 
     var fileCount: Int { included.count { !$0.isFolder } }
     /// File data to hand over, for progress.
@@ -689,15 +796,18 @@ nonisolated enum Compatibility {
     }
 
     /// `overrides`: names people typed, by original path.
-    static func report(for files: [PackFile], options: PackOptions, password: String = "",
-                       overrides: [String: String] = [:]) -> PackReport {
+    /// `leftOut`: what people's rules already took out of `files`, to be told beside the rest.
+    static func report(for files: [PackFile], leftOut: [PackRequest.LeftOut] = [], options: PackOptions,
+                       password: String = "", overrides: [String: String] = [:]) -> PackReport {
         let audience = options.audience
         var excluded: [PackFile] = []
         var leftOutLinks: [PackFile] = []
         var kept: [PackFile] = []
+        // Told by name, a file someone called "._notes" would pass for Finder's (#446).
+        let lookalikes = Set(files.filter(\.isAppleDoubleLookalike).map(\.path))
 
         for file in files {
-            if options.dropsMacHelperFiles, isUnderHelperFile(file.path) {
+            if options.dropsMacHelperFiles, isUnderHelperFile(file.path, except: lookalikes) {
                 if !file.isFolder { excluded.append(file) }
             } else if file.isLink, !audience.keepsLinks {
                 leftOutLinks.append(file)
@@ -764,8 +874,20 @@ nonisolated enum Compatibility {
             estimatedSize: estimated,
             parts: parts,
             notes: notes(for: options, password: password),
-            includedMacHelperFiles: kept.count { !$0.isFolder && isUnderHelperFile($0.path) }
+            includedMacHelperFiles: kept.count { !$0.isFolder && isUnderHelperFile($0.path, except: lookalikes) },
+            leftOut: leftOut,
+            emptied: emptied(kept, leftOut: leftOut).map(output(for:))
         )
+    }
+
+    /// Chosen folders that are empty because of the rules. One whose only loss is a Finder file
+    /// looked empty before, so it doesn't count.
+    private static func emptied(_ kept: [PackFile], leftOut: [PackRequest.LeftOut]) -> [String] {
+        guard !leftOut.isEmpty else { return [] }
+        func root(_ path: String) -> String { path.split(separator: "/", maxSplits: 1).first.map(String.init) ?? path }
+        let filled = Set(kept.filter { $0.path.contains("/") }.map { root($0.path) })
+        let reduced = Set(leftOut.filter { $0.file.isAppleDoubleLookalike || !isMacHelperFile($0.file.path) }.map { root($0.file.path) })
+        return kept.filter { $0.isFolder && !$0.path.contains("/") && reduced.contains($0.path) && !filled.contains($0.path) }.map(\.path)
     }
 
     /// What a split archive comes out as (#153): its numbered names, and what opening it takes.
@@ -814,11 +936,12 @@ nonisolated enum Compatibility {
     }
 
     /// The file itself, or a folder around it, is Mac-only (`__MACOSX/…`, `.Trashes/…`).
-    private static func isUnderHelperFile(_ path: String) -> Bool {
+    /// `lookalikes` are paths known not to be.
+    private static func isUnderHelperFile(_ path: String, except lookalikes: Set<String>) -> Bool {
         var prefix = ""
         for component in path.split(separator: "/") {
             prefix = prefix.isEmpty ? String(component) : prefix + "/" + component
-            if isMacHelperFile(prefix) { return true }
+            if isMacHelperFile(prefix), !lookalikes.contains(prefix) { return true }
         }
         return false
     }

@@ -78,9 +78,9 @@
  Z7_COM7F_IMF(CHandler::Extract(const UInt32 *indices, UInt32 numItems,
      Int32 testMode, IArchiveExtractCallback *extractCallback))
  {
-@@ -812,19 +874,29 @@
+@@ -813,19 +875,29 @@
+     outStreamSpec->Init(skipMode ? 0 : unpackSize, true);
  
-     Int32 opRes = NExtract::NOperationResult::kOK;
      CMyComPtr<ISequentialInStream> inStream2;
 -    if (!item->Is_Sparse())
 +    if (!item->Is_Sparse_Any())
@@ -99,7 +99,7 @@
 -        opRes = NExtract::NOperationResult::kDataError;
 -        // return E_FAIL;
 +        inStream->Init(item->Get_PackSize_Aligned());
-+        RINOK(copyCoder.Interface()->Code(inStream, NULL, NULL, NULL, NULL))
++        RINOK(copyCoder.Code(inStream, NULL, NULL, NULL))
        }
      }
 +    else
@@ -116,7 +116,7 @@
      if (opRes == NExtract::NOperationResult::kOK)
      {
        if (item->Is_SymLink())
-@@ -972,7 +1044,7 @@
+@@ -975,7 +1047,7 @@
    
    const CItemEx &item = _items[index];
  
@@ -303,7 +303,7 @@
      unsigned i;
      for (i = 0;; i++)
      {
-@@ -680,22 +825,52 @@
+@@ -680,21 +825,51 @@
          || s[size - 1] != '\n')
        return false;
  
@@ -336,7 +336,7 @@
      bool parsed = false;
 -    if (isFile)
 +    if (isFile && valueHasZero)
-     {
++    {
 +      // Stow: only binary attribute values are expected here.
 +      if (!name.IsPrefixedBy("SCHILY.xattr.") && !name.IsPrefixedBy("LIBARCHIVE.xattr."))
 +        TagParsingError = true;
@@ -358,10 +358,9 @@
 +      }
 +    }
 +    else if (isFile)
-+    {
+     {
        bool isDetectedName = true;
        // only lower case (name) is supported
-       if (name.IsEqualTo("path"))
 @@ -773,7 +948,7 @@
        if (isDetectedName && !parsed)
          TagParsingError = true;
@@ -587,7 +586,7 @@
  };
 --- a/CPP/7zip/Archive/Tar/TarUpdate.cpp
 +++ b/CPP/7zip/Archive/Tar/TarUpdate.cpp
-@@ -506,6 +506,11 @@
+@@ -507,6 +507,11 @@
        const CItemEx &existItem = inputItems[(unsigned)ui.IndexInArc];
        UInt64 size, pos;
        

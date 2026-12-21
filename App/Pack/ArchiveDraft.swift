@@ -9,12 +9,17 @@ final class ArchiveDraft: Identifiable {
     var format: PackFormat
     private let initialOptions: PackOptions
     private(set) var files: [PackFile] = []
+    /// What people's rules kept out as files were added (#446). The draft shows exactly what goes
+    /// in, so the rules are read at each add and never applied to what it already holds.
+    private(set) var leftOut: [PackRequest.LeftOut] = []
+    private let rules: () -> PackExclusions
+    private var addedWith = PackExclusions()
     var selection: Set<String> = []
     private(set) var isImporting = false
     private(set) var isSaving = false
     private(set) var isChoosingSources = false
     var quitAfterSave = false
-    private var importTask: Task<[PackFile], Error>?
+    private var importTask: Task<Contents, Error>?
     var problem: String?
     var configuration: Configuration?
     var packRequest: PackRequest?
@@ -38,8 +43,15 @@ final class ArchiveDraft: Identifiable {
     }
     var canSave: Bool { !files.isEmpty && !isImporting && !isChoosingSources && !isSaving && !isClosed && packRequest == nil }
 
-    init(options: PackOptions = PackPreferences.options()) {
+    /// Files, and what the rules left out beside them.
+    nonisolated private struct Contents: Sendable {
+        var files: [PackFile] = []
+        var leftOut: [PackRequest.LeftOut] = []
+    }
+
+    init(options: PackOptions = PackPreferences.options(), rules: @escaping () -> PackExclusions = { .load() }) {
         initialOptions = options
+        self.rules = rules
         format = options.format
         configuration = Configuration(options: options, name: name, overrides: [:])
         undoManager.groupsByEvent = false
@@ -114,17 +126,17 @@ final class ArchiveDraft: Identifiable {
             if token == generation { isImporting = false }
         }
         do {
-            let task = Task { try await Self.scan(urls) }
+            let rules = rules()
+            let task = Task { try await Self.scan(urls, leavingOut: rules) }
             importTask = task
             let incoming = try await task.value
             try Task.checkCancellation()
             guard token == generation, !isClosed else { return }
             var taken = Set(files.compactMap { $0.path.split(separator: "/").first.map { String($0).lowercased() } })
             var mapped: [String: String] = [:]
-            var additions: [PackFile] = []
-            for var file in incoming {
+            func placed(_ file: PackFile) -> PackFile {
                 let components = file.path.split(separator: "/", maxSplits: 1)
-                guard let first = components.first else { continue }
+                guard let first = components.first else { return file }
                 let root = String(first)
                 if mapped[root] == nil {
                     var candidate = root
@@ -135,10 +147,14 @@ final class ArchiveDraft: Identifiable {
                     }
                     mapped[root] = candidate
                 }
+                var file = file
                 file.path = mapped[root]! + (components.count == 2 ? "/" + components[1] : "")
-                additions.append(file)
+                return file
             }
-            replaceFiles(files + additions, action: String(localized: "Add Files"))
+            let added = Contents(files: files + incoming.files.map(placed),
+                                 leftOut: leftOut + incoming.leftOut.map { .init(file: placed($0.file), rule: $0.rule) })
+            addedWith = rules
+            replaceContents(with: added, action: String(localized: "Add Files"))
             scopes += acquired
             kept = true
         } catch is CancellationError {
@@ -152,9 +168,11 @@ final class ArchiveDraft: Identifiable {
         guard !isImporting, !isSaving else { return }
         let removed = selection
         guard !removed.isEmpty else { return }
-        replaceFiles(files.filter { file in
+        func stays(_ file: PackFile) -> Bool {
             !removed.contains { file.path == $0 || file.path.hasPrefix($0 + "/") }
-        }, action: String(localized: "Remove"))
+        }
+        replaceContents(with: .init(files: files.filter(stays), leftOut: leftOut.filter { stays($0.file) }),
+                        action: String(localized: "Remove"))
     }
 
     func open(_ node: DraftNode) {
@@ -164,16 +182,17 @@ final class ArchiveDraft: Identifiable {
         selection = browsing.selectablePaths.contains(node.id) ? [node.id] : []
     }
 
-    private func replaceFiles(_ replacement: [PackFile], action: String) {
-        let previous = files
+    private func replaceContents(with replacement: Contents, action: String) {
+        let previous = Contents(files: files, leftOut: leftOut)
         let grouping = !undoManager.isUndoing && !undoManager.isRedoing
         if grouping { undoManager.beginUndoGrouping() }
         undoManager.registerUndo(withTarget: self) { draft in
-            MainActor.assumeIsolated { draft.replaceFiles(previous, action: action) }
+            MainActor.assumeIsolated { draft.replaceContents(with: previous, action: action) }
         }
         undoManager.setActionName(action)
         if grouping { undoManager.endUndoGrouping() }
-        files = replacement
+        files = replacement.files
+        leftOut = replacement.leftOut
         browsing.update(tree: DraftNode.tree(from: files))
         selection.formIntersection(Set(files.map(\.path)))
     }
@@ -201,6 +220,8 @@ final class ArchiveDraft: Identifiable {
             request.origins = origins
             request.suggestedNameOverride = name
             request.initialFormat = format
+            request.exclusions = addedWith
+            request.leftOut = leftOut
             packRequest = request
             problem = nil
         } catch { problem = error.localizedDescription }
@@ -212,6 +233,7 @@ final class ArchiveDraft: Identifiable {
         switch result {
         case .success:
             files = []
+            leftOut = []
             browsing.update(tree: [])
             selection = []
             name = String(localized: "Untitled Archive")
@@ -240,25 +262,32 @@ final class ArchiveDraft: Identifiable {
     isolated deinit { scopes.forEach { $0.stopAccessingSecurityScopedResource() } }
 
     @concurrent
-    private static func scan(_ urls: [URL]) async throws -> [PackFile] {
-        try scanFiles(urls)
+    private static func scan(_ urls: [URL], leavingOut rules: PackExclusions) async throws -> Contents {
+        try scanFiles(urls, leavingOut: PackExclusions.Matcher(rules))
     }
 
-    nonisolated private static func scanFiles(_ urls: [URL]) throws -> [PackFile] {
+    nonisolated private static func scanFiles(_ urls: [URL], leavingOut rules: PackExclusions.Matcher) throws -> Contents {
         let manager = FileManager.default
         let keys: Set<URLResourceKey> = [.isDirectoryKey, .isSymbolicLinkKey, .fileSizeKey]
-        var result: [PackFile] = []
+        var result = Contents()
         var taken = Set<String>()
-        func append(_ url: URL, path: String) throws -> Bool {
+        /// Returns whether there's more inside to read. `rule` says why something stays out; that
+        /// comes first, since it doesn't matter whether Stow could read what isn't going in.
+        func append(_ url: URL, path: String, unless rule: (PackFile) -> PackExclusions.Rule? = { _ in nil }) throws -> Bool {
             try Task.checkCancellation()
             let value = try url.resourceValues(forKeys: keys)
             let link = value.isSymbolicLink == true
+            let folder = !link && value.isDirectory == true
+            let file = PackFile(path: path, size: Int64(value.fileSize ?? 0), isFolder: folder,
+                                isLink: link, source: url, isAppleDoubleLookalike: AppleDouble.isLookalike(url))
+            if let rule = rule(file) {
+                result.leftOut.append(.init(file: file, rule: rule))
+                return false
+            }
             if !link, !manager.isReadableFile(atPath: url.path) {
                 throw CocoaError(.fileReadNoPermission, userInfo: [NSFilePathErrorKey: url.path])
             }
-            let folder = !link && value.isDirectory == true
-            result.append(PackFile(path: path, size: Int64(value.fileSize ?? 0), isFolder: folder,
-                                   isLink: link, source: url))
+            result.files.append(file)
             return folder
         }
         for url in urls {
@@ -275,11 +304,24 @@ final class ArchiveDraft: Identifiable {
                 return false
             }) else { throw CocoaError(.fileReadUnknown, userInfo: [NSFilePathErrorKey: url.path]) }
             let prefix = url.standardizedFileURL.path + "/"
+            var walk = PackExclusionWalk(rules, root: url)
+            /// The enumerator doesn't list these (`AppleDouble.lookalikeFiles`).
+            func appendLookalikes(in folder: URL, path: String, level: Int) throws {
+                for item in AppleDouble.lookalikeFiles(in: folder) {
+                    _ = try append(item, path: path + "/" + item.lastPathComponent, unless: { walk.rule(for: $0, level: level) })
+                }
+            }
+            try appendLookalikes(in: url, path: name, level: 1)
             for case let child as URL in enumerator {
                 guard child.standardizedFileURL.path.hasPrefix(prefix) else { throw CocoaError(.fileReadCorruptFile) }
-                let relative = String(child.standardizedFileURL.path.dropFirst(prefix.count))
-                _ = try append(child, path: name + "/" + relative)
-                if result.last?.isLink == true { enumerator.skipDescendants() }
+                let path = name + "/" + String(child.standardizedFileURL.path.dropFirst(prefix.count))
+                let level = enumerator.level
+                let kept = result.files.count
+                if try append(child, path: path, unless: { walk.rule(for: $0, level: level) }) {
+                    try appendLookalikes(in: child, path: path, level: level + 1)
+                } else if result.files.count == kept ? result.leftOut.last?.file.isFolder == true : result.files.last?.isLink == true {
+                    enumerator.skipDescendants()
+                }
             }
             if let failure { throw failure }
         }

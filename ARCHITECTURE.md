@@ -217,3 +217,57 @@ Help > Download Sample Archive (also in Welcome to Stow) is an explicit browser 
 `33d533e7a74c0f6c862ce49a8d0fc72e93a71e90`; Help > Sample Credits and Licenses opens its source
 and license directory. Open the downloaded ZIP normally. No sample is fetched at launch, no
 network code is added for sample downloads, and a missing fixture never becomes a fabricated production archive.
+
+## Packing exclusions
+
+People can keep a list of rules for what a new archive leaves out (#446): Settings › Packing › Leave
+out of archives. There are none until someone adds one; the suggested rules (`PackExclusions.suggested`)
+are only offered. `App/Model/PackExclusions.swift` holds the whole model.
+
+**Matching.** A rule compares one item's own name, never its path, so nothing in it crosses a `/` and
+a pattern with a `/` is refused.
+
+| Kind | Matches | Example |
+| --- | --- | --- |
+| `name` | The whole name, every character literal | `build` matches `Build`, not `build.sh` |
+| `suffix` | The end of a longer name; `log` and `*.log` are stored as `.log` | `.tar.gz` matches `a.tar.gz`, not `a.gz`; `.gz` matches both; `.env` matches `prod.env`, not `.env` |
+| `wildcard` | The whole name; `*` is any run of characters or none, `?` exactly one | `?.log` matches `a.log`, not `ab.log`; `*.log` matches `.log` too |
+
+- Case never counts (Unicode's lower-case mapping, whatever the Mac's language), and neither does how
+  an accent is stored (NFC or NFD). `?` is one character as people see it, an emoji sequence included.
+- A leading dot isn't special. `[`, `{` and `\` are ordinary characters; there are no regular
+  expressions. A wildcard of only `*` and `?` is refused, since it would leave out everything.
+- A rule is for anything, folders or files. A link is neither, so only a rule for anything matches it,
+  by the link's own name; links are never followed. A package counts as both.
+- The first matching rule in the list is the reason that's shown.
+- Cost is bounded: at most 200 rules of 255 characters, no recursion, and a wildcard takes at most name
+  length × pattern length steps.
+
+**What a match does.** The scan (`PackRequest.gather`, `ArchiveDraft.scanFiles`) asks
+`PackExclusionWalk` about each item as it's read. A folder that matches is left out with everything in
+it and isn't opened, so a huge `node_modules` costs one comparison. The names, link and helper-file
+checks (`Compatibility`) then see only what's going in.
+
+**What rules never touch.** The items people chose, each item of a Tray group included; a rule that
+matches a chosen folder also rests inside it, since whoever picks `node_modules` wants all of it. And
+anything inside a package (`isPackage`, or a type that conforms to `com.apple.bundle`, such as a
+framework): an app without its `build` folder is a broken app. The package's own name can match.
+
+**One snapshot per job.** The Pack sheet, the Tray, Extract and Repack, Finder's Compress with Stow…
+and Services read the rules once, when the items are gathered (`PackRequest.exclusions`); separate
+archives share that request. A draft reads them at each add, because it shows exactly what will go in.
+Quick Compress takes them with its other defaults (`PackOptions.exclusions`). Editing a rule later
+doesn't change a job already submitted. Quick Compress has no window to explain itself in, so it stops
+with a message when the rules can't be read or leave nothing to pack. Adding files to an existing
+archive doesn't use the rules.
+
+**Saved form.** `PackExclusions` in the defaults: a JSON string with a version and, for each rule, an
+`id` that survives editing, for named presets (#448) to refer to. Text that's damaged, from a newer
+version or partly invalid counts as unreadable as a whole. Nothing is left out then, and the Pack sheet
+and Settings say so.
+
+**Names that start with "._".** Finder's own AppleDouble files stay out of the scan, as before:
+`FileManager` doesn't list them. But it hides every such file, whatever it holds, so someone's own
+`._notes.txt` used to vanish from archives of its folder. `AppleDouble.lookalikeFiles` now finds those
+that don't start with AppleDouble's signature, and they're packed like any other file. Empty, zeroed
+and unreadable ones still count as Finder's.

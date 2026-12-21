@@ -7,7 +7,7 @@ import Foundation
 /// `audit(staging:)` checks what actually landed on disk before anything is moved into place.
 nonisolated enum PathContainment {
     /// The relative path an archive entry is written to: empty and `.` components dropped, `..`
-    /// dropped (a trailing `..` becomes `_`), leading `/` removed. This mirrors 7-Zip 26.04 exactly —
+    /// dropped (a trailing `..` becomes `_`), leading `/` removed. This mirrors 7-Zip 26.06 exactly —
     /// a test extracts hostile names with the bundled `7zz` and compares.
     static func containedPath(for archivePath: String) -> String {
         if isPlain(archivePath) { return archivePath }

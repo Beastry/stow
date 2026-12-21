@@ -5,9 +5,9 @@
 set -euo pipefail
 cd "${0:a:h}/.."
 
-version=26.04
-archive=7z2604-src.tar.xz
-sha256=9691944c0fe0d01bb49373a704fb983fd33bc98b1738695179dfbf99ac1734f6
+version=26.06
+archive=7z2606-src.tar.xz
+sha256=a4e374c8f864f51df48c2cfd0e1413ec3b2ea030deae852d6a655402ebb61ac4
 url=https://github.com/ip7z/7zip/releases/download/$version/$archive
 patches=(scripts/patches/7zip/*.patch)
 # Recipe and patch changes invalidate both local reuse and CI caches.
@@ -49,6 +49,7 @@ Stow modification, 2026-12-07 (tar-pax-headers.patch), TAR reading only:
 - an update refuses to rewrite such a member's header (it would lose the map) and copies it
   unchanged otherwise.
 TAR creation from files is unchanged.
+Both patches were re-based from 26.04 to 26.06 on 2026-12-20; upstream has neither behavior.
 Offline rebuild on macOS with Xcode command line tools: zsh ./build-stow-7zip.sh
 This builds both slices and writes ./7zz. It requires no network or Stow repository.
 The included patch documents all source edits. Archive excludes generated objects only.

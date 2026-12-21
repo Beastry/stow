@@ -481,6 +481,13 @@ footer right under it, no boxes of our own. Plain sidebar symbols, no coloured t
   columns. The footer says changes in the Pack window stay with that archive. A format that
   doesn't compress (TAR) shows Store, dimmed, with the reason as its help. Split, Verify and CPU
   threads follow in their own group, on the page without scrolling.
+  **Leave out of archives** (#446) comes last. Each rule is a row that reads as a phrase ("Folders
+  named “build”") with a pencil and a switch, so the list says what it does without columns or codes.
+  **Add Rule…** opens a sentence in a popover: Leave out [anything · folders · files] [named · ending in
+  · matching], one field, and a line that explains or corrects what's typed. **Suggested Rules** is a
+  menu of checkmarks: developer folders, logs and .DS_Store are offered, never on by themselves, and
+  `.git` isn't among them because leaving it out loses history. ArcZip keeps its rules in a separate
+  Manage Exclusions window and also takes files dropped into it; here they're part of the page.
 - **Installing** and **Finder & Permissions** show folder access the same way (#162): a folder
   symbol, the folder's name over its path (home as `~`), **Forget** on the trailing edge, and the
   same footer sentences about subfolders and what Forget does. **Passwords** lists saved passwords
@@ -699,6 +706,7 @@ Values from Apple's fluid-interface guidance and Emil Kowalski's design-engineer
 | Pack sentence token change | Blur-crossfade of the token text (the chevron stays put) | 180 ms |
 | Pack password check rows (re-enter, mismatch) appear or go | Ease-out fade, never a spring; **none** when typed | 200 ms |
 | Pack part-size editor (Custom…) | The system popover, out of the control that was clicked: the sentence's last words, the Split archives menu, Settings › Packing. Nothing changes until Use | system |
+| Exclusion rule editor | The same popover, out of Add Rule… or the rule's pencil. Nothing changes until Add or Save | system |
 | More Options opened on a short screen | Once the section has opened, the middle scrolls its heading to the top so the opened rows are in view; **none** (a jump) when a key opened it or under Reduce Motion | `response 0.32, damping 1.0` |
 | Details' disclosures (More Archive Information) and the notices card open or close | Ease-out, never a spring; **none** when a key (Space) toggled it | `status` 200 ms |
 | The password control changes state (locked → checking → open) | Ease-out as a check finishes; the symbol swap cross-fades under Reduce Motion; **none** when Return started the check or Esc cancelled it | `status` 200 ms |
@@ -753,6 +761,12 @@ transition frame by frame, by click and as after a key press, for review.
   names adjusted for Windows (with Review names right under that line), Mac-only files left out (or
   kept, when More Options kept them), links left out; then what's simply true of the format.
   "All names work there" is good news, so it stays, but last: never above a change (#153).
+  **What people's own rules left out** (#446) sits right after the names: "5 items left out by your
+  rules", the three busiest rules with their counts, and **Review items**, which lists every path under
+  its rule. When the rules leave nothing, a caution leads instead, says where to turn them off or change
+  them, and Pack is unavailable. Rules that can't be read are a caution too: nothing is left out, and it
+  isn't silent. **Leave out items that match your rules** in More Options turns them off for this archive
+  only, like the other choices Reset puts back; it's there only when there are rules.
   A ZIP or 7Z can also be split **in N equal parts** (#322): **Number of Parts…** sits under
   Custom… in the sentence's split menu and the Split archives menu, and opens an editor built
   like the part-size one (a number field with a stepper, one status line naming about how big
