@@ -375,6 +375,34 @@ enum DemoScene {
                     ("Missing.7z.001", .failed(missing)),
                 ])
             }
+        case "verify", "verify-results", "verify-one", "verify-tar", "verify-edits", "verify-with-batch":
+            app.openArchive(named: SampleArchive.make().name)
+            let full = IntegrityReport(type: "7z", basis: .files, files: 214, checked: 214)
+            let none = IntegrityReport(type: "tar", basis: .files, files: 32, checked: 0)
+            var bad = EngineError(.failed, "CRC Failed : Masters/Take 04.wav")
+            bad.damage = DamagedFiles(["Masters/Take 04.wav", "Masters/Take 05.wav"])
+            let damaged = Failure(bad, .verify, name: "Field Recordings.zip")
+            switch scene {
+            case "verify-one": app.verify.preview([("Harbor Rebrand Handoff.7z", .passed(full))])
+            case "verify-tar": app.verify.preview([("server-logs.tar", .passed(none))])
+            case "verify-edits": app.verify.preview([("Harbor Rebrand Handoff.7z", .passed(full))], leavingOutEdits: true)
+            case "verify-results":
+                app.verify.preview([
+                    ("Harbor Rebrand Handoff.7z", .passed(full)), ("server-logs.tar", .passed(none)),
+                    ("Field Recordings.zip", .failed(damaged)),
+                    ("Old Backup.rar", .failed(Failure(EngineError(.passwordRequired), .verify, name: "Old Backup.rar"))),
+                    ("Scans.zip", .unsupported(Failure(EngineError(.failed, "7-Zip couldn’t finish: Unsupported Method : a.jpg"), .verify, name: "Scans.zip"))),
+                    ("Fonts 2026.zip", .cancelled),
+                ])
+            default:
+                app.verify.preview([
+                    ("Harbor Rebrand Handoff.7z", .passed(full)), ("Field Recordings.zip", .failed(damaged)),
+                    ("server-logs.tar", .running(0.62)), ("Fonts 2026.zip", .waiting),
+                ])
+                if scene == "verify-with-batch" {
+                    app.batch.preview([("Brand Kit.zip", .running(0.3)), ("Photos.zip", .waiting)])
+                }
+            }
         case "conflict", "conflict-folder":
             app.openArchive(named: SampleArchive.make().name)
             let isFolder = scene == "conflict-folder"

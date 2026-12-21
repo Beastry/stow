@@ -9,6 +9,8 @@ import SwiftUI
 /// Show All lists every row in a short scrolling region; Clear Results sits apart at the bottom.
 struct BatchStack: View {
     let queue: BatchQueue
+    /// Archives being checked share the corner, above the extraction (#447).
+    let verify: VerifyQueue
     @Environment(\.reducesMotion) private var reduceMotion
 
     @State private var showsAllResults = DemoScene.batchStartsExpanded
@@ -17,9 +19,13 @@ struct BatchStack: View {
     private let expandedHeight: CGFloat = 164
 
     var body: some View {
-        ZStack {
-            if !queue.jobs.isEmpty {
-                panel.transition(.rise(reduceMotion: reduceMotion))
+        VStack(alignment: .trailing, spacing: 0) {
+            VerifyStack(queue: verify)
+                .padding(.bottom, verify.jobs.isEmpty || queue.jobs.isEmpty ? 0 : Space.s)
+            ZStack {
+                if !queue.jobs.isEmpty {
+                    panel.transition(.rise(reduceMotion: reduceMotion))
+                }
             }
         }
         .padding(Space.l)

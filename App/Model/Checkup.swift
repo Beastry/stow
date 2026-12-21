@@ -180,10 +180,54 @@ nonisolated enum Checkup {
     static func diskImageFinding(damaged message: String?) -> CheckupFinding {
         guard let message else {
             return CheckupFinding(severity: .fine, title: String(localized: "Disk image checks out"),
-                                  detail: String(localized: "Every block matches the checksums the image was made with."))
+                                  detail: String(localized: "Every block matches the checksums the image was made with."), isIntegrity: true)
         }
         return CheckupFinding(severity: .caution, title: String(localized: "Disk image is damaged"),
-                              detail: String(localized: "Some data doesn’t match its checksum (\(message)) — download it again before installing anything from it."))
+                              detail: String(localized: "Some data doesn’t match its checksum (\(message)) — download it again before installing anything from it."),
+                              isIntegrity: true)
+    }
+
+    /// What a check that found nothing wrong says in Archive Info: exactly what was compared, and
+    /// that this is about damage. It never says "safe" (#447).
+    static func integrityFinding(_ report: IntegrityReport) -> CheckupFinding {
+        let limits = String(localized: "This finds damage. It isn’t a malware scan and doesn’t show who made the archive.")
+        switch report.coverage {
+        case .all:
+            let compared: String
+            switch report.basis {
+            case .blocks:
+                return CheckupFinding(severity: .fine, title: diskImageFinding(damaged: nil).title,
+                                      detail: diskImageFinding(damaged: nil).detail + " " + limits, isIntegrity: true)
+            case .files: compared = String(localized: "Stow read every file and compared it with the checksum stored in the archive.")
+            case .stream: compared = String(localized: "Stow read all the compressed data and compared it with its checksum.")
+            }
+            return CheckupFinding(severity: .fine, title: String(localized: "Contents match their checksums"),
+                                  detail: compared + " " + limits, isIntegrity: true)
+        case .some:
+            return CheckupFinding(severity: .info, title: String(localized: "Some files have no checksum"),
+                                  detail: String(localized: "\(report.checked) of \(report.files) files match their checksums. Stow read the others to the end without errors, but can’t tell whether they changed.")
+                                      + " " + limits, isIntegrity: true)
+        case .none:
+            return CheckupFinding(severity: .info, title: String(localized: "No checksums to compare"),
+                                  detail: missingChecksums(report) + " " + String(localized: "Stow read everything to the end without errors, but can’t tell whether a file changed."),
+                                  isIntegrity: true)
+        case .empty:
+            return CheckupFinding(severity: .info, title: String(localized: "Nothing to check"),
+                                  detail: String(localized: "None of the files in this archive have contents."), isIntegrity: true)
+        }
+    }
+
+    /// Whether that's the format's way or this archive's.
+    private static func missingChecksums(_ report: IntegrityReport) -> String {
+        switch report.type.lowercased() {
+        case "tar", "iso", "udf", "cpio", "lzma", "z", "ar":
+            let name = report.type == "Udf" ? "ISO" : report.type.uppercased()
+            return String(localized: "\(name) archives don’t store checksums for the files in them.")
+        case "hfs", "apfs", "gpt", "mbr", "apm", "fat", "ntfs", "ext":
+            return String(localized: "This disk image was made without checksums.")
+        default:
+            return String(localized: "This archive was made without checksums.")
+        }
     }
 
     /// Finder tags, comments and other Mac details put back from AppleDouble files.
@@ -365,5 +409,11 @@ nonisolated extension Archive {
         if checkup.contains(where: { $0.severity == .handled }) {
             checkup.removeAll { $0.severity == .fine }
         }
+    }
+
+    /// The latest check's finding, in place of an earlier one's.
+    mutating func record(integrity finding: CheckupFinding) {
+        checkup.removeAll(where: \.isIntegrity)
+        record([finding])
     }
 }

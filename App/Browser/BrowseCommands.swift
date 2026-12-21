@@ -45,6 +45,10 @@ struct BrowseCommands: Commands {
             Button("Rename Archive…") { app.passwords.performCommand { if let browser { Task { await browser.renameArchive() } } } }
                 .disabled(app.passwords.question != nil)
                 .disabled(browser?.archive.source == nil || browser?.editSession.isSaving == true || browser?.levels.count != 1)
+            // Acts on the saved file at once; edits that aren't saved stay out of it (#447).
+            Button("Verify Archive") { app.passwords.performCommand { app.verifyOpenArchive() } }
+                .disabled(app.passwords.question != nil)
+                .disabled(browser?.canVerifySavedArchive != true)
             if browser?.editSession.format == nil, browser != nil {
                 Button("Extract and Repack as ZIP or 7Z…") { app.passwords.performCommand { if let browser { app.extractAndRepack(browser) } } }
                     .disabled(app.passwords.question != nil)

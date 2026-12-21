@@ -39,6 +39,7 @@ scripts/snapshot.sh <scene> [light|dark]   # → snapshots/
 
 Scenes: `editing`, `readonly`, `welcome`, `grid`, `list`, `fonts`, `search`, `search-open`, `activity`, `pack`, `draft-empty`, `draft`, `draft-save` (the new-archive draft and its Save sheet), `tray`, `tray-saving`, `tray-unavailable`, `tray-unavailable-pack`, `tray-unavailable-one`, `tray-unavailable-live`, `quicklook`
 (`-StowPreview encrypted|slow`), `associations`, `integration` (`-StowRepair YES`), `batch`,
+`verify`, `verify-one`, `verify-tar` (no checksums), `verify-edits`, `verify-results`, `verify-with-batch` (checking archives),
 `conflict`, `conflict-folder`, `signature-warning`, `replace-app`, `extract-options`, `install-options`,
 `packing`, `packed`, `packrun`, `pack-queue`, `pack-queue-mixed`, `pack-queue-done` (separate packing's results; `pack` takes `-StowPackSeparate YES`, and `-StowPackComment <text>` fills the ZIP comment, `\n` for a new line), `import-conflict`, `import-conflict-folder`, `import-conflict-many`, `jar-signed`, `checkup`, `install-preparing`, `install-done`, `open-unreadable`, Details and archive notices (`details-clean`, `details-planned`,
 `details-more`, `details-notices-open`, `details-folder`, `details-multi`, `details-edited`, `details-app`,
@@ -110,6 +111,7 @@ Settings keys (UserDefaults; the resettable list and defaults are in `SettingsKe
 | `App/Engine` | Engine client (XPC), staged extraction, conflict-aware placement, destination picker |
 | `App/Install` | App/font/package installers, folder grants, prompts, archive aftercare |
 | `App/Batch` | Batch extraction queue and its progress stack |
+| `App/Verify` | Verify Archive: the queue of checks, its results and what they add to Archive Info |
 | `App/Options` | Extraction and install settings views |
 | `App/Updates` | Sparkle updater, when it may run (`UpdatePolicy`), installs that wait for running tasks |
 | `Engine` | `StowEngine.xpc`: sandboxed service that drives `7zz` |

@@ -135,6 +135,8 @@ nonisolated enum SplitArchive {
 
     static func recover(_ error: EngineError, name: String) -> EngineError {
         guard baseName(name) != nil else { return error }
+        // A check that named the damaged files read every part in order: nothing is missing.
+        if error.damage != nil { return error }
         if error.failure == .notAnArchive { return EngineError(.missingVolume) }
         if error.failure == .failed {
             let text = error.message.lowercased()
