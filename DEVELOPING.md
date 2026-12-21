@@ -11,7 +11,7 @@ Building, testing and reviewing Stow from source. How the app works inside is in
 ## Build & run
 
 ```bash
-scripts/fetch-7zip.sh   # pinned 7-Zip 26.04, checksum-verified, into Vendor/ (gitignored)
+scripts/fetch-7zip.sh   # pinned 7-Zip 26.06, checksum-verified, into Vendor/ (gitignored)
 xcodegen generate
 xcodebuild -project Stow.xcodeproj -scheme Stow -derivedDataPath build build
 open build/Build/Products/Debug/Stow.app

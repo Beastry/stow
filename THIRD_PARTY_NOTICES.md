@@ -1,8 +1,8 @@
 # Third-party notices
 
-## 7-Zip 26.04 + Stow decoder registration and TAR fixes (`7zz`, separate executable)
+## 7-Zip 26.06 + Stow decoder registration and TAR fixes (`7zz`, separate executable)
 
-Stow's sandboxed archive engine runs a Universal 2 build of the official 7-Zip 26.04
+Stow's sandboxed archive engine runs a Universal 2 build of the official 7-Zip 26.06
 source with the small, marked patches in `scripts/patches/7zip/`.
 It is a modified executable, not the official prebuilt binary, and is not linked into Stow.
 `zstd-7z-decoder.patch` registers the existing upstream Zstd decoder for 7Z method
@@ -15,9 +15,9 @@ the real file, and sparse members also extract from a tar read from standard inp
 - Copyright © 1999–2026 Igor Pavlov; Stow modifications © 2026 Stow contributors
 - Licenses: GNU LGPL 2.1 or later (most code), GNU LGPL with the unRAR restriction (RAR
   decompression), BSD 3-clause and BSD 2-clause (some code), public domain (marked files)
-- Official source release: [26.04](https://github.com/ip7z/7zip/releases/tag/26.04),
-  `7z2604-src.tar.xz`, SHA-256
-  `9691944c0fe0d01bb49373a704fb983fd33bc98b1738695179dfbf99ac1734f6`
+- Official source release: [26.06](https://github.com/ip7z/7zip/releases/tag/26.06),
+  `7z2606-src.tar.xz`, SHA-256
+  `a4e374c8f864f51df48c2cfd0e1413ec3b2ea030deae852d6a655402ebb61ac4`
 - Build recipe: `scripts/fetch-7zip.sh`; compiler/SDK updates can change binary bytes.
   The source checksum and patch/recipe hash are pinned; CI/local caches include both.
 

@@ -29,7 +29,7 @@ engine is not bundled with Stow.
 
 ## Decoder acceptance added for #316 — 2026-11-07
 
-The known-gap text above records the stock 26.04 baseline. Stow now builds official 26.04
+The known-gap text above records the stock 26.04 baseline. Stow now builds the official
 source with a small decoder-only registration patch; the test suite replaces safe-failure
 expectations with exact-byte verification, preview and selected/all extraction acceptance.
 No 7-Zip-zstd fork binary or Python package is shipped.
