@@ -15,7 +15,7 @@ struct NativeIcon: View {
 
     /// Drawn once per type at 128 pt: a multi-resolution icon redrawn for every tile that scrolls
     /// into a 100,000-item grid is a dropped frame. About 256 KB each, so an idle Stow lets them go.
-    private static var bitmaps: [String: CGImage] = [:]
+    private(set) static var bitmaps: [String: CGImage] = [:]
     /// Icons that stand in for the system's and stay: demo scenes give the sample app its own.
     static var fixed: [String: CGImage] = [:]
 

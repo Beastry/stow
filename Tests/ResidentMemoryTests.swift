@@ -65,10 +65,12 @@ struct ResidentMemoryTests {
         let stand = try #require(context?.makeImage())
         NativeIcon.fixed[type.identifier] = stand
         defer { NativeIcon.fixed[type.identifier] = nil }
-        let cached = NativeIcon.bitmap(for: .plainText)
+        _ = NativeIcon.bitmap(for: .plainText)
+        #expect(NativeIcon.bitmaps[UTType.plainText.identifier] != nil)
         NativeIcon.clearCache()
+        // The cache itself, not the next bitmap: AppKit may hand out the same image again.
+        #expect(NativeIcon.bitmaps.isEmpty)
         #expect(NativeIcon.bitmap(for: type) === stand)
-        #expect(NativeIcon.bitmap(for: .plainText) !== cached)
     }
 
     @Test func theEngineComesBackAfterAnIdleRelease() async throws {

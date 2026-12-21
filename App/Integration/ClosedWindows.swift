@@ -10,12 +10,10 @@ import SwiftUI
 /// Stow › Settings…) restores it as it becomes key or main. The window itself, its frame and its
 /// place in the Window menu stay as SwiftUI keeps them.
 ///
-/// Only windows without toolbar items of their own: SwiftUI keeps hosting those items in the
-/// hidden window's toolbar, and laying them out has aborted in AttributeGraph around a Browser
-/// close. That happens without a placeholder too, so its cause is open; until it's known, the
-/// view that declared them stays. The Browser and the new-archive window let go of their models instead: the
-/// Browser clears its archive as it closes and the draft ends, leaving the opening view and an
-/// empty window, which SwiftUI updates the usual way.
+/// Only windows without toolbar items of their own. Taking away the view that declared them swaps
+/// the window's toolbar, and SwiftUI aborts when that happens during a close (#460). The Browser
+/// and the new-archive window let go of their models instead: the Browser clears its archive just
+/// after it closes and the draft ends, leaving the opening view and an empty window.
 @MainActor @Observable
 final class ClosedWindows {
     static let shared = ClosedWindows()

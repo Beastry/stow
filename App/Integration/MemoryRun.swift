@@ -208,7 +208,7 @@ struct MemoryRunSession {
     }
 
     private func startPacking(_ source: URL, into destination: URL) async {
-        let request = await PackRequest.gather([source])
+        guard let request = try? await PackRequest.gather([source], exclusions: .load()) else { return }
         var options = PackOptions()
         options.setAudience(PackPreferences.audience)
         options.level = PackPreferences.level(for: options.audience)
