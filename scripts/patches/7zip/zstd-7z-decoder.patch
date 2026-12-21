@@ -60,10 +60,9 @@
  }
  
 -Z7_COM7F_IMF(CDecoder::SetDecoderProperties2(const Byte * /* prop */, UInt32 /* size */))
--{
--  // if (size != 3 && size != 5) return E_NOTIMPL;
 +Z7_COM7F_IMF(CDecoder::SetDecoderProperties2(const Byte *prop, UInt32 size))
-+{
+ {
+-  // if (size != 3 && size != 5) return E_NOTIMPL;
 +  // Stow: 7-Zip-zstd's current flags byte and legacy version/level properties.
 +  // Unknown flags/lengths must not silently opt into a future coding format.
 +  if (_stow7z && !(size == 3 || size == 5 || (size == 1 && prop[0] == 0)))
@@ -95,9 +94,9 @@
 --- a/C/7zVersion.h
 +++ b/C/7zVersion.h
 @@ -2,7 +2,8 @@
- #define MY_VER_MINOR 4
+ #define MY_VER_MINOR 6
  #define MY_VER_BUILD 0
- #define MY_VERSION_NUMBERS "26.04"
+ #define MY_VERSION_NUMBERS "26.06"
 -#define MY_VERSION MY_VERSION_NUMBERS
 +// Stow modification, 2026-11-07: identify this modified build in diagnostics.
 +#define MY_VERSION MY_VERSION_NUMBERS "-stow-zstd1"
