@@ -5,9 +5,19 @@ import Foundation
 struct EnginePacker: ArchivePacking {
     func pack(_ items: [URL], options: PackOptions, to archive: URL,
               onProgress: @escaping @Sendable (Double) -> Void) async throws(EngineError) {
-        let request = await PackRequest.gather(items)
+        // Nothing is on screen to say so first, so rules that can't be read stop this (#446).
+        guard options.exclusions.isReadable else {
+            throw EngineError(.failed, String(localized: "Stow can’t read your rules for what to leave out. Check them in Settings › Packing."))
+        }
+        let request: PackRequest
+        do {
+            request = try await PackRequest.gather(items, exclusions: options.exclusions)
+        } catch { throw EngineError(.cancelled) }
         guard !request.files.isEmpty else { throw EngineError(.failed, String(localized: "There’s nothing here to compress.")) }
-        let report = Compatibility.report(for: request.files, options: options, password: "")
+        let report = request.report(options: options)
+        guard !report.isEmptiedByRules else {
+            throw EngineError(.failed, String(localized: "Your rules leave out everything inside \(report.emptiedNames). Change them in Settings › Packing, or choose Compress with Stow… to pack without them."))
+        }
         let name = Self.archiveName(for: archive, format: options.format)
         let keepsMetadata = options.effectiveKeepsMacMetadata
         var create = CreateRequest(operationID: UUID().uuidString, archiveName: name, format: options.format,
