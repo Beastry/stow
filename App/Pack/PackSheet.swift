@@ -29,6 +29,9 @@ struct PackSheet: View {
     @State private var name = ""
     @State private var overrides: [String: String] = [:]
     @State private var showDetails = false
+    @State private var showLeftOut = false
+    /// `request` with nothing left out, read once someone turns their rules off for this archive (#446).
+    @State private var everything: PackRequest?
     @State private var showMore = false
     /// Where More Options' title starts after the disclosure triangle; the closed summary lines up with it.
     @State private var titleInset: CGFloat = 0
@@ -48,8 +51,17 @@ struct PackSheet: View {
     private enum SplitEditorAnchor { case sentence, options }
 
     private var report: PackReport {
-        Compatibility.report(for: request.files, options: options, password: password, overrides: overrides)
+        packed.report(options: options, password: password, overrides: overrides)
     }
+
+    /// What the archive is made from: what was chosen, less what the person's rules leave out
+    /// unless More Options turned them off.
+    private var packed: PackRequest { options.ignoresExclusions ? everything ?? request : request }
+
+    /// The folders the rules passed over haven't been looked into yet.
+    private var isReadingLeftOut: Bool { options.ignoresExclusions && everything == nil && !request.leftOut.isEmpty }
+
+    private var hasExclusions: Bool { request.exclusions.isActive || !request.leftOut.isEmpty }
 
     private var archiveName: String { Compatibility.archiveName(name, for: options.audience) }
 
@@ -164,6 +176,11 @@ struct PackSheet: View {
             }
         }
         .onAppear(perform: restore)
+        .task(id: options.ignoresExclusions) {
+            guard isReadingLeftOut else { return }
+            // Turned back on halfway, the rest isn't needed.
+            everything = try? await request.includingLeftOut()
+        }
         .onDisappear {
             if let draft, !handedOffCleanup {
                 draft.configuration = .init(options: options, name: name, overrides: overrides, archiveComment: archiveComment)
@@ -321,10 +338,20 @@ struct PackSheet: View {
             if options.format == .zip { zipCommentField }
             ReportView(report: report, audience: options.audience,
                        partsNote: separateArchives ? nil : Compatibility.partsNote(for: options, parts: report.parts, archiveName: archiveName),
-                       overrides: $overrides, showDetails: $showDetails)
+                       rules: rulesNote(report),
+                       overrides: $overrides, showDetails: $showDetails, showLeftOut: $showLeftOut)
             moreOptions(report)
                 .id(Self.moreOptionsID)
         }
+    }
+
+    /// What to say about the person's own rules beyond the items they left out (#446).
+    private func rulesNote(_ report: PackReport) -> ReportView.RulesNote? {
+        if !request.exclusions.isReadable { return .unreadable }
+        if isReadingLeftOut { return .reading }
+        if options.ignoresExclusions, hasExclusions { return .off }
+        if report.isEmptiedByRules { return .nothingLeft }
+        return report.emptied.isEmpty ? nil : .someEmpty
     }
 
     // MARK: Password
@@ -539,6 +566,9 @@ struct PackSheet: View {
                 ? String(localized: "Finder tags and attributes kept")
                 : String(localized: "Finder tags and attributes omitted"), changed: true)
         }
+        if hasExclusions, options.ignoresExclusions {
+            add(String(localized: "Your rules are off"), changed: true)
+        }
         if options.format == .sevenZip, options.usesPassword, !options.encryptFilenames {
             add(String(localized: "File names visible"), changed: true)
         }
@@ -578,6 +608,7 @@ struct PackSheet: View {
             || options.partCount != nil
             || changesHelperFiles
             || changesMacMetadata
+            || (hasExclusions && options.ignoresExclusions)
             || (options.format == .sevenZip && options.usesPassword && !options.encryptFilenames)
             || cpuLimit.isCustom
             || options.diskImageFilesystem != defaults.diskImageFilesystem
@@ -768,6 +799,15 @@ struct PackSheet: View {
             }
 
             groupDivider
+            if hasExclusions {
+                optionRow("Your rules") {
+                    Toggle("Leave out items that match your rules", isOn: Binding(
+                        get: { !options.ignoresExclusions }, set: { options.ignoresExclusions = !$0 }
+                    ))
+                    .revealsKeyboardFocus()
+                    caption(String(localized: "The rules are in Settings › Packing. This choice is for this archive only."))
+                }
+            }
             optionRow("Mac support files") {
                 Toggle("Include .DS_Store and other Finder files", isOn: includesHelperFiles)
                     .revealsKeyboardFocus()
@@ -1038,7 +1078,7 @@ struct PackSheet: View {
                 .keyboardShortcut(.defaultAction)
                 .buttonStyle(.glassProminent)
                 .controlSize(.large)
-                .disabled(isChoosing || app.packing.isRunning || !cpuLimit.isValid(available: availableCores) || (!separateArchives && report.included.isEmpty) || (options.usesPassword && (password.isEmpty || !passwordChecked)))
+                .disabled(isChoosing || app.packing.isRunning || !cpuLimit.isValid(available: availableCores) || (!separateArchives && report.included.isEmpty) || report.isEmptiedByRules || isReadingLeftOut || (options.usesPassword && (password.isEmpty || !passwordChecked)))
         }
     }
 
@@ -1077,7 +1117,7 @@ struct PackSheet: View {
         // Settings › Passwords: visible by default also lets Chinese and Japanese input methods work.
         revealsPassword = SettingsKeys.flag(SettingsKeys.showPassword)
         // Design review: -StowPackDetails YES opens both disclosures.
-        if UserDefaults.standard.bool(forKey: "StowPackDetails") { showDetails = true; showMore = true }
+        if UserDefaults.standard.bool(forKey: "StowPackDetails") { showDetails = true; showLeftOut = true; showMore = true }
         // Design review: -StowPackPassword YES starts with "with a password" (formats that allow one).
         if UserDefaults.standard.bool(forKey: "StowPackPassword"), options.format.supportsPassword { options.usesPassword = true }
         // Design review: -StowPackPasswordReview mismatch|shown fills in a sample password in that state.
@@ -1092,6 +1132,8 @@ struct PackSheet: View {
         // opens the part-size editor from that control once the sheet is up.
         let defaults = UserDefaults.standard
         if defaults.bool(forKey: "StowPackMore") { showMore = true }
+        // Design review (#446): -StowPackIgnoreRules YES turns the person's rules off for this archive.
+        if defaults.bool(forKey: "StowPackIgnoreRules") { options.ignoresExclusions = true }
         // Design review (#366): -StowPackSeparate YES packs each item into its own archive.
         if defaults.bool(forKey: "StowPackSeparate"), request.roots.count > 1 { separateArchives = true }
         if defaults.bool(forKey: "StowPackChanged") {
@@ -1221,7 +1263,7 @@ struct PackSheet: View {
                 if case .success(let urls) = result, draft != nil { didCreate(urls) }
             }
             if separate {
-                let reports = self.request.separateReports(options: options, password: password, overrides: overrides)
+                let reports = packed.separateReports(options: options, password: password, overrides: overrides)
                 let jobs = reports.map { name, report in
                     var itemRequest = request
                     itemRequest.archiveName = name
@@ -1359,8 +1401,24 @@ private struct ReportView: View {
     let audience: Audience
     /// What a split archive comes out as; it leads, before what changes on the way.
     let partsNote: PackReport.Note?
+    /// Something about the person's own rules, apart from the items they left out.
+    let rules: RulesNote?
     @Binding var overrides: [String: String]
     @Binding var showDetails: Bool
+    @Binding var showLeftOut: Bool
+
+    enum RulesNote {
+        /// The saved rules are damaged or from a newer Stow.
+        case unreadable
+        /// Turned off for this archive.
+        case off
+        /// Turned off a moment ago; what they left out is being read.
+        case reading
+        /// Only empty folders would go in.
+        case nothingLeft
+        /// Some of the chosen folders would go in empty.
+        case someEmpty
+    }
 
     /// Read top-down by what someone might act on: what may not open, what comes out, what changes
     /// on the way (renamed, left out, added), then what's simply true of the format. "All names
@@ -1369,6 +1427,15 @@ private struct ReportView: View {
         VStack(alignment: .leading, spacing: Space.m) {
             ForEach(report.notes.filter { $0.tone == .caution }, id: \.title) { note in
                 row(note.tone, note.title, note.detail)
+            }
+            switch rules {
+            case .unreadable:
+                row(.caution, String(localized: "Your rules for leaving items out can’t be read"),
+                    String(localized: "So nothing is left out because of them. You can start a new list in Settings › Packing."))
+            case .nothingLeft:
+                row(.caution, String(localized: "Your rules leave nothing to pack"),
+                    String(localized: "Everything in \(report.emptiedNames) matches one. To pack it anyway, turn your rules off under More Options, or change them in Settings › Packing."))
+            default: EmptyView()
             }
             if let partsNote {
                 row(partsNote.tone, partsNote.title, partsNote.detail, symbol: "square.stack.3d.up.fill")
@@ -1389,6 +1456,19 @@ private struct ReportView: View {
                     }
                     .padding(.leading, 26)
                 }
+            }
+            if !report.leftOut.isEmpty, rules != .reading { leftOutByRules }
+            switch rules {
+            case .off:
+                row(.info, String(localized: "Your rules are off for this archive"),
+                    String(localized: "Everything in the items you chose goes in. The rules stay on for other archives."))
+            case .reading:
+                row(.info, String(localized: "Your rules are off for this archive"),
+                    String(localized: "Reading the items they left out…"))
+            case .someEmpty:
+                row(.info, String(localized: "Some folders go in empty"),
+                    String(localized: "Everything in \(report.emptiedNames) matches one of your rules."))
+            default: EmptyView()
             }
             if !report.excluded.isEmpty {
                 row(.info,
@@ -1411,13 +1491,70 @@ private struct ReportView: View {
             ForEach(report.notes.filter { $0.tone != .caution }, id: \.title) { note in
                 row(note.tone, note.title, note.detail)
             }
-            if report.renames.isEmpty {
+            if report.renames.isEmpty, rules != .nothingLeft {
                 row(.fine, String(localized: "All names work there"), String(localized: "No characters or names that the other system rejects."))
             }
         }
         .padding(Space.l)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(.background.secondary, in: .rect(cornerRadius: Radius.card))
+    }
+
+    /// How many items, and which rules they matched; the items themselves are one click away (#446).
+    private var leftOutByRules: some View {
+        let groups = report.leftOutByRule
+        // Each reason keeps its words together, as More Options' facts do.
+        let shown = groups.prefix(3).map { group in
+            "\(group.rule.title) (\(group.files.count.formatted()))".replacingOccurrences(of: " ", with: "\u{00A0}")
+        }.joined(separator: " · ")
+        let rest = groups.count - 3
+        let hasFolders = report.leftOut.contains { $0.file.isFolder }
+        let reasons = rest > 0 ? String(localized: "\(shown) · \(rest) more rules") : shown
+        return VStack(alignment: .leading, spacing: Space.s) {
+            row(.info, String(localized: "\(report.leftOut.count) items left out by your rules"),
+                hasFolders ? reasons + "\n" + String(localized: "A folder is left out with everything in it.") : reasons)
+            VStack(alignment: .leading, spacing: 0) {
+                DisclosureGroup("Review items", isExpanded: $showLeftOut.keyboardAware) { EmptyView() }
+                    .font(.callout)
+                    .focusRing(in: RoundedRectangle(cornerRadius: 6, style: .continuous))
+                if showLeftOut { leftOutList(groups).padding(.leading, Space.l) }
+            }
+            .padding(.leading, 26)
+        }
+    }
+
+    /// Lazy: a rule for logs can leave out thousands.
+    private func leftOutList(_ groups: [(rule: PackExclusions.Rule, files: [PackFile])]) -> some View {
+        ScrollView {
+            LazyVStack(alignment: .leading, spacing: Space.xs) {
+                // By the whole rule: a draft can hold what one rule left out before and after an edit.
+                ForEach(groups, id: \.rule) { group in
+                    Text(verbatim: group.rule.title)
+                        .foregroundStyle(.secondary)
+                        .padding(.top, Space.s)
+                    ForEach(group.files, id: \.path) { file in
+                        HStack(alignment: .firstTextBaseline, spacing: 6) {
+                            Image(systemName: file.isFolder ? "folder" : "doc")
+                                .font(.caption)
+                                .foregroundStyle(contrastStyle.metadata)
+                                .frame(width: 16)
+                                .accessibilityLabel(file.isFolder ? Text("Folder") : Text("File"))
+                            Text(verbatim: file.path)
+                                .font(.callout.monospaced())
+                                .lineLimit(1)
+                                .truncationMode(.middle)
+                                .help(file.path)
+                        }
+                        .accessibilityElement(children: .combine)
+                    }
+                }
+            }
+            .font(.callout)
+            .padding(.trailing, Space.s)
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .frame(maxHeight: 180)
+        .scrollBounceBehavior(.basedOnSize)
     }
 
     /// Each suggested name is editable; what people type is made safe the same way.

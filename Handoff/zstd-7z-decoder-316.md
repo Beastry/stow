@@ -17,7 +17,8 @@ The minimal patch is explicit maintenance debt: rebase/review it with every upst
 
 The factory registers a decoder and **no encoder**. Zstd-in-7Z creation is not added. Existing
 Pack/save formats retain their current encoding paths. The binary banner identifies the
-modified build as `26.04-stow-zstd1`. This is not the official unmodified macOS executable.
+modified build with the suffix `-stow-zstd1` (`26.06-stow-zstd1` since #445). This is not the official unmodified macOS
+executable.
 
 ## Bounds and compatibility
 
@@ -55,8 +56,8 @@ scripts/check-localizations.sh zh-Hans
 SIGN_IDENTITY=- OUT_DIR=build/zstd-316-release scripts/package.sh
 ```
 
-Source release: `https://github.com/ip7z/7zip/releases/download/26.04/7z2604-src.tar.xz`,
-SHA-256 `9691944c0fe0d01bb49373a704fb983fd33bc98b1738695179dfbf99ac1734f6`.
+Source release: `https://github.com/ip7z/7zip/releases/download/26.06/7z2606-src.tar.xz`,
+SHA-256 `a4e374c8f864f51df48c2cfd0e1413ec3b2ea030deae852d6a655402ebb61ac4` (26.04 until #445).
 The fetch wrapper verifies it, normalizes only patched files, applies the patch and builds
 arm64/x86_64 with upstream macOS makefiles, then combines with lipo. Recipe/patch hashes
 invalidate local and CI caches. Compiler/SDK changes can change binary bytes; this is a
@@ -123,3 +124,21 @@ selected/all extraction. Invalid cases verify empty final destinations. Cancella
 requires an observed progress fraction strictly between zero and one before cancelling; an
 initial 0% callback is not counted as active decoder evidence. No original or user volume was
 changed and no Finder/Quick Look extensions were registered.
+
+## Update to 26.06 — #445, 2026-12-20
+
+26.06 (2026-11-07) was the newest upstream release. Both local patches were reviewed against its
+source and kept:
+
+| Patch | 26.06 upstream | Change |
+| --- | --- | --- |
+| `zstd-7z-decoder.patch` | No 7Z registration for `04F71101`: stock 26.06 still reports Unsupported Method for the fixtures | Version lines only |
+| `tar-pax-headers.patch` | `TarIn.cpp` is unchanged. Stock 26.06 exits 0 with the wrong file for GNU sparse 0.0/0.1/1.0 members, and loses a pax path that sits next to a binary attribute | Same edits, one call moved to upstream's new `CCopyCoderBase` |
+
+- **Minimum macOS.** Upstream's mac makefiles now pass `-mmacosx-version-min` (11.0 and 10.15),
+  which beats `MACOSX_DEPLOYMENT_TARGET`. `build-7zip-source.sh` sets the architecture flags itself
+  so both slices keep 14.0.
+- **Shrink (ZIP method 1) is stricter.** Since 26.05 a stream that goes on after its code table is
+  full, without a clear code, is a data error (upstream compares this to Info-ZIP's `unshrink`);
+  26.04 read it. Streams that clear the table extract the same bytes.
+- **Universal Mach-O slices have readable names**: `ls.arm64e` instead of `ls~.arm64-2147483650`.

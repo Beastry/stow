@@ -102,7 +102,7 @@ struct ArchivePerformanceTests {
         let packStart = clock.now
         var options = PackOptions()
         options.setFormat(.zip)
-        let request = await PackRequest.gather([source])
+        let request = try await PackRequest.gather([source], exclusions: .init())
         let report = Compatibility.report(for: request.files, options: options, password: password ?? "")
         var create = CreateRequest(operationID: UUID().uuidString, archiveName: label, format: .zip,
                                    password: password, volumeSize: nil, threads: 1)
@@ -156,7 +156,7 @@ struct ArchivePerformanceTests {
     }
 
     private func measureCancellation(source: URL, packed: URL) async throws {
-        let gathered = await PackRequest.gather([source])
+        let gathered = try await PackRequest.gather([source], exclusions: .init())
         let report = Compatibility.report(for: gathered.files, options: PackOptions())
         let name = "cancelled-video"
         let request = CreateRequest(operationID: UUID().uuidString, archiveName: name,

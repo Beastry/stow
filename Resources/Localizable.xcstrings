@@ -7342,6 +7342,733 @@
         }
       }
     },
+    "%lld items left out by your rules": {
+      "localizations": {
+        "en": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld item left out by your rules"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld items left out by your rules"
+                }
+              }
+            }
+          }
+        },
+        "zh-Hans": {
+          "variations": {
+            "plural": {
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "根据你的规则忽略 %lld 个项目"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "%@ · %lld more rules": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ · %2$#@arg2@"
+          },
+          "substitutions": {
+            "arg2": {
+              "argNum": 2,
+              "formatSpecifier": "lld",
+              "variations": {
+                "plural": {
+                  "one": {
+                    "stringUnit": {
+                      "state": "translated",
+                      "value": "%lld more rule"
+                    }
+                  },
+                  "other": {
+                    "stringUnit": {
+                      "state": "translated",
+                      "value": "%lld more rules"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ · 另有 %2$lld 条规则"
+          }
+        }
+      }
+    },
+    "A folder is left out with everything in it.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "文件夹会连同其中的所有内容一起忽略。"
+          }
+        }
+      }
+    },
+    "Review items": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "检查项目"
+          }
+        }
+      }
+    },
+    "Left out by your rules": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "根据你的规则忽略"
+          }
+        }
+      }
+    },
+    "Your rules": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "你的规则"
+          }
+        }
+      }
+    },
+    "Leave out items that match your rules": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "忽略符合规则的项目"
+          }
+        }
+      }
+    },
+    "The rules are in Settings › Packing. This choice is for this archive only.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "规则位于“设置”›“压缩”。此选项仅对这个压缩包有效。"
+          }
+        }
+      }
+    },
+    "Your rules are off": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "规则已关闭"
+          }
+        }
+      }
+    },
+    "Your rules are off for this archive": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "这个压缩包不使用你的规则"
+          }
+        }
+      }
+    },
+    "Everything in the items you chose goes in. The rules stay on for other archives.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "所选项目中的所有内容都会放入压缩包。规则对其他压缩包仍然有效。"
+          }
+        }
+      }
+    },
+    "Reading the items they left out…": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "正在读取之前忽略的项目…"
+          }
+        }
+      }
+    },
+    "Some folders go in empty": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "部分文件夹将为空"
+          }
+        }
+      }
+    },
+    "Everything in %@ matches one of your rules.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@中的所有内容都符合你的规则。"
+          }
+        }
+      }
+    },
+    "Your rules leave nothing to pack": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "按照你的规则，没有可压缩的内容"
+          }
+        }
+      }
+    },
+    "Everything in %@ matches one. To pack it anyway, turn your rules off under More Options, or change them in Settings › Packing.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@中的所有内容都符合规则。若仍要压缩，请在“更多选项”中关闭规则，或前往“设置”›“压缩”更改规则。"
+          }
+        }
+      }
+    },
+    "Your rules for leaving items out can’t be read": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "无法读取你的忽略规则"
+          }
+        }
+      }
+    },
+    "So nothing is left out because of them. You can start a new list in Settings › Packing.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "因此不会按规则忽略任何内容。你可以在“设置”›“压缩”中新建规则列表。"
+          }
+        }
+      }
+    },
+    "Stow can’t read your rules for what to leave out. Check them in Settings › Packing.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Stow 无法读取你的忽略规则。请在“设置”›“压缩”中检查。"
+          }
+        }
+      }
+    },
+    "Your rules leave out everything inside %@. Change them in Settings › Packing, or choose Compress with Stow… to pack without them.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "按照你的规则，%@中的所有内容都会被忽略。请在“设置”›“压缩”中更改规则，或选取“使用 Stow 压缩…”，不使用规则进行压缩。"
+          }
+        }
+      }
+    },
+    "Leave out of archives": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "压缩时忽略"
+          }
+        }
+      }
+    },
+    "Add Rule…": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "添加规则…"
+          }
+        }
+      }
+    },
+    "Suggested Rules": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "建议的规则"
+          }
+        }
+      }
+    },
+    "Add All": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "全部添加"
+          }
+        }
+      }
+    },
+    "Skip things like “node_modules” or “.log” files in every new archive. Without rules, nothing is left out this way.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "在每个新压缩包中略过“node_modules”或“.log”文件等内容。没有规则时，不会以此方式忽略任何内容。"
+          }
+        }
+      }
+    },
+    "What you choose to pack always goes in, and so does everything inside an app or another package. A folder that matches is left out with everything in it.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "你选择压缩的项目始终会放入压缩包，App 或其他软件包内的所有内容也是如此。符合规则的文件夹会连同其中的所有内容一起忽略。"
+          }
+        }
+      }
+    },
+    "These rules can’t be read": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "无法读取这些规则"
+          }
+        }
+      }
+    },
+    "They may be from a newer version of Stow. Nothing is left out because of them.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "它们可能来自较新版本的 Stow。不会按这些规则忽略任何内容。"
+          }
+        }
+      }
+    },
+    "Start a New List…": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "新建列表…"
+          }
+        }
+      }
+    },
+    "Start a New List": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "新建列表"
+          }
+        }
+      }
+    },
+    "Start a new list of rules?": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "要新建规则列表吗？"
+          }
+        }
+      }
+    },
+    "The saved rules that can’t be read are removed.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "无法读取的已存储规则将被移除。"
+          }
+        }
+      }
+    },
+    "New Rule": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "新建规则"
+          }
+        }
+      }
+    },
+    "Edit Rule": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "编辑规则"
+          }
+        }
+      }
+    },
+    "Leave out": {
+      "comment": "Rule editor. Followed by two menus and a text field: Leave out [folders] [named] build.",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "忽略"
+          }
+        }
+      }
+    },
+    "Items": {
+      "comment": "Accessibility name of the rule editor's first menu: anything, folders or files.",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "项目"
+          }
+        }
+      }
+    },
+    "Match": {
+      "comment": "Accessibility name of the rule editor's second menu: named, ending in or matching.",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "匹配方式"
+          }
+        }
+      }
+    },
+    "Add": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "添加"
+          }
+        }
+      }
+    },
+    "Anything named “%@”": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "名为“%@”的任何项目"
+          }
+        }
+      }
+    },
+    "Anything ending in “%@”": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "以“%@”结尾的任何项目"
+          }
+        }
+      }
+    },
+    "Anything matching “%@”": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "匹配“%@”的任何项目"
+          }
+        }
+      }
+    },
+    "Folders named “%@”": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "名为“%@”的文件夹"
+          }
+        }
+      }
+    },
+    "Folders ending in “%@”": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "以“%@”结尾的文件夹"
+          }
+        }
+      }
+    },
+    "Folders matching “%@”": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "匹配“%@”的文件夹"
+          }
+        }
+      }
+    },
+    "Files named “%@”": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "名为“%@”的文件"
+          }
+        }
+      }
+    },
+    "Files ending in “%@”": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "以“%@”结尾的文件"
+          }
+        }
+      }
+    },
+    "Files matching “%@”": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "匹配“%@”的文件"
+          }
+        }
+      }
+    },
+    "exclusions.scope.anything": {
+      "comment": "Rule editor menu: Leave out [anything] [named] …",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "anything"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "任何项目"
+          }
+        }
+      }
+    },
+    "exclusions.scope.folders": {
+      "comment": "Rule editor menu: Leave out [folders] [named] …",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "folders"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "文件夹"
+          }
+        }
+      }
+    },
+    "exclusions.scope.files": {
+      "comment": "Rule editor menu: Leave out [files] [named] …",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "files"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "文件"
+          }
+        }
+      }
+    },
+    "exclusions.kind.name": {
+      "comment": "Rule editor menu: Leave out [folders] [named] …",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "named"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "名为"
+          }
+        }
+      }
+    },
+    "exclusions.kind.suffix": {
+      "comment": "Rule editor menu: Leave out [files] [ending in] …",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ending in"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "结尾为"
+          }
+        }
+      }
+    },
+    "exclusions.kind.wildcard": {
+      "comment": "Rule editor menu: Leave out [files] [matching] …",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "matching"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "匹配"
+          }
+        }
+      }
+    },
+    "The whole name, in upper or lower case.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "完整名称，不区分大小写。"
+          }
+        }
+      }
+    },
+    "The end of the name, such as “.log” or “.tar.gz”.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "名称的结尾，例如“.log”或“.tar.gz”。"
+          }
+        }
+      }
+    },
+    "“*” stands for any characters and “?” for exactly one.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "“*”代表任意多个字符，“?”代表一个字符。"
+          }
+        }
+      }
+    },
+    "“*” and “?” are ordinary characters here. Choose “%@” to use them as wildcards.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "“*”和“?”在这里是普通字符。选择“%@”可将它们用作通配符。"
+          }
+        }
+      }
+    },
+    "Enter part of a name.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "请输入名称的一部分。"
+          }
+        }
+      }
+    },
+    "A rule looks at one name at a time, so it can’t contain “/”.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "规则每次只比对一个名称，因此不能包含“/”。"
+          }
+        }
+      }
+    },
+    "This would leave out everything. Add part of a name.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "这会忽略所有内容。请加上名称的一部分。"
+          }
+        }
+      }
+    },
+    "Enter at most %lld characters.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "最多可输入 %lld 个字符。"
+          }
+        }
+      }
+    },
+    "This rule is already in the list.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "列表中已有这条规则。"
+          }
+        }
+      }
+    },
+    "The list holds at most %lld rules. Remove one first.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "列表最多可包含 %lld 条规则。请先移除一条。"
+          }
+        }
+      }
+    },
     "Same-name file": {
       "localizations": {
         "zh-Hans": {

@@ -18,6 +18,47 @@ nonisolated enum AppleDouble {
         "com.apple.quarantine", "com.apple.provenance", "com.apple.macl", "com.apple.rootless",
     ]
 
+    /// Whether an item whose name starts with "._" is demonstrably something else (#446): a folder,
+    /// a link, or a file that begins with other bytes than AppleDouble's. An empty or zeroed file is
+    /// what's left when metadata is lost on the way to a network disk, so that still counts as
+    /// Finder's, and so does one that can't be read, or only by downloading it.
+    static func isLookalike(_ item: URL) -> Bool {
+        guard item.lastPathComponent.hasPrefix("._") else { return false }
+        var info = stat()
+        guard lstat(item.path, &info) == 0 else { return false }
+        guard info.st_mode & S_IFMT == S_IFREG else { return true }
+        let isDataless = info.st_flags & 0x4000_0000 != 0 // SF_DATALESS
+        guard info.st_size > 0, !isDataless else { return false }
+        let file = open(item.path, O_RDONLY | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC)
+        guard file >= 0 else { return false }
+        defer { close(file) }
+        var start = [UInt8](repeating: 0, count: 4)
+        let count = read(file, &start, start.count)
+        guard count > 0, start.contains(where: { $0 != 0 }) else { return false }
+        return count < start.count || u32(start, 0) != magic
+    }
+
+    /// The files right inside `folder` that are only named like AppleDouble (#446). `FileManager`
+    /// never lists a file whose name starts with "._", whatever it holds, so a scan has to ask for
+    /// these by itself or lose them without a word. Folders and links it does list.
+    static func lookalikeFiles(in folder: URL) -> [URL] {
+        guard let directory = opendir(folder.path) else { return [] }
+        defer { closedir(directory) }
+        var found: [URL] = []
+        while let entry = readdir(directory) {
+            // Most folders have none, so nothing but the first two bytes is looked at until one does.
+            guard entry.pointee.d_name.0 == 0x2E, entry.pointee.d_name.1 == 0x5F else { continue }
+            let name = withUnsafePointer(to: &entry.pointee.d_name) {
+                $0.withMemoryRebound(to: CChar.self, capacity: Int(entry.pointee.d_namlen) + 1) { String(cString: $0) }
+            }
+            let item = folder.appending(path: name, directoryHint: .notDirectory)
+            var info = stat()
+            guard lstat(item.path, &info) == 0, info.st_mode & S_IFMT == S_IFREG, isLookalike(item) else { continue }
+            found.append(item)
+        }
+        return found
+    }
+
     /// Attribute name → value. Nil if `data` isn't AppleDouble.
     static func attributes(in data: Data) -> [String: Data]? {
         let bytes = [UInt8](data)

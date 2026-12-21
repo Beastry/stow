@@ -73,6 +73,8 @@ final class AppState {
         presentationDefaults.set(window.rawValue, forKey: SettingsKeys.lastArchiveWindow)
     }
     private var openingTask: Task<Void, Never>?
+    /// Lets go of the archive once its Browser window has closed (`mainWindowDidClose`).
+    @ObservationIgnored private(set) var closingArchive: Task<Void, Never>?
     private var openingID = UUID()
     var openFailure: OpenFailure?
     /// A cloud placeholder being downloaded before it opens.
@@ -344,13 +346,14 @@ final class AppState {
     /// `cleanupTemporaryGroups` are app-owned Tray folders removed only after a successful pack (#179).
     func pack(_ urls: [URL], cleanupTemporaryGroups: [URL] = []) {
         guard !urls.isEmpty else { return }
+        let exclusions = PackExclusions.load()
         pendingCommands += 1
         Task {
             defer { pendingCommands -= 1 }
-            var request = await PackRequest.gather(urls)
-            guard !request.files.isEmpty else { return }
             // Ownership is explicit: only attach directories that are known temporary groups.
             let owned = cleanupTemporaryGroups.filter { TrayTemporaryGroups.isOwned($0) }
+            guard var request = try? await PackRequest.gather(urls, exclusions: exclusions, groups: owned),
+                  !request.files.isEmpty else { return }
             if owned.count == 1, let folder = owned.first,
                urls.map({ $0.resolvingSymlinksInPath().standardizedFileURL }) == [folder.resolvingSymlinksInPath().standardizedFileURL] {
                 request.cleanupDirectory = folder
@@ -383,7 +386,7 @@ final class AppState {
                 model.level.password = password
                 do {
                     let urls = try FileManager.default.contentsOfDirectory(at: staged.root, includingPropertiesForKeys: nil)
-                    var request = await PackRequest.gather(urls)
+                    var request = try await PackRequest.gather(urls, exclusions: .load())
                     request.directory = model.levels.first?.archive.source?.url.deletingLastPathComponent()
                     var stem = (archive.name as NSString).deletingPathExtension
                     if stem.lowercased().hasSuffix(".tar") { stem = (stem as NSString).deletingPathExtension }
@@ -567,7 +570,16 @@ final class AppState {
         guard WindowSwitch.ownsOpening(host, hasArchive: usesBrowserWindow,
                                        glanceIsShown: glance.isShown) else { return }
         mainWindowDismissed = true
-        clearArchive()
+        guard host == .browser else { clearArchive(); return }
+        // This runs inside AppKit's close, and without its archive the Browser's title bar is another
+        // toolbar. Swapping it here pulls the items out from under the window's last layout pass, and
+        // SwiftUI aborts (macOS 27.3). The next turn of the run loop is after the close.
+        let opening = openingID
+        closingArchive = Task {
+            // Opened or shown again in the meantime: it's no longer this close's to clear.
+            guard mainWindowDismissed, !glance.isShown, openingID == opening else { return }
+            clearArchive()
+        }
     }
 
     func prepareToShowMainWindow() {

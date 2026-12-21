@@ -128,6 +128,7 @@ nonisolated enum SettingsKeys {
         .init(key: "PackAudience", defaultValue: .string(Audience.windows.rawValue)),
         .init(key: "PackVerify", defaultValue: .bool(false)),
         .init(key: "PackCPUCores", defaultValue: .integer(0)),
+        .init(key: PackExclusions.key, defaultValue: .string("")),
         .init(key: "FinderMenuOnExternalDrives", defaultValue: .bool(false)),
         .init(key: appearance, defaultValue: .string("system")),
         .init(key: defaultView, defaultValue: .string("grid")),
@@ -191,7 +192,7 @@ nonisolated enum SettingsKeys {
         case .installing:
             keys = [Preferences.Key.afterInstall, Preferences.Key.removeQuarantine]
         case .packing:
-            keys = Set(["PackAudience", "PackVerify", volumeSize, "PackCPUCores"]
+            keys = Set(["PackAudience", "PackVerify", volumeSize, "PackCPUCores", PackExclusions.key]
                        + Audience.allCases.flatMap { ["PackLevel.\($0.rawValue)", "PackFormat.\($0.rawValue)"] })
         case .nextSteps:
             keys = [nextStepsShown, nextStepsHidden]

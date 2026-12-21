@@ -133,6 +133,7 @@ struct PackingSettingsView: View {
                     ForEach(1...ProcessInfo.processInfo.activeProcessorCount, id: \.self) { Text("\($0)").tag($0) }
                 }
             }
+            ExclusionRulesSection()
         }
         .formStyle(.grouped)
     }

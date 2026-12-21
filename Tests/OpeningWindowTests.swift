@@ -5,17 +5,51 @@ import Testing
 @MainActor
 @Suite("Opening window ownership")
 struct OpeningWindowTests {
-    @Test func nativeBrowserCloseClearsArchiveWithoutPresentingWelcome() {
+    @Test func nativeBrowserCloseClearsArchiveWithoutPresentingWelcome() async {
         let app = AppState()
         app.openArchive(named: "Closed.zip")
         var presentations = 0
         app.showMainWindow = { presentations += 1 }
         app.mainWindowDidClose(.browser)
+        await app.closingArchive?.value
         #expect(app.browser == nil)
         #expect(app.mainWindowDismissed)
         #expect(!app.isOpening && presentations == 0)
         app.prepareToShowMainWindow()
         #expect(!app.mainWindowDismissed && app.browser == nil)
+    }
+
+    /// The Browser's title bar is another toolbar without its archive. Swapped inside AppKit's close,
+    /// it made SwiftUI abort, so the archive has to outlast the call.
+    @Test func theArchiveOutlastsTheBrowserWindowsOwnClose() async throws {
+        let app = AppState()
+        app.openArchive(named: "Closing.zip")
+        let browser = try #require(app.browser)
+        app.mainWindowDidClose(.browser)
+        #expect(app.browser === browser && app.mainWindowDismissed)
+        await app.closingArchive?.value
+        #expect(app.browser == nil && app.mainWindowDismissed)
+    }
+
+    @Test func showingTheWindowAgainStraightAwayKeepsItsArchive() async throws {
+        let app = AppState()
+        app.openArchive(named: "Reopened.zip")
+        let browser = try #require(app.browser)
+        app.mainWindowDidClose(.browser)
+        app.prepareToShowMainWindow()
+        await app.closingArchive?.value
+        #expect(app.browser === browser && !app.mainWindowDismissed)
+    }
+
+    @Test func openingAnotherArchiveStraightAwayIsNotCancelledByTheClose() async {
+        let app = AppState()
+        app.openArchive(named: "First.zip")
+        app.mainWindowDidClose(.browser)
+        let next = URL(filePath: "/tmp/Next-\(UUID().uuidString).zip")
+        app.open(next)
+        await app.closingArchive?.value
+        #expect(app.openingURL == next && !app.mainWindowDismissed)
+        app.cancelOpening()
     }
 
     @Test func welcomeHandoverDoesNotCloseTheNewArchive() throws {
@@ -32,6 +66,7 @@ struct OpeningWindowTests {
         app.open(URL(filePath: "/tmp/Absent-\(UUID().uuidString).zip"))
         #expect(app.isOpening)
         app.mainWindowDidClose(.browser)
+        await app.closingArchive?.value
         #expect(!app.isOpening && app.mainWindowDismissed)
         // Let the cancelled task run its cleanup; it must not restore content or a failure sheet.
         try await Task.sleep(for: .milliseconds(100))

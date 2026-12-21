@@ -108,12 +108,16 @@ private struct DraftArchiveInfo: View {
                 }
             }
             VStack(alignment: .leading, spacing: Space.s) {
-                PropertyList([
-                    PropertyRow(String(localized: "Files to pack"), files.count.formatted()),
-                    PropertyRow(String(localized: "Total file size"), bytes.bytes,
-                                detail: String(localized: "Before compression")),
-                    PropertyRow(String(localized: "Archive file size"), String(localized: "Known after packing")),
-                ])
+                PropertyList(
+                    [PropertyRow(String(localized: "Files to pack"), files.count.formatted())]
+                    // Said here as well as in the Pack sheet: the files beside it don't show them.
+                    + (draft.leftOut.isEmpty ? [] : [
+                        PropertyRow(String(localized: "Left out by your rules"),
+                                    String(localized: "\(draft.leftOut.count) items"))])
+                    + [PropertyRow(String(localized: "Total file size"), bytes.bytes,
+                                   detail: String(localized: "Before compression")),
+                       PropertyRow(String(localized: "Archive file size"), String(localized: "Known after packing"))]
+                )
                 Text("Nothing is written until you pack. The files you add stay where they are.")
                     .font(.caption)
                     .foregroundStyle(.secondary)
