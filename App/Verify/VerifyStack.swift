@@ -57,14 +57,12 @@ struct VerifyStack: View {
                     .font(.callout.weight(.medium))
                     .fixedSize(horizontal: false, vertical: true)
                 if !tally.isEmpty {
-                    HStack(spacing: Space.m) {
-                        ForEach(tally, id: \.symbol) { outcome in
-                            Label {
-                                Text(outcome.words).liveNumber()
-                            } icon: {
-                                Image(systemName: outcome.symbol).foregroundStyle(outcome.color)
-                            }
-                            .labelStyle(TallyLabelStyle())
+                    // Four outcomes don't fit on one line: two and two, never broken words.
+                    ViewThatFits(in: .horizontal) {
+                        HStack(spacing: Space.m) { labels(tally[...]) }
+                        Grid(alignment: .leading, horizontalSpacing: Space.m, verticalSpacing: 2) {
+                            GridRow { labels(tally.prefix(2)) }
+                            GridRow { labels(tally.dropFirst(2)) }
                         }
                     }
                     .font(.caption)
@@ -81,6 +79,18 @@ struct VerifyStack: View {
                     .controlSize(.small)
                     .help("Stop checking. The archives aren’t changed.")
             }
+        }
+    }
+
+    private func labels(_ outcomes: ArraySlice<Outcome>) -> some View {
+        ForEach(outcomes, id: \.symbol) { outcome in
+            Label {
+                Text(outcome.words).liveNumber()
+            } icon: {
+                Image(systemName: outcome.symbol).foregroundStyle(outcome.color)
+            }
+            .labelStyle(TallyLabelStyle())
+            .fixedSize()
         }
     }
 
