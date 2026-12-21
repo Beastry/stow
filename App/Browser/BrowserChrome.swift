@@ -101,7 +101,7 @@ struct ArchiveTitleMenu<Items: View>: View {
         .help(title)
         .accessibilityLabel(title)
         .accessibilityValue(subtitle)
-        .accessibilityHint(String(localized: "Archive Info, Show in Finder, Rename and Close"))
+        .accessibilityHint(String(localized: "Archive Info, Show in Finder, Verify, Rename and Close"))
     }
 }
 

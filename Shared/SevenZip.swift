@@ -216,28 +216,29 @@ nonisolated struct SevenZip: Sendable {
         return entry.linkTarget == link.target && bytes == link.target + "\0"
     }
 
-    /// Reads every entry and checks it against the archive's checksums. Throws when data is damaged.
-    /// `type` "dmg" checks a disk image's own block checksums (like `hdiutil verify`) rather than
-    /// only the files inside its file system.
-    func test(_ archive: ArchiveInput, type: String? = nil, password: String? = nil,
-              progress: @escaping @Sendable (Double) -> Void) async throws(EngineError) {
-        let input = try Prepared(archive)
-        defer { input.cleanUp() }
-        let parser = ProgressParser()
-        let typeSwitch = type.map { ["-t" + $0] } ?? []
-        let result = try await read(["t", "-bso0", "-bsp1", "-sccUTF-8"] + typeSwitch + [input.path], input: input,
-                                   password: password, onOutput: { chunk in
-            if let fraction = parser.consume(chunk) { progress(fraction) }
-        })
-        try Self.check(result)
-    }
-
     // MARK: - Output parsing
 
     /// Parses `7zz l -slt`. Returns nil when the output has no archive section.
     static func parseListing(_ text: String) -> ArchiveListing? {
+        guard let (archiveFields, entries) = parseSections(text, item: entry(from:)),
+              let type = archiveFields["Type"] else { return nil }
+        return ArchiveListing(
+            type: type,
+            physicalSize: archiveFields["Physical Size"].flatMap { Int64($0) },
+            entries: archiveFields["Solid"] == "+" ? entries.map { entry in
+                var entry = entry
+                entry.packedSize = nil
+                return entry
+            } : entries,
+            startOffset: startOffset(archiveFields),
+            tailSize: archiveFields["Tail Size"].flatMap { Int64($0) }
+        )
+    }
+
+    /// The archive's own fields and what `item` makes of each entry's; nil without an archive section.
+    static func parseSections<Item>(_ text: String, item: ([String: String]) -> Item?) -> (archive: [String: String], items: [Item])? {
         var archiveFields: [String: String] = [:]
-        var entries: [ListedEntry] = []
+        var entries: [Item] = []
         var current: [String: String] = [:]
         var section = 0 // 0: preamble, 1: archive properties ("--"), 2: entries ("----------")
         var blocks = HeaderBlocks()
@@ -247,7 +248,7 @@ nonisolated struct SevenZip: Sendable {
             if section == 2, !current.isEmpty, current["Path"] == nil, let archive = archiveFields["Path"] {
                 current["Path"] = innerName(of: archive)
             }
-            if section == 2, let entry = entry(from: current) { entries.append(entry) }
+            if section == 2, let entry = item(current) { entries.append(entry) }
             current = [:]
         }
 
@@ -295,19 +296,7 @@ nonisolated struct SevenZip: Sendable {
             }
         }
         flush()
-
-        guard let type = archiveFields["Type"] else { return nil }
-        return ArchiveListing(
-            type: type,
-            physicalSize: archiveFields["Physical Size"].flatMap { Int64($0) },
-            entries: archiveFields["Solid"] == "+" ? entries.map { entry in
-                var entry = entry
-                entry.packedSize = nil
-                return entry
-            } : entries,
-            startOffset: startOffset(archiveFields),
-            tailSize: archiveFields["Tail Size"].flatMap { Int64($0) }
-        )
+        return archiveFields["Type"] == nil ? nil : (archiveFields, entries)
     }
 
     /// Where the archive starts in the file. 7-Zip says "Offset" when it found the archive after
@@ -441,6 +430,9 @@ nonisolated struct SevenZip: Sendable {
         try check(result)
     }
 
+    /// The archive itself is cut off or broken, not only a file in it.
+    static let structuralErrors = ["Unexpected end of archive", "Headers Error", "Missing volume"]
+
     static func check(_ result: RunResult) throws(EngineError) {
         guard result.status != 0 else { return }
         if ranOutOfSpace(result.errors) { throw EngineError(.diskFull) }
@@ -448,7 +440,7 @@ nonisolated struct SevenZip: Sendable {
         // Before damage: a wrong password on encrypted 7z contents reads
         // "Data Error in encrypted file. Wrong password? : …".
         if all.contains("Wrong password") { throw EngineError(.wrongPassword) }
-        if let structural = ["Unexpected end of archive", "Headers Error", "Missing volume"].first(where: all.contains) {
+        if let structural = structuralErrors.first(where: all.contains) {
             throw EngineError(.failed, structural)
         }
         if let damaged = result.errors.split(whereSeparator: \.isNewline).first(where: { line in
@@ -478,10 +470,10 @@ nonisolated struct SevenZip: Sendable {
     /// Normal autodetection refuses them under an archive extension. Only after an open failure,
     /// ask the ZIP handler to search the prepared file; it still validates the archive itself.
     /// Keep this in the sandboxed read path, never in archive creation or mutation.
-    private func read(_ arguments: [String], input: Prepared, password: String?,
-                      onRetry: (@Sendable () -> Void)? = nil,
-                      onOutput: (@Sendable (Data) -> Void)? = nil,
-                      outputLimit: Int? = nil) async throws(EngineError) -> RunResult {
+    func read(_ arguments: [String], input: Prepared, password: String?,
+              onRetry: (@Sendable () -> Void)? = nil,
+              onOutput: (@Sendable (Data) -> Void)? = nil,
+              outputLimit: Int? = nil) async throws(EngineError) -> RunResult {
         if Task.isCancelled { throw EngineError(.cancelled) }
         let result = try await run(arguments, input: input.descriptor, password: password, onOutput: onOutput,
                                    outputLimit: outputLimit)

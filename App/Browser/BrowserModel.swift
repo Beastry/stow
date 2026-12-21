@@ -905,19 +905,23 @@ final class BrowserModel {
 
     /// Disk images are checked against their checksums in the background; browsing doesn't wait.
     @discardableResult
-    func verifyDiskImage(using verify: @escaping (URL) async throws -> Void = { try await ArchiveEngine.shared.verify($0) }) -> Task<Void, Never>? {
+    func verifyDiskImage(using verify: @escaping (URL) async throws -> IntegrityReport = { try await ArchiveEngine.shared.verify($0) }) -> Task<Void, Never>? {
         let target = level
         guard target.archive.format == .dmg, let url = target.archive.source?.url else { return nil }
         let archiveID = target.archive.id
         let identity = target.edits.identity
         return Task { [weak self, weak target] in
-            var damage: String?
+            let finding: CheckupFinding
             do {
-                try await verify(url)
+                let report = try await verify(url)
+                // Raw images have no block checksums: never say they match.
+                finding = report.basis == .blocks && report.coverage == .all ? Checkup.diskImageFinding(damaged: nil)
+                    : Checkup.integrityFinding(report)
             } catch {
                 let error = EngineError(error)
-                if error.failure == .cancelled || error.failure == .passwordRequired { return }
-                damage = error.message
+                // Only bad data is damage; not a full disk, or an image without blocks to test.
+                guard error.failure == .failed else { return }
+                finding = Checkup.diskImageFinding(damaged: error.message)
             }
             guard !Task.isCancelled, let self, !self.isClosed, let target,
                   self.levels.contains(where: { $0 === target }), target.archive.source?.url == url,
@@ -927,9 +931,8 @@ final class BrowserModel {
             } else {
                 guard target.archive.id == archiveID else { return }
             }
-            let finding = Checkup.diskImageFinding(damaged: damage)
-            target.archive.record([finding])
-            target.savedArchive.record([finding])
+            target.archive.record(integrity: finding)
+            target.savedArchive.record(integrity: finding)
         }
     }
 
@@ -1793,7 +1796,7 @@ final class BrowserModel {
         rememberPassword(password, in: level)
     }
 
-    private func rememberPassword(_ password: String, in target: Level) {
+    func rememberPassword(_ password: String, in target: Level) {
         let changed = target.password != password
         target.password = password
         target.archive.source?.password = password

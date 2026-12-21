@@ -139,6 +139,8 @@ nonisolated struct ExtractReport: Codable, Sendable {
     /// Relative path → extended attributes from the archive's AppleDouble files (Finder tags,
     /// comments, Finder info, resource forks), for Stow to put back. Quarantine never included.
     var macMetadata: [String: [String: Data]] = [:]
+    /// What a `testOnly` request compared; nil for an extraction.
+    var integrity: IntegrityReport?
 }
 
 /// What `create` can write. Compressed TARs are a TAR compressed as a second step. DMG is made by
@@ -260,6 +262,8 @@ nonisolated enum EngineFailure: Int, Sendable {
     /// The same, where Stow works before anything reaches its destination: the engine's container,
     /// on the startup disk. Another destination doesn't help (#426).
     case workingDiskFull
+    /// The files in it are locked with more than one password, and checking takes one.
+    case severalPasswords
 }
 
 nonisolated struct EngineError: LocalizedError, Sendable, Equatable {
@@ -267,6 +271,10 @@ nonisolated struct EngineError: LocalizedError, Sendable, Equatable {
 
     let failure: EngineFailure
     let message: String
+    /// The files a check found damaged.
+    var damage: DamagedFiles?
+
+    private static let damagedNamesKey = "StowDamagedNames", damagedCountKey = "StowDamagedCount"
 
     init(_ failure: EngineFailure, _ message: String? = nil) {
         self.failure = failure
@@ -281,6 +289,8 @@ nonisolated struct EngineError: LocalizedError, Sendable, Equatable {
         let error = error as NSError
         if error.domain == Self.domain, let failure = EngineFailure(rawValue: error.code) {
             self.init(failure, error.localizedDescription)
+            damage = DamagedFiles(error.userInfo[Self.damagedNamesKey] as? [String] ?? [],
+                                  count: error.userInfo[Self.damagedCountKey] as? Int)
         } else if error.domain == NSCocoaErrorDomain, error.code == NSUserCancelledError {
             self.init(.cancelled)
         } else {
@@ -306,8 +316,12 @@ nonisolated struct EngineError: LocalizedError, Sendable, Equatable {
     var errorDescription: String? { message }
 
     var nsError: NSError {
-        NSError(domain: Self.domain, code: failure.rawValue,
-                userInfo: [NSLocalizedDescriptionKey: message])
+        var info: [String: Any] = [NSLocalizedDescriptionKey: message]
+        if let damage {
+            info[Self.damagedNamesKey] = damage.names
+            info[Self.damagedCountKey] = damage.count
+        }
+        return NSError(domain: Self.domain, code: failure.rawValue, userInfo: info)
     }
 
     private static func defaultMessage(for failure: EngineFailure) -> String {
@@ -319,6 +333,7 @@ nonisolated struct EngineError: LocalizedError, Sendable, Equatable {
         case .notAnArchive: String(localized: "This file isn’t an archive Stow can open.")
         case .passwordRequired: String(localized: "This archive needs a password.")
         case .wrongPassword: String(localized: "The password is incorrect.")
+        case .severalPasswords: String(localized: "Its files are locked with more than one password.")
         case .cancelled: String(localized: "Cancelled.")
         case .changedOnDisk: String(localized: "The archive changed on disk. Reload it or save a copy.")
         case .diskFull, .workingDiskFull: String(localized: "There isn’t enough space on the disk. Free up some space, then try again.")

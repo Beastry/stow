@@ -6,7 +6,7 @@ import AppKit
 nonisolated struct ErrorCode: Hashable, Sendable, CustomStringConvertible {
     /// What Stow was doing.
     enum Area: String, CaseIterable, Sendable {
-        case open = "OPN", extract = "EXT", install = "INS", pack = "PCK", copy = "CPY", general = "GEN"
+        case open = "OPN", extract = "EXT", install = "INS", pack = "PCK", copy = "CPY", verify = "VER", general = "GEN"
     }
 
     /// Why it failed. Hundreds group causes: 10x the file, 11x passwords, 12x damage, 13x–14x the
@@ -16,6 +16,7 @@ nonisolated struct ErrorCode: Hashable, Sendable, CustomStringConvertible {
         case noReadAccess = 101
         case missingVolume = 102
         case sourceMissing = 103
+        case unsupportedMethod = 104
         case passwordRequired = 110
         case wrongPassword = 111
         case damagedData = 120
@@ -50,7 +51,7 @@ nonisolated struct ErrorCode: Hashable, Sendable, CustomStringConvertible {
         case .connectionLost: .engineStopped
         case .missingVolume: .missingVolume
         case .notAnArchive: .notAnArchive
-        case .passwordRequired: .passwordRequired
+        case .passwordRequired, .severalPasswords: .passwordRequired
         case .wrongPassword: .wrongPassword
         case .cancelled: .cancelled
         case .failed: .unknown
@@ -68,6 +69,7 @@ extension Failure.Operation {
         case .install: .install
         case .pack: .pack
         case .copy: .copy
+        case .verify: .verify
         }
     }
 }

@@ -79,15 +79,18 @@ final class EngineService: NSObject, EngineXPCProtocol, Sendable {
         let client = client
         running.withLock { running in
             running[id] = Task {
-                defer { _ = self.running.withLock { $0.removeValue(forKey: id) } }
+                defer {
+                    try? archive.handle.close()
+                    _ = self.running.withLock { $0.removeValue(forKey: id) }
+                }
                 do {
                     if request.testOnly {
                         let type = name.lowercased().hasSuffix(".dmg") ? "dmg" : nil
-                        try await Self.sevenZip().test(.descriptor(archive.handle, name: name), type: type,
-                                                       password: request.password) {
+                        let integrity = try await Self.sevenZip().test(.descriptor(archive.handle, name: name), type: type,
+                                                                       password: request.password) {
                             client.progress(id, $0)
                         }
-                        reply(try JSONEncoder.engine.encode(ExtractReport()), nil)
+                        reply(try JSONEncoder.engine.encode(ExtractReport(integrity: integrity)), nil)
                         return
                     }
                     let output = try Self.staging.get().directory

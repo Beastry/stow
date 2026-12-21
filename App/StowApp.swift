@@ -90,6 +90,8 @@ final class AppState {
     /// Brings back the main window (it may have been closed while Stow kept running).
     var showMainWindow: () -> Void = {}
     let batch = BatchQueue()
+    /// Archives being checked, and how it went (#447).
+    let verify = VerifyQueue()
 
     init(traySettings: UserDefaults = .standard, workspaceOwner: AppState? = nil) {
         self.workspaceOwner = workspaceOwner
@@ -110,6 +112,9 @@ final class AppState {
             guard let self else { return }
             if !self.glance.isShown { self.showMainWindow() }
         })
+        verify.passwords = batch.passwords
+        verify.access = { [weak self] in try await self?.sourceReadAccess.acquire($0) }
+        verify.openRequest = { [weak self] in self?.checkOfOpenArchive($0) }
         batch.onOpen = { [weak self] url in
             self?.openPreferred(url)
         }
@@ -150,7 +155,7 @@ final class AppState {
         if archiveDraft?.isImporting == true || archiveDraft?.isSaving == true { return true }
         if pendingCommands > 0 || system.pendingRequests > 0
             || finishingBrowsers.contains(where: { if $0.model.isTransferring { true } else if case .running = $0.model.activity?.phase { true } else { false } }) { return true }
-        if packing.isRunning || batch.isActive || isOpening || browser?.isUnlocking == true || browser?.isTransferring == true || passwords.question != nil { return true }
+        if packing.isRunning || batch.isActive || verify.isActive || isOpening || browser?.isUnlocking == true || browser?.isTransferring == true || passwords.question != nil { return true }
         if case .running = browser?.activity?.phase { return true }
         return false
     }
@@ -423,7 +428,7 @@ final class AppState {
     }
 
     /// The command also works when Glance, Settings or a draft is the only window.
-    func chooseArchives(forExtraction: Bool = false) {
+    func chooseArchives(then act: ((AppState, [URL]) -> Void)? = nil) {
         let parent = NSApp.keyWindow
         guard passwords.question == nil, parent?.attachedSheet == nil,
               parent?.sheetParent == nil, NSApp.modalWindow == nil else { return }
@@ -434,7 +439,7 @@ final class AppState {
         let finish: (NSApplication.ModalResponse) -> Void = { response in
             defer { self.pendingCommands -= 1 }
             guard response == .OK else { return }
-            if forExtraction { self.extractArchives(panel.urls) }
+            if let act { act(self, panel.urls) }
             else { panel.urls.forEach { self.openPreferred($0) } }
         }
         if let parent { panel.beginSheetModal(for: parent, completionHandler: finish) }
@@ -888,7 +893,7 @@ struct AppRoot: ViewModifier {
                 }
             }
             .cloudDownloadSheet(app, isActive: isHost && !app.glance.isShown)
-            .overlay(alignment: .bottomTrailing) { if isHost { BatchStack(queue: app.batch) } }
+            .overlay(alignment: .bottomTrailing) { if isHost { BatchStack(queue: app.batch, verify: app.verify) } }
             .onChange(of: app.usesBrowserWindow, initial: true) { _, browser in handOver(noArchive: !browser) }
     }
 
@@ -976,9 +981,11 @@ struct StowCommands: Commands {
             OpenRecentMenu(entries: app.recents.visible, open: { entry in app.passwords.performCommand { app.openRecent(entry) } },
                            clear: { app.passwords.performCommand { app.recents.clear() } })
                 .disabled(app.passwords.question != nil)
-            Button("Extract Archives…") { app.passwords.performCommand { app.chooseArchives(forExtraction: true) } }
+            Button("Extract Archives…") { app.passwords.performCommand { app.chooseArchives { $0.extractArchives($1) } } }
                 .disabled(app.passwords.question != nil)
                 .keyboardShortcut("e", modifiers: [.command, .option])
+            Button("Verify Archives…") { app.passwords.performCommand { app.chooseArchives { $0.verifyArchives($1) } } }
+                .disabled(app.passwords.question != nil)
             Divider()
             Button("Close Archive") {
                 guard let owner = app.workspace.focusedArchiveSession else { return }

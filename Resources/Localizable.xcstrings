@@ -1265,16 +1265,6 @@
         }
       }
     },
-    "Archive Info, Show in Finder, Rename and Close": {
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "压缩包信息、在访达中显示、重新命名和关闭"
-          }
-        }
-      }
-    },
     "Find…": {
       "localizations": {
         "zh-Hans": {
@@ -4968,6 +4958,666 @@
           "stringUnit": {
             "state": "translated",
             "value": "每个数据块均与创建映像时的校验和一致。"
+          }
+        }
+      }
+    },
+    "Verify Archive": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "验证压缩包"
+          }
+        }
+      }
+    },
+    "Verify Archives…": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "验证多个压缩包…"
+          }
+        }
+      }
+    },
+    "Archive Info, Show in Finder, Verify, Rename and Close": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "压缩包信息、在访达中显示、验证、重新命名和关闭"
+          }
+        }
+      }
+    },
+    "Couldn’t check “%@”": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "无法验证“%@”"
+          }
+        }
+      }
+    },
+    "Contents match their checksums": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "内容与校验和一致"
+          }
+        }
+      }
+    },
+    "Stow read every file and compared it with the checksum stored in the archive.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Stow 读取了每个文件，并与压缩包中存储的校验和进行了比对。"
+          }
+        }
+      }
+    },
+    "Stow read all the compressed data and compared it with its checksum.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Stow 读取了全部压缩数据，并与其校验和进行了比对。"
+          }
+        }
+      }
+    },
+    "This finds damage. It isn’t a malware scan and doesn’t show who made the archive.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "此项验证用于发现数据损坏，不是恶意软件扫描，也不能说明压缩包由谁制作。"
+          }
+        }
+      }
+    },
+    "Some files have no checksum": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "部分文件没有校验和"
+          }
+        }
+      }
+    },
+    "%lld of %lld files match their checksums. Stow read the others to the end without errors, but can’t tell whether they changed.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%2$lld 个文件中有 %1$lld 个与校验和一致。Stow 已完整读取其余文件且未出错，但无法判断它们是否有变化。"
+          }
+        }
+      }
+    },
+    "No checksums to compare": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "没有可比对的校验和"
+          }
+        }
+      }
+    },
+    "Stow read everything to the end without errors, but can’t tell whether a file changed.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Stow 已完整读取全部内容且未出错，但无法判断文件是否有变化。"
+          }
+        }
+      }
+    },
+    "%@ archives don’t store checksums for the files in them.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ 压缩包不会为其中的文件存储校验和。"
+          }
+        }
+      }
+    },
+    "This disk image was made without checksums.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "此磁盘映像创建时没有写入校验和。"
+          }
+        }
+      }
+    },
+    "This archive was made without checksums.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "此压缩包创建时没有写入校验和。"
+          }
+        }
+      }
+    },
+    "Nothing to check": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "没有可验证的内容"
+          }
+        }
+      }
+    },
+    "None of the files in this archive have contents.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "此压缩包中的文件都没有内容。"
+          }
+        }
+      }
+    },
+    "Its files are locked with more than one password.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "其中的文件使用了多个密码。"
+          }
+        }
+      }
+    },
+    "“%@” uses more than one password": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "“%@”使用了多个密码"
+          }
+        }
+      }
+    },
+    "Stow can check it only when one password opens every file. Extracting it asks for each password and checks the files on the way.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "只有当一个密码能打开所有文件时，Stow 才能验证它。解压缩时会逐一询问密码，并同时检查文件。"
+          }
+        }
+      }
+    },
+    "It wasn’t checked. Try again and enter its password.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "未进行验证。请重试并输入密码。"
+          }
+        }
+      }
+    },
+    "“%@” changed during the check": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "“%@”在验证期间发生了变化"
+          }
+        }
+      }
+    },
+    "Another app saved or replaced it, so there’s no result for either version. Try again once it’s finished.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "其他 App 存储或替换了它，因此两个版本都没有结果。请等它完成后重试。"
+          }
+        }
+      }
+    },
+    "Changed while Stow was reading it": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "在 Stow 读取期间发生了变化"
+          }
+        }
+      }
+    },
+    "“%@” is packed in a way Stow can’t read": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "“%@”使用了 Stow 无法读取的压缩方式"
+          }
+        }
+      }
+    },
+    "Packed in a way Stow can’t read": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "使用了 Stow 无法读取的压缩方式"
+          }
+        }
+      }
+    },
+    "It uses a compression method Stow doesn’t support. That doesn’t mean it’s damaged: the app that made it can probably open it.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "它使用了 Stow 不支持的压缩方法。这并不表示它已损坏，制作它的 App 通常可以打开。"
+          }
+        }
+      }
+    },
+    "One of its parts may be damaged or come from another copy. Download all the parts again, or ask the sender for them.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "其中某个分卷可能已损坏，或来自另一份压缩包。请重新下载所有分卷，或让发送者重新提供。"
+          }
+        }
+      }
+    },
+    "Stow works on a copy there while it checks an archive. Free up some space, then try again.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Stow 验证压缩包时会在该磁盘上使用一份副本。请腾出一些空间，然后重试。"
+          }
+        }
+      }
+    },
+    "%@ doesn’t match what was packed.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@与压缩时的内容不一致。"
+          }
+        }
+      }
+    },
+    "%@ don’t match what was packed.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@与压缩时的内容不一致。"
+          }
+        }
+      }
+    },
+    "Its files are encrypted. Enter the password to check them.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "文件已加密。输入密码以进行验证。"
+          }
+        }
+      }
+    },
+    "Checking the archive": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "正在验证压缩包"
+          }
+        }
+      }
+    },
+    "Check stopped": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "验证已停止"
+          }
+        }
+      }
+    },
+    "Stopped before all were checked": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "未全部验证即已停止"
+          }
+        }
+      }
+    },
+    "No damage found": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "未发现损坏"
+          }
+        }
+      }
+    },
+    "Read without errors": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已完整读取，未出错"
+          }
+        }
+      }
+    },
+    "Every file matches its checksum": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "每个文件均与校验和一致"
+          }
+        }
+      }
+    },
+    "Every block matches its checksum": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "每个数据块均与校验和一致"
+          }
+        }
+      }
+    },
+    "The data matches its checksum": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "数据与校验和一致"
+          }
+        }
+      }
+    },
+    "%lld of %lld files match; the rest have no checksum": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%2$lld 个文件中有 %1$lld 个一致，其余没有校验和"
+          }
+        }
+      }
+    },
+    "Read to the end; it has no checksums to compare": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已完整读取，但没有可比对的校验和"
+          }
+        }
+      }
+    },
+    "Nothing inside to check": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "其中没有可验证的内容"
+          }
+        }
+      }
+    },
+    "Saved archive only — your unsaved changes weren’t checked": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "仅验证已存储的压缩包，未存储的更改不在其中"
+          }
+        }
+      }
+    },
+    "Checks find damage. They don’t scan for malware or show who made an archive.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "验证只能发现损坏，不会扫描恶意软件，也不能说明压缩包由谁制作。"
+          }
+        }
+      }
+    },
+    "Stop checking “%@”": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "停止验证“%@”"
+          }
+        }
+      }
+    },
+    "Stop checking. The archives aren’t changed.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "停止验证。压缩包不会被更改。"
+          }
+        }
+      }
+    },
+    "Remove these results from the list. The archives aren’t changed.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "清除列表中的结果。压缩包不会被更改。"
+          }
+        }
+      }
+    },
+    "Check Again": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "重新验证"
+          }
+        }
+      }
+    },
+    "%lld archives couldn’t be checked": {
+      "localizations": {
+        "en": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld archive couldn’t be checked"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld archives couldn’t be checked"
+                }
+              }
+            }
+          }
+        },
+        "zh-Hans": {
+          "variations": {
+            "plural": {
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld 个压缩包无法验证"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "%lld files are damaged": {
+      "localizations": {
+        "en": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld file is damaged"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld files are damaged"
+                }
+              }
+            }
+          }
+        },
+        "zh-Hans": {
+          "variations": {
+            "plural": {
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld 个文件已损坏"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "%lld more files": {
+      "localizations": {
+        "en": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld more file"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld more files"
+                }
+              }
+            }
+          }
+        },
+        "zh-Hans": {
+          "variations": {
+            "plural": {
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "另外 %lld 个文件"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "%lld passed": {
+      "localizations": {
+        "en": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld passed"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld passed"
+                }
+              }
+            }
+          }
+        },
+        "zh-Hans": {
+          "variations": {
+            "plural": {
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "通过 %lld 个"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "%lld unsupported": {
+      "localizations": {
+        "en": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld unsupported"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld unsupported"
+                }
+              }
+            }
+          }
+        },
+        "zh-Hans": {
+          "variations": {
+            "plural": {
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "不支持 %lld 个"
+                }
+              }
+            }
           }
         }
       }

@@ -25,6 +25,16 @@ a Zstd-in-7Z decoder registration, and TAR pax reading fixes for archives made b
   volume, audits it again, and publishes with an exclusive rename. FSKit exFAT uses an exclusive,
   cancellable copy when that rename is unsupported; partial output is visible during copying.
   Rollback removes unchanged owned output and reports locations it cannot safely clean up.
+- **Checking** (#447): Verify Archive and the background disk image check are one engine request
+  (`testOnly`, `SevenZip.test`); editing uses the same test for passwords, and packing runs its
+  own `7zz t` on what it just made. `7zz t` reads everything and nothing is kept. Compressed TARs
+  go through the extraction pipeline, so the stream's checksum and the TAR's end are both read.
+  7-Zip only reports what went wrong, so a listing afterwards tells what there was to compare
+  (`IntegrityReport`: per file, per stream or per disk image block; all, some or none). It says
+  “Wrong password?” for any encrypted file that doesn't decode; the engine calls it damage when
+  another file opened with the password, the names did, or the format would have refused a wrong
+  one. `ArchiveCheck` identifies the file (every part of a split archive) before and after and
+  drops the result when it changed.
 - **Containment** (`Shared/PathContainment.swift`): `../`, absolute paths and outside-pointing
   links are kept inside the destination; tests pin the rules to the bundled 7-Zip build.
 

@@ -5,7 +5,7 @@ import Foundation
 struct Failure: Equatable, Sendable {
     enum Kind: Equatable, Sendable {
         case notAnArchive, missingParts, damaged, needsPassword, diskFull, noWriteAccess, noReadAccess, engine, appRunning,
-             sourceMissing, other
+             sourceMissing, unsupportedMethod, changedMeanwhile, other
     }
 
     /// The one next step a failure offers, besides dismissing it.
@@ -44,7 +44,7 @@ struct Failure: Equatable, Sendable {
 
     /// What Stow was doing; it picks the words for the catch-all case.
     enum Operation: Sendable {
-        case open, extract, install, pack, copy
+        case open, extract, install, pack, copy, verify
 
         func couldNot(_ name: String) -> String {
             switch self {
@@ -53,6 +53,7 @@ struct Failure: Equatable, Sendable {
             case .install: String(localized: "Couldn’t install “\(name)”")
             case .pack: String(localized: "Couldn’t pack “\(name)”")
             case .copy: String(localized: "Couldn’t copy from “\(name)”")
+            case .verify: String(localized: "Couldn’t check “\(name)”")
             }
         }
     }
@@ -67,6 +68,8 @@ struct Failure: Equatable, Sendable {
     var code: ErrorCode
     /// The error's own words and codes, for the copied details (not shown on screen).
     var diagnostic = ""
+    /// The files a check found damaged.
+    var damagedFiles: DamagedFiles?
 
     /// What "Copy Details" puts on the clipboard.
     var report: String { ErrorReport.text(for: self) }
@@ -76,7 +79,7 @@ struct Failure: Equatable, Sendable {
         switch kind {
         case .notAnArchive: String(localized: "Not an archive Stow can read")
         case .missingParts: String(localized: "Missing archive parts — keep all parts together")
-        case .damaged: String(localized: "Damaged — download it again")
+        case .damaged: damagedFiles.map(Self.brief) ?? String(localized: "Damaged — download it again")
         case .needsPassword: String(localized: "Needs its password")
         case .diskFull: String(localized: "Not enough space")
         case .noReadAccess: String(localized: "Can’t read the archive")
@@ -84,6 +87,8 @@ struct Failure: Equatable, Sendable {
         case .engine: title
         case .appRunning: String(localized: "Quit the app, then install again")
         case .sourceMissing: String(localized: "A file in it was moved or deleted")
+        case .unsupportedMethod: String(localized: "Packed in a way Stow can’t read")
+        case .changedMeanwhile: String(localized: "Changed while Stow was reading it")
         case .other: String(localized: "Didn’t finish — try again")
         }
     }
@@ -114,6 +119,8 @@ struct Failure: Equatable, Sendable {
         case .engine: .engineStopped
         case .appRunning: .appRunning
         case .sourceMissing: .sourceMissing
+        case .unsupportedMethod: .unsupportedMethod
+        case .changedMeanwhile: .changedOnDisk
         case .other: .unknown
         }
     }
@@ -167,19 +174,28 @@ struct Failure: Equatable, Sendable {
         self.init(explaining: engine, cause: cause, operation, name: name, destination: destination, needs: bytes)
         code = ErrorCode(operation.area, Self.reason(failure: engine.failure, cause: cause, message: engine.message))
         diagnostic = ErrorReport.diagnostic(for: error, message: engine.message)
+        if let damage = engine.damage {
+            damagedFiles = damage
+            if damage.count > 1 {
+                diagnostic += "\nDamaged files (\(damage.count)): " + damage.names.joined(separator: ", ")
+                    + (damage.count > damage.names.count ? ", …" : "")
+            }
+        }
     }
 
     /// The code's reason: the cause read from the error when there is one, otherwise the engine's.
     static func reason(failure: EngineFailure, cause: Cause?, message: String) -> ErrorCode.Reason {
         switch (failure, cause) {
         case (.missingVolume, _), (.notAnArchive, _), (.passwordRequired, _), (.wrongPassword, _), (.engineMissing, _),
-             (.incompatibleVersion, _), (.connectionLost, _), (.cancelled, _), (.changedOnDisk, _):
+             (.incompatibleVersion, _), (.connectionLost, _), (.cancelled, _), (.changedOnDisk, _),
+             (.severalPasswords, _):
             return ErrorCode.reason(for: failure)
         case (_, .damaged(let file)):
             return file == nil && !message.contains("Data Error") && !message.contains("CRC Failed") ? .damagedStructure : .damagedData
         case (_, .noReadAccess): return .noReadAccess
         case (_, .diskFull), (_, .workingDiskFull): return .diskFull
         case (_, .noWriteAccess): return .noWriteAccess
+        case (_, .unsupportedMethod): return .unsupportedMethod
         default: return .unknown
         }
     }
@@ -196,6 +212,21 @@ struct Failure: Equatable, Sendable {
                       title: String(localized: "“\(name)” isn’t an archive Stow can read"),
                       advice: String(localized: "It may be another kind of file, or it didn’t finish downloading. Download it again, or open it with the app it came from."),
                       action: .showInFinder)
+        case (.severalPasswords, _):
+            self.init(kind: .needsPassword,
+                      title: String(localized: "“\(name)” uses more than one password"),
+                      advice: String(localized: "Stow can check it only when one password opens every file. Extracting it asks for each password and checks the files on the way."),
+                      action: .showInFinder)
+        case (.passwordRequired, _) where operation == .verify, (.wrongPassword, _) where operation == .verify:
+            self.init(kind: .needsPassword,
+                      title: String(localized: "“\(name)” needs its password"),
+                      advice: String(localized: "It wasn’t checked. Try again and enter its password."),
+                      action: .tryAgain)
+        case (.changedOnDisk, _) where operation == .verify:
+            self.init(kind: .changedMeanwhile,
+                      title: String(localized: "“\(name)” changed during the check"),
+                      advice: String(localized: "Another app saved or replaced it, so there’s no result for either version. Try again once it’s finished."),
+                      action: .tryAgain)
         case (.passwordRequired, _), (.wrongPassword, _):
             self.init(kind: .needsPassword,
                       title: String(localized: "“\(name)” needs its password"),
@@ -208,16 +239,32 @@ struct Failure: Equatable, Sendable {
             self.init(kind: .engine, title: String(localized: "Stow’s archive engine stopped unexpectedly"),
                       advice: String(localized: "Nothing was left half-written. Try again; if it keeps happening, restart your Mac."),
                       action: .tryAgain)
+        case (_, .unsupportedMethod):
+            self.init(kind: .unsupportedMethod,
+                      title: String(localized: "“\(name)” is packed in a way Stow can’t read"),
+                      advice: String(localized: "It uses a compression method Stow doesn’t support. That doesn’t mean it’s damaged: the app that made it can probably open it."),
+                      action: .showInFinder)
+        case (_, .damaged) where engine.damage != nil:
+            let files = engine.damage.map(Self.listed) ?? ""
+            let next = SplitArchive.baseName(name) == nil
+                ? String(localized: "Download it again, or ask the sender for a fresh copy.")
+                : String(localized: "One of its parts may be damaged or come from another copy. Download all the parts again, or ask the sender for them.")
+            self.init(kind: .damaged, title: String(localized: "“\(name)” is damaged"), advice: files + " " + next,
+                      action: .showInFinder)
         case (_, .damaged(let file)):
             let part = file.map { String(localized: "Part of it (“\($0)”) doesn’t match what was packed.") }
                 ?? String(localized: "Part of it doesn’t match what was packed.")
             self.init(kind: .damaged, title: String(localized: "“\(name)” is damaged"),
                       advice: part + " " + String(localized: "Download it again, or ask the sender for a fresh copy."),
-                      action: operation == .open ? .showInFinder : nil)
+                      action: operation == .open || operation == .verify ? .showInFinder : nil)
         case (_, .diskFull(let volume)):
             self.init(kind: .diskFull, title: Self.full(volume),
                       advice: Self.needed(bytes, at: destination) + String(localized: "Free up some space, or choose a folder on another disk. Nothing was left half-written."),
                       action: .chooseFolder)
+        case (_, .workingDiskFull(let volume)) where operation == .verify:
+            self.init(kind: .diskFull, title: Self.full(volume),
+                      advice: String(localized: "Stow works on a copy there while it checks an archive. Free up some space, then try again."),
+                      action: .tryAgain)
         case (_, .workingDiskFull(let volume)):
             // No "choose another folder": wherever the files go, the engine needs this disk first.
             self.init(kind: .diskFull, title: Self.full(volume),
@@ -247,6 +294,21 @@ struct Failure: Equatable, Sendable {
         }
     }
 
+    /// "“b.bin” is damaged", "3 files are damaged": for a row that already names the archive.
+    private static func brief(_ damage: DamagedFiles) -> String {
+        damage.count == 1 ? String(localized: "“\((damage.names[0] as NSString).lastPathComponent)” is damaged")
+            : String(localized: "\(damage.count) files are damaged")
+    }
+
+    /// The damaged files, the first few by name.
+    private static func listed(_ damage: DamagedFiles) -> String {
+        let shown = damage.names.prefix(3).map { "“\($0)”" }
+        guard damage.count > 1 else { return String(localized: "\(shown[0]) doesn’t match what was packed.") }
+        let rest = damage.count - shown.count
+        let names = rest > 0 ? shown + [String(localized: "\(rest) more files")] : shown
+        return String(localized: "\(names.formatted(.list(type: .and))) don’t match what was packed.")
+    }
+
     private static func full(_ volume: String?) -> String {
         volume.map { String(localized: "There isn’t enough space on “\($0)”") } ?? String(localized: "There isn’t enough space")
     }
@@ -266,6 +328,8 @@ struct Failure: Equatable, Sendable {
         case workingDiskFull(volume: String?)
         case noWriteAccess(folder: String?)
         case noReadAccess
+        /// 7-Zip has no decoder for a method the archive uses.
+        case unsupportedMethod
     }
 
     /// Reads the cause from the error's code when it still has one, from 7-Zip's own (English,
@@ -299,6 +363,7 @@ struct Failure: Equatable, Sendable {
                 return destination == nil || lower.contains(" : opening :") ? .noReadAccess : .noWriteAccess(folder: folder)
             }
         }
+        if message.contains("Unsupported Method : ") { return .unsupportedMethod }
         if let damage = damagedFile(in: message) { return .damaged(file: damage.isEmpty ? nil : damage) }
         // 7-Zip's "errno=13 : Permission denied". The whole number: 12 is no memory, not 1.
         let number = lower.firstMatch(of: /errno=([0-9]+)/).flatMap { Int32($0.1) }

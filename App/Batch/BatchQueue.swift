@@ -273,11 +273,14 @@ final class BatchPasswordSession {
 
     func clear() { successful.removeAll() }
 
-    func retrying<T>(_ url: URL, passwords: PasswordHook,
+    /// `known` is a password that already opened this archive.
+    func retrying<T>(_ url: URL, known: String? = nil, purpose: PasswordHook.Purpose = .batchExtract, passwords: PasswordHook,
                      _ operation: (String?) async throws -> T) async throws(EngineError) -> T {
         var candidates = successful
         let recalled = ArchivePasswordVault.recalled(for: url)
-        if let recalled, !candidates.contains(recalled) { candidates.insert(recalled, at: 0) }
+        for candidate in [recalled, known].compactMap(\.self) where !candidates.contains(candidate) {
+            candidates.insert(candidate, at: 0)
+        }
         var password: String?
         var manual = false
         while true {
@@ -308,7 +311,7 @@ final class BatchPasswordSession {
                     catch { throw EngineError(.cancelled) }
                 }
                 if Task.isCancelled { throw EngineError(.cancelled) }
-                guard let next = await passwords.ask(url.lastPathComponent, .batchExtract, manual) else {
+                guard let next = await passwords.ask(url.lastPathComponent, purpose, manual) else {
                     throw EngineError(.cancelled)
                 }
                 password = next

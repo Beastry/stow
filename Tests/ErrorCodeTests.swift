@@ -10,12 +10,12 @@ struct ErrorCodeTests {
     @Test func tableIsPinned() {
         let reasons = Dictionary(uniqueKeysWithValues: ErrorCode.Reason.allCases.map { ("\($0)", $0.rawValue) })
         #expect(reasons == [
-            "notAnArchive": 100, "noReadAccess": 101, "missingVolume": 102, "sourceMissing": 103, "passwordRequired": 110, "wrongPassword": 111,
+            "notAnArchive": 100, "noReadAccess": 101, "missingVolume": 102, "sourceMissing": 103, "unsupportedMethod": 104, "passwordRequired": 110, "wrongPassword": 111,
             "damagedData": 120, "damagedStructure": 121, "diskFull": 130, "noWriteAccess": 140,
             "engineMissing": 150, "engineOutdated": 151, "engineStopped": 152,
             "changedOnDisk": 160, "cancelled": 170, "limit": 180, "appRunning": 181, "unknown": 199,
         ])
-        #expect(ErrorCode.Area.allCases.map(\.rawValue) == ["OPN", "EXT", "INS", "PCK", "CPY", "GEN"])
+        #expect(ErrorCode.Area.allCases.map(\.rawValue) == ["OPN", "EXT", "INS", "PCK", "CPY", "VER", "GEN"])
         #expect(ErrorCode(.extract, .damagedData).description == "EXT-120")
     }
 
@@ -24,12 +24,13 @@ struct ErrorCodeTests {
             (.incompatibleVersion, .engineOutdated), (.engineMissing, .engineMissing), (.connectionLost, .engineStopped),
             (.notAnArchive, .notAnArchive), (.passwordRequired, .passwordRequired), (.wrongPassword, .wrongPassword),
             (.missingVolume, .missingVolume), (.cancelled, .cancelled), (.failed, .unknown), (.changedOnDisk, .changedOnDisk),
-            (.diskFull, .diskFull), (.workingDiskFull, .diskFull),
+            (.diskFull, .diskFull), (.workingDiskFull, .diskFull), (.severalPasswords, .passwordRequired),
         ]
         for (failure, reason) in pairs { #expect(ErrorCode.reason(for: failure) == reason) }
         // Engine raw values cross XPC; they're part of the contract too.
         #expect(EngineFailure.incompatibleVersion.rawValue == 1 && EngineFailure.changedOnDisk.rawValue == 9)
         #expect(EngineFailure.diskFull.rawValue == 11 && EngineFailure.workingDiskFull.rawValue == 12)
+        #expect(EngineFailure.severalPasswords.rawValue == 13)
     }
 
     @Test func failuresCarryStableCodes() {
@@ -51,6 +52,16 @@ struct ErrorCodeTests {
             (EngineError(.connectionLost), .pack, "PCK-152"),
             (EngineError(.changedOnDisk), .open, "OPN-160"),
             (EngineError(.failed, "E_FAIL"), .extract, "EXT-199"),
+            (EngineError(.failed, "7-Zip couldn’t finish: Unsupported Method : a.jpg"), .extract, "EXT-104"),
+            (EngineError(.failed, "7-Zip couldn’t finish: Unsupported Method : a.jpg"), .verify, "VER-104"),
+            (EngineError(.notAnArchive), .verify, "VER-100"),
+            (EngineError(.missingVolume), .verify, "VER-102"),
+            (EngineError(.passwordRequired), .verify, "VER-110"),
+            (EngineError(.wrongPassword), .verify, "VER-111"),
+            (EngineError(.failed, "CRC Failed : Docs/Q3.pdf"), .verify, "VER-120"),
+            (EngineError(.failed, "Unexpected end of archive"), .verify, "VER-121"),
+            (EngineError(.workingDiskFull), .verify, "VER-130"),
+            (EngineError(.changedOnDisk), .verify, "VER-160"),
         ]
         for (error, operation, code) in cases {
             #expect(Failure(error, operation, name: "Backup.zip").code.description == code, "\(error)")

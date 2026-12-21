@@ -1,0 +1,237 @@
+import Foundation
+
+/// What a finished check (`ArchiveEngine.verify`) read, and what the archive gave it to compare with.
+/// A check without errors has read everything to the end; only the parts with a checksum were
+/// compared with what was packed. Formats such as TAR store none for file contents, and saying so is
+/// the difference between "it matches" and "nothing looked wrong" (#447).
+nonisolated struct IntegrityReport: Codable, Hashable, Sendable {
+    /// What the checksums cover.
+    enum Basis: String, Codable, Sendable {
+        /// Each file has its own (ZIP, 7Z, RAR…).
+        case files
+        /// One for the whole compressed stream (TAR.GZ, GZ, XZ…).
+        case stream
+        /// The image's own blocks, before any file system (DMG).
+        case blocks
+    }
+
+    enum Coverage: Sendable {
+        /// Everything read was compared with a checksum.
+        case all
+        /// Some files have none.
+        case some
+        /// The format, or this archive, stores none.
+        case none
+        /// Nothing inside has contents to compare.
+        case empty
+    }
+
+    /// 7-Zip's name for the format it read: "zip", "7z", "Rar5", "Dmg".
+    var type: String
+    var basis: Basis
+    /// Files (or a disk image's partitions) with contents. Folders, empty files and links aren't
+    /// counted: there is nothing in them that could be damaged.
+    var files = 0
+    /// How many of those have a checksum to compare with.
+    var checked = 0
+
+    var coverage: Coverage {
+        if files == 0 { return .empty }
+        if checked == 0 { return .none }
+        return checked < files ? .some : .all
+    }
+}
+
+/// The files a check found damaged: the first names, and how many there were.
+nonisolated struct DamagedFiles: Hashable, Sendable {
+    static let limit = 20
+
+    let names: [String]
+    let count: Int
+
+    init?(_ names: [String], count: Int? = nil) {
+        guard !names.isEmpty else { return nil }
+        self.names = Array(names.prefix(Self.limit))
+        self.count = max(count ?? names.count, self.names.count)
+    }
+}
+
+nonisolated extension SevenZip {
+    /// 7-Zip's complaints about single files during a test, by what they mean. Read from the start of
+    /// each line: the rest is a name the archive's author chose.
+    struct TestProblems {
+        /// "ERROR: CRC Failed : a.txt"
+        var damaged: [String] = []
+        /// "ERROR: Data Error in encrypted file. Wrong password? : a.txt". 7-Zip can't tell which.
+        var unclear: [String] = []
+        /// "ERROR: Wrong password : a.txt". The archive's own password check said no.
+        var refused: [String] = []
+        /// The reason 7-Zip gave for the first damaged file.
+        private(set) var reason = "Data Error"
+
+        init(_ errors: String) {
+            for line in errors.split(whereSeparator: \.isNewline) where line.hasPrefix("ERROR: ") {
+                let parts = line.dropFirst("ERROR: ".count).split(separator: " : ", maxSplits: 1)
+                guard parts.count == 2 else { continue }
+                let name = String(parts[1])
+                let problem = parts[0].replacingOccurrences(of: " in encrypted file. Wrong password?", with: "")
+                if problem == "Wrong password" {
+                    refused.append(name)
+                } else if ["Data Error", "CRC Failed", "Unexpected end of data"].contains(problem) {
+                    if damaged.isEmpty, unclear.isEmpty { reason = problem }
+                    if problem.count == parts[0].count { damaged.append(name) } else { unclear.append(name) }
+                }
+            }
+        }
+    }
+
+    /// What a listing says about one entry's checksum.
+    struct ChecksumEntry: Sendable {
+        var hasContents: Bool
+        var hasChecksum: Bool
+        var isEncrypted: Bool
+        /// AES in a ZIP: a wrong password is refused before any data is read.
+        var refusesWrongPasswords: Bool
+
+        init?(_ fields: [String: String]) {
+            guard !(fields["Path"] ?? "").isEmpty else { return nil }
+            let attributes = fields["Attributes"] ?? ""
+            let mode = fields["Mode"] ?? attributes.split(separator: " ").last.map(String.init) ?? ""
+            let isFolder = fields["Folder"] == "+" || attributes.hasPrefix("D") || mode.hasPrefix("d")
+                || fields["Type"] == "directory"
+            let isLink = !(fields["Symbolic Link"] ?? "").isEmpty || (mode.count == 10 && mode.hasPrefix("l"))
+            // Streams such as BZ2 don't say how much is in them.
+            hasContents = !isFolder && !isLink && fields["Size"].flatMap { Int64($0) } != 0
+            isEncrypted = fields["Encrypted"] == "+"
+            let method = fields["Method"] ?? ""
+            refusesWrongPasswords = isEncrypted && method.hasPrefix("AES-")
+            // AES in a ZIP leaves the CRC out and authenticates the encrypted bytes instead.
+            hasChecksum = refusesWrongPasswords
+                || ["CRC", "Checksum", "SHA-1", "SHA-256", "SHA1", "SHA256", "BLAKE2sp"].contains { !(fields[$0] ?? "").isEmpty }
+        }
+    }
+
+    /// Single streams list the checksum as part of the method, or have one by definition.
+    static func streamHasChecksum(type: String, method: String) -> Bool {
+        let words = method.split(separator: " ")
+        switch type.lowercased() {
+        case "bzip2", "lzip", "gzip": return true
+        case "xz": return words.contains { ["CRC32", "CRC64", "SHA256"].contains($0) }
+        case "zstd": return words.contains("XXH64")
+        default: return false
+        }
+    }
+
+    /// Reads every byte of the archive and compares it with the archive's checksums, writing nothing.
+    /// Throws when data is damaged; otherwise says what there was to compare with.
+    ///
+    /// `type` "dmg" checks a disk image's own block checksums (like `hdiutil verify`) rather than
+    /// only the files inside its file system. Images without blocks of their own (raw ones) are read
+    /// as the volume they are.
+    @discardableResult
+    func test(_ archive: ArchiveInput, type: String? = nil, password: String? = nil,
+              progress: @escaping @Sendable (Double) -> Void) async throws(EngineError) -> IntegrityReport {
+        let input = try Prepared(archive)
+        defer { input.cleanUp() }
+        let parser = ProgressParser()
+        let onOutput: @Sendable (Data) -> Void = { chunk in
+            if let fraction = parser.consume(chunk) { progress(fraction) }
+        }
+        let arguments = ["t", "-bso0", "-bsp1", "-sccUTF-8"]
+        var types = type.map { ["-t" + $0] } ?? []
+        if type == nil, Self.isTarball(name: archive.name) {
+            let result = try await testTarball(path: input.path, descriptor: input.descriptor, onProgress: onOutput)
+            try await check(result, input: input, types: [], password: password)
+        } else {
+            var result = try await read(arguments + types + [input.path], input: input, password: password, onOutput: onOutput)
+            if !types.isEmpty, Self.isUnrecognized(result) {
+                let plain = try await read(arguments + [input.path], input: input, password: password, onOutput: onOutput)
+                let volume = try await read(["l", "-slt", "-sccUTF-8", input.path], input: input, password: password)
+                // Only a volume from the first byte on: something found inside a cut-off image isn't it.
+                if let listing = Self.parseListing(volume.output), listing.startOffset == nil,
+                   Self.volumeTypes.contains(listing.type) {
+                    types = []
+                    result = plain
+                }
+            }
+            try await check(result, input: input, types: types, password: password)
+        }
+        return try await report(input: input, types: types, password: password)
+    }
+
+    /// What a raw disk image turns out to hold.
+    private static let volumeTypes: Set<String> = ["HFS", "APFS", "GPT", "MBR", "APM", "FAT", "NTFS", "Ext", "Iso", "Udf"]
+
+    private static func isUnrecognized(_ result: RunResult) -> Bool {
+        do {
+            try check(result)
+            return false
+        } catch { return error.failure == .notAnArchive }
+    }
+
+    /// What there was to compare with, from the listing: 7-Zip's test only reports what went wrong.
+    private func report(input: Prepared, types: [String], password: String?) async throws(EngineError) -> IntegrityReport {
+        let result = try await read(["l", "-slt", "-sccUTF-8"] + types + [input.path], input: input, password: password)
+        try Self.check(result)
+        guard let sections = Self.parseSections(result.output, item: ChecksumEntry.init),
+              let type = sections.archive["Type"] else { throw EngineError(.failed) }
+        let streams: Set<String> = ["gzip", "bzip2", "xz", "zstd", "lzip", "lzma", "lzma86", "z"]
+        if streams.contains(type.lowercased()) {
+            let isChecked = Self.streamHasChecksum(type: type, method: sections.archive["Method"] ?? "")
+            return IntegrityReport(type: type, basis: .stream, files: 1, checked: isChecked ? 1 : 0)
+        }
+        let entries = sections.items.filter(\.hasContents)
+        return IntegrityReport(type: type, basis: types == ["-tdmg"] ? .blocks : .files,
+                               files: entries.count, checked: entries.count(where: \.hasChecksum))
+    }
+
+    /// `check`, with the damaged files named and a wrong password told apart from damage. 7-Zip says
+    /// "Wrong password?" for any encrypted file that doesn't decode, damaged or not.
+    private func check(_ result: RunResult, input: Prepared, types: [String], password: String?) async throws(EngineError) {
+        do {
+            try Self.check(result)
+        } catch {
+            let problems = TestProblems(result.errors)
+            let isDamage = error.failure == .failed || (error.failure == .wrongPassword && problems.refused.isEmpty)
+            if error.failure == .wrongPassword, !problems.refused.isEmpty,
+               try await opensSome(password, of: input, types: types, failed: problems.refused.count + problems.unclear.count) {
+                throw EngineError(.severalPasswords)
+            }
+            guard isDamage, let names = DamagedFiles(problems.damaged + problems.unclear) else { throw error }
+            // Damage to the archive's structure says more than the files it cut off.
+            if error.failure == .failed, Self.structuralErrors.contains(error.message) { throw error }
+            if problems.damaged.isEmpty, !(try await isRight(password, for: input, types: types, failed: problems.unclear.count)) {
+                throw EngineError(.wrongPassword)
+            }
+            var damage = EngineError(.failed, "\(problems.reason) : \(names.names[0])")
+            damage.damage = names
+            throw damage
+        }
+    }
+
+    /// A ZIP can lock each file with its own password: this one fits some of them.
+    private func opensSome(_ password: String?, of input: Prepared, types: [String], failed: Int) async throws(EngineError) -> Bool {
+        guard let entries = try await lockedEntries(in: input, types: types, password: password) else { return false }
+        return failed < entries.count
+    }
+
+    /// Whether something in the archive proves the password, although files failed with it.
+    private func isRight(_ password: String?, for input: Prepared, types: [String], failed: Int) async throws(EngineError) -> Bool {
+        guard let entries = try await lockedEntries(in: input, types: types, password: password) else { return false }
+        // Another file opened with it, or a wrong one would have been refused outright.
+        if failed < entries.count || entries.allSatisfy(\.refusesWrongPasswords) { return true }
+        // It unlocked the names: without it the archive doesn't even list.
+        let locked = try await read(["l", "-slt", "-sccUTF-8"] + types + [input.path], input: input, password: nil)
+        do {
+            try Self.check(locked)
+            return false
+        } catch { return error.failure == .passwordRequired }
+    }
+
+    /// The encrypted files with contents; nil when the archive doesn't list with `password`.
+    private func lockedEntries(in input: Prepared, types: [String], password: String?) async throws(EngineError) -> [ChecksumEntry]? {
+        let result = try await read(["l", "-slt", "-sccUTF-8"] + types + [input.path], input: input, password: password)
+        guard result.status == 0 else { return nil }
+        return Self.parseSections(result.output, item: ChecksumEntry.init)?.items.filter { $0.isEncrypted && $0.hasContents }
+    }
+}

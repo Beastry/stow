@@ -41,7 +41,7 @@ struct GlanceRoot: View {
         .sheet(item: Binding(get: { glance.isShown ? app.packRequest : nil }, set: { app.packRequest = $0 })) { request in
             PackSheet(request: request).environment(app)
         }
-        .overlay(alignment: .bottomTrailing) { if glance.isShown { BatchStack(queue: app.batch) } }
+        .overlay(alignment: .bottomTrailing) { if glance.isShown { BatchStack(queue: app.batch, verify: app.verify) } }
         .inWindowPasswordCard(app.passwords, isActive: glance.isShown)
         .cloudDownloadSheet(app, isActive: glance.isShown)
         // The same failure card as the full window; that window is closed while Glance shows.
