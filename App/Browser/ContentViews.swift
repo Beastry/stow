@@ -252,10 +252,11 @@ private struct GridTile: View {
 extension View {
     /// The browser's keyboard, shared by the icon grid and column view (the list's table brings
     /// its own arrows): arrows move (⇧ extends), Space is Quick Look, Return opens, letters jump.
+    /// The handlers hold the model weakly: a closed window's title bar can keep them (#441).
     func browserKeys(_ model: BrowserModel, in presentation: BrowserModel.ViewMode? = nil) -> some View {
         self
-            .onKeyPress(keys: [.upArrow, .downArrow, .leftArrow, .rightArrow]) { press in
-                guard press.modifiers.isDisjoint(with: [.command, .option, .control]) else { return .ignored }
+            .onKeyPress(keys: [.upArrow, .downArrow, .leftArrow, .rightArrow]) { [weak model] press in
+                guard let model, press.modifiers.isDisjoint(with: [.command, .option, .control]) else { return .ignored }
                 let direction: BrowserModel.Direction = switch press.key {
                 case .upArrow: .up
                 case .downArrow: .down
@@ -266,8 +267,8 @@ extension View {
                 return .handled
             }
             .quickLookKeys(model)
-            .onKeyPress(characters: .alphanumerics.union(.punctuationCharacters), phases: .down) { press in
-                guard press.modifiers.isDisjoint(with: [.command, .option, .control]) else { return .ignored }
+            .onKeyPress(characters: .alphanumerics.union(.punctuationCharacters), phases: .down) { [weak model] press in
+                guard let model, press.modifiers.isDisjoint(with: [.command, .option, .control]) else { return .ignored }
                 guard model.renamingPath == nil else { return .ignored }
                 model.typeSelect(press.characters, in: presentation)
                 return .handled
@@ -277,18 +278,18 @@ extension View {
     /// Space and Return, for every view mode.
     func quickLookKeys(_ model: BrowserModel) -> some View {
         self
-            .onKeyPress(keys: [.delete], phases: .down) { press in
-                guard model.renamingPath == nil, press.modifiers.isDisjoint(with: [.control, .option]), !model.selection.isEmpty else { return .ignored }
+            .onKeyPress(keys: [.delete], phases: .down) { [weak model] press in
+                guard let model, model.renamingPath == nil, press.modifiers.isDisjoint(with: [.control, .option]), !model.selection.isEmpty else { return .ignored }
                 model.editSession.delete(Array(model.selection))
                 return .handled
             }
-            .onKeyPress(.space) {
-                guard model.renamingPath == nil else { return .ignored }
+            .onKeyPress(.space) { [weak model] in
+                guard let model, model.renamingPath == nil else { return .ignored }
                 model.toggleQuickLook()
                 return .handled
             }
-            .onKeyPress(.return) {
-                guard model.renamingPath == nil else { return .ignored }
+            .onKeyPress(.return) { [weak model] in
+                guard let model, model.renamingPath == nil else { return .ignored }
                 let selected = model.selectedEntries
                 guard selected.count == 1 else { return .ignored }
                 model.open(selected[0])

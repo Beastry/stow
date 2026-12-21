@@ -9,6 +9,10 @@ final class ArchiveEngine {
     private var connection: NSXPCConnection?
     private var isVerified = false
     private let progress = ProgressRouter()
+    /// Requests under way, so letting the connection go never cuts one off.
+    private var calls = 0
+    /// Which connection is current: one let go when idle reports its end after a new one is made.
+    private var generation = 0
 
     func list(_ archive: URL, password: String? = nil) async throws(EngineError) -> ArchiveListing {
         try await list(archive, password: password, onChunk: { _ in })
@@ -17,6 +21,8 @@ final class ArchiveEngine {
     func list(_ archive: URL, password: String? = nil,
               onChunk: @escaping @Sendable ([ListedEntry]) -> Void) async throws(EngineError) -> ArchiveListing {
         if Task.isCancelled { throw EngineError(.cancelled) }
+        calls += 1
+        defer { calls -= 1 }
         let id = UUID().uuidString
         let request = try encode(ListRequest(operationID: id, password: password))
         let handle = try await Self.open(archive)
@@ -50,6 +56,8 @@ final class ArchiveEngine {
     /// Extracts (and audits) inside the engine. Cancelling the task stops 7-Zip.
     func extract(_ archive: URL, paths: [String], password: String? = nil, excludeMacHelperFiles: Bool = true,
                  preservedHelperPaths: [String] = [], restoreMacMetadata: Bool = false, onProgress: @escaping @Sendable (Double) -> Void) async throws(EngineError) -> Output {
+        calls += 1
+        defer { calls -= 1 }
         let id = UUID().uuidString
         let request = try encode(ExtractRequest(operationID: id, paths: paths, password: password,
                                                  excludeMacHelperFiles: excludeMacHelperFiles,
@@ -91,6 +99,8 @@ final class ArchiveEngine {
     func create(_ items: [TreeStream.Item], attributes: Bool, request: CreateRequest,
                 onSent: @escaping @Sendable (Int64) -> Void,
                 onProgress: @escaping @Sendable (Double) -> Void) async throws(EngineError) -> Creation {
+        calls += 1
+        defer { calls -= 1 }
         let id = request.operationID
         let payload = try encode(request)
         progress.register(id, onProgress)
@@ -144,6 +154,8 @@ final class ArchiveEngine {
     func edit(_ archive: URL, items: [TreeStream.Item], request: EditRequest,
                 onSent: @escaping @Sendable (Int64) -> Void,
                 onProgress: @escaping @Sendable (Double) -> Void) async throws(EngineError) -> EditReport {
+        calls += 1
+        defer { calls -= 1 }
         let handle = try await Self.open(archive)
         defer { try? handle.close() }
         let file = SendableHandle(handle)
@@ -204,6 +216,8 @@ final class ArchiveEngine {
 
     func sendFile(operation id: String, to handle: FileHandle,
                   onProgress: @escaping @Sendable (Double) -> Void = { _ in }) async throws(EngineError) {
+        calls += 1
+        defer { calls -= 1 }
         progress.register(id, onProgress)
         defer { progress.remove(id) }
         let connection = XPCConnection(try await verifiedConnection())
@@ -235,6 +249,8 @@ final class ArchiveEngine {
 
     /// Checks every entry against the archive's checksums without extracting anything.
     func verify(_ archive: URL, password: String? = nil) async throws(EngineError) {
+        calls += 1
+        defer { calls -= 1 }
         let id = UUID().uuidString
         let request = try encode(ExtractRequest(operationID: id, password: password, testOnly: true))
         let handle = try await Self.open(archive)
@@ -253,6 +269,8 @@ final class ArchiveEngine {
 
     /// Streams an operation's output (extracted files, or a new archive) into `folder`.
     func receive(operation id: String, into folder: URL) async throws(EngineError) {
+        calls += 1
+        defer { calls -= 1 }
         let pipe = Pipe()
         let reading = SendableHandle(pipe.fileHandleForReading)
         let received = Task { try await Self.read(reading, into: folder) }
@@ -332,7 +350,33 @@ final class ArchiveEngine {
 
     // MARK: - Connection
 
+    /// Lets `StowEngine.xpc` go while Stow is idle (#441): with no connection left, the engine exits
+    /// (`IdleExit`), and the next request starts it again. Results waiting in the engine belong to
+    /// work that keeps Stow busy, so an idle Stow has none; a request under way keeps the connection.
+    func releaseIdleConnection() {
+        guard calls == 0 else { return }
+        dropConnection()
+    }
+
+    private func dropConnection() {
+        guard let connection else { return }
+        self.connection = nil
+        isVerified = false
+        generation += 1
+        connection.invalidate()
+    }
+
     private func verifiedConnection() async throws(EngineError) -> NSXPCConnection {
+        do {
+            return try await handshake()
+        } catch where error.failure == .engineMissing {
+            // An engine exiting idle turns a new connection away; launchd starts another for the next.
+            dropConnection()
+            return try await handshake()
+        }
+    }
+
+    private func handshake() async throws(EngineError) -> NSXPCConnection {
         let connection = connect()
         guard !isVerified else { return connection }
         let version: Int
@@ -354,18 +398,24 @@ final class ArchiveEngine {
 
     private func connect() -> NSXPCConnection {
         if let connection { return connection }
+        generation += 1
+        let current = generation
         let connection = NSXPCConnection(serviceName: EngineContract.serviceName)
         connection.remoteObjectInterface = NSXPCInterface(with: EngineXPCProtocol.self)
         connection.exportedInterface = NSXPCInterface(with: EngineClientXPCProtocol.self)
         connection.exportedObject = progress
         // Interrupted: the engine crashed or was killed; launchd relaunches it on the next message.
         connection.interruptionHandler = { [weak self] in
-            Task { @MainActor in self?.isVerified = false }
+            Task { @MainActor in
+                guard let self, self.generation == current else { return }
+                self.isVerified = false
+            }
         }
         connection.invalidationHandler = { [weak self] in
             Task { @MainActor in
-                self?.connection = nil
-                self?.isVerified = false
+                guard let self, self.generation == current else { return }
+                self.connection = nil
+                self.isVerified = false
             }
         }
         connection.resume()

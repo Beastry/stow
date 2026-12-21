@@ -48,6 +48,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             LegacyTrayAgent.shared.start(app: app)
             ApplicationLifecycle.shared.install(app: app, backgroundLaunch: !isDefault || receivedExternalRequest)
             DemoScene.apply(to: app)
+            MemoryRun.start(app: app)
             // Finder, a hand-off or a Service already chose a window (#372). Don't add Welcome.
             guard !receivedExternalRequest else { return }
             if AppRestart.wasRelaunched() {
@@ -261,7 +262,7 @@ final class DockMenuController: NSObject {
     static func includes(_ window: NSWindow) -> Bool {
         guard window.isVisible || window.isMiniaturized else { return false }
         let id = window.identifier?.rawValue ?? ""
-        return ["main", "archive", "welcome", "creation", "glance", "com_apple_SwiftUI_Settings_window"].contains {
+        return ["main", "archive", "welcome", "creation", "glance", ApplicationLifecycle.settingsWindow].contains {
             id == $0 || id.hasPrefix($0 + "-")
         }
     }

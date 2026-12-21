@@ -74,6 +74,8 @@ final class PackController {
                     try? FileManager.default.removeItem(at: directory)
                 }
                 guard let self else { return }
+                // Only a failure is tried again; its items can be a whole folder tree (#441).
+                lastJob = nil
                 activity?.placed = result.placed
                 activity?.verified = result.report.verified
                 withAnimation(Motion.current(Motion.status)) { activity?.phase = .done }

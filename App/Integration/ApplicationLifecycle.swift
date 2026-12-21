@@ -30,6 +30,10 @@ final class ApplicationLifecycle {
     private var foregroundRequest = UUID()
     /// One deferred trim per idle period. Reopening a surface cancels it.
     private var idleTrim: Task<Void, Never>?
+    private var memoryPressure: DispatchSourceMemoryPressure?
+
+    /// SwiftUI's identifier for the Settings window.
+    static let settingsWindow = "com_apple_SwiftUI_Settings_window"
 
     func install(app: AppState, backgroundLaunch: Bool) {
         // Test hosts and screenshot scenes must never terminate the host or alter Dock policy.
@@ -38,6 +42,14 @@ final class ApplicationLifecycle {
         self.app = app
         mayTerminate = backgroundLaunch
         guard observers.isEmpty else { schedule(); return }
+        ClosedWindows.shared.install()
+        // Under memory pressure, what can be rebuilt goes at once, even with windows open (#441).
+        let pressure = DispatchSource.makeMemoryPressureSource(eventMask: [.warning, .critical], queue: .main)
+        pressure.setEventHandler { [weak self] in
+            MainActor.assumeIsolated { self?.relieveMemoryPressure() }
+        }
+        pressure.activate()
+        memoryPressure = pressure
         for name in [NSWindow.willCloseNotification, NSWindow.didBecomeKeyNotification] {
             observers.append(NotificationCenter.default.addObserver(forName: name, object: nil, queue: .main) { [weak self] notification in
                 let identifier = (notification.object as? NSWindow)?.identifier?.rawValue
@@ -60,6 +72,8 @@ final class ApplicationLifecycle {
     }
 
     func presenting(_ identifier: String) {
+        // A closed window gets its content back before it's shown (`ClosedWindows`).
+        if let scene = ClosedWindows.scene(named: identifier) { ClosedWindows.shared.restore(scene) }
         guard app != nil else { return }
         if !NSApp.windows.contains(where: {
             let actual = $0.identifier?.rawValue ?? ""
@@ -107,7 +121,7 @@ final class ApplicationLifecycle {
                 // Give AppKit a turn to drain autoreleased views before returning free pages.
                 await Task.yield()
                 guard !Task.isCancelled else { return }
-                await Task.detached(priority: .utility) { _ = malloc_zone_pressure_relief(nil, 0) }.value
+                await Self.returnFreePages()
             }
         }
         switch state.decision {
@@ -119,6 +133,18 @@ final class ApplicationLifecycle {
         case .terminate:
             NSApp.terminate(nil)
         }
+    }
+
+    /// Caches always; with nothing on screen and nothing running, everything the idle trim lets go.
+    private func relieveMemoryPressure() {
+        guard let app else { return }
+        if residency(of: app).canTrim { app.releaseIdleResources() } else { app.releaseCaches() }
+        Task { await Self.returnFreePages() }
+    }
+
+    /// Hands free malloc pages back to the system, off the main thread.
+    private static func returnFreePages() async {
+        await Task.detached(priority: .utility) { _ = malloc_zone_pressure_relief(nil, 0) }.value
     }
 
     private func residency(of app: AppState) -> (decision: AppLifetime.Decision, canTrim: Bool) {
@@ -135,7 +161,7 @@ final class ApplicationLifecycle {
     static func countsAsWorkWindow(_ window: NSWindow) -> Bool {
         guard window.isVisible || window.isMiniaturized else { return false }
         // Settings can be a utility/key-only window depending on the macOS/SwiftUI host.
-        if window.identifier?.rawValue == "com_apple_SwiftUI_Settings_window" { return true }
+        if window.identifier?.rawValue == settingsWindow { return true }
         return !(window is NSPanel) && (window.canBecomeMain || window.canBecomeKey)
     }
 

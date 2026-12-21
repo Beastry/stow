@@ -100,9 +100,11 @@ struct ArchiveDraftView: View {
             .onChange(of: titleBar.searchWidth, initial: true) { _, target in followSearchWidth(target) }
             .onChange(of: browsing.searchFocusRequest) { activateSearch() }
             .onChange(of: isSearchFocused) { _, focused in if !focused { isSearchExpanded = false } }
-            .onKeyPress(.escape) {
-                if browsing.isSearching {
-                    browsing.query = ""
+            // Weak, as the Browser's: a closed window's title bar can keep its key handlers (#441).
+            .onKeyPress(.escape) { [weak draft] in
+                guard let draft else { return .ignored }
+                if draft.browsing.isSearching {
+                    draft.browsing.query = ""
                     return .handled
                 }
                 guard !draft.selection.isEmpty else { return .ignored }
@@ -120,8 +122,9 @@ struct ArchiveDraftView: View {
                     // size and place it was left at instead of opening at its default every time.
                     // Design snapshots keep the default.
                     if UserDefaults.standard.string(forKey: "StowScene") == nil { window.setFrameAutosaveName("Draft") }
-                    delegate.attach(window, draft: draft) {
-                        if app.archiveDraft === draft { app.archiveDraft = nil }
+                    // Weak: the window outlives its close, and must not keep the draft (#441).
+                    delegate.attach(window, draft: draft) { [weak app, weak draft] in
+                        if let app, let draft, app.archiveDraft === draft { app.archiveDraft = nil }
                     }
                 }
             }
