@@ -11,8 +11,9 @@ import SwiftUI
 /// place in the Window menu stay as SwiftUI keeps them.
 ///
 /// Only windows without toolbar items of their own: SwiftUI keeps hosting those items in the
-/// hidden window's toolbar, and once the view that declared them is gone, laying them out aborts
-/// in AttributeGraph. The Browser and the new-archive window let go of their models instead: the
+/// hidden window's toolbar, and laying them out has aborted in AttributeGraph around a Browser
+/// close. That happens without a placeholder too, so its cause is open; until it's known, the
+/// view that declared them stays. The Browser and the new-archive window let go of their models instead: the
 /// Browser clears its archive as it closes and the draft ends, leaving the opening view and an
 /// empty window, which SwiftUI updates the usual way.
 @MainActor @Observable

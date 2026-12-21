@@ -59,7 +59,10 @@ struct ResidentMemoryTests {
 
     @Test func clearingIconsKeepsTheOnesThatStandInForTheSystems() throws {
         let type = UTType(exportedAs: "app.stow.tests.resident-icon")
-        let stand = try #require(NSImage(size: CGSize(width: 4, height: 4)).cgImage(forProposedRect: nil, context: nil, hints: nil))
+        let context = CGContext(data: nil, width: 4, height: 4, bitsPerComponent: 8, bytesPerRow: 0,
+                                space: CGColorSpaceCreateDeviceRGB(),
+                                bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)
+        let stand = try #require(context?.makeImage())
         NativeIcon.fixed[type.identifier] = stand
         defer { NativeIcon.fixed[type.identifier] = nil }
         let cached = NativeIcon.bitmap(for: .plainText)

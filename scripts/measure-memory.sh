@@ -16,6 +16,7 @@
 # Quick Look extensions, document types, URL scheme and Services, so the installed Stow's settings,
 # Tray and registered extensions stay as they are. Stow drives the session itself (`MemoryRun`);
 # its windows come and go on screen for about five minutes, so leave the Mac alone and unlocked.
+# Stow stops the run if the display is asleep: nothing is drawn then, and the figures come out small.
 # Results: <out>/summary.txt, plus `footprint` and `vmmap --summary` output for each step. With
 # --memgraph, a memory graph after each close as well, for `heap`, `leaks` or Xcode to read; with
 # --stacks, those graphs also record where each allocation was made, for `malloc_history`. --steps
@@ -39,7 +40,7 @@ while (( $# )); do
     --stacks) memgraph=1; stacks=1; shift ;;
     --steps) steps=$2; shift 2 ;;
     --) shift; extra+=("$@"); break ;;
-    -h|--help) sed -n '2,23p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    -h|--help) sed -n '2,24p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
     *) app=$1; shift ;;
   esac
 done
@@ -100,6 +101,7 @@ launch=()
 "${launch[@]}" "$copy/Contents/MacOS/Stow" -StowMemoryRun "$work" -StowExtractFolder "$work/Out/Extracted" \
   -tray.enabled '<true/>' -tray.menuBarIcon '<true/>' -onboarding.completed '<true/>' "${extra[@]}" > "$log" 2>&1 &
 pid=$!
+caffeinate -d -w $pid & # the display must stay on: a window that isn't drawn measures small
 print "Measuring $app (pid $pid); output in $out"
 
 mb() { printf '%.1f' $(( $1 / 1048576.0 )); }

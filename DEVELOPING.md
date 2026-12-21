@@ -38,7 +38,8 @@ which stay for as long as the process runs, and Settings leaves the most. It run
 with its own bundle identifier and no extensions, document types or Services, so the installed
 Stow, its settings and its Finder and Quick Look registrations stay as they are; still run
 `scripts/register-extensions.sh /Applications/Stow.app` after building Release locally. Windows
-come and go for about five minutes, so leave the Mac alone and unlocked. `--steps
+come and go for about five minutes, so leave the Mac alone and unlocked; the run stops if the
+display is asleep, because nothing is drawn then. `--steps
 tray,new-archive` runs part of the session, `--memgraph` adds a memory graph after each close for
 `heap`/`leaks`, and `--stacks` records allocation stacks for `malloc_history`.
 

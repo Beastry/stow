@@ -232,6 +232,9 @@ struct MemoryRunSession {
     }
 
     private func measure(_ label: String) async {
+        // With the display asleep, windows open but nothing is drawn: smaller figures, and crashes
+        // that only drawing brings out stay hidden.
+        guard CGDisplayIsAsleep(CGMainDisplayID()) == 0 else { return fail("the display is asleep at \(label)") }
         report("\(label) \(MemoryRun.physicalFootprint())")
         let ack = folder.appending(path: "ack")
         _ = await until({
