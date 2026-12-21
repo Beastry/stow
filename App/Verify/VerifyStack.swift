@@ -69,6 +69,8 @@ struct VerifyStack: View {
                     .foregroundStyle(.secondary)
                 }
             }
+            // The spacer would otherwise take half the width and wrap the headline.
+            .layoutPriority(1)
             .accessibilityElement(children: .ignore)
             .accessibilityLabel(([headline] + tally.map(\.words)).joined(separator: ", "))
             Spacer(minLength: Space.s)
@@ -77,6 +79,7 @@ struct VerifyStack: View {
                 Button("Stop All") { queue.cancelAll() }
                     .buttonStyle(.borderless)
                     .controlSize(.small)
+                    .fixedSize()
                     .help("Stop checking. The archives aren’t changed.")
             }
         }
