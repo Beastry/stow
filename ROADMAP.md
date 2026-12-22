@@ -156,7 +156,7 @@ checks remain recorded in [PARITY.md](PARITY.md) and *Tests not yet conducted* b
 | Consistency | One progress capsule style for packing, extracting, installing and batch; one prompt style for conflicts, signatures and passwords. |
 | Accessibility | Baseline semantics and keyboard paths are implemented (#29), with display-preference support. Complete VoiceOver support is not claimed: #93 and dedicated VoiceOver acceptance are deferred at low priority. Preserve existing names, keyboard/focus and system preferences; ordinary-use crashes remain functional stability defects. |
 | Empty and error states | Every failure says what happened and what to do, in plain words, with one action. |
-| Website | `scripts/website-shots.sh` retakes every screenshot and walkthrough frame in light and dark. Browsing shots open Try the Sample's own ZIP through the engine; the install walkthrough shows a separate app build ("Harbor Prototype 1.3.zip") because the sample holds no app. The historical #31 issue is closed; actual video delivery and remaining Pack/release-shot refresh remain tracked by #69. |
+| Website | `scripts/website-shots.sh` retakes every screenshot in light and dark. Browsing shots open Try the Sample's own ZIP through the engine; the install shots show a separate app build ("Harbor Prototype 1.3.zip") because the sample holds no app. The historical #31 issue is closed; actual video delivery and remaining Pack/release-shot refresh remain tracked by #69. |
 
 ## Release engineering
 
@@ -183,7 +183,7 @@ Editing, Glance (including colourful controls), Tray, Settings, onboarding, Simp
 Actions customisation, iCloud download handling, Open Recent, nested search, promised-file drops,
 DMG creation and the app icon are implemented. Items marked 🧪 in [PARITY.md](PARITY.md) still need
 verification; they are not unimplemented features. Clean-Mac Gatekeeper, live Sparkle updates and
-other manual checks remain below. Harbor sample files and Try the Sample wiring are on main (#70). Website shots and hover-demo thumbs use those assets. Website shots and walkthrough frames have been refreshed in stages with `scripts/website-shots.sh` (#69); the browsing shots come from the bundled sample ZIP, so they match Try the Sample. The latest #69 evidence records Browser/Details/Tray retakes in #247; Pack walkthrough refresh after #245 and the full video remain open. Signed builds now exist, so lack of any signed build is no longer the blocker.
+other manual checks remain below. Harbor sample files and Try the Sample wiring are on main (#70). Website shots and hover-demo thumbs use those assets. Website shots have been refreshed in stages with `scripts/website-shots.sh` (#69); the browsing shots come from the bundled sample ZIP, so they match Try the Sample. The latest #69 evidence records Browser/Details/Tray retakes in #247; Pack shot refresh after #245 and the full video remain open. Signed builds now exist, so lack of any signed build is no longer the blocker.
 
 ## Tests not yet conducted
 
