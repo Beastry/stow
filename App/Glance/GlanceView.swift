@@ -490,6 +490,7 @@ private struct GlanceList: View {
                         RowIcon(entry: entry, model: model)
                             .accessibilityHidden(true)
                             .frame(width: 18, height: 18)
+                            .rowDisclosure(for: entry, in: model)
                         VStack(alignment: .leading, spacing: 0) {
                             EditingName(model: model, entry: entry).lineLimit(1)
                             if model.isSearching {
@@ -507,6 +508,7 @@ private struct GlanceList: View {
                         model.select([entry.id])
                         model.open(entry)
                     }
+                    .disclosureAccessibility(for: entry, in: model)
                     .hoverPreview(for: entry, model: hover, browser: model)
                 }
 
@@ -524,6 +526,7 @@ private struct GlanceList: View {
                     TableRow(entry).itemProvider { NSItemProvider() }
                 }
             }
+            .id(model.listGeneration)
             .tableColumnHeaders(.hidden)
             .contextMenu(forSelectionType: ArchiveEntry.ID.self) { ids in
                 if let id = ids.first, let entry = model.archive.entry(at: id) {
@@ -541,6 +544,7 @@ private struct GlanceList: View {
             .onAppear { isFocused = true }
             .collapsesSelectionOnClick(model)
             .safeAreaPadding(.bottom, 56)
+            .disclosureKeys(model)
             .quickLookKeys(model)
             .onChange(of: model.selection) { model.selectionDidChange() }
             .onChange(of: model.historyScrollTarget, initial: true) { _, target in

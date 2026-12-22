@@ -396,10 +396,7 @@ enum Extraction {
     }
 
     /// Drops entries already covered by a selected folder.
-    private static func topmost(_ entries: [ArchiveEntry]) -> [ArchiveEntry] {
-        let folders = entries.filter(\.isFolder).map { $0.path + "/" }
-        return entries.filter { entry in !folders.contains { entry.path.hasPrefix($0) } }
-    }
+    private static func topmost(_ entries: [ArchiveEntry]) -> [ArchiveEntry] { entries.outermost }
 
     /// Without following links: a staged link pointing at a sibling still counts.
     nonisolated static func exists(_ url: URL) -> Bool {

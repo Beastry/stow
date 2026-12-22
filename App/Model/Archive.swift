@@ -415,6 +415,27 @@ nonisolated struct Archive: Identifiable, Sendable {
     }
 }
 
+nonisolated extension Collection where Element == ArchiveEntry {
+    /// These without the ones inside a folder that's also here: the folder brings them along.
+    var outermost: [ArchiveEntry] {
+        let folders = Set(lazy.filter(\.isFolder).map(\.path))
+        guard !folders.isEmpty else { return Array(self) }
+        return filter { !ArchiveEntry.isInside(folders, $0.path) }
+    }
+}
+
+nonisolated extension ArchiveEntry {
+    /// Whether any folder above `path` is one of `folders`.
+    static func isInside(_ folders: Set<String>, _ path: String) -> Bool {
+        var folder = parent(of: path)
+        while !folder.isEmpty {
+            if folders.contains(folder) { return true }
+            folder = parent(of: folder)
+        }
+        return false
+    }
+}
+
 /// Lookups over an archive's entries. Built once, read from any thread; children are sorted the
 /// first time a folder is shown, so opening a huge archive doesn't sort folders nobody visits.
 nonisolated final class ArchiveIndex: Sendable {
@@ -461,6 +482,11 @@ nonisolated final class ArchiveIndex: Sendable {
             return result
         }
         return includingHelpers ? all : all.filter { !$0.isHelper }
+    }
+
+    /// Whether a folder has anything to list, without sorting it.
+    func hasChildren(_ folder: String, includingHelpers: Bool) -> Bool {
+        unsorted[folder]?.contains { includingHelpers || !$0.isHelper } ?? false
     }
 
     func folderTree(under folder: String, includingHelpers: Bool) -> [FolderNode] {

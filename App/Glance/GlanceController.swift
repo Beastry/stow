@@ -118,7 +118,9 @@ nonisolated enum GlanceMaterial: Equatable, Sendable {
 @Observable
 final class GlanceController: NSObject, NSWindowDelegate {
     weak var app: AppState?
-    private(set) var isShown = false
+    private(set) var isShown = false {
+        didSet { model?.isInGlance = isShown }
+    }
     /// Keep Glance above other apps' windows.
     var isPinned = SettingsKeys.flag(SettingsKeys.glancePinned) {
         didSet {

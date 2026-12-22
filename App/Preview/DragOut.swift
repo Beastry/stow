@@ -108,10 +108,7 @@ final class DragOutController: NSObject, NSFilePromiseProviderDelegate, NSDraggi
     }
 
     /// Entries inside a folder that's also dragged go with the folder.
-    static func draggable(_ entries: [ArchiveEntry]) -> [ArchiveEntry] {
-        let folders = entries.filter(\.isFolder).map { $0.path + "/" }
-        return entries.filter { entry in !folders.contains { entry.path.hasPrefix($0) } }
-    }
+    static func draggable(_ entries: [ArchiveEntry]) -> [ArchiveEntry] { entries.outermost }
 
     /// SwiftUI can write an empty or narrowed selection back while a drag starts (#171).
     private func snapshotSelection() {
@@ -377,9 +374,7 @@ final class ArchiveTableDragSource: NSObject, NSOutlineViewDataSource {
         guard let model, model.archive.source != nil, model.renamingPath == nil,
               let entry = entry(for: item, in: outlineView), model.archive.entry(at: entry.id) != nil else { return nil }
         // Inside a folder that's also selected: the folder brings it.
-        if model.selection.contains(entry.id), model.selectedEntries.contains(where: {
-            $0.isFolder && entry.path.hasPrefix($0.path + "/")
-        }) { return nil }
+        if model.selection.contains(entry.id), model.isInsideSelectedFolder(entry) { return nil }
         return model.dragOut.promise(for: entry, token: token)
     }
 
@@ -396,7 +391,8 @@ final class ArchiveTableDragSource: NSObject, NSOutlineViewDataSource {
             model.select([first.entry.id])
         }
         model.dragOut.tableDragBegan(entries, token: token, on: session.draggingPasteboard)
-        let dragged = rows.filter { row in entries.contains { $0.id == row.entry.id } }
+        let ids = Set(entries.map(\.id))
+        let dragged = rows.filter { ids.contains($0.entry.id) }
         // One line per item under the pointer, so every name stays readable; the system's
         // default piles them and the names print over each other.
         session.draggingFormation = .list
@@ -434,12 +430,12 @@ final class ArchiveTableDragSource: NSObject, NSOutlineViewDataSource {
             return []
         }
         // Anywhere on a folder's row is into that folder, with the system's row highlight, as
-        // in Finder. Anywhere else is the folder on show: the files surface draws the same
+        // in Finder; on a file inside a folder that's open in place, it's into that folder, whose
+        // row lights up. Anywhere else is the folder on show: the files surface draws the same
         // rounded accent edge it shows over the path and floating controls, rather than the
         // table's square outline, which ran under the path capsule in a rounded window.
         let point = outlineView.convert(info.draggingLocation, from: nil)
-        let row = outlineView.row(at: point)
-        if let entry = entry(atRow: row, in: outlineView, model: model), entry.isNavigable {
+        if let row = folderRow(at: outlineView.row(at: point), in: outlineView, model: model) {
             outlineView.draggingDestinationFeedbackStyle = .regular
             outlineView.setDropItem(outlineView.item(atRow: row), dropChildIndex: NSOutlineViewDropOnItemIndex)
             showSurfaceEdge(false)
@@ -449,6 +445,19 @@ final class ArchiveTableDragSource: NSObject, NSOutlineViewDataSource {
             showSurfaceEdge(true)
         }
         return .copy
+    }
+
+    /// The folder a drop on `row` goes into, as `validateDrop` and `acceptDrop` settle it.
+    func dropFolder(atRow row: Int, in outline: NSOutlineView) -> String? {
+        guard let model else { return nil }
+        return folderRow(at: row, in: outline, model: model).map { model.visibleEntries[$0].path } ?? model.folder
+    }
+
+    /// The row of the folder a drop on `row` goes into; nil for the folder on show.
+    private func folderRow(at row: Int, in outline: NSOutlineView, model: BrowserModel) -> Int? {
+        guard let entry = entry(atRow: row, in: outline, model: model) else { return nil }
+        if entry.isNavigable { return row }
+        return model.depth(of: entry) > 0 ? model.position(of: entry.parent) : nil
     }
 
     private var edgeWatch: Task<Void, Never>?

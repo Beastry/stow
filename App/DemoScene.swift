@@ -908,6 +908,13 @@ enum DemoScene {
                 }
             }
         }
+        // `-StowOpenFolders "Photos|Specs"`: a sample's list from its top level (or `-StowFolder`), with
+        // these folders open in place and `-StowSelect` naming full paths. Real archives: `BrowseDemo`.
+        if defaults.string(forKey: "StowOpenFolders") != nil, let browser = app.browser {
+            browser.navigate(to: defaults.string(forKey: "StowFolder") ?? "")
+            BrowseDemo.openFolders(in: browser)
+            browser.select(Set(defaults.string(forKey: "StowSelect")?.split(separator: "|").map(String.init) ?? []))
+        }
         if defaults.bool(forKey: "StowScrollToEnd") {
             Task {
                 try? await Task.sleep(for: .milliseconds(700))

@@ -226,7 +226,7 @@ ArcZip observations behind this.
 | --- | --- |
 | Title bar | Leading: archive name/menu and subtitle, then the password control when encrypted. Trailing: **Search** (a button that opens leftward), view modes, **Delete · Save**. Narrow windows give up the view modes first (the View menu has them, ⌘1–3); Search, editing and password access stay |
 | Navigation, floating over the files | Back · Forward · Up and the path; a short path takes only its width, a deep path uses the whole row and folds its middle folders into a ⋯ menu |
-| Files | The main surface: grid, list or columns. In the list, the name takes the spare width before size, kind and date grow |
+| Files | The main surface: grid, list or columns. In the list, the name takes the spare width before size, kind and date grow, and a folder opens under its own row (see Folders open in the list) |
 | Details (always there, right) | An inset panel, not a strip of the window, 8 pt off the window's edges with an 18 pt radius. Its heading names the subject with a glyph and words: **Archive Info**, **File Info**, **Folder Info** or **Selection Info**. Then a content-sized preview, the name and kind, and properties as label ↔ value rows with hairlines (Size, Packed file data with the saving underneath, Modified, **Location in archive** stacked under its label at full width: “Showcase.zip › Showcase › Docs”). A note that qualifies a figure sits under that figure, in the accent when it counts unsaved changes. An app leads Developer Verification with the developer, then what was verified. **Archive Info** when nothing is selected: the three figures, the password control, then routine facts and ordinary notes behind More Archive Information. A ZIP's own **Comment** (#327) is one of those facts: its author's words as plain text (never Markdown, links or control codes) in a quiet inset under a secondary “Comment” label, scrolling past about six lines, with a small borderless **Copy** that says “Copied” for a moment. No comment, no row. No toggle, no close button, no action buttons |
 | Window switch, floating bottom leading | **Glance** in a glass circle of its own: switching windows isn't done to the archive. Glance has Open in Full Window among its window controls in the same corner |
 | Archive capsule, floating bottom trailing | **Quick Look** (eye, icon only) · **Extract All**, fixed and never changing, as in Glance (user's call, 2026-11-07: the full window follows Glance's layout). Quick Look is dimmed until items of this archive are selected, and gone only when hidden in Settings › Actions; Extract All keeps the accent until Actions shows, staying semibold so only its fill fades |
@@ -402,7 +402,7 @@ and retain the archive level and Browser view preference.
 | Header (no title bar) | The archive's format badge (32 pt), its name semibold with “ZIP archive · 17 files” under it, wherever you are inside it; when encrypted, a 20 pt lock badge right after the name: accent-filled while locked, a spinner while a password is checked, a quiet open lock once one has worked. Dragging the header moves the window, except by the badge, which drags the archive (see Dragging the archive); the window keeps its title for the Window menu |
 | Navigation, floating under the header | The Browser's capsule: Back · Forward · Up │ the path from the archive down, running the window's width (no Search beside it); a deep path folds its middle folders into a ⋯ menu and keeps where you are in view (#242). After it, in their own glass: the hidden-items switch when there are any, and **Icons · List** (#370), the Browser's two symbols as a segmented switch (⌘1 / ⌘2; not over a laid-out installer window, which has its own layout). Settings › Glance sets the default for new archives |
 | Icons | Compact tiles, not the Browser's: 100–132 pt wide, 124 pt tall with a 60 pt thumbnail, 12 pt apart and a 16 pt margin, so a 440 pt Glance shows three across where the Browser's tiles fit two |
-| Files | Name and size, straight on the window's one surface: Liquid Glass with a wash of the window colour for legibility, or classic frosted (Settings › Glance); solid under Reduce Transparency. No card, no frame. The badge and the rows' icons share the 16 pt margin |
+| Files | Name and size, straight on the window's one surface: Liquid Glass with a wash of the window colour for legibility, or classic frosted (Settings › Glance); solid under Reduce Transparency. No card, no frame. The badge and the list's disclosure column share the 16 pt margin; folders open in place as in the Browser |
 | Window controls, floating bottom leading | **Close** · **Pin on Top** · **Open in Full Window** in one glass capsule of icon buttons, like the navigation capsule's. Pinned: the pin fills in the accent with a ring round it |
 | Archive capsule, floating bottom trailing | **Quick Look** (eye, icon only) · **Extract All**, in one glass capsule that never moves or changes (user's call, 2026-11-07, after ArcZip's Mini, whose Preview · Extract All capsule stays put and dims Preview with nothing selected). Quick Look is dimmed until items of this archive are selected; its help tag names them. Extract All carries the accent until a selection's action shows, or while changes are pending or saving (the bar's Save is then the one); it stays semibold either way, so only the fill fades and the capsule keeps its width. Without room for its words, Extract All keeps its icon alone. File › Extract All is ⇧⌘E (#249) |
 | Selection's action, just before the capsule | The front action alone — **⚡ Extract**, or Install App for an app — easing out of the capsule; no stack edges and no ⋯ (no room beside the capsule at 440 pt): a row's right-click menu and File › Actions list every action. Supersedes #248's one extraction button at a time: with Extract's bolt, Extract and Extract All no longer read as the same button. With nothing selected, an archive that's one app shows Install App here. A step's progress takes this place |
@@ -660,6 +660,18 @@ view for the whole drag, and nothing is saved. It's always a copy. An archive op
 another, a sample and one part of a split archive offer no drag; a file that has moved or changed
 on disk says so when someone tries.
 
+**Folders open in the list (#450).** In the Browser's list and Glance's, a folder with something to
+show has a chevron before its icon, turned down when open, and its items follow under its row. The
+column is 16 pt and so is each level's indent, so a folder's chevron stands under its parent's
+icon; every row keeps the column, as in Quick Look. Indents stop growing after twelve levels, to
+leave names room. The chevron only opens and closes: it doesn't select the row, and a double-click
+or Return still goes into the folder. Right opens the selected folders and then steps to the first
+item; Left closes them, or goes to the folder a row is in. All of it is at once, never animated.
+Closing a folder over a selected item takes that item out of the selection; if nothing else was
+selected, the folder is. Search results, Icons, Columns and an installer window's layout have no
+chevrons, since they aren't trees; coming back to the list finds the same folders open. What's open
+belongs to the window and the archive, and Browser and Glance show the same.
+
 **Quick Look folders (#369).** Every row has a disclosure column, so files and folders at one depth
 line up; a folder that can open shows Finder's chevron, turned down when open, at once. Past the
 display budget the last line says “Plus 1,204 more not listed here. Open in Stow to see everything.”
@@ -742,7 +754,7 @@ Values from Apple's fluid-interface guidance and Emil Kowalski's design-engineer
 | The password control changes state (locked → checking → open) | Ease-out as a check finishes; the symbol swap cross-fades under Reduce Motion; **none** when Return started the check or Esc cancelled it | `status` 200 ms |
 | Folder access wasn't saved: the card comes and goes | Fade; **none** when dismissed from the keyboard | `exit` 180 ms |
 | Welcome and Browser windows replace each other (an archive opens or closes) | The system's own window opening and closing; **none** when a key press switched them | — |
-| View-mode switch, keyboard nav, search filtering | **No animation** | — |
+| View-mode switch, keyboard nav, search filtering, folders opening in the list | **No animation** | — |
 | Button press | System controls handle it | — |
 
 Reduced Motion: springs become 150 ms opacity fades (exits 100 ms); nothing translates or scales.

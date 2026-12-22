@@ -10,6 +10,7 @@ import Quartz
 ///     -StowSelect "Mac-Blue.jpg|Sonoma.jpg"   (names in the folder)   -StowQuery "tide"   -StowFind YES (⌘F)
 ///     -StowQuickLook YES   -StowHover "README.md"   -StowMove down   -StowEncodingSheet YES
 ///     -StowActionsOpen YES   (the Actions stack fanned out)   -StowUnlock YES   (asks for the password)
+///     -StowOpenFolders "Showcase|Showcase/Photos"   (folders open in place in the list, by full path)
 ///     -StowEdits YES   (the editing scene's unsaved changes in Photos; nothing is saved)
 ///
 /// Pair with `-StowSnapshotDelay 5` so thumbnails and previews arrive before the picture.
@@ -136,6 +137,13 @@ enum BrowseDemo {
         model.selection = ["Photos/Harbor Lighthouse.jpg"]
     }
 
+    /// `-StowOpenFolders`: folders open in place in the list, outer ones first.
+    static func openFolders(in model: BrowserModel) {
+        for path in UserDefaults.standard.string(forKey: "StowOpenFolders")?.split(separator: "|").map(String.init) ?? [] {
+            if let entry = model.archive.entry(at: path) { model.setOpenInPlace(true, [entry]) }
+        }
+    }
+
     static func apply(to app: AppState) {
         let defaults = UserDefaults.standard
         Task {
@@ -157,6 +165,7 @@ enum BrowseDemo {
             if let view = defaults.string(forKey: "StowView").flatMap(BrowserModel.ViewMode.init) { model.viewMode = view }
             model.showHelperItems = defaults.bool(forKey: "StowHelpers")
             if let folder = defaults.string(forKey: "StowFolder") { model.navigate(to: folder) }
+            openFolders(in: model)
             if let names = defaults.string(forKey: "StowSelect") {
                 let ids = names.split(separator: "|").map { model.folder.isEmpty ? String($0) : model.folder + "/" + $0 }
                 if model.viewMode == .columns, ids.count == 1, let entry = model.archive.entry(at: ids[0]) {

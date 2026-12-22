@@ -42,6 +42,10 @@ final class BrowserModel {
         let edits: EditSession
         /// Where this archive sits in the level above; nil for the archive that was opened.
         fileprivate(set) var entryPath: String?
+        /// Folders open in place in the list (#450), by path. They belong to this window's archive:
+        /// Browser and Glance share them, and going elsewhere and back keeps them. A path an edit
+        /// takes away stays, so Undo brings the folder back open; until then it matches nothing.
+        fileprivate(set) var expanded: Set<ArchiveEntry.ID> = []
         fileprivate(set) var search: SearchIndex {
             didSet { indexTask?.cancel(); indexTask = nil }
         }
@@ -90,12 +94,17 @@ final class BrowserModel {
         }
     }
     var viewMode: ViewMode {
-        didSet { if viewMode != oldValue { refresh() } }
+        didSet { if viewMode != oldValue { presentationChanged() } }
+    }
+    /// Glance shows this archive (`GlanceController`), so its own view decides between rows and icons.
+    var isInGlance = false {
+        didSet { if isInGlance != oldValue { presentationChanged() } }
     }
     /// Per archive window, retained when switching between the Browser and Glance.
     var glanceViewMode: SettingsKeys.GlanceViewMode {
         didSet {
             guard glanceViewMode != oldValue else { return }
+            presentationChanged()
             scrollTarget = cursor.flatMap { selection.contains($0) ? $0 : nil }
                 ?? selection.min { (positions[$0] ?? .max) < (positions[$1] ?? .max) }
         }
@@ -297,6 +306,8 @@ final class BrowserModel {
         let oldSelection = selection
         let root = Level(archive: archive, password: archive.source?.password)
         root.edits.isListing = !complete
+        // Folders opened while the listing was still coming in stay open.
+        root.expanded = levels[0].expanded
         levels = [root]
         isListing = !complete
         listedCount = archive.source?.listing?.entries.count ?? archive.entries.count
@@ -425,6 +436,9 @@ final class BrowserModel {
                 self.folder = EditSession.map(path: self.folder, through: moves)
                 self.selection = Set(self.selection.map { EditSession.map(path: $0, through: moves) })
             }
+            if !moves.isEmpty, !target.expanded.isEmpty {
+                target.expanded = Set(target.expanded.map { EditSession.map(path: $0, through: moves) })
+            }
             func mapped(_ path: String) -> String { EditSession.map(path: path, through: moves) }
             let chains = self.history.map(\.levels) + [self.levels]
             var updatedChildren: Set<UUID> = []
@@ -477,9 +491,10 @@ final class BrowserModel {
         }
     }
 
-    func chooseAddFiles() {
+    /// Asks for files and adds them to `destination`, or to the folder on show.
+    func chooseAddFiles(into destination: String? = nil) {
         guard !isListing, editSession.requireEditable() else { return }
-        let target = level, destination = folder
+        let target = level, destination = destination ?? folder
         Task {
             let urls = await PackDestination.chooseSources(forAdding: true)
             await importFiles(urls, into: destination, level: target)
@@ -610,7 +625,7 @@ final class BrowserModel {
         let previousFolder = self.folder
         let previousSelection = selection
         return target.edits.add(urls, into: folder, resolving: resolution, select: { [weak self, weak target] paths in
-            guard let self, let target, self.level === target, self.folder == folder else { return }
+            guard let self, let target, self.level === target, self.showsContents(of: folder) else { return }
             self.selection = paths.filter { target.archive.entry(at: $0) != nil }
         }, undoSelection: { [weak self, weak target] in
             guard let self, let target, self.level === target, self.folder == previousFolder else { return }
@@ -960,6 +975,20 @@ final class BrowserModel {
         selection.compactMap(archive.entry(at:)).sorted { $0.path < $1.path }
     }
 
+    /// What an action on the selection works on: a file selected along with the folder it's in
+    /// goes with the folder, once.
+    var actionEntries: [ArchiveEntry] { selectedEntries.outermost }
+
+    /// Whether a folder that's also selected brings this entry along.
+    func isInsideSelectedFolder(_ entry: ArchiveEntry) -> Bool {
+        var parent = entry.parent
+        while !parent.isEmpty {
+            if selection.contains(parent), archive.entry(at: parent)?.isFolder == true { return true }
+            parent = ArchiveEntry.parent(of: parent)
+        }
+        return false
+    }
+
     /// The window is the archive's (#160): its name in the title (the inner one, inside a nested
     /// archive), what it is in the subtitle. Where you are inside it is the header's breadcrumbs.
     var title: String { archive.name }
@@ -1036,17 +1065,156 @@ final class BrowserModel {
     // MARK: - Contents
 
     private func refresh() {
-        let here = archive.children(of: folder, includingHelpers: true)
-        helperItemCount = here.reduce(0) { $0 + ($1.isHelper ? 1 : 0) }
         // The canvas renders install destinations separately, not as selectable archive files.
         // Keep keyboard, range selection and Select All on the same entries as its file controls.
-        visibleEntries = isSearching ? searchResults
-            : showHelperItems && !showsInstallerCanvas ? here : here.filter { !$0.isHelper }
+        let showsHelpers = showHelperItems && !showsInstallerCanvas
+        // Folders open in place put their rows under their own, in the one list everything else
+        // (ranges, Select All, dragging, scrolling) already works on. Only open folders are visited.
+        let expanded = opensFoldersInPlace ? level.expanded : []
+        var rows: [ArchiveEntry] = [], helpers = 0
+        func add(_ folder: String) {
+            let all = archive.children(of: folder, includingHelpers: true)
+            helpers += all.reduce(0) { $0 + ($1.isHelper ? 1 : 0) }
+            let shown = showsHelpers ? all : all.filter { !$0.isHelper }
+            guard !expanded.isEmpty else { rows = shown; return }
+            // Folders sort first, so the files after them need no look.
+            let files = shown.firstIndex { !$0.isNavigable } ?? shown.endIndex
+            for entry in shown[..<files] {
+                rows.append(entry)
+                if expanded.contains(entry.path) { add(entry.path) }
+            }
+            rows += shown[files...]
+        }
+        add(folder)
+        helperItemCount = helpers
+        visibleEntries = isSearching ? searchResults : rows
         positions = Dictionary(visibleEntries.enumerated().map { ($1.id, $0) }, uniquingKeysWith: { first, _ in first })
         // A layout can arrive after browsing began, or a person can return from List/Search
         // with a helper selected. Hidden selections must not survive that handoff.
         if showsInstallerCanvas, selection.contains(where: { archive.entry(at: $0)?.isHelper == true }) {
             select(selection.filter { archive.entry(at: $0)?.isHelper != true })
+        }
+    }
+
+    /// Another view of the same place. Rows inside a folder open in the list have no place of
+    /// their own in icons, so the selection moves to the folder; Columns can show them, so it does.
+    private func presentationChanged() {
+        refresh()
+        if !isInGlance, viewMode == .columns, !isSearching {
+            let inside = selection.filter { positions[$0] == nil && rowOnShow(over: $0) != nil }
+            let parents = Set(inside.map(ArchiveEntry.parent(of:)))
+            if inside.count == selection.count, parents.count == 1, let parent = parents.first {
+                if inside.count == 1, let entry = inside.first.flatMap(archive.entry(at:)) { columnSelect(entry) }
+                else { folder = parent }
+                return
+            }
+        }
+        keepSelectionOnShow(scroll: true)
+    }
+
+    // MARK: - Folders open in place
+
+    /// The files show as a list, where a folder can open under its own row (#450). Search results
+    /// are matches from everywhere, not a tree, and the other views show one folder at a time.
+    var opensFoldersInPlace: Bool {
+        !isSearching && !showsInstallerCanvas && (isInGlance ? glanceViewMode == .list : viewMode == .list)
+    }
+
+    /// A folder with something to show under it. An empty one, or one with only hidden helper
+    /// items, has nothing to open; packages and inner archives open as places of their own.
+    func canOpenInPlace(_ entry: ArchiveEntry) -> Bool {
+        entry.isNavigable && archive.index.hasChildren(entry.path, includingHelpers: showHelperItems)
+    }
+
+    /// Changes when the list should be built again rather than updated. SwiftUI's `Table` (macOS 27)
+    /// updates every row it has when any come or go, in time that grows with the square of their
+    /// number: one folder opening among 100,000 rows took 6 s, and building that list takes 0.1 s.
+    /// `TableClickSelection` keeps the scroll position and the keyboard where they were.
+    private(set) var listGeneration = 0
+    /// Posted by a model before folders open or close under their rows, while the list still
+    /// shows them as they were.
+    nonisolated static let rowsWillChange = Notification.Name("StowListRowsWillChange")
+    /// Past this many rows, building the list is quicker than updating it.
+    static let rebuiltListSize = 10_000
+
+    func isOpenInPlace(_ entry: ArchiveEntry) -> Bool { level.expanded.contains(entry.path) }
+
+    /// How far a row sits under the folder on show: 0 for its own items.
+    func depth(of entry: ArchiveEntry) -> Int {
+        guard opensFoldersInPlace else { return 0 }
+        func slashes(_ path: String) -> Int { path.utf8.reduce(0) { $0 + ($1 == UInt8(ascii: "/") ? 1 : 0) } }
+        return max(0, slashes(entry.path) - (folder.isEmpty ? 0 : slashes(folder) + 1))
+    }
+
+    /// Opens or closes folders under their rows. Folders inside a closed one keep their own state.
+    func setOpenInPlace(_ isOpen: Bool, _ entries: [ArchiveEntry]) {
+        guard opensFoldersInPlace else { return }
+        let paths = entries.filter { isOpenInPlace($0) != isOpen && (!isOpen || canOpenInPlace($0)) }.map(\.path)
+        guard !paths.isEmpty else { return }
+        let count = visibleEntries.count
+        NotificationCenter.default.post(name: Self.rowsWillChange, object: self)
+        if isOpen { level.expanded.formUnion(paths) } else { level.expanded.subtract(paths) }
+        refresh()
+        if max(count, visibleEntries.count) > Self.rebuiltListSize { listGeneration += 1 }
+        keepSelectionOnShow()
+    }
+
+    /// Right opens the selected folders, then steps into an open one; Left closes them, then steps
+    /// out to the folder a row is in. False when there's nothing for the key to do.
+    func disclose(_ direction: Direction) -> Bool {
+        guard opensFoldersInPlace, direction == .left || direction == .right else { return false }
+        let folders = selectedEntries.filter { $0.isNavigable && positions[$0.id] != nil }
+        let open = folders.filter(isOpenInPlace).filter(canOpenInPlace)
+        let only = selection.count == 1 ? selection.first : nil
+        if direction == .right {
+            let closed = folders.filter { !isOpenInPlace($0) && canOpenInPlace($0) }
+            if !closed.isEmpty {
+                setOpenInPlace(true, closed)
+            } else if !open.isEmpty, let only, let row = positions[only], row + 1 < visibleEntries.count {
+                select([visibleEntries[row + 1].id], scroll: true)
+            } else {
+                return false
+            }
+        } else if !open.isEmpty {
+            setOpenInPlace(false, open)
+        } else if let only, let parent = rowOnShow(over: only) {
+            select([parent], scroll: true)
+        } else {
+            return false
+        }
+        return true
+    }
+
+    /// Whether `folder`'s own items are rows here: it's the folder on show, or open under its row.
+    func showsContents(of folder: String) -> Bool {
+        folder == self.folder || (level.expanded.contains(folder) && opensFoldersInPlace && positions[folder] != nil)
+    }
+
+    /// The nearest folder above `path` that has a row here.
+    private func rowOnShow(over path: String) -> String? {
+        var parent = ArchiveEntry.parent(of: path)
+        while !parent.isEmpty, parent != folder {
+            if positions[parent] != nil { return parent }
+            parent = ArchiveEntry.parent(of: parent)
+        }
+        return nil
+    }
+
+    /// Selected rows that went away with the folder they were in leave the selection, so no action
+    /// works on something out of sight. If they were all of it, their folder takes their place.
+    private func keepSelectionOnShow(scroll: Bool = false) {
+        if let path = renamingPath, positions[path] == nil, rowOnShow(over: path) != nil { renamingPath = nil }
+        var gone: Set<ArchiveEntry.ID> = [], folders: Set<ArchiveEntry.ID> = []
+        for id in selection where positions[id] == nil {
+            guard let folder = rowOnShow(over: id) else { continue }
+            gone.insert(id)
+            folders.insert(folder)
+        }
+        if !gone.isEmpty {
+            let left = selection.subtracting(gone)
+            select(left.isEmpty ? folders : left, scroll: scroll)
+        } else if let cursor, positions[cursor] == nil, rowOnShow(over: cursor) != nil {
+            select(selection)
         }
     }
 
@@ -1607,9 +1775,12 @@ final class BrowserModel {
     func run(_ step: NextStep, on entries: [ArchiveEntry]? = nil) {
         guard !isListing, !passwords.isAsking else { return }
         // Only results inside other archives are selected: nothing here to act on, and not "everything".
-        if entries == nil, selectedEntries.isEmpty, !selection.isEmpty { return }
-        let items = entries ?? (selectedEntries.isEmpty ? archive.files : selectedEntries)
-        let again = entries ?? (selectedEntries.isEmpty ? nil : selectedEntries)
+        let selected = selectedEntries
+        if entries == nil, selected.isEmpty, !selection.isEmpty { return }
+        // Kept whole for extracting: a hidden helper item someone picked is wanted, though its
+        // folder is picked too (`Extraction.stage`). Everything else works on each thing once.
+        let again = entries ?? (selected.isEmpty ? nil : selected)
+        let items = again?.outermost ?? archive.files
         lastRun = { [weak self] in self?.run(step, on: again) }
         guard archive.source != nil else {
             if step == .pack { return packSample(items) }
@@ -1622,7 +1793,7 @@ final class BrowserModel {
             return
         }
         switch step {
-        case .extract: extract(selectedEntries.isEmpty && entries == nil ? nil : items)
+        case .extract: extract(again)
         case .moveToApplications: if let app = items.first { installApp(app) }
         case .installFonts: installFonts(items)
         case .openInstaller: if let package = items.first { openInstaller(package) }
@@ -1631,7 +1802,7 @@ final class BrowserModel {
             if let entries { select(Set(entries.map(\.id))) }
             quickLook.show()
         case .openInside: if let first = items.first { openInside(first) }
-        case .pack: pack(items)
+        case .pack: pack(again ?? items)
         }
     }
 
@@ -1715,8 +1886,9 @@ final class BrowserModel {
     private func extract(_ selection: [ArchiveEntry]?) {
         var destination: URL?
         let archive = archive
-        let bytes = (selection ?? archive.files).reduce(Int64(0)) { $0 + $1.size }
-        perform(.extract, itemCount: selection?.count ?? archive.files.count, destination: { destination }, needs: bytes,
+        let counted = selection?.outermost ?? archive.files
+        let bytes = counted.reduce(Int64(0)) { $0 + $1.size }
+        perform(.extract, itemCount: counted.count, destination: { destination }, needs: bytes,
                 prepare: { () async throws(EngineError) in
             destination = await ExtractDestination.choose(for: archive)
             if destination == nil { throw EngineError(.cancelled) }
@@ -2010,7 +2182,7 @@ final class BrowserModel {
         let archive = archive
         let directory = levels.first?.archive.source?.url.deletingLastPathComponent()
         activityTask?.cancel()
-        activity = Activity(step: .pack, itemCount: entries.count, phase: .running(0))
+        activity = Activity(step: .pack, itemCount: entries.outermost.count, phase: .running(0))
         activityTask = Task { [weak self, passwords] in
             do throws(EngineError) {
                 let (staged, password) = try await passwords.retrying(archive.name, for: .extract,
