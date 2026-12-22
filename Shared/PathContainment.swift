@@ -23,6 +23,12 @@ nonisolated enum PathContainment {
         return result.isEmpty ? "_" : result.joined(separator: "/")
     }
 
+    /// The archive's own top folder, as `tar czf x.tgz .` stores it (`.` or `./`). 7-Zip writes nothing
+    /// for it, so it isn't a folder in the archive.
+    static func isRoot(_ archivePath: String) -> Bool {
+        archivePath.utf8.first == UInt8(ascii: ".") && archivePath.split(separator: "/").allSatisfy { $0 == "." }
+    }
+
     /// Whether the stored name tries to leave the destination (`..` anywhere, or absolute).
     static func escapes(_ archivePath: String) -> Bool {
         archivePath.hasPrefix("/") || (hasDoubleDot(archivePath) && archivePath.split(separator: "/").contains(".."))

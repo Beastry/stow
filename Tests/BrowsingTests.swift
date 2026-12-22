@@ -197,6 +197,71 @@ struct PreviewCacheTests {
         let url = try await cache.file(for: second.entry(at: "a.txt")!, in: second)
         #expect(try String(contentsOf: url, encoding: .utf8) == "second, longer")
     }
+
+    /// Opening a file while its preview is being read joins that extraction, and has to hear that
+    /// the file is locked as well, or it can't ask for the password.
+    @Test func everyoneWaitingForALockedFileHearsWhy() async throws {
+        let folder = try TemporaryFolder()
+        defer { folder.cleanUp() }
+        let archive = try await lockedArchive(["secret.txt": "alpha"], in: folder.url)
+        let entry = try #require(archive.entry(at: "secret.txt"))
+        let cache = PreviewCache()
+        let preview = Task { await Self.outcome { () async throws(EngineError) in try await cache.file(for: entry, in: archive) } }
+        let opening = Task { await Self.outcome { () async throws(EngineError) in try await cache.file(for: entry, in: archive) } }
+        for outcome in [await preview.value, await opening.value] {
+            guard case .failure(let error) = outcome else { Issue.record("The file is locked"); continue }
+            #expect(error.failure == .passwordRequired || error.failure == .wrongPassword)
+        }
+    }
+
+    /// What it joined may have failed for want of the password this request has.
+    @Test func aPasswordIsTriedAfterJoiningARequestWithoutOne() async throws {
+        let folder = try TemporaryFolder()
+        defer { folder.cleanUp() }
+        let archive = try await lockedArchive(["secret.txt": "alpha"], in: folder.url)
+        let entry = try #require(archive.entry(at: "secret.txt"))
+        let cache = PreviewCache()
+        let preview = Task { await Self.outcome { () async throws(EngineError) in try await cache.file(for: entry, in: archive) } }
+        let opening = Task {
+            await Self.outcome { () async throws(EngineError) in try await cache.file(for: entry, in: archive, password: "swordfish") }
+        }
+        guard case .failure = await preview.value else { Issue.record("The file is locked"); return }
+        #expect(try String(contentsOf: await opening.value.get(), encoding: .utf8) == "alpha")
+    }
+
+    /// Thumbnails read several files at once: one that can't be read says nothing about the others.
+    @Test func aReadableFileIsNotRefusedForItsNeighbour() async throws {
+        let folder = try TemporaryFolder()
+        defer { folder.cleanUp() }
+        let zip = folder.url.appending(path: "p.zip")
+        try ZipFixture(entries: [.file("good.txt", "alpha"), .file("bad.txt", "bravo-damaged")]).write(to: zip)
+        var bytes = try Data(contentsOf: zip)
+        let payload = try #require(bytes.range(of: Data("bravo-damaged".utf8)))
+        bytes[payload.lowerBound] ^= 0xFF
+        try bytes.write(to: zip)
+        let archive = Archive(listing: try await ArchiveEngine.shared.list(zip), url: zip)
+        let good = try #require(archive.entry(at: "good.txt")), bad = try #require(archive.entry(at: "bad.txt"))
+        let cache = PreviewCache()
+        let thumbnails = Task { try? await cache.files(for: [good, bad], in: archive) }
+        let opening = Task { await Self.outcome { () async throws(EngineError) in try await cache.file(for: good, in: archive) } }
+        #expect(await thumbnails.value == nil)
+        #expect(try String(contentsOf: await opening.value.get(), encoding: .utf8) == "alpha")
+    }
+
+    private static func outcome(_ read: () async throws(EngineError) -> URL) async -> Result<URL, EngineError> {
+        do throws(EngineError) { return .success(try await read()) } catch { return .failure(error) }
+    }
+
+    private func lockedArchive(_ files: [String: String], in folder: URL) async throws -> Archive {
+        let input = folder.appending(path: "Files"), output = folder.appending(path: "Output"), work = folder.appending(path: "Work")
+        for url in [input, output, work] { try FileManager.default.createDirectory(at: url, withIntermediateDirectories: false) }
+        for (name, text) in files { try Data(text.utf8).write(to: input.appending(path: name)) }
+        let engine = try #require(SevenZip.bundled())
+        let request = CreateRequest(operationID: UUID().uuidString, archiveName: "Locked", format: .zip, password: "swordfish", verify: false)
+        _ = try await engine.create(request, from: input, into: output, work: work) { _ in }
+        let zip = output.appending(path: "Locked.zip")
+        return Archive(listing: try await ArchiveEngine.shared.list(zip), url: zip)
+    }
 }
 
 @Suite("Browser navigation")

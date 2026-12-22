@@ -21,7 +21,14 @@ final class PreviewCache {
     }
     private var items: [String: Item] = [:]
     private var pins: [String: Int] = [:]
-    private var inFlight: [String: Task<URL?, Never>] = [:]
+    /// An extraction under way, for whoever else asks for the same file meanwhile.
+    private struct Extraction {
+        let task: Task<Result<URL?, EngineError>, Never>
+        let password: String?
+        /// Read together with other files, so a failure may be about one of those.
+        let isShared: Bool
+    }
+    private var inFlight: [String: Extraction] = [:]
     private var identities: [Archive.ID: String] = [:]
     private var quitObserver: (any NSObjectProtocol)?
     private let engine: ArchiveEngine
@@ -74,7 +81,7 @@ final class PreviewCache {
 
     /// Deletes everything: the browser closed.
     func removeAll() {
-        inFlight.values.forEach { $0.cancel() }
+        inFlight.values.forEach { $0.task.cancel() }
         inFlight = [:]
         items = [:]
         Self.removeTree(root)
@@ -106,18 +113,18 @@ final class PreviewCache {
     }
 
     /// Extracts several entries with one trip through the engine — solid 7z blocks are decoded once
-    /// for all of them. Returns what arrived, by entry path.
+    /// for all of them. Returns what arrived, by entry path; throws what went wrong when nothing did.
     func files(for entries: [ArchiveEntry], in archive: Archive, password: String? = nil,
                onProgress: (@Sendable (Double) -> Void)? = nil) async throws(EngineError) -> [String: URL] {
         var found: [String: URL] = [:]
-        var waiting: [(String, Task<URL?, Never>)] = []
+        var joined: [(entry: ArchiveEntry, extraction: Extraction)] = []
         var missing: [(entry: ArchiveEntry, key: String)] = []
         for entry in entries where !entry.isNavigable {
             guard let key = key(for: entry, in: archive) else { continue }
             if let url = cachedFile(for: entry, in: archive) {
                 found[entry.path] = url
-            } else if let task = inFlight[key] {
-                waiting.append((entry.path, task))
+            } else if let extraction = inFlight[key] {
+                joined.append((entry, extraction))
             } else if !missing.contains(where: { $0.key == key }) {
                 missing.append((entry, key))
             }
@@ -132,19 +139,30 @@ final class PreviewCache {
                 }
             }
             for (entry, key) in missing {
-                let task = Task { () -> URL? in
+                let task = Task { () -> Result<URL?, EngineError> in
                     defer { self.inFlight[key] = nil }
-                    return try? await batch.value.get()[entry.path]
+                    return await batch.value.map { $0[entry.path] }
                 }
-                inFlight[key] = task
-                waiting.append((entry.path, task))
+                inFlight[key] = Extraction(task: task, password: password, isShared: missing.count > 1)
             }
-            // Report the batch's own failure (a password, a damaged archive) to whoever started it.
-            if case .failure(let error) = await batch.value { throw error }
+            found.merge(try await batch.value.get()) { _, new in new }
         }
-        for (path, task) in waiting {
-            if let url = await task.value { found[path] = url }
+
+        // Someone else's extraction answers for this one only if it read this file alone, with the
+        // same password. Otherwise its failure may not be this file's, and it is read again.
+        var failure: EngineError?
+        var again: [ArchiveEntry] = []
+        for (entry, extraction) in joined {
+            switch await extraction.task.value {
+            case .success(let url): if let url { found[entry.path] = url }
+            case .failure(let error) where !extraction.isShared && extraction.password == password: failure = error
+            case .failure: again.append(entry)
+            }
         }
+        if !again.isEmpty, !Task.isCancelled {
+            found.merge(try await files(for: again, in: archive, password: password, onProgress: onProgress)) { _, new in new }
+        }
+        if found.isEmpty, let failure { throw failure }
         return found
     }
 

@@ -302,6 +302,7 @@ nonisolated extension Archive {
                 shown = NameEncoding.decode(raw, as: nameEncoding)
                 if String(data: raw, encoding: .utf8) == nil, legacyNames.count < 200 { legacyNames.append(raw) }
             }
+            if item.isFolder, PathContainment.isRoot(shown) { continue }
             let path = PathContainment.containedPath(for: shown)
             storedPaths[path, default: []].append(item.path)
             if layout.isPresentationFile(path), !item.isFolder, !item.isSymlink, presentationFiles.count < 256 {

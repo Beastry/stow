@@ -715,7 +715,8 @@ final class CreationWindowDelegate: NSObject, NSWindowDelegate {
     }
 
     isolated deinit {
-        if let window, window.delegate === self { window.delegate = original }
+        // Already nil, not `self`: see `EditingWindowDelegate`.
+        if let window, window.delegate == nil { window.delegate = original }
     }
 
     func windowShouldClose(_ sender: NSWindow) -> Bool {
