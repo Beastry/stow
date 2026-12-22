@@ -263,6 +263,8 @@ nonisolated struct ArchiveSource: Sendable {
     /// archive is open; may also be recalled from / saved to the Keychain vault when that setting
     /// is on (#76).
     var password: String?
+    /// Set for a damaged ZIP opened with what could be proven of it: read-only, never complete.
+    var recovery: ZipRecovery? { listing?.recovery }
 }
 
 nonisolated struct Archive: Identifiable, Sendable {

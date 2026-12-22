@@ -16,7 +16,7 @@ final class EditSession {
     private(set) var staged: [String: URL] = [:]
     private(set) var url: URL?
     private(set) var name: String
-    let format: EditableFormat?
+    private(set) var format: EditableFormat?
     /// Provisional listings must never become an edit base.
     var isListing = false
     /// True once the file on disk no longer matches `identity` (watcher or a failed Save).
@@ -123,6 +123,9 @@ final class EditSession {
     var isWAR: Bool { (name as NSString).pathExtension.lowercased() == "war" }
 
     var readOnlyReason: String {
+        if base.recovery != nil {
+            return String(localized: "This ZIP is damaged, so it’s read-only. Extract the files, or pack them into a new archive.")
+        }
         let lower = name.lowercased()
         if lower.range(of: #"\.(\d{3,}|z\d+|r\d+)$|(^|\.)part\d+\."#, options: .regularExpression) != nil {
             return String(localized: "Split archives are read-only.")
@@ -528,7 +531,10 @@ final class EditSession {
     @discardableResult func reload(password: String?) async -> Bool {
         guard !isSaving, let url else { return false }
         do {
-            let listing = try await ArchiveEngine.shared.list(url, password: password)
+            // One that opened damaged may still be: another download may have got further.
+            let listing = try await ArchiveEngine.shared.list(url, password: password, recovering: base.recovery != nil,
+                                                              onChunk: { _ in })
+            if base.recovery != nil { format = EditableFormat(listing: listing, fileName: name) }
             base = listing
             identity = try? FileIdentity(of: url)
             changedOnDisk = false

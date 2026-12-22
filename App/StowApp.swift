@@ -286,7 +286,7 @@ final class AppState {
         let (chunks, continuation) = AsyncStream<[ListedEntry]>.makeStream()
         let listing = Task {
             defer { continuation.finish() }
-            return try await ArchiveEngine.shared.list(url, password: password) {
+            return try await ArchiveEngine.shared.list(url, password: password, recovering: true) {
                 continuation.yield($0)
             }
         }

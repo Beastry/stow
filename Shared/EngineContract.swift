@@ -74,6 +74,9 @@ nonisolated struct ListRequest: Codable, Sendable {
     var operationID: String
     var version = EngineContract.version
     var password: String?
+    /// Lists what can be proven of a ZIP whose list of files is damaged, instead of failing.
+    /// Optional, like the fields below that came after the version was set, so either side reads the other's.
+    var recovering: Bool? = nil
 }
 
 nonisolated struct ListedEntry: Codable, Hashable, Sendable {
@@ -105,6 +108,8 @@ nonisolated struct ArchiveListing: Codable, Sendable {
     var tailSize: Int64? = nil
     /// A ZIP's archive comment as stored (`ZipComment`); the app decodes it for display.
     var comment: Data? = nil
+    /// Set when the ZIP's list of files is damaged: `entries` are then only the files that were proven.
+    var recovery: ZipRecovery? = nil
 }
 
 nonisolated struct ExtractRequest: Codable, Sendable {
@@ -121,6 +126,8 @@ nonisolated struct ExtractRequest: Codable, Sendable {
     var testOnly = false
     /// Reads Mac AppleDouble companions (`__MACOSX/…/._name`) into `ExtractReport.macMetadata`.
     var restoreMacMetadata = false
+    /// For an archive listed with `ArchiveListing.recovery`: its `leftOut`. Nil keeps damage a failure.
+    var leavingOut: [String]? = nil
 }
 
 /// A symbolic link that would have pointed outside the destination. It is not created.
@@ -141,6 +148,8 @@ nonisolated struct ExtractReport: Codable, Sendable {
     var macMetadata: [String: [String: Data]] = [:]
     /// What a `testOnly` request compared; nil for an extraction.
     var integrity: IntegrityReport?
+    /// These files came out of a damaged ZIP that may have held more: never a complete extraction.
+    var isRecovered: Bool? = nil
 }
 
 /// What `create` can write. Compressed TARs are a TAR compressed as a second step. DMG is made by
