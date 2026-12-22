@@ -34,7 +34,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
-        IntegrationSettings.shared.publishFinderSettings()
+        IntegrationSettings.shared.keepFinderSettingsPublished()
         TrayHandoffChannel.sweepStaleFiles()
         // Starts Sparkle only in Developer ID release builds (UpdatePolicy); a relaunch into an
         // update waits until nothing is running.

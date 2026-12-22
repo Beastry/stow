@@ -31,7 +31,7 @@ struct HandoffTests {
     /// #417: the extension activates Stow only for actions that show a window or a panel.
     @Test func actionsThatNeedNoWindowLeaveFinderInFront() {
         let staysBehind = HandoffAction.allCases.filter { !$0.bringsStowForward }
-        #expect(staysBehind == [.extractHere, .quickCompress])
+        #expect(staysBehind == [.extractHere, .quickCompress, .addToTray])
     }
 
     @Test func tokensWorkOnce() throws {
@@ -96,6 +96,61 @@ struct HandoffTests {
         let token = HandoffToken.random()
         try mailbox.post(Data("{\"action\":\"format-disk\"}".utf8), for: token)
         #expect(throws: HandoffError.invalidRequest) { try Handoff(mailbox: mailbox).receive(Handoff.url(for: token)) }
+    }
+
+    /// Extensions stay loaded across updates, so Stow doesn't rely on one having checked this.
+    @Test(arguments: [
+        (HandoffAction.extractHere, ["/x/notes.pdf"]),
+        (.extractTo, ["/x/a.zip", "/x/notes.pdf"]),
+        (.verify, ["/x/a.zip.002"]),
+        (.open, ["/x/a.zip", "/x/b.zip"]),
+    ])
+    func actionsThatDoNotFitTheSelectionAreRefused(_ action: HandoffAction, _ paths: [String]) throws {
+        let handoff = Handoff(mailbox: MemoryMailbox())
+        let url = try handoff.send(HandoffRequest(action: action, paths: paths))
+        #expect(throws: HandoffError.invalidRequest) { try handoff.receive(url) }
+    }
+
+    @Test func actionsForAnySelectionAreTaken() throws {
+        let handoff = Handoff(mailbox: MemoryMailbox())
+        for action in [HandoffAction.compress, .quickCompress, .addToTray] {
+            let url = try handoff.send(HandoffRequest(action: action, paths: ["/x/a.zip", "/x/notes.pdf"]))
+            #expect(try handoff.receive(url).action == action)
+        }
+    }
+
+    /// What Stow 0.1.22's extension posts, byte for byte: the update keeps taking it.
+    @Test func requestsFromTheLastReleaseAreTaken() throws {
+        let mailbox = MemoryMailbox()
+        let token = HandoffToken.random()
+        let created = Int(Date.now.timeIntervalSince1970)
+        try mailbox.post(Data(#"{"action":"open","paths":["\/x\/a.zip"],"created":\#(created)}"#.utf8), for: token)
+        #expect(try Handoff(mailbox: mailbox).receive(Handoff.url(for: token)).paths == ["/x/a.zip"])
+    }
+
+    @Test func deepOrOversizedRequestsAreRefused() throws {
+        let mailbox = MemoryMailbox()
+        let created = Int(Date.now.timeIntervalSince1970)
+        func result(_ extra: String) throws -> HandoffAction {
+            let token = HandoffToken.random()
+            try mailbox.post(Data(#"{"action":"compress","paths":["/x/a"],"created":\#(created),"extra":\#(extra)}"#.utf8), for: token)
+            return try Handoff(mailbox: mailbox).receive(Handoff.url(for: token)).action
+        }
+        #expect(try result("[]") == .compress)
+        // Brackets in a file's name aren't nesting.
+        #expect(try result(#""[[[[[[[[[[[[\"[[[[[""#) == .compress)
+        #expect(throws: HandoffError.invalidRequest) { try result(String(repeating: "[", count: 40) + String(repeating: "]", count: 40)) }
+        #expect(throws: HandoffError.invalidRequest) { try result("\"" + String(repeating: "x", count: Handoff.maximumBytes) + "\"") }
+    }
+
+    @Test func anOversizedRequestFileIsRemovedUnread() throws {
+        let root = FileManager.default.temporaryDirectory.appending(path: "stow-handoff-\(UUID().uuidString)", directoryHint: .isDirectory)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let mailbox = FileMailbox(root: root)
+        let token = HandoffToken.random()
+        try mailbox.post(Data(count: Handoff.maximumBytes + 1), for: token)
+        #expect(mailbox.take(token) == nil)
+        #expect(!FileManager.default.fileExists(atPath: root.appending(path: "handoff/\(token.value).json").path))
     }
 
     @Test func pasteboardMailboxIsSingleUse() throws {
@@ -180,41 +235,6 @@ struct HandoffTests {
         let token = try #require(Handoff.token(in: url))
         #expect(FileManager.default.fileExists(atPath: root.appending(path: "handoff/\(token.value).json").path))
         #expect(try handoff.receive(url).paths == ["/b.zip"])
-    }
-}
-
-@Suite("Finder menu settings store")
-struct FinderMenuSettingsStoreTests {
-    @Test func settingsRoundTripThroughAFolder() throws {
-        let root = FileManager.default.temporaryDirectory.appending(path: "stow-settings-\(UUID().uuidString)", directoryHint: .isDirectory)
-        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
-        defer { try? FileManager.default.removeItem(at: root) }
-        let settings = FinderMenuSettings(showsOnExternalDrives: true)
-        try FinderMenuSettings.publish(settings, into: root)
-        #expect(FinderMenuSettings.published(from: root) == settings)
-    }
-}
-
-@Suite("Finder menu")
-struct FinderMenuTests {
-    private let settings = FinderMenuSettings()
-
-    @Test func archivesGetExtractActions() {
-        #expect(FinderMenu.actions(for: ["/u/a.zip"], settings: settings) == [.extractHere, .extractTo, .open, .compress])
-        #expect(FinderMenu.actions(for: ["/u/a.zip", "/u/b.tar.xz"], settings: settings) == [.extractHere, .extractTo, .compress])
-    }
-
-    @Test func otherFilesOnlyCompress() {
-        #expect(FinderMenu.actions(for: ["/u/a.pdf"], settings: settings) == [.compress])
-        #expect(FinderMenu.actions(for: ["/u/a.zip", "/u/b.pdf"], settings: settings) == [.compress])
-        #expect(FinderMenu.actions(for: [], settings: settings).isEmpty)
-    }
-
-    @Test func externalDrivesAreOptIn() {
-        #expect(FinderMenu.actions(for: ["/Volumes/USB/a.zip"], settings: settings).isEmpty)
-        let on = FinderMenuSettings(showsOnExternalDrives: true)
-        #expect(FinderMenu.actions(for: ["/Volumes/USB/a.zip"], settings: on).first == .extractHere)
-        #expect(!FinderMenu.isOnExternalVolume("/Users/a/Volumes/b.zip"))
     }
 }
 

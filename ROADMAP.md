@@ -19,7 +19,7 @@ Verify Archive (#447). The P2 items are open and have no dates:
 | [#448](https://github.com/Beastry/stow/issues/448) | Named packing presets with naming and destination rules |
 | [#449](https://github.com/Beastry/stow/issues/449) | Edits made in other apps staged back into the archive, with recoverable working copies |
 | [#450](https://github.com/Beastry/stow/issues/450) | Folders that expand in the Browser's and Glance's lists |
-| [#451](https://github.com/Beastry/stow/issues/451) | Finder menu actions people choose, for files and for one or several archives |
+| [#451](https://github.com/Beastry/stow/issues/451) | Finder menu actions people choose, for files and for one or several archives. The menu editor, Verify Archive and Add to Tray are built; packing presets (after #448) and favourite destinations remain |
 | [#452](https://github.com/Beastry/stow/issues/452) | Dragging the saved archive itself out of the Browser and Glance |
 | [#453](https://github.com/Beastry/stow/issues/453) | Read-only recovery of ZIPs with a damaged directory (assessment first) |
 | [#454](https://github.com/Beastry/stow/issues/454) | WAR and ITZ checks, and bounded LZ4 reading |
@@ -195,7 +195,7 @@ is still open). Explicitly deferred work is not a merge or release blocker for t
 
 | # | What | Why it hasn't been done / how to run it |
 | --- | --- | --- |
-| 1 | Signed Finder menu and external drives | The installed, signed release's Finder commands hand work to Stow and show its progress (#393, #419). External drives and the rest of the hand-off matrix remain. |
+| 1 | Signed Finder menu and external drives | The installed, signed release's Finder commands hand work to Stow and show its progress (#393, #419). External drives, the menu people arrange themselves (#451) and the rest of the hand-off matrix remain. |
 | 2 | Source/destination folder grants and Finder entry points | Signed-app folder Allow, automatic retry, second file after restart, sibling isolation, wrong-file refusal, Escape and Forget/restart passed. Finder hand-off and remaining cases stay in #212. |
 | 3 | Default app changes and restore | User exercised File Types and confirmed per-type macOS dialogs. Record exact selected types, resulting associations and Switch Back; the full matrix is not yet verified. |
 | 4 | Repair Finder Menu via Settings | Correct installed extension registration verified; the complete System Settings/relaunch recovery workflow remains unverified. |
