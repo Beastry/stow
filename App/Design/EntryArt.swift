@@ -14,11 +14,15 @@ struct NativeIcon: View {
     }
 
     /// Drawn once per type at 128 pt: a multi-resolution icon redrawn for every tile that scrolls
-    /// into a 100,000-item grid is a dropped frame.
-    static var bitmaps: [String: CGImage] = [:] // demo scenes seed the sample app's icon
+    /// into a 100,000-item grid is a dropped frame. About 256 KB each, so an idle Stow lets them go.
+    private(set) static var bitmaps: [String: CGImage] = [:]
+    /// Icons that stand in for the system's and stay: demo scenes give the sample app its own.
+    static var fixed: [String: CGImage] = [:]
+
+    static func clearCache() { bitmaps.removeAll() }
 
     static func bitmap(for type: UTType) -> CGImage {
-        if let hit = bitmaps[type.identifier] { return hit }
+        if let hit = fixed[type.identifier] ?? bitmaps[type.identifier] { return hit }
         let icon = NSWorkspace.shared.icon(for: type)
         var rect = CGRect(x: 0, y: 0, width: 256, height: 256)
         let image = icon.cgImage(forProposedRect: &rect, context: nil, hints: nil)

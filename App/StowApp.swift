@@ -603,8 +603,19 @@ final class AppState {
         tray.releaseHiddenPanel()
         for session in archiveSessions {
             session.glance.releaseHiddenWindow()
+        }
+        releaseCaches()
+        // The engine process goes too; the next archive starts it again (#441).
+        ArchiveEngine.shared.releaseIdleConnection()
+    }
+
+    /// What can be drawn or read again when it's next needed: safe with windows open, and done under
+    /// memory pressure as well as when Stow goes idle (#441).
+    func releaseCaches() {
+        for session in archiveSessions {
             session.browser?.previews.releaseCachedImages()
         }
+        NativeIcon.clearCache()
         DraftIcon.clearCache()
         DraftFacts.clearCache()
     }
@@ -699,6 +710,7 @@ struct StowApp: App {
         // external-event fallback so it cannot order a previously closed window front first.
         Window("Stow", id: "welcome") {
             WelcomeWindow()
+                .releasedWhenClosed("welcome")
                 .environment(app)
                 .onAppear { delegate.app = app; SettingsAppearance.apply() }
                 .onChange(of: appearance) { SettingsAppearance.apply() }
@@ -735,7 +747,7 @@ struct StowApp: App {
         .handlesExternalEvents(matching: [])
         .commandsRemoved()
         Window("Welcome to Stow", id: "onboarding") {
-            OnboardingView().environment(app)
+            OnboardingView().releasedWhenClosed("onboarding").environment(app)
         }
         .windowResizability(.contentSize)
         .handlesExternalEvents(matching: [])
@@ -743,7 +755,7 @@ struct StowApp: App {
         .restorationBehavior(.disabled)
         .handlesExternalEvents(matching: [])
         Window("Create Archive", id: "creation") {
-            if let draft = app.archiveDraft { ArchiveDraftView(draft: draft).environment(app) }
+            CreationWindow().environment(app)
         }
         // The Browser's window and title bar (#302): room for the files and Details side by side.
         .defaultSize(width: 980, height: 620)
@@ -754,7 +766,7 @@ struct StowApp: App {
         .handlesExternalEvents(matching: [])
         .commandsRemoved()
         Settings {
-            SettingsView().environment(app)
+            SettingsView().releasedWhenClosed(ApplicationLifecycle.settingsWindow).environment(app)
         }
         .handlesExternalEvents(matching: [])
         .windowResizability(.contentSize)
@@ -779,12 +791,22 @@ struct StowApp: App {
             if app?.usesBrowserWindow == false { dismiss(id: "welcome") }
         }
         SettingsRouter.shared.open = {
-            ApplicationLifecycle.shared.presentWindow("com_apple_SwiftUI_Settings_window") { openSettings() }
+            ApplicationLifecycle.shared.presentWindow(ApplicationLifecycle.settingsWindow) { openSettings() }
         }
         OnboardingRouter.shared.open = {
             ApplicationLifecycle.shared.presentWindow("onboarding") { open(id: "onboarding") }
         }
         delegate.app = app
+    }
+}
+
+/// The new archive's window. The draft is read here, not in the scene: SwiftUI keeps what a scene's
+/// content was built from for as long as the closed window lasts, and that kept a discarded draft (#441).
+private struct CreationWindow: View {
+    @Environment(AppState.self) private var app
+
+    var body: some View {
+        if let draft = app.archiveDraft { ArchiveDraftView(draft: draft) }
     }
 }
 
@@ -816,10 +838,12 @@ struct RootView: View {
                 // (`ArchiveWindowController`) and must not take the name, or move, when it's free.
                 if app.workspaceOwner == nil { window.setFrameAutosaveName(Self.frameName) }
             }
-        }
-        .onReceive(NotificationCenter.default.publisher(for: NSWindow.willCloseNotification)) { notification in
-            guard let window = notification.object as? NSWindow, ObjectIdentifier(window) == windowID else { return }
-            app.mainWindowDidClose(.browser)
+            // Here rather than around the Browser: SwiftUI keeps a subscription's content for as
+            // long as the closed window lasts, and that kept the last archive (#441).
+            .onReceive(NotificationCenter.default.publisher(for: NSWindow.willCloseNotification)) { notification in
+                guard let window = notification.object as? NSWindow, ObjectIdentifier(window) == windowID else { return }
+                app.mainWindowDidClose(.browser)
+            }
         }
         .modifier(AppRoot(host: .browser))
     }

@@ -111,7 +111,10 @@ extension AnyTransition {
 }
 
 extension View {
-    /// Monospaced digits that roll instead of jitter when they change.
+    /// Monospaced digits that hold their place and cross-fade when they change. Not
+    /// `.numericText()`: SwiftUI draws this text with CoreGraphics, so the rolling digits were drawn
+    /// again at every frame's scale, and one roll filled CoreGraphics' cache with nearly 30 MB
+    /// of glyphs (#441).
     func liveNumber() -> some View {
         modifier(LiveNumber())
     }
@@ -160,6 +163,6 @@ private struct LiveNumber: ViewModifier {
 
     func body(content: Content) -> some View {
         content.monospacedDigit()
-            .contentTransition(reduceMotion || Motion.byKeyboard ? .identity : .numericText())
+            .contentTransition(reduceMotion || Motion.byKeyboard ? .identity : .opacity)
     }
 }

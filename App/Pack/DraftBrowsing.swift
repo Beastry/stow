@@ -545,10 +545,11 @@ struct DraftItemMenu: View {
 
 extension View {
     /// Keep file navigation on the focused files surface; title/search field editing stays native.
+    /// The handlers hold the draft weakly: a closed window's title bar can keep them (#441).
     func draftKeys(_ draft: ArchiveDraft, handlesArrows: Bool = true) -> some View {
         self
-            .onKeyPress(keys: [.upArrow, .downArrow, .leftArrow, .rightArrow]) { press in
-                guard handlesArrows, !draft.isImporting, !draft.isSaving,
+            .onKeyPress(keys: [.upArrow, .downArrow, .leftArrow, .rightArrow]) { [weak draft] press in
+                guard let draft, handlesArrows, !draft.isImporting, !draft.isSaving,
                       press.modifiers.isDisjoint(with: [.command, .option, .control]) else { return .ignored }
                 let direction: BrowserModel.Direction = switch press.key {
                 case .upArrow: .up
@@ -560,20 +561,20 @@ extension View {
                                                        extending: press.modifiers.contains(.shift))
                 return .handled
             }
-            .onKeyPress(.return) {
-                guard !draft.isImporting, !draft.isSaving, draft.selection.count == 1,
+            .onKeyPress(.return) { [weak draft] in
+                guard let draft, !draft.isImporting, !draft.isSaving, draft.selection.count == 1,
                       let path = draft.selection.first, let node = draft.browsing.nodes[path] else { return .ignored }
                 draft.open(node)
                 return .handled
             }
-            .onKeyPress(characters: CharacterSet(charactersIn: "a"), phases: .down) { press in
-                guard handlesArrows, press.modifiers == .command,
+            .onKeyPress(characters: CharacterSet(charactersIn: "a"), phases: .down) { [weak draft] press in
+                guard let draft, handlesArrows, press.modifiers == .command,
                       !draft.isImporting, !draft.isSaving else { return .ignored }
                 draft.selection = Set(draft.browsing.visible.map(\.id))
                 return .handled
             }
-            .onKeyPress(keys: [.delete], phases: .down) { press in
-                guard !draft.isImporting, !draft.isSaving, !draft.selection.isEmpty,
+            .onKeyPress(keys: [.delete], phases: .down) { [weak draft] press in
+                guard let draft, !draft.isImporting, !draft.isSaving, !draft.selection.isEmpty,
                       press.modifiers.isDisjoint(with: [.command, .option, .control]) else { return .ignored }
                 draft.removeSelection()
                 return .handled

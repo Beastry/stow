@@ -124,7 +124,9 @@ struct GlanceView: View {
         // the header shows it.
         .navigationTitle(model.title)
         .navigationSubtitle(model.subtitle)
-        .onKeyPress(.escape) {
+        // Weak, as the Browser's key handlers: a closed window can keep a copy of them (#441).
+        .onKeyPress(.escape) { [weak model, weak glance] in
+            guard let model, let glance else { return .ignored }
             if model.renamingPath != nil {
                 model.renamingPath = nil
             } else if model.quickLook.isActive {

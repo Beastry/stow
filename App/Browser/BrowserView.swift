@@ -120,7 +120,10 @@ struct BrowserView: View {
             }
             .onChange(of: isSearchFocused) { _, focused in if !focused { isSearchExpanded = false } }
             .onChange(of: titleBar.searchWidth, initial: true) { _, target in followSearchWidth(target) }
-            .onKeyPress(.escape) {
+            // Weak, as every key handler here: AppKit's title-bar scroll pocket keeps a copy of
+            // the environment they live in after the window closes (#441).
+            .onKeyPress(.escape) { [weak model] in
+                guard let model else { return .ignored }
                 if model.renamingPath != nil {
                     model.renamingPath = nil
                     return .handled

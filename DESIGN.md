@@ -664,8 +664,10 @@ System font (SF Pro), Dynamic sizes via text styles. Hierarchy is weight + size 
 | Metadata | `.callout` / `.caption`, secondary, **monospaced digits** for sizes & counts |
 | Pack sentence | `.title2`, regular; tokens semibold in accent, each with a small pull-down chevron so it reads as a menu |
 
-Numbers that change (counts, sizes, progress) use `.monospacedDigit()` and
-`.contentTransition(.numericText())` so they don't jitter.
+Numbers that change (counts, sizes, progress) use `liveNumber()`: `.monospacedDigit()` so they
+don't jitter, and a cross-fade (`.contentTransition(.opacity)`). Not `.numericText()`: its rolling
+digits are drawn again at every frame's scale, and one roll of the new archive's subtitle left
+nearly 30 MB of glyphs in CoreGraphics' cache (#441).
 
 ## Space & shape
 
@@ -684,7 +686,7 @@ Values from Apple's fluid-interface guidance and Emil Kowalski's design-engineer
 | Moment | Motion | Value |
 | --- | --- | --- |
 | Actions region appears or goes (full window and Glance) | Eases out of the archive capsule beside it: from 14 pt to the right, scale 0.94 → 1 from its trailing edge + opacity; back 6 pt with scale 0.97, quicker (`AnyTransition.emerge`). The capsule never moves; Extract All's accent fades across. **None** for arrow keys, ⌘A and Esc | `appear` in, `exit` out; accent `status` 200 ms |
-| Actions content changes on selection | **None** (frequent) — numbers use numeric text transition | — |
+| Actions content changes on selection | **None** (frequent) — numbers cross-fade (`liveNumber()`) | — |
 | Floating chrome leaves (Actions, pack capsule, batch panel, separate-pack panel) | Ease-out fade with a smaller drop — faster than it came | 180 ms |
 | A step finishes or fails on its own | Ease-out, never a spring (nobody touched it) | 200 ms |
 | A step has started but measured nothing yet | A quarter arc turns in the progress ring; it stands still under Reduce Motion | 1 turn/s, linear |

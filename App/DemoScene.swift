@@ -110,7 +110,7 @@ enum DemoScene {
         // placeholder as its own icon; the bundle's icon is the real one. Welcome shows it.
         NSApp.applicationIconImage = NSWorkspace.shared.icon(forFile: Bundle.main.bundlePath)
         // The sample's "Harbor Prototype.app" gets a real-looking icon (Design/DemoAppIcon.svg), not the generic one.
-        if let icon = NSImage(named: "DemoAppIcon")?.cgImage(forProposedRect: nil, context: nil, hints: nil) { NativeIcon.bitmaps["com.apple.application-bundle"] = icon }
+        if let icon = NSImage(named: "DemoAppIcon")?.cgImage(forProposedRect: nil, context: nil, hints: nil) { NativeIcon.fixed["com.apple.application-bundle"] = icon }
 
         switch scene {
         case "onboarding":

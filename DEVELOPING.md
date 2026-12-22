@@ -25,6 +25,25 @@ the sandboxed engine, verifies, reopens and extracts the numbered 7Z parts, chec
 refusal and payload/source integrity, and rejects failed, skipped or missing tests. Logs and
 result bundles are retained in the printed `build/packing-stress.*` directory.
 
+Memory (#441): `scripts/measure-memory.sh [Stow.app]` measures a Release build (default
+`build/Build/Products/Release/Stow.app`, from `xcodebuild … -configuration Release`) over one fixed
+session: launch, the Tray with files in it, the Browser in every view and folder, Glance, Extract
+All, a new archive, packing, every Settings page and Welcome to Stow. Stow drives the session
+itself (`MemoryRun`, started by `-StowMemoryRun`). The script records `footprint` and
+`vmmap --summary` with each window open and six seconds after it closes, writes `summary.txt` and
+fails when a closed step is over its budget: 40 MB while only the Tray has been shown, 95 MB once an
+archive window has been open and 140 MB once Settings has (`--budget 40,95,140`). Runs of one build
+differ by up to about 9 MB after Settings, so compare several. What a closed window leaves is mostly
+malloc fragmentation, Swift and SwiftUI metadata, and graphics memory still charged to Stow; Settings
+leaves the most. It runs a copy
+with its own bundle identifier and no extensions, document types or Services, so the installed
+Stow, its settings and its Finder and Quick Look registrations stay as they are; still run
+`scripts/register-extensions.sh /Applications/Stow.app` after building Release locally. Windows
+come and go for about three minutes, so leave the Mac alone and unlocked; the run stops if the
+display is asleep, because nothing is drawn then. `--steps
+tray,new-archive` runs part of the session, `--memgraph` adds a memory graph after each close for
+`heap`/`leaks`, and `--stacks` records allocation stacks for `malloc_history`.
+
 For explicit Finder or Quick Look installation tests, run `scripts/register-extensions.sh` with
 the exact intended app path, normally `/Applications/Stow.app`. Routine builds/tests must not
 register temporary checkout copies: macOS retains those identities and can select stale extensions.

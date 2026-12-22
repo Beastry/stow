@@ -220,6 +220,7 @@ is still open). Explicitly deferred work is not a merge or release blocker for t
 | 19 | Website browser/device matrix | Safari/Firefox and real-phone acceptance remain beyond prior desktop-engine/mobile-emulation evidence. |
 | 20 | CI | #266 passed 655 local tests, no failures/skips, 1,202 translated strings, generated-plist consistency and build-test/Universal 2/snapshot CI. |
 | 21 | Sparkle update between published releases | Releases through v0.1.3 and appcasts exist. Actual download/install, busy-task deferral and relaunch remain unverified; a version already being installed does not establish how it was updated. |
+| 22 | Resident memory over days (#441) | `scripts/measure-memory.sh` measures a local Release copy over one fixed session. The installed, notarized app resident for days (Tray rows, Finder hand-offs, Sparkle checks, memory pressure) hasn't been observed; Activity Monitor's Memory column is the same footprint. |
 
 ## Long-term candidates — revisit on demand
 

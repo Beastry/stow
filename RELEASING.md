@@ -140,6 +140,13 @@ Install from the tap: `brew install --cask Beastry/tap/stow`.
    cask** workflow: it audits/installs the cask and (with `HOMEBREW_TAP_TOKEN`) pushes
    `Casks/stow.rb` to `Beastry/homebrew-tap`. Drafts never trigger that push.
 
+Before publishing, measure memory on a Release build of the release commit (#441):
+`xcodebuild -project Stow.xcodeproj -scheme Stow -configuration Release -derivedDataPath build build`,
+then `scripts/measure-memory.sh` and `scripts/register-extensions.sh /Applications/Stow.app`.
+Every closed step must stay within its budget (DEVELOPING.md). Note the summary in the release PR,
+and compare it with the last release's: a step that grows between releases is worth a memory graph
+(`--memgraph`) even within budget.
+
 ### Sparkle updates
 
 - **Feed:** `SUFeedURL` = `https://github.com/Beastry/stow/releases/latest/download/appcast.xml`.
