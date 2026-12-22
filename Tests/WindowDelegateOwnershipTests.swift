@@ -46,4 +46,56 @@ struct WindowDelegateOwnershipTests {
         #expect(window.delegate === second && native.keyNotifications == 1)
         #expect(second.windowWillReturnUndoManager(window) === current.editingUndoManager)
     }
+
+    /// The Browser lets go of its archive after its window closes, and the proxy goes with it. SwiftUI
+    /// keeps the window and must get it back, or nothing in it appears the next time it opens.
+    @Test func aReleasedEditingDelegateGivesTheWindowBack() {
+        let window = NSWindow(contentRect: .zero, styleMask: [.titled], backing: .buffered, defer: false)
+        let native = NativeDelegate()
+        window.delegate = native
+        defer { window.delegate = nil }
+        let model = BrowserModel(archive: SampleArchive.make())
+        var proxy: EditingWindowDelegate? = EditingWindowDelegate()
+        weak let released = proxy
+        autoreleasepool {
+            proxy?.attach(window, model: model)
+            #expect(window.delegate === proxy)
+            proxy = nil
+        }
+        #expect(released == nil)
+        #expect(window.delegate === native)
+    }
+
+    @Test func aReleasedEditingDelegateLeavesItsReplacementAlone() {
+        let window = NSWindow(contentRect: .zero, styleMask: [.titled], backing: .buffered, defer: false)
+        let native = NativeDelegate()
+        window.delegate = native
+        defer { window.delegate = nil }
+        let model = BrowserModel(archive: SampleArchive.make())
+        let replacement = EditingWindowDelegate()
+        var proxy: EditingWindowDelegate? = EditingWindowDelegate()
+        autoreleasepool {
+            proxy?.attach(window, model: model)
+            replacement.attach(window, model: model)
+            proxy = nil
+        }
+        #expect(window.delegate === replacement && replacement.original === native)
+    }
+
+    @Test func aReleasedNewArchiveDelegateGivesTheWindowBack() {
+        let window = NSWindow(contentRect: .zero, styleMask: [.titled], backing: .buffered, defer: false)
+        let native = NativeDelegate()
+        window.delegate = native
+        defer { window.delegate = nil }
+        let draft = ArchiveDraft()
+        var proxy: CreationWindowDelegate? = CreationWindowDelegate()
+        weak let released = proxy
+        autoreleasepool {
+            proxy?.attach(window, draft: draft) {}
+            #expect(window.delegate === proxy)
+            proxy = nil
+        }
+        #expect(released == nil)
+        #expect(window.delegate === native)
+    }
 }

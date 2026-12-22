@@ -473,7 +473,10 @@ final class EditingWindowDelegate: NSObject, NSWindowDelegate {
     private var asking = false
 
     isolated deinit {
-        if let window, window.delegate === self { window.delegate = original }
+        // The window's reference to its delegate is weak, so it already reads nil here, unless a
+        // rebuilt view's proxy took over. SwiftUI keeps the window for the next archive: without
+        // its own delegate back it never hears that the window opened, and nothing in it appears.
+        if let window, window.delegate == nil { window.delegate = original }
     }
 
     func attach(_ window: NSWindow, model: BrowserModel) {
