@@ -60,6 +60,25 @@ struct FinderMenuTests {
         #expect(FinderMenu(for: ["/u/a.zip"], settings: .init())?.isSubmenu == false)
     }
 
+    /// Stow 0.1.22 offered only Compress for all the parts of one split archive, although Extract
+    /// Here was there for its first part alone.
+    @Test func splitPartsGetTheMenuOfTheirArchive() {
+        let movie = ["/u/Movie.7z.001", "/u/Movie.7z.002", "/u/Movie.7z.003"]
+        let trip = ["/u/Trip.zip.001", "/u/Trip.zip.002"]
+        let one: [HandoffAction] = [.extractHere, .extractTo, .open, .compress]
+        let several: [HandoffAction] = [.extractHere, .extractTo, .compress]
+        #expect(actions([movie[0]]) == one)
+        #expect(actions(movie) == one)
+        #expect(actions(movie.reversed()) == one)
+        #expect(actions(movie + ["/u/Photos.zip"]) == several)
+        #expect(actions(movie + trip) == several)
+        #expect(actions(movie + ["/u/notes.txt"]) == [.compress])
+        // A part belongs to a first part beside it, with the same name.
+        #expect(actions([movie[1]]) == [.compress])
+        #expect(actions([movie[0], "/v/Movie.7z.002"]) == [.compress])
+        #expect(actions([movie[0], trip[1]]) == [.compress])
+    }
+
     @Test func externalDrivesAreOptIn() {
         #expect(actions(["/Volumes/USB/a.zip"]) == nil)
         #expect(actions(["/Volumes/USB/a.zip"], .init(showsOnExternalDrives: true))?.first == .extractHere)
