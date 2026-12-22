@@ -652,7 +652,10 @@ enum DemoScene {
             model.selection = ["public.zip-archive", "org.7-zip.7-zip-archive", "com.rarlab.rar-archive"]
             showSettingsPane(AssociationsView(model: model), title: String(localized: "File Types"), size: CGSize(width: 560, height: 640))
         case "integration":
-            showSettingsPane(IntegrationView(), title: String(localized: "Finder & Permissions"), size: CGSize(width: 560, height: 640))
+            // `-StowWindowSize 560x1100` shows the whole page.
+            let size = defaults.string(forKey: "StowWindowSize")?.split(separator: "x").compactMap { Double($0) } ?? []
+            showSettingsPane(IntegrationView(), title: String(localized: "Finder & Permissions"),
+                             size: size.count == 2 ? CGSize(width: size[0], height: size[1]) : CGSize(width: 560, height: 640))
             if defaults.bool(forKey: "StowRepair") { Task { await IntegrationSettings.shared.repairFinderExtension() } }
         case "glance", "glance-empty", "glance-search-empty", "glance-app", "glance-editing", "glance-editing-saving":
             if scene.hasPrefix("glance-editing") {

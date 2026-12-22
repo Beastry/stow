@@ -7,13 +7,28 @@ nonisolated enum FinderMenuPresentation {
         let menu: NSMenu
     }
 
-    static func makeMenu(actions: [HandoffAction], selectors: [Selector]) -> NSMenu {
+    /// Finder shows a copy of this menu, without any object an item carries, so what an item does has
+    /// to be in its selector.
+    static func makeMenu(_ content: FinderMenu, selector: (HandoffAction) -> Selector) -> NSMenu {
+        let entries = content.actions.map { action in
+            (title: FinderMenu.title(for: action, selection: content.selection),
+             symbol: FinderMenu.symbol(for: action), selector: selector(action))
+        }
+        let isSubmenu = content.isSubmenu
         let build: @MainActor @Sendable () -> MenuBox = {
             let menu = NSMenu(title: "Stow")
-            for (action, selector) in zip(actions, selectors) {
-                let item = NSMenuItem(title: FinderMenu.title(for: action), action: selector, keyEquivalent: "")
-                item.image = NSImage(systemSymbolName: FinderMenu.symbol(for: action), accessibilityDescription: nil)
+            var list = menu
+            if isSubmenu {
+                let item = NSMenuItem(title: "Stow", action: nil, keyEquivalent: "")
+                item.image = NSImage(systemSymbolName: "archivebox", accessibilityDescription: nil)
+                list = NSMenu(title: "Stow")
+                item.submenu = list
                 menu.addItem(item)
+            }
+            for entry in entries {
+                let item = NSMenuItem(title: entry.title, action: entry.selector, keyEquivalent: "")
+                item.image = NSImage(systemSymbolName: entry.symbol, accessibilityDescription: nil)
+                list.addItem(item)
             }
             return MenuBox(menu: menu)
         }

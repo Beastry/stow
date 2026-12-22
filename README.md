@@ -134,7 +134,7 @@ Most archive tools answer one question: where should this be extracted? Stow ans
   </tr>
 </table>
 
-- **Finder menu and Services**: Extract Here, Extract To…, Compress with Stow….
+- **Finder menu and Services**: Extract Here, Extract To…, Compress with Stow…. Choose and order the menu’s actions in Settings.
 - **Editing** 🧪: add, rename, replace and delete inside ZIP, 7Z and TAR archives.
 - **Encrypted and split archives**: open them, and create ZIP and 7Z with a password or in volumes.
 

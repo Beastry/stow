@@ -494,6 +494,14 @@ footer right under it, no boxes of our own. Plain sidebar symbols, no coloured t
   file name with its **Insert** menu and a live example, and the folder. Choices made under More Options
   that have no control there are named under them, never dropped. Reset leaves presets alone, and says so:
   people made them.
+- **Finder & Permissions** has a **Finder Menu** section (#451) under the menu's own switch. A
+  segmented control picks what's selected in Finder (Files or Folders, One Archive, Several
+  Archives), and the list below is that menu: the same names, symbols and order, one line on what
+  each action does, a small switch, and a grip. Rows are dragged into order; ⌥↑ and ⌥↓ move the
+  selected one, and its context menu has Move Up and Move Down. Actions that are off stay in the list
+  in their place. Add to Tray is dimmed while the Tray is off and says so. **Group in a Stow
+  submenu** follows the list and applies to all three; Restore Defaults is under the footer, dimmed
+  until something changed. The list never scrolls inside the page.
 - **Installing** and **Finder & Permissions** show folder access the same way (#162): a folder
   symbol, the folder's name over its path (home as `~`), **Forget** on the trailing edge, and the
   same footer sentences about subfolders and what Forget does. **Passwords** lists saved passwords

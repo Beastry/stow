@@ -18,7 +18,7 @@ struct SettingsTests {
                 "extract.allFolder", "extract.afterExtractAll", "extract.closeWindowAfter",
                 "extract.folderConflict", "extract.fileConflict", "extract.skipSystemFiles", "extract.quickExtractOnOpen",
                 "install.afterInstall", "install.removeQuarantine", "PackAudience", "PackLastAudience", "PackVerify",
-                "PackCPUCores", "PackExclusions", "FinderMenuOnExternalDrives",
+                "PackCPUCores", "PackExclusions", "FinderMenuOnExternalDrives", "FinderMenuLayout",
                 "general.appearance", "browse.defaultView", "PackVolumeSize",
                 "browse.hoverPreviews", "password.showByDefault", "password.rememberInKeychain", "password.automaticallyUnlockArchives",
                 "glance.openFromFinder", "browse.archiveWindowMode", "browse.lastArchiveWindow", "glance.pinned", "glance.colourfulControls", "glance.material", "glance.defaultView",

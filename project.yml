@@ -388,6 +388,7 @@ targets:
       - path: Handoff
         includes: ["**/*.swift"]
       - path: Shared/ArchiveTypes.swift
+      - path: Shared/SplitArchiveNames.swift
     info:
       path: FinderSync/Info.plist
       properties:

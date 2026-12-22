@@ -55,7 +55,9 @@ a Zstd-in-7Z decoder registration, and TAR pax reading fixes for archives made b
   processes and can't reach the app's XPC services, so the extension carries its own copy of
   `StowEngine.xpc` and sends it the file as a handle, exactly like the app does.
 - **Finder menu** (`FinderSync/`): Extract Here, Extract To…, Open in Stow, Compress with Stow…;
-  external drives are opt-in.
+  Quick Compress, Verify Archive and Add to Tray can be turned on. Settings › Finder & Permissions
+  decides which actions show, and in what order, for files, one archive and several archives (see
+  [The Finder menu's layout](#the-finder-menus-layout)). External drives are opt-in.
 - **Services**: Stow: Extract Here, Extract To…, Quick Compress, Compress…, and Send to Stow.
 - **Activation on a Finder open**: Launch Services makes Stow active, and its key window is raised,
   about 50 ms before the `odoc` event arrives. `OpenActivation` notes the window order as Stow is
@@ -65,8 +67,8 @@ a Zstd-in-7Z decoder registration, and TAR pax reading fixes for archives made b
   put back then, and Finder becomes active straight away (#421). `NSApp.activate()` is refused after
   that, so a question comes forward through Launch Services instead
   (`ApplicationLifecycle.comeForward`). The Finder menu can say it up front: Extract Here opens its
-  hand-off without activating Stow, and Extract To…, Open in Stow and Compress… open theirs with
-  activation (`HandoffAction.bringsStowForward`, #417).
+  hand-off without activating Stow, as do Quick Compress and Add to Tray, and Extract To…, Open in
+  Stow, Compress… and Verify open theirs with activation (`HandoffAction.bringsStowForward`, #417).
 - **File types**: Settings › File Types sets Stow as the default per type, remembers the previous
   app and switches back. macOS confirms each change in its own dialog.
 - **Login item & residency**: `SMAppService` remains opt-in. Enable Tray to keep a menu-bar resident
@@ -97,6 +99,44 @@ back to the pasteboard, and Stow takes a token from both, so the token rules (`H
 the same either way. The signature decides, not a probe of the folder: in a signed, sandboxed Stow
 `access(W_OK)` on the container fails with `EPERM` even though writing there works, and that check
 kept every release up to 0.1.16 on the pasteboard (#431).
+
+A request is untrusted input until it's checked: at most 16 MB and 8 levels of JSON, a known action,
+and an action that fits what was selected (`HandoffAction.applies(to:)`). Anything else is dropped
+like an unknown token.
+
+### The Finder menu's layout
+
+`FinderMenuLayout` (`Handoff/`, #451) holds what people chose in Settings: the actions for each of
+three selections, in order, each on or off, and whether they sit in one Stow submenu.
+
+| Selection | What counts |
+| --- | --- |
+| `files` | Anything else: files, folders, or archives together with files |
+| `archive` | One archive by name, or selected parts of one split archive, its first part included |
+| `archives` | Several archives |
+
+Only names are looked at. The extension never opens an archive, reads a password or asks for folder
+access, since that would hold up Finder's menu.
+
+```json
+{"version":1,"submenu":false,
+ "files":[{"action":"compress","isOn":true}, …],"archive":[…],"archives":[…]}
+```
+
+- **Storage.** The app keeps the layout under `FinderMenuLayout` in its defaults; the key is absent
+  until someone changes the menu, so everyone else keeps the standard one. It publishes the layout
+  with the external-drives switch (`FinderMenuSettings`), through the same App Group file and
+  pasteboard as before, and leaves out what it can't do now: Add to Tray while the Tray is off.
+- **Limits.** 64 KB, 8 levels of JSON, 64 actions per selection, 64-byte action names. A list that's
+  too long is cut; a duplicate, or an action that doesn't fit the selection, is ignored; an action
+  that's missing is added at the end, off.
+- **Later actions.** An action this version doesn't know keeps its place in the stored layout and
+  isn't shown. Packing presets (#448) and favourite folders can arrive as new action names with a
+  `ref` to what they use, without a new `version`. A different `version` isn't guessed at: Finder
+  shows the standard menu, and Settings says the menu can't be read and keeps it until Restore Defaults.
+- **Two versions at once.** Finder can keep an old extension running until it's relaunched. One from
+  0.1.22 or earlier reads only the external-drives switch and shows its fixed menu, whose requests
+  Stow still takes. A newer extension that finds settings from an older Stow shows the standard menu.
 
 ### Sandbox and Finder actions: why Stow asks once per folder
 

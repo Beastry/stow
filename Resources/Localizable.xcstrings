@@ -5932,16 +5932,6 @@
         }
       }
     },
-    "Extract Here, Extract To…, Open in Stow and Compress in Finder’s context menu.": {
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "在访达快捷菜单中使用“在此解压缩”“解压缩到…”“在 Stow 中打开”和“压缩”。"
-          }
-        }
-      }
-    },
     "Extract To…": {
       "localizations": {
         "zh-Hans": {
@@ -18229,6 +18219,277 @@
           "stringUnit": {
             "state": "translated",
             "value": "压缩包数量"
+          }
+        }
+      }
+    },
+    "Stow’s actions when you Control-click files in Finder.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "在访达中按住 Control 键点按文件时显示的 Stow 操作。"
+          }
+        }
+      }
+    },
+    "Finder Menu": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "访达菜单"
+          }
+        }
+      }
+    },
+    "Group in a Stow submenu": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "归入“Stow”子菜单"
+          }
+        }
+      }
+    },
+    "When only one action applies, it stays in the menu itself.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "只有一项操作可用时，会直接显示在菜单中。"
+          }
+        }
+      }
+    },
+    "Your menu can’t be read": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "无法读取你的菜单设置"
+          }
+        }
+      }
+    },
+    "It may be from a newer version of Stow. Finder shows the standard menu.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "它可能来自较新版本的 Stow。访达会显示标准菜单。"
+          }
+        }
+      }
+    },
+    "Drag actions into the order you want, or select one and press ⌥↑ or ⌥↓. If Finder still shows an earlier menu after an update, hold Option, Control-click Finder in the Dock and choose Relaunch.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "拖移操作可调整顺序，也可以选中一项后按 ⌥↑ 或 ⌥↓。如果更新后访达仍显示之前的菜单，请按住 Option 键，按住 Control 键点按程序坞中的“访达”，然后选择“重新开启”。"
+          }
+        }
+      }
+    },
+    "Move Up": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "上移"
+          }
+        }
+      }
+    },
+    "Move Down": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "下移"
+          }
+        }
+      }
+    },
+    "Into the folder the archive is in": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "解压缩到压缩包所在的文件夹"
+          }
+        }
+      }
+    },
+    "Into a folder you choose": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "解压缩到你选择的文件夹"
+          }
+        }
+      }
+    },
+    "Look inside without extracting": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "无需解压缩即可查看内容"
+          }
+        }
+      }
+    },
+    "Choose the name, format and password first": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "先选择名称、格式和密码"
+          }
+        }
+      }
+    },
+    "Look for damage without extracting": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "无需解压缩即可检查是否损坏"
+          }
+        }
+      }
+    },
+    "Needs the Tray, which is off": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "需要使用托盘，但托盘已关闭"
+          }
+        }
+      }
+    },
+    "Gather files to pack, extract or collect later": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "收集文件，稍后再压缩、解压缩或归集"
+          }
+        }
+      }
+    },
+    "Verify Archives": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "验证压缩包"
+          }
+        }
+      }
+    },
+    "Stow needs to read “%@” to compress it.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Stow 需要读取“%@”才能进行压缩。"
+          }
+        }
+      }
+    },
+    "Stow needs to read “%@” to keep it on the Tray.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Stow 需要读取“%@”才能将它放在托盘中。"
+          }
+        }
+      }
+    },
+    "The Tray is off": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "托盘已关闭"
+          }
+        }
+      }
+    },
+    "Turn it on in Settings to add files from Finder.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "请在“设置”中启用托盘，以便从访达添加文件。"
+          }
+        }
+      }
+    },
+    "finder.selection.files": {
+      "comment": "Settings › Finder Menu, after \"When you select\": which selection the list below is for.",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Files or Folders"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "文件或文件夹"
+          }
+        }
+      }
+    },
+    "finder.selection.archive": {
+      "comment": "Settings › Finder Menu, after \"When you select\": which selection the list below is for.",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "One Archive"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "一个压缩包"
+          }
+        }
+      }
+    },
+    "finder.selection.archives": {
+      "comment": "Settings › Finder Menu, after \"When you select\": which selection the list below is for.",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Several Archives"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "多个压缩包"
+          }
+        }
+      }
+    },
+    "Beside the original, with your Packing settings": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "按照“压缩”设置，存放在原文件旁边"
           }
         }
       }

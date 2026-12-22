@@ -57,7 +57,7 @@ scripts/snapshot.sh <scene> [light|dark]   # → snapshots/
 ```
 
 Scenes: `editing`, `readonly`, `welcome`, `grid`, `list`, `fonts`, `search`, `search-open`, `activity`, `pack`, `draft-empty`, `draft`, `draft-save` (the new-archive draft and its Save sheet), `tray`, `tray-saving`, `tray-unavailable`, `tray-unavailable-pack`, `tray-unavailable-one`, `tray-unavailable-live`, `quicklook`
-(`-StowPreview encrypted|slow`), `associations`, `integration` (`-StowRepair YES`), `batch`,
+(`-StowPreview encrypted|slow`), `associations`, `integration` (`-StowRepair YES`; `-StowFinderSelection files|archive|archives` picks the Finder Menu list, `-StowWindowSize 560x1100` shows the whole page), `batch`,
 `verify`, `verify-one`, `verify-tar` (no checksums), `verify-edits`, `verify-results`, `verify-with-batch`, `verify-with-pack` (checking archives; the last over separate packing's results, on the welcome or with `-StowArchive YES` in the Browser; `-StowEdited YES` adds unsaved changes, `-StowGlance YES` shows them in Glance),
 `conflict`, `conflict-folder`, `signature-warning`, `replace-app`, `extract-options`, `install-options`,
 `packing`, `packed`, `packrun`, `pack-queue`, `pack-queue-mixed`, `pack-queue-done` (separate packing's results; `pack` takes `-StowPackSeparate YES`, and `-StowPackComment <text>` fills the ZIP comment, `\n` for a new line, and `-StowPackIgnoreRules YES` turns the exclusion rules off for that archive; with presets, `-StowPackPreset <n>` picks one, `-StowPackSavePreset YES` opens New Preset and `-StowPackFolderReady YES` shows its folder as available), `import-conflict`, `import-conflict-folder`, `import-conflict-many`, `jar-signed`, `checkup`, `install-preparing`, `install-done`, `open-unreadable`, Details and archive notices (`details-clean`, `details-planned`,
@@ -116,6 +116,7 @@ Settings keys (UserDefaults; the resettable list and defaults are in `SettingsKe
 | `PackExclusions` | absent (no rules) | JSON string, `{"rules":[{"id":…,"isEnabled":true,"kind":"name\|suffix\|wildcard","pattern":…,"scope":"anything\|folders\|files"}],"version":1}` (#446; ARCHITECTURE.md › Packing exclusions). As a launch argument it needs a quoted string inside the shell's quotes: `-PackExclusions '"{\"rules\":…}"'` |
 | `PackPresets` | absent (no presets) | JSON string, `{"presets":[{"id":…,"name":…,"settings":{…},"nameTemplate":…,"destination":{"path":…,"bookmark":…}}],"version":1}` (#448; ARCHITECTURE.md › Packing presets). Not reset with the other settings. Quoted like `PackExclusions` as a launch argument |
 | `FinderMenuOnExternalDrives` | `false` | |
+| `FinderMenuLayout` | absent (the standard menu) | JSON string, `{"version":1,"submenu":false,"files":[{"action":…,"isOn":true}],"archive":[…],"archives":[…]}` (#451; ARCHITECTURE.md › The Finder menu's layout) |
 | `tray.enabled` | `false` for fresh installs | Existing effective Tray availability is migrated once; reset does not remigrate |
 | `tray.menuBarIcon` / `tray.showWhileDragging` | `true` / `true` | Subordinate to the master switch; no idle timer |
 | `SUEnableAutomaticChecks` / `SUAutomaticallyUpdate` | `true` / `false` | Sparkle's own keys (General › Updates); reset falls back to Info.plist |
