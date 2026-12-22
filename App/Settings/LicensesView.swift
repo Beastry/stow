@@ -32,15 +32,48 @@ struct LicensesView: View {
             Picker("License", selection: $document) {
                 ForEach(Document.allCases) { item in Text(item.title).tag(item) }
             }
-            ScrollView([.horizontal, .vertical]) {
-                Text(document.text)
-                    .font(.system(.caption, design: .monospaced))
-                    .textSelection(.enabled)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(Space.s)
-            }
-            .frame(minHeight: 320)
+            LicenseText(text: document.text)
+                // The rest of the page below the picker, so only the text scrolls.
+                .containerRelativeFrame(.vertical) { height, _ in max(320, height - 100) }
         }
         .formStyle(.grouped)
+    }
+}
+
+/// A license as plain selectable text that scrolls both ways. A `Text` in a `ScrollView` is drawn
+/// whole: the GPL took 16 MB while the page showed, and kept it once Settings had closed on it (#441).
+/// A text view draws only what's on screen.
+private struct LicenseText: NSViewRepresentable {
+    let text: String
+
+    func makeNSView(context: Context) -> NSScrollView {
+        let scroll = NSTextView.scrollableTextView()
+        scroll.drawsBackground = false
+        scroll.hasHorizontalScroller = true
+        scroll.autohidesScrollers = true
+        guard let view = scroll.documentView as? NSTextView else { return scroll }
+        view.isEditable = false
+        view.drawsBackground = false
+        view.textContainerInset = NSSize(width: Space.s, height: Space.s)
+        view.textContainer?.lineFragmentPadding = 0
+        // Lines keep their length and scroll sideways.
+        let unlimited = CGFloat.greatestFiniteMagnitude
+        view.isHorizontallyResizable = true
+        view.maxSize = NSSize(width: unlimited, height: unlimited)
+        view.textContainer?.widthTracksTextView = false
+        view.textContainer?.size = NSSize(width: unlimited, height: unlimited)
+        return scroll
+    }
+
+    func updateNSView(_ scroll: NSScrollView, context: Context) {
+        guard let view = scroll.documentView as? NSTextView, view.string != text else { return }
+        let style = NSMutableParagraphStyle()
+        style.minimumLineHeight = 13 // As SwiftUI sets this font.
+        view.textStorage?.setAttributedString(NSAttributedString(string: text, attributes: [
+            .font: NSFont.monospacedSystemFont(ofSize: NSFont.preferredFont(forTextStyle: .caption1).pointSize, weight: .regular),
+            .foregroundColor: NSColor.labelColor,
+            .paragraphStyle: style,
+        ]))
+        view.scroll(.zero)
     }
 }
