@@ -645,7 +645,7 @@ System font (SF Pro), Dynamic sizes via text styles. Hierarchy is weight + size 
 Numbers that change (counts, sizes, progress) use `liveNumber()`: `.monospacedDigit()` so they
 don't jitter, and a cross-fade (`.contentTransition(.opacity)`). Not `.numericText()`: its rolling
 digits are drawn again at every frame's scale, and one roll of the new archive's subtitle left
-about 28 MB of glyphs in CoreGraphics' cache for as long as Stow ran (#441).
+nearly 30 MB of glyphs in CoreGraphics' cache (#441).
 
 ## Space & shape
 

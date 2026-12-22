@@ -6,16 +6,16 @@
 #   scripts/measure-memory.sh [Stow.app] [--budget tray,windows,settings] [--out folder] [--memgraph]
 #                             [--stacks] [--steps tray,browser,glance,extract,new-archive,pack,settings,onboarding]
 #
-# Budgets, in MB after a close (default 40,80,115): while only the Tray has been shown; once an
+# Budgets, in MB after a close (default 40,95,140): while only the Tray has been shown; once an
 # archive window (Browser, Glance, new archive, Pack) has been open; once Settings has. What a
-# window leaves behind once it has gone is runtime metadata and malloc fragmentation, not its
-# content, and Settings leaves the most.
+# window leaves behind once it has gone is mostly malloc fragmentation, runtime metadata and
+# graphics memory still charged to Stow (`Owned physical footprint (unmapped)`); Settings leaves the most.
 #
 # Default app: build/Build/Products/Release/Stow.app. Measure Release builds; a Debug build is larger.
 # The app is copied with its own bundle identifier (app.stow.MemoryRun) and without its Finder and
 # Quick Look extensions, document types, URL scheme and Services, so the installed Stow's settings,
 # Tray and registered extensions stay as they are. Stow drives the session itself (`MemoryRun`);
-# its windows come and go on screen for about five minutes, so leave the Mac alone and unlocked.
+# its windows come and go on screen for about three minutes, so leave the Mac alone and unlocked.
 # Stow stops the run if the display is asleep: nothing is drawn then, and the figures come out small.
 # Results: <out>/summary.txt, plus `footprint` and `vmmap --summary` output for each step. With
 # --memgraph, a memory graph after each close as well, for `heap`, `leaks` or Xcode to read; with
@@ -26,7 +26,7 @@ set -euo pipefail
 cd "${0:a:h}/.."
 
 app=build/Build/Products/Release/Stow.app
-budgets=(40 80 115)
+budgets=(40 95 140)
 out=
 memgraph=0
 stacks=0
@@ -142,7 +142,10 @@ while true; do
     peak=$(footprint -p $pid -f bytes --noCategories 2>/dev/null | awk '/phys_footprint_peak:/ { print $2; exit }')
     engine=$(pgrep -f "$copy/Contents/XPCServices/StowEngine.xpc" | head -1 || true)
     engine_mb=-
-    [[ -n $engine ]] && engine_mb=$(mb $(footprint_bytes $engine))
+    # The engine exits by itself once idle, perhaps between being found and being measured.
+    engine_bytes=
+    [[ -n $engine ]] && { engine_bytes=$(footprint_bytes $engine) || true; }
+    [[ -n $engine_bytes ]] && engine_mb=$(mb $engine_bytes)
     printf '%-20s %10s %10s %12s\n' $label $(mb $bytes) $(mb $peak) $engine_mb | tee -a "$summary"
     if [[ $label == *-closed || $label == final ]] && (( bytes > budgets[phase] * 1048576 )); then
       over+=("$label $(mb $bytes) MB (budget ${budgets[phase]} MB)")

@@ -113,8 +113,8 @@ extension AnyTransition {
 extension View {
     /// Monospaced digits that hold their place and cross-fade when they change. Not
     /// `.numericText()`: SwiftUI draws this text with CoreGraphics, so the rolling digits were drawn
-    /// again at every frame's scale, and one roll left 15–30 MB of glyphs in CoreGraphics' cache for
-    /// as long as Stow ran (#441).
+    /// again at every frame's scale, and one roll filled CoreGraphics' cache with nearly 30 MB
+    /// of glyphs (#441).
     func liveNumber() -> some View {
         modifier(LiveNumber())
     }

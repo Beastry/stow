@@ -31,14 +31,15 @@ session: launch, the Tray with files in it, the Browser in every view and folder
 All, a new archive, packing, every Settings page and Welcome to Stow. Stow drives the session
 itself (`MemoryRun`, started by `-StowMemoryRun`). The script records `footprint` and
 `vmmap --summary` with each window open and six seconds after it closes, writes `summary.txt` and
-fails when a closed step is over its budget: 40 MB while only the Tray has been shown, 80 MB once an
-archive window has been open and 115 MB once Settings has (`--budget 40,80,115`). A closed window
-leaves no content behind; what it does leave is Swift and SwiftUI metadata and malloc fragmentation,
-which stay for as long as the process runs, and Settings leaves the most. It runs a copy
+fails when a closed step is over its budget: 40 MB while only the Tray has been shown, 95 MB once an
+archive window has been open and 140 MB once Settings has (`--budget 40,95,140`). Runs of one build
+differ by up to about 9 MB after Settings, so compare several. What a closed window leaves is mostly
+malloc fragmentation, Swift and SwiftUI metadata, and graphics memory still charged to Stow; Settings
+leaves the most. It runs a copy
 with its own bundle identifier and no extensions, document types or Services, so the installed
 Stow, its settings and its Finder and Quick Look registrations stay as they are; still run
 `scripts/register-extensions.sh /Applications/Stow.app` after building Release locally. Windows
-come and go for about five minutes, so leave the Mac alone and unlocked; the run stops if the
+come and go for about three minutes, so leave the Mac alone and unlocked; the run stops if the
 display is asleep, because nothing is drawn then. `--steps
 tray,new-archive` runs part of the session, `--memgraph` adds a memory graph after each close for
 `heap`/`leaks`, and `--stacks` records allocation stacks for `malloc_history`.
