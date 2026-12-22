@@ -24,16 +24,14 @@ nonisolated final class FinderSync: FIFinderSync {
             return published
         }
         return defaults.data(forKey: "FinderMenuSettings")
-            .flatMap { try? JSONDecoder().decode(FinderMenuSettings.self, from: $0) } ?? FinderMenuSettings()
+            .flatMap(FinderMenuSettings.init(data:)) ?? FinderMenuSettings()
     }
 
     override func menu(for menuKind: FIMenuKind) -> NSMenu? {
         guard menuKind == .contextualMenuForItems,
-              let selection = FIFinderSyncController.default().selectedItemURLs() else { return nil }
-        let actions = FinderMenu.actions(for: selection.map(\.path), settings: settings)
-        guard !actions.isEmpty else { return nil }
-        let selectors = actions.map(Self.selector(for:))
-        return FinderMenuPresentation.makeMenu(actions: actions, selectors: selectors)
+              let selection = FIFinderSyncController.default().selectedItemURLs(),
+              let menu = FinderMenu(for: selection.map(\.path), settings: settings) else { return nil }
+        return FinderMenuPresentation.makeMenu(menu, selector: Self.selector(for:))
     }
 
     private static func selector(for action: HandoffAction) -> Selector {
@@ -43,6 +41,8 @@ nonisolated final class FinderSync: FIFinderSync {
         case .open: #selector(openInStow(_:))
         case .compress: #selector(compress(_:))
         case .quickCompress: #selector(quickCompress(_:))
+        case .verify: #selector(verify(_:))
+        case .addToTray: #selector(addToTray(_:))
         }
     }
 
@@ -51,11 +51,14 @@ nonisolated final class FinderSync: FIFinderSync {
     @objc func openInStow(_ sender: AnyObject?) { send(.open) }
     @objc func compress(_ sender: AnyObject?) { send(.compress) }
     @objc func quickCompress(_ sender: AnyObject?) { send(.quickCompress) }
+    @objc func verify(_ sender: AnyObject?) { send(.verify) }
+    @objc func addToTray(_ sender: AnyObject?) { send(.addToTray) }
 
     private func send(_ action: HandoffAction) {
         guard let selection = FIFinderSyncController.default().selectedItemURLs(), !selection.isEmpty else { return }
         do {
-            let url = try Handoff().send(HandoffRequest(action: action, paths: selection.map(\.path)))
+            let paths = FinderMenu.paths(for: action, selected: selection.map(\.path))
+            let url = try Handoff().send(HandoffRequest(action: action, paths: paths))
             let configuration = NSWorkspace.OpenConfiguration()
             configuration.activates = action.bringsStowForward
             NSWorkspace.shared.open([url], withApplicationAt: Self.containingApp, configuration: configuration) { _, error in

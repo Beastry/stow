@@ -531,10 +531,12 @@ final class BrowserModel {
 
     /// The signature warning's form: caution yellow, and Cancel is the default, so Return alone
     /// never writes an archive Java may refuse; Escape answers it too.
-    static func signedJARPrompt(saveTitle: String) -> Prompt {
+    static func signedJARPrompt(saveTitle: String, isWAR: Bool = false) -> Prompt {
         Prompt(symbol: "exclamationmark.shield.fill", tint: .yellow,
-               title: String(localized: "Save changes to a signed JAR?"),
-               message: String(localized: "Editing a signed JAR can invalidate its signature. Java may reject the edited archive."),
+               title: isWAR ? String(localized: "Save changes to a signed WAR?") : String(localized: "Save changes to a signed JAR?"),
+               message: isWAR
+                   ? String(localized: "Editing a signed WAR can invalidate its signature. A server may refuse to deploy the edited archive.")
+                   : String(localized: "Editing a signed JAR can invalidate its signature. Java may reject the edited archive."),
                choices: [.init(title: saveTitle),
                          .init(title: String(localized: "Cancel"), role: .primary)])
     }
@@ -671,7 +673,7 @@ final class BrowserModel {
         confirmingJARSave = true
         defer { confirmingJARSave = false }
         let archiveID = target.archive.id
-        let prompt = Self.signedJARPrompt(saveTitle: title)
+        let prompt = Self.signedJARPrompt(saveTitle: title, isWAR: target.edits.isWAR)
         let answer = await present(prompt, editingWindow)
         return answer.choice == 0 && !Task.isCancelled && !isClosed
             && level === target && target.archive.id == archiveID
@@ -1679,9 +1681,9 @@ final class BrowserModel {
         guard archive.source != nil else { return run(.openInside, on: [entry]) }
         guard levels.count < Self.maxDepth else {
             activity = Activity(step: .openInside, itemCount: 1,
-                                phase: .failed(Failure(String(localized: "Stow opens archives up to \(Self.maxDepth) levels deep"),
-                                                       advice: String(localized: "Extract this one first, then open it from Finder."),
-                                                       code: ErrorCode(.open, .limit))))
+                                phase: failed(Failure(String(localized: "Stow opens archives up to \(Self.maxDepth) levels deep"),
+                                                      advice: String(localized: "Extract this one first, then open it from Finder."),
+                                                      code: ErrorCode(.open, .limit))))
             return
         }
         let archive = archive, parentLevels = levels
@@ -1726,6 +1728,13 @@ final class BrowserModel {
         return await DiskImageAliasLoader.prepare(archive, password: password)
     }
 
+    /// The failed phase, kept for a problem report with where the task was (#455).
+    private func failed(_ failure: Failure) -> Activity.Phase {
+        ProblemLog.shared.record(failure, in: .browser, format: ProblemFormat(fileName: archive.name),
+                                 progress: activity?.phase.progress, depth: levels.count - 1)
+        return .failed(failure)
+    }
+
     private func report(_ error: any Error, step: NextStep, count: Int, name: String? = nil) {
         let error = EngineError(error)
         withAnimation(Motion.current(Motion.status)) {
@@ -1733,7 +1742,7 @@ final class BrowserModel {
                 activity = nil
             } else {
                 activity = Activity(step: step, itemCount: count,
-                                    phase: .failed(Failure(error, step.failureOperation, name: name ?? archive.name)))
+                                    phase: failed(Failure(error, step.failureOperation, name: name ?? archive.name)))
             }
         }
     }
@@ -1849,9 +1858,10 @@ final class BrowserModel {
                     if EngineError(error).failure == .cancelled {
                         activity = nil
                     } else {
-                        activity?.phase = .failed(failure)
+                        let phase = failed(failure)
+                        activity?.phase = phase
                         if activity == nil {
-                            activity = Activity(step: step, itemCount: itemCount, phase: .failed(failure), name: name)
+                            activity = Activity(step: step, itemCount: itemCount, phase: phase, name: name)
                         }
                     }
                 }
@@ -2206,7 +2216,8 @@ final class BrowserModel {
             } catch {
                 guard let self, error.failure != .cancelled else { return }
                 let failure = Failure(error, .pack, name: entries.count == 1 ? entries[0].name : archive.name)
-                withAnimation(Motion.current(Motion.status)) { activity?.phase = .failed(failure) }
+                let phase = failed(failure)
+                withAnimation(Motion.current(Motion.status)) { activity?.phase = phase }
             }
         }
     }

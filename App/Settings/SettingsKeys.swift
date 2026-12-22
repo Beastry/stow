@@ -76,6 +76,8 @@ nonisolated enum SettingsKeys {
 
     /// Liquid Glass vs classic frosted Glance background (#158). Default preserves Liquid Glass.
     static let glanceMaterial = "glance.material"
+    /// Settings › Finder & Permissions › Finder Menu: a `FinderMenuLayout`, empty until it's changed.
+    static let finderMenu = "FinderMenuLayout"
     static let trayEnabled = "tray.enabled"
     static let trayMenuBarIcon = "tray.menuBarIcon"
     static let trayShowWhileDragging = "tray.showWhileDragging"
@@ -120,6 +122,7 @@ nonisolated enum SettingsKeys {
     // onboarding.completed is first-run state, not a preference. Keep completion remembered.
     // destination.severalFolders is the last folder chosen for a mix (GatherDestination), not a preference.
     // batch.collectsInNewFolder is the batch panel's last checkbox state (ResultFolder), not a preference.
+    // PackPresets.key holds what people made and named, folder grants included (#448). It's deleted there, one by one.
     static let resettable: [Entry] = [
         .init(key: Preferences.Key.extractAllFolder, defaultValue: .string(Preferences.defaults.extractAllFolder.rawValue)),
         .init(key: Preferences.Key.afterExtractAll, defaultValue: .string(Preferences.defaults.afterExtractAll.rawValue)),
@@ -136,6 +139,7 @@ nonisolated enum SettingsKeys {
         .init(key: "PackCPUCores", defaultValue: .integer(0)),
         .init(key: PackExclusions.key, defaultValue: .string("")),
         .init(key: "FinderMenuOnExternalDrives", defaultValue: .bool(false)),
+        .init(key: finderMenu, defaultValue: .string("")),
         .init(key: appearance, defaultValue: .string("system")),
         .init(key: defaultView, defaultValue: .string("grid")),
         .init(key: volumeSize, defaultValue: .integer(0)),
@@ -207,7 +211,7 @@ nonisolated enum SettingsKeys {
         case .passwords:
             keys = [showPassword, rememberPasswords, automaticallyUnlockArchives]
         case .integration:
-            keys = ["FinderMenuOnExternalDrives"]
+            keys = ["FinderMenuOnExternalDrives", finderMenu]
         case .fileTypes, .advanced, .licenses:
             keys = []
         }

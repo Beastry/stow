@@ -35,7 +35,9 @@ final class TrayController {
         }
     }
     /// Something that went wrong, told inside the Tray (it has no window to hang a sheet on).
-    var failure: Failure?
+    var failure: Failure? {
+        didSet { if let failure { ProblemLog.shared.record(failure, in: .tray, stopRequested: false) } }
+    }
     /// Rows an action needed whose files aren't there or can't be read (#393), and the action
     /// waiting on them. Said in the footer, with Locate, Remove, or going on without them.
     private(set) var notice: TrayUnavailableNotice?
@@ -1607,10 +1609,7 @@ final class TrayController {
             }
             _ = try TrayCollection.copy(urls, named: name, into: folder)
         } catch let retained as TrayCollection.RetainedCopies {
-            failure = Failure(String(localized: "Couldn’t collect the files."),
-                              advice: PublicationRecovery.retained(retained.locations).message,
-                              code: ErrorCode(.copy, .unknown))
-            failure?.diagnostic = String(describing: retained.copyError) + "\nCleanup: " + String(describing: retained.cleanupError)
+            failure = Self.failure(String(localized: "Couldn’t collect the files."), retained)
             return
         } catch let recursive as TrayCollection.RecursiveDestination {
             collectingName = typed
@@ -1735,13 +1734,17 @@ final class TrayController {
         } catch is CancellationError {
             // The private copy was discarded; rows, selection and the original remain.
         } catch let retained as TrayCollection.RetainedCopies {
-            failure = Failure(String(localized: "Couldn’t save the Tray result."),
-                              advice: PublicationRecovery.retained(retained.locations).message,
-                              code: ErrorCode(.copy, .unknown))
-            failure?.diagnostic = String(describing: retained.copyError) + "\nCleanup: " + String(describing: retained.cleanupError)
+            failure = Self.failure(String(localized: "Couldn’t save the Tray result."), retained)
         } catch {
             failure = Failure(error, .copy, name: item.name, destination: destination)
         }
+    }
+
+    private static func failure(_ title: String, _ retained: TrayCollection.RetainedCopies) -> Failure {
+        var failure = Failure(title, advice: PublicationRecovery.retained(retained.locations).message,
+                              code: ErrorCode(.copy, .unknown), error: retained.copyError)
+        failure.diagnostic = String(describing: retained.copyError) + "\nCleanup: " + String(describing: retained.cleanupError)
+        return failure
     }
 
     /// "Collected in “Desktop”", or a temporary note when the group is app-owned (#179).

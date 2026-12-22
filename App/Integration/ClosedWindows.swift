@@ -20,7 +20,7 @@ final class ClosedWindows {
 
     /// The scene windows that give their content back, by SwiftUI's window identifier (or its
     /// prefix, as in `main-AppWindow-1`).
-    static let scenes = ["welcome", "onboarding", ApplicationLifecycle.settingsWindow]
+    static let scenes = ["welcome", "onboarding", ProblemReportView.window, ApplicationLifecycle.settingsWindow]
 
     /// How long a closed window keeps its content, so the Welcome handing over to the Browser, or
     /// a quick reopen, doesn't rebuild it.

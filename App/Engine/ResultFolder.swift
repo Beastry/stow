@@ -114,7 +114,7 @@ extension ResultFolder {
         } catch {
             _ = await Prompts.explain(Failure(
                 String(localized: "Couldn’t make a folder for the results."),
-                advice: error.localizedDescription, code: ErrorCode(.extract, .unknown)))
+                advice: error.localizedDescription, code: ErrorCode(.extract, .unknown), error: error))
             return nil
         }
     }

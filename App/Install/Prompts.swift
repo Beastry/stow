@@ -234,7 +234,7 @@ enum ArchiveAftercare {
                 if error is CancellationError { break }
                 _ = await Prompts.explain(Failure(
                     String(localized: "Couldn’t move the original archive to the Trash."),
-                    advice: error.localizedDescription, code: ErrorCode(.extract, .unknown)))
+                    advice: error.localizedDescription, code: ErrorCode(.extract, .unknown), error: error))
             }
         }
         return removed

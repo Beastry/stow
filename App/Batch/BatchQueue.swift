@@ -6,7 +6,11 @@ import SwiftUI
 @Observable
 final class BatchQueue {
     struct Job: Identifiable, Equatable {
-        enum Phase: Equatable { case waiting, running(Double), done, failed(Failure), cancelled }
+        enum Phase: Equatable {
+            case waiting, running(Double), done, failed(Failure), cancelled
+
+            var progress: Double? { if case .running(let fraction) = self { fraction } else { nil } }
+        }
 
         let id = UUID()
         let url: URL
@@ -211,7 +215,9 @@ final class BatchQueue {
         do {
             destination = try job.resultFolder?.current() ?? job.destination
         } catch {
-            update(job.id) { $0.phase = .failed(Failure(EngineError(error), .extract, name: job.name, destination: job.destination)) }
+            let failure = Failure(EngineError(error), .extract, name: job.name, destination: job.destination)
+            ProblemLog.shared.record(failure, in: .batch)
+            update(job.id) { $0.phase = .failed(failure) }
             return nil
         }
         if destination != job.destination { update(job.id) { $0.destination = destination } }
@@ -238,17 +244,22 @@ final class BatchQueue {
         defer { running[job.id] = nil }
         do {
             let result = try await task.value
+            let partial = result.isComplete ? nil : Failure(
+                String(localized: "Some items were not extracted."),
+                advice: Extraction.partialAdvice(result),
+                action: .tryAgain, code: ErrorCode(.extract, .unknown))
+            if let partial { ProblemLog.shared.record(partial, in: .batch, format: ProblemFormat(fileName: job.name)) }
             update(job.id) {
                 $0.placed = result.placed
-                $0.phase = result.isComplete ? .done : .failed(Failure(
-                    String(localized: "Some items were not extracted."),
-                    advice: Extraction.partialAdvice(result),
-                    action: .tryAgain, code: ErrorCode(.extract, .unknown)))
+                $0.phase = partial.map { .failed($0) } ?? .done
             }
             return result.isComplete ? source : nil
         } catch {
             let error = EngineError(error)
             let failure = Failure(error, .extract, name: job.name, destination: destination)
+            if error.failure != .cancelled {
+                ProblemLog.shared.record(failure, in: .batch, progress: progress(of: job.id), stopRequested: task.isCancelled)
+            }
             update(job.id) { $0.phase = error.failure == .cancelled ? .cancelled : .failed(failure) }
             return nil
         }
@@ -259,6 +270,8 @@ final class BatchQueue {
             if case .running(let current) = job.phase, fraction > current { job.phase = .running(fraction) }
         }
     }
+
+    private func progress(of id: Job.ID) -> Double? { jobs.first { $0.id == id }?.phase.progress }
 
     private func update(_ id: Job.ID, _ change: (inout Job) -> Void) {
         guard let index = jobs.firstIndex(where: { $0.id == id }) else { return }

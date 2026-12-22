@@ -88,6 +88,7 @@ enum OtherAppFiles {
         var failure = Failure(kind: .noReadAccess, title: String(localized: "Stow isn’t allowed to read “\(name)”"),
                               advice: advice, action: .showInFinder, code: ErrorCode(.open, .noReadAccess))
         failure.diagnostic = "\(url.path) [\(NSPOSIXErrorDomain) \(code)]"
+        failure.facts = ProblemFacts(NSError(domain: NSPOSIXErrorDomain, code: Int(code)), fileName: name)
         return failure
     }
 

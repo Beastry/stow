@@ -10,16 +10,21 @@ final class IntegrationSettings {
 
     private let defaults: UserDefaults
     private var isReloadingPreferences = false
+    @ObservationIgnored private var published: FinderMenuSettings?
+    @ObservationIgnored private var defaultsObserver: (any NSObjectProtocol)?
 
     init(defaults: UserDefaults = .standard) {
         self.defaults = defaults
         showsOnExternalDrives = defaults.bool(forKey: Keys.externalDrives)
+        finderMenu = Self.savedMenu(in: defaults)
         refresh()
     }
 
     func reloadPreferences() {
         isReloadingPreferences = true
         defer { isReloadingPreferences = false }
+        finderMenu = Self.savedMenu(in: defaults)
+        // Last: this publishes both.
         showsOnExternalDrives = defaults.bool(forKey: Keys.externalDrives)
     }
 
@@ -36,6 +41,26 @@ final class IntegrationSettings {
         }
     }
 
+    /// Finder's menu as people arranged it (#451). Nil when what's saved can't be read: Finder shows
+    /// the standard menu then, and what's saved stays until someone restores the defaults.
+    private(set) var finderMenu: FinderMenuLayout?
+
+    /// An edit in Settings. Loading what's saved never comes through here, so it never writes.
+    func setFinderMenu(_ menu: FinderMenuLayout) {
+        finderMenu = menu
+        let saved = menu.encoded
+        if saved.isEmpty {
+            defaults.removeObject(forKey: SettingsKeys.finderMenu)
+        } else {
+            defaults.set(saved, forKey: SettingsKeys.finderMenu)
+        }
+        publishFinderSettings()
+    }
+
+    private static func savedMenu(in defaults: UserDefaults) -> FinderMenuLayout? {
+        FinderMenuLayout(encoded: defaults.string(forKey: SettingsKeys.finderMenu) ?? "")
+    }
+
     private(set) var finderExtensionEnabled = false
     private(set) var repairSteps: [RepairStep] = []
     private(set) var isRepairing = false
@@ -47,9 +72,31 @@ final class IntegrationSettings {
         let text: String
     }
 
+    /// What the extension gets: what people chose, less what Stow can't do right now.
+    var finderSettings: FinderMenuSettings {
+        let hasTray = SettingsKeys.flag(SettingsKeys.trayEnabled, in: defaults)
+        return FinderMenuSettings(showsOnExternalDrives: showsOnExternalDrives,
+                                  menu: (finderMenu ?? .standard).published { $0 != .addToTray || hasTray })
+    }
+
     /// The extension reads these at menu time (see FinderMenuSettings).
     func publishFinderSettings() {
-        FinderMenuSettings(showsOnExternalDrives: showsOnExternalDrives).publish()
+        let settings = finderSettings
+        settings.publish()
+        published = settings
+    }
+
+    /// Publishes now, and again whenever the Tray is turned on or off.
+    func keepFinderSettingsPublished() {
+        publishFinderSettings()
+        guard defaultsObserver == nil else { return }
+        defaultsObserver = NotificationCenter.default.addObserver(forName: UserDefaults.didChangeNotification, object: defaults,
+                                                                  queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated {
+                guard let self, self.finderSettings != self.published else { return }
+                self.publishFinderSettings()
+            }
+        }
     }
 
     /// Registers Stow and its extensions with macOS again, opens the switch for the Finder

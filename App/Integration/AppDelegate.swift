@@ -34,7 +34,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
-        IntegrationSettings.shared.publishFinderSettings()
+        IntegrationSettings.shared.keepFinderSettingsPublished()
         TrayHandoffChannel.sweepStaleFiles()
         // Starts Sparkle only in Developer ID release builds (UpdatePolicy); a relaunch into an
         // update waits until nothing is running.
@@ -44,6 +44,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             guard let self, let app else { return }
             if NSClassFromString("XCTestCase") == nil, UserDefaults.standard.string(forKey: "StowScene") == nil {
                 app.tray.restoreAfterRelaunch()
+                // Problems kept from before are forgotten once they're old (#455).
+                ProblemLog.shared.prune()
             }
             LegacyTrayAgent.shared.start(app: app)
             ApplicationLifecycle.shared.install(app: app, backgroundLaunch: !isDefault || receivedExternalRequest)

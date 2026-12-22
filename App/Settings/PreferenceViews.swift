@@ -137,9 +137,12 @@ struct PackingSettingsView: View {
                     ForEach(1...ProcessInfo.processInfo.activeProcessorCount, id: \.self) { Text("\($0)").tag($0) }
                 }
             }
+            PackPresetsSection()
             ExclusionRulesSection()
         }
         .formStyle(.grouped)
+        // Design review (#448): -StowPackingEnd YES starts at the presets and rules.
+        .defaultScrollAnchor(UserDefaults.standard.bool(forKey: "StowPackingEnd") ? .bottom : nil)
     }
 
     /// Presets and the custom size in use pick themselves; Custom… opens the editor and leaves the
@@ -375,7 +378,7 @@ struct AdvancedSettingsView: View {
             } header: {
                 Text("Reset")
             } footer: {
-                Text("Reset This Page clears only that page’s preferences. Reset All restores every Stow preference. File types keep their previous apps so you can still switch back. Folder permissions, Keychain passwords and login items are managed separately.")
+                Text("Reset This Page clears only that page’s preferences. Reset All restores every Stow preference. File types keep their previous apps so you can still switch back. Packing presets, folder permissions, Keychain passwords and login items are managed separately.")
             }
         }
         .formStyle(.grouped)
@@ -391,7 +394,7 @@ struct AdvancedSettingsView: View {
                 }
             }
         } message: {
-            Text("Restore this page to its defaults. Other pages, archives, folder grants and remembered previous apps are kept.")
+            Text("Restore this page to its defaults. Other pages, archives, packing presets, folder grants and remembered previous apps are kept.")
         }
         .alert("Reset all preferences?", isPresented: $confirmsResetAll) {
             Button("Cancel", role: .cancel) {}
@@ -402,12 +405,12 @@ struct AdvancedSettingsView: View {
                 SettingsAppearance.apply()
             }
         } message: {
-            Text("Restore Stow’s settings to their defaults. Your archives and remembered previous apps are kept.")
+            Text("Restore Stow’s settings to their defaults. Your archives, packing presets and remembered previous apps are kept.")
         }
     }
 }
 
-private extension String {
+nonisolated extension String {
     /// `Audience` and `SplitSize` phrases are written to sit inside a sentence; a label starts upper-case.
     var sentenceCased: String { prefix(1).uppercased() + dropFirst() }
 }

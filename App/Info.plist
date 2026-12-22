@@ -31,6 +31,7 @@
 				<string>public.lzip-archive</string>
 				<string>public.z-archive</string>
 				<string>app.stow.zstd-archive</string>
+				<string>app.stow.lz4-archive</string>
 				<string>public.cpio-archive</string>
 				<string>com.microsoft.cab</string>
 				<string>app.stow.arj-archive</string>
@@ -49,6 +50,7 @@
 			<string>Alternate</string>
 			<key>LSItemContentTypes</key>
 			<array>
+				<string>app.stow.itz-archive</string>
 				<string>com.apple.disk-image-udif</string>
 				<string>public.iso-image</string>
 				<string>app.stow.wim-image</string>
@@ -59,6 +61,7 @@
 				<string>app.stow.deb-archive</string>
 				<string>app.stow.msi-installer</string>
 				<string>com.sun.java-archive</string>
+				<string>com.sun.web-application-archive</string>
 				<string>public.archive.apk</string>
 			</array>
 		</dict>
@@ -394,6 +397,43 @@
 				<array>
 					<string>zst</string>
 					<string>tzst</string>
+				</array>
+			</dict>
+		</dict>
+		<dict>
+			<key>UTTypeConformsTo</key>
+			<array>
+				<string>public.archive</string>
+				<string>public.data</string>
+			</array>
+			<key>UTTypeDescription</key>
+			<string>LZ4 file</string>
+			<key>UTTypeIdentifier</key>
+			<string>app.stow.lz4-archive</string>
+			<key>UTTypeTagSpecification</key>
+			<dict>
+				<key>public.filename-extension</key>
+				<array>
+					<string>lz4</string>
+					<string>tlz4</string>
+				</array>
+			</dict>
+		</dict>
+		<dict>
+			<key>UTTypeConformsTo</key>
+			<array>
+				<string>public.archive</string>
+				<string>public.data</string>
+			</array>
+			<key>UTTypeDescription</key>
+			<string>ITZ archive</string>
+			<key>UTTypeIdentifier</key>
+			<string>app.stow.itz-archive</string>
+			<key>UTTypeTagSpecification</key>
+			<dict>
+				<key>public.filename-extension</key>
+				<array>
+					<string>itz</string>
 				</array>
 			</dict>
 		</dict>

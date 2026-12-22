@@ -2,7 +2,8 @@ import AppKit
 import OSLog
 
 /// Runs what Finder, the Services menu and other apps ask of Stow: extract here or somewhere,
-/// open, compress. Results are revealed in Finder; problems are explained in an alert.
+/// open, compress, check, or add to the Tray. Results are revealed in Finder; problems are explained
+/// in an alert.
 @Observable
 final class SystemActions {
     weak var app: AppState?
@@ -49,7 +50,8 @@ final class SystemActions {
         guard !urls.isEmpty else { return }
         switch action {
         case .open:
-            app?.openPreferred(urls[0])
+            // Every selected part of one split archive may be here, in Finder's order.
+            app?.openPreferred(SplitArchive.onePerArchive(urls)[0])
         case .extractHere:
             let archives = SplitArchive.onePerArchive(urls)
             launch { await self.extract(archives, to: nil) }
@@ -66,6 +68,11 @@ final class SystemActions {
             app?.pack(urls)
         case .quickCompress:
             launch { await self.quickCompress(urls) }
+        case .verify:
+            // The results stay in the window's corner, as with File › Verify Archives….
+            app?.verifyArchives(urls)
+        case .addToTray:
+            launch { await self.addToTray(urls) }
         }
     }
 
@@ -183,6 +190,7 @@ final class SystemActions {
         let options = QuickCompress.options
         let folder = items[0].deletingLastPathComponent()
         guard let writable = await FolderAccess.shared.writableFolder(folder, for: .compress) else { return }
+        guard await canRead(items, asking: { String(localized: "Stow needs to read “\($0)” to compress it.") }) else { return }
         let target = QuickCompress.destination(for: items.map { writable.appending(path: $0.lastPathComponent) }, format: options.format) {
             FileManager.default.fileExists(atPath: $0.path)
         }
@@ -201,6 +209,35 @@ final class SystemActions {
         }
     }
 
+    /// The Tray comes out over Finder, which stays in front.
+    private func addToTray(_ urls: [URL]) async {
+        guard let tray = app?.tray else { return }
+        guard tray.isEnabled else {
+            // Finder only offers this while the Tray is on, so it was turned off a moment ago.
+            let answer = await Prompts.present(Prompt(
+                symbol: "tray", title: String(localized: "The Tray is off"),
+                message: String(localized: "Turn it on in Settings to add files from Finder."),
+                choices: [.init(title: String(localized: "Cancel"), role: .cancel),
+                          .init(title: String(localized: "Tray Settings…"), role: .primary)]))
+            if answer.choice == 1 { SettingsRouter.shared.show(.tray) }
+            return
+        }
+        guard await canRead(urls, asking: { String(localized: "Stow needs to read “\($0)” to keep it on the Tray.") }) else { return }
+        tray.add(urls)
+        tray.show()
+    }
+
+    /// Finder hands over paths without access to them, and one selection can span several folders
+    /// (search results, unfolded folders in a list). Asks for each folder once; false when one is refused.
+    private func canRead(_ urls: [URL], asking reason: (String) -> String) async -> Bool {
+        for url in urls {
+            // A link is taken as itself, wherever it leads.
+            if (try? url.resourceValues(forKeys: [.isSymbolicLinkKey]).isSymbolicLink) == true { continue }
+            guard await FolderAccess.shared.readable(url, for: .explained(reason(url.lastPathComponent))) else { return false }
+        }
+        return true
+    }
+
     // MARK: - Feedback
 
     private func explain(_ error: EngineError, archive: URL?, destination: URL? = nil,
@@ -211,7 +248,7 @@ final class SystemActions {
         } else {
             Failure(error, .pack, name: String(localized: "the selection"), destination: destination)
         }
-        guard let action = await Prompts.explain(failure), let archive else { return }
+        guard let action = await Prompts.explain(failure, in: .finder), let archive else { return }
         switch action {
         case .openInStow:
             app?.openInBrowser(archive)

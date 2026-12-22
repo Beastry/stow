@@ -3,7 +3,7 @@ import Synchronization
 import UniformTypeIdentifiers
 
 nonisolated enum ArchiveFormat: String, CaseIterable, Identifiable, Sendable {
-    case zip, sevenZip, tarGz, tarXz, tarZst, rar, dmg, iso, tar, gzip, bzip2, xz, other
+    case zip, sevenZip, tarGz, tarXz, tarZst, tarLz4, rar, dmg, iso, tar, gzip, bzip2, xz, lz4, other
 
     var id: Self { self }
 
@@ -14,6 +14,7 @@ nonisolated enum ArchiveFormat: String, CaseIterable, Identifiable, Sendable {
         case .tarGz: "TGZ"
         case .tarXz: "TXZ"
         case .tarZst: "TZST"
+        case .tarLz4: "TLZ4"
         case .rar: "RAR"
         case .dmg: "DMG"
         case .iso: "ISO"
@@ -21,6 +22,7 @@ nonisolated enum ArchiveFormat: String, CaseIterable, Identifiable, Sendable {
         case .gzip: "GZ"
         case .bzip2: "BZ2"
         case .xz: "XZ"
+        case .lz4: "LZ4"
         case .other: "ARC"
         }
     }
@@ -32,6 +34,7 @@ nonisolated enum ArchiveFormat: String, CaseIterable, Identifiable, Sendable {
         case .tarGz: "TAR.GZ"
         case .tarXz: "TAR.XZ"
         case .tarZst: "TAR.ZST"
+        case .tarLz4: "TAR.LZ4"
         case .rar: "RAR"
         case .dmg: String(localized: "Disk Image")
         case .iso: String(localized: "ISO Image")
@@ -39,6 +42,7 @@ nonisolated enum ArchiveFormat: String, CaseIterable, Identifiable, Sendable {
         case .gzip: "GZIP"
         case .bzip2: "BZIP2"
         case .xz: "XZ"
+        case .lz4: "LZ4"
         case .other: String(localized: "Archive")
         }
     }
@@ -50,6 +54,7 @@ nonisolated enum ArchiveFormat: String, CaseIterable, Identifiable, Sendable {
         case .tarGz: "tar.gz"
         case .tarXz: "tar.xz"
         case .tarZst: "tar.zst"
+        case .tarLz4: "tar.lz4"
         case .rar: "rar"
         case .dmg: "dmg"
         case .iso: "iso"
@@ -57,6 +62,7 @@ nonisolated enum ArchiveFormat: String, CaseIterable, Identifiable, Sendable {
         case .gzip: "gz"
         case .bzip2: "bz2"
         case .xz: "xz"
+        case .lz4: "lz4"
         case .other: ""
         }
     }
@@ -68,6 +74,7 @@ nonisolated enum ArchiveFormat: String, CaseIterable, Identifiable, Sendable {
         if lower.hasSuffix(".tar.gz") || lower.hasSuffix(".tgz") { return .tarGz }
         if lower.hasSuffix(".tar.xz") || lower.hasSuffix(".txz") { return .tarXz }
         if lower.hasSuffix(".tar.zst") || lower.hasSuffix(".tzst") { return .tarZst }
+        if lower.hasSuffix(".tar.lz4") || lower.hasSuffix(".tlz4") { return .tarLz4 }
         return allCases.first { $0 != .other && lower.hasSuffix("." + $0.fileExtension) }
     }
 
@@ -85,6 +92,7 @@ nonisolated enum ArchiveFormat: String, CaseIterable, Identifiable, Sendable {
         case "xz": self = inferred == .tarXz ? .tarXz : .xz
         case "bzip2": self = .bzip2
         case "zstd": self = inferred == .tarZst ? .tarZst : .other
+        case LZ4.type: self = inferred == .tarLz4 ? .tarLz4 : .lz4 // Stow's own reader, not 7-Zip
         default: self = .other
         }
     }
@@ -112,8 +120,8 @@ nonisolated enum EntryKind: Sendable {
         case "otf", "ttf", "ttc", "woff", "woff2": return .font
         case "app": return .app
         case "pkg", "mpkg": return .installer
-        case "zip", "zipx", "7z", "rar", "gz", "tgz", "bz2", "tbz", "tbz2", "xz", "txz", "lz", "lzma", "zst", "tar",
-             "cab", "cpio", "xar", "jar", "apk", "ipa", "cbz", "cbr", "cb7", "lzh", "lha", "arj", "z", "001", "dmg", "iso":
+        case "zip", "zipx", "7z", "rar", "gz", "tgz", "bz2", "tbz", "tbz2", "xz", "txz", "lz", "lzma", "zst", "lz4", "tlz4", "tar",
+             "cab", "cpio", "xar", "jar", "war", "apk", "itz", "ipa", "cbz", "cbr", "cb7", "lzh", "lha", "arj", "z", "001", "dmg", "iso":
             return .archive
         case "wav", "mp3", "m4a", "aiff", "aif", "flac", "aac", "ogg", "opus", "caf", "m4b", "alac": return .audio
         case "mov", "mp4", "m4v", "avi", "mkv", "webm", "mpg", "mpeg", "3gp", "mts": return .video

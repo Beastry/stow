@@ -18,7 +18,7 @@ struct SettingsTests {
                 "extract.allFolder", "extract.afterExtractAll", "extract.closeWindowAfter",
                 "extract.folderConflict", "extract.fileConflict", "extract.skipSystemFiles", "extract.quickExtractOnOpen",
                 "install.afterInstall", "install.removeQuarantine", "PackAudience", "PackLastAudience", "PackVerify",
-                "PackCPUCores", "PackExclusions", "FinderMenuOnExternalDrives",
+                "PackCPUCores", "PackExclusions", "FinderMenuOnExternalDrives", "FinderMenuLayout",
                 "general.appearance", "browse.defaultView", "PackVolumeSize",
                 "browse.hoverPreviews", "password.showByDefault", "password.rememberInKeychain", "password.automaticallyUnlockArchives",
                 "glance.openFromFinder", "browse.archiveWindowMode", "browse.lastArchiveWindow", "glance.pinned", "glance.colourfulControls", "glance.material", "glance.defaultView",
@@ -417,7 +417,8 @@ struct SettingsTests {
                 "FolderGrants": [Data([1, 2, 3])],
                 "install.folderBookmarks": ["/Applications": Data([4, 5, 6])],
                 GatherDestination.key: "/tmp/Keep",
-                "recent.archives": Data([7, 8, 9])
+                "recent.archives": Data([7, 8, 9]),
+                PackPresets.key: "kept as it is"
             ]
             for (key, value) in preserved { store.set(value, forKey: key) }
             let scopes: [SettingsKeys.ResetScope] = [.all] + SettingsPane.allCases.map { .pane($0) }
