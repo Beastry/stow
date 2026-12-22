@@ -413,6 +413,12 @@ enum DemoScene {
                     app.batch.preview([("Brand Kit.zip", .running(0.3)), ("Photos.zip", .waiting)])
                 }
             }
+        case "verify-with-pack":
+            // Checked archives over separate packing's results, on the welcome; `-StowArchive YES`: in the Browser.
+            if defaults.bool(forKey: "StowArchive") { app.openArchive(named: SampleArchive.make().name) }
+            app.packing.separate.preview([("Brand Kit.zip", .completed, true), ("Field Recordings.zip", .completed, true),
+                                          ("Fonts 2026.zip", .completed, true)])
+            app.verify.preview([("Harbor Rebrand Handoff.7z", .passed(IntegrityReport(type: "7z", basis: .files, files: 214, checked: 214)))])
         case "conflict", "conflict-folder":
             app.openArchive(named: SampleArchive.make().name)
             let isFolder = scene == "conflict-folder"
