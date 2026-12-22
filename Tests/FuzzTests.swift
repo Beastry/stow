@@ -4,7 +4,7 @@ import Testing
 @testable import Stow
 
 /// Fuzzing malformed archives (#37): seed archives in every family Stow opens most (ZIP, 7Z, TAR and
-/// its compressed forms, RAR 4 and 5, DMG) are truncated, bit-flipped, header- and trailer-corrupted,
+/// its compressed forms, RAR 4 and 5, LZ4, DMG) are truncated, bit-flipped, header- and trailer-corrupted,
 /// given absurd length fields and spliced, then fed to the bundled 7zz directly (crash and hang
 /// detection) and to the sandboxed engine (clean errors, the connection survives, extraction stays
 /// inside its folder). Deterministic: the same seed and iteration count always produce the same
@@ -42,7 +42,7 @@ struct FuzzTests {
             #expect(!listing.entries.isEmpty, "\(seed.lastPathComponent) listed nothing")
             families.insert(Corpus.family(of: seed))
         }
-        #expect(families.isSuperset(of: ["zip", "7z", "tar", "rar", "dmg"]))
+        #expect(families.isSuperset(of: ["zip", "7z", "tar", "rar", "dmg", "lz4"]))
     }
 
     // MARK: - 7-Zip itself

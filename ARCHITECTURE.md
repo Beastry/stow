@@ -19,6 +19,15 @@ a Zstd-in-7Z decoder registration, and TAR pax reading fixes for archives made b
   verification retry with explicit ZIP scanning bounded by the prepared file size (`-tzip:s<size>b`).
   Recognized damaged archives and password errors are not retried. Checkup retains prefix/tail
   warnings; ZIPs with surrounding data are read-only so Save cannot discard unrelated bytes (#207).
+- **LZ4** (#454): 7-Zip doesn't know the format, so the engine reads it itself (`Shared/LZ4.swift`):
+  Stow parses the frame and checks its xxHash checksums, and macOS's decoder (`COMPRESSION_LZ4_RAW`)
+  unpacks the blocks. A file counts as LZ4 by its first bytes, whatever its name, before 7-Zip is asked.
+  It reads LZ4 frames (independent and linked blocks, one after another, skippable ones too) and the
+  legacy frame; it refuses frames that need a dictionary. It holds one block (4 MB at most, 8 MB in
+  legacy frames) and 64 KB of history. The system decoder accepts some blocks that are cut short, so each
+  block's structure is checked first and must unpack to exactly the size that gives. A `.tar.lz4` runs
+  the same pipeline as other compressed TARs, with this reader in place of the first `7zz`. Legacy
+  frames and frames without checksums can hide damage, which Verify Archive says.
 - **Extraction:** the engine extracts into its *own* container (the only place it can write) with
   `-bsp1` progress, removes links that point outside and device files, then streams the folder to
   Stow over a pipe as an Apple Archive. Stow unpacks it into private staging on the destination
