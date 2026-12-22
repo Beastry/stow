@@ -306,6 +306,7 @@ private struct BatchRow: View {
                     Button(action.title) { queue.follow(action, for: job.id) }
                 }
                 Button("Copy Details") { ErrorReport.Copyable(failure).copy() }
+                ReportProblemButton(failure: failure)
             case .done where !job.placed.isEmpty:
                 Button("Show in Finder") { queue.showInFinder(job.id) }
             default:
@@ -315,6 +316,7 @@ private struct BatchRow: View {
         .contextMenu {
             if case .failed(let failure) = job.phase {
                 Button("Copy Error Details (\(failure.code.description))") { ErrorReport.Copyable(failure).copy() }
+                ReportProblemButton(failure: failure)
             }
         }
     }

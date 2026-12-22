@@ -27,6 +27,8 @@ final class VerifyQueue {
             /// Stow can't read it well enough to tell: no archive, or a method it has no decoder for.
             case unsupported(Failure)
             case cancelled
+
+            var progress: Double? { if case .running(let fraction) = self { fraction } else { nil } }
         }
 
         let id = UUID()
@@ -205,6 +207,7 @@ final class VerifyQueue {
                 error = refusal
             }
             let failure = Self.failure(error, for: job.url)
+            ProblemLog.shared.record(failure, in: .verify, progress: progress(of: job.id), stopRequested: task.isCancelled)
             finish(job.id, [.notAnArchive, .unsupportedMethod].contains(failure.kind) ? .unsupported(failure) : .failed(failure))
         }
     }
@@ -232,6 +235,7 @@ final class VerifyQueue {
                                 advice: DiskImageCheck.explain(EngineError(error), for: url).message,
                                 action: .openInFinder, code: failure.code)
         explained.diagnostic = failure.diagnostic
+        explained.facts = failure.facts
         return explained
     }
 
@@ -249,6 +253,8 @@ final class VerifyQueue {
         for job in jobs where matches(job) { requests[job.id] = nil }
         jobs.removeAll(where: matches)
     }
+
+    private func progress(of id: Job.ID) -> Double? { jobs.first { $0.id == id }?.phase.progress }
 
     private func update(_ id: Job.ID, _ change: (inout Job) -> Void) {
         guard let index = jobs.firstIndex(where: { $0.id == id }) else { return }

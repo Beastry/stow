@@ -315,7 +315,9 @@ extension Prompts {
                     window.orderOut(nil)
                 }
                 continuation.resume(returning: answer)
-            })
+            }
+            // An app-modal prompt keeps other windows from being used. Help has the report.
+            .environment(\.offersProblemReport, parent != nil))
             window.setContentSize(window.contentViewController?.view.fittingSize ?? CGSize(width: 460, height: 200))
             if let parent {
                 parent.beginSheet(window)
@@ -329,7 +331,8 @@ extension Prompts {
     }
 
     /// Tells people about `failure`; returns its action if they chose it.
-    static func explain(_ failure: Failure) async -> Failure.Action? {
+    static func explain(_ failure: Failure, in place: ProblemRecord.Place = .other) async -> Failure.Action? {
+        ProblemLog.shared.record(failure, in: place)
         let answer = await present(Prompt(failure))
         return failure.action != nil && answer.choice == 1 ? failure.action : nil
     }

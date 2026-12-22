@@ -43,6 +43,14 @@ nonisolated struct ErrorCode: Hashable, Sendable, CustomStringConvertible {
 
     var description: String { "\(area.rawValue)-\(reason.rawValue)" }
 
+    /// The code written as "EXT-120"; nil for one this Stow doesn't have.
+    init?(_ description: String) {
+        let parts = description.split(separator: "-", omittingEmptySubsequences: false)
+        guard parts.count == 2, let area = Area(rawValue: String(parts[0])),
+              let reason = Int(parts[1]).flatMap(Reason.init(rawValue:)) else { return nil }
+        self.init(area, reason)
+    }
+
     /// The engine's own failure, before Stow reads a cause from its words.
     static func reason(for failure: EngineFailure) -> Reason {
         switch failure {
@@ -58,6 +66,21 @@ nonisolated struct ErrorCode: Hashable, Sendable, CustomStringConvertible {
         case .changedOnDisk: .changedOnDisk
         case .diskFull, .workingDiskFull: .diskFull
         }
+    }
+}
+
+extension ErrorCode: Codable {
+    init(from decoder: any Decoder) throws {
+        let value = try decoder.singleValueContainer()
+        guard let code = ErrorCode(try value.decode(String.self)) else {
+            throw DecodingError.dataCorruptedError(in: value, debugDescription: "Unknown error code")
+        }
+        self = code
+    }
+
+    func encode(to encoder: any Encoder) throws {
+        var value = encoder.singleValueContainer()
+        try value.encode(description)
     }
 }
 
@@ -78,6 +101,11 @@ extension Failure.Operation {
 /// or an issue. Labels stay in English so whoever reads the report can; the title and advice are
 /// what people saw, in their language.
 enum ErrorReport {
+    /// The 7-Zip that `scripts/fetch-7zip.sh` pins; a test compares it with the one in the app.
+    nonisolated static let engineVersion = "26.06"
+
+    /// `text` holds what people saw and the error's own words, so it can name archives, the files
+    /// in them, disks and folders. A problem report (`ProblemReport`) never does.
     static func text(for failure: Failure, date: Date = .now, environment: Environment = .current) -> String {
         var lines = ["Stow error \(failure.code)", failure.title]
         if !failure.advice.isEmpty { lines.append(failure.advice) }
@@ -90,10 +118,11 @@ enum ErrorReport {
         return lines.joined(separator: "\n")
     }
 
-    struct Environment: Sendable {
+    nonisolated struct Environment: Codable, Equatable, Sendable {
         var appVersion: String
         var systemVersion: String
         var architecture: String
+        var engineVersion = ErrorReport.engineVersion
 
         static var current: Environment {
             let info = Bundle.main.infoDictionary ?? [:]
@@ -126,15 +155,21 @@ enum ErrorReport {
         }
     }
 
+    /// The error and those under it, outermost first; six at most.
+    nonisolated static func chain(of error: any Error) -> [NSError] {
+        var chain: [NSError] = []
+        var current: NSError? = (error as? EngineError)?.nsError ?? error as NSError
+        while let error = current, chain.count < 6 {
+            chain.append(error)
+            current = error.userInfo[NSUnderlyingErrorKey] as? NSError
+        }
+        return chain
+    }
+
     /// The error's own words and every domain and code under it, outermost first:
     /// "No space left on device [NSCocoaErrorDomain 640 → NSPOSIXErrorDomain 28]".
     static func diagnostic(for error: any Error, message: String) -> String {
-        var codes: [String] = []
-        var current: NSError? = (error as? EngineError)?.nsError ?? error as NSError
-        while let error = current, codes.count < 6 {
-            codes.append("\(error.domain) \(error.code)")
-            current = error.userInfo[NSUnderlyingErrorKey] as? NSError
-        }
+        let codes = chain(of: error).map { "\($0.domain) \($0.code)" }
         let words = message.trimmingCharacters(in: .whitespacesAndNewlines)
         let chain = codes.isEmpty ? "" : "[" + codes.joined(separator: " → ") + "]"
         return [words, chain].filter { !$0.isEmpty }.joined(separator: " ")
@@ -146,8 +181,10 @@ extension ErrorReport {
     struct Copyable: Equatable {
         var code: String
         var text: String
+        let failure: Failure
 
         init(_ failure: Failure) {
+            self.failure = failure
             code = failure.code.description
             text = failure.report
         }

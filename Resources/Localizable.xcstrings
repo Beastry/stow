@@ -1955,12 +1955,212 @@
         }
       }
     },
-    "Copy the error code and details for a bug report": {
+    "Another task": {
       "localizations": {
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "拷贝错误代码和详细信息，用于报告问题"
+            "value": "其他任务"
+          }
+        }
+      }
+    },
+    "Checking an archive": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "验证压缩包"
+          }
+        }
+      }
+    },
+    "Copies the report and opens a new issue in your browser, where you paste it": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "拷贝报告，并在浏览器中打开新议题，供你粘贴"
+          }
+        }
+      }
+    },
+    "Copy and Open GitHub": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "拷贝并打开 GitHub"
+          }
+        }
+      }
+    },
+    "Copy the error code and details, with the names of the files involved": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "拷贝错误代码和详细信息，其中包含相关文件的名称"
+          }
+        }
+      }
+    },
+    "Copying files": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "拷贝文件"
+          }
+        }
+      }
+    },
+    "Creating an archive": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "创建压缩包"
+          }
+        }
+      }
+    },
+    "Extracting files": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "解压缩文件"
+          }
+        }
+      }
+    },
+    "Forget these problems": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "清除这些问题的记录"
+          }
+        }
+      }
+    },
+    "Installing from an archive": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "从压缩包安装"
+          }
+        }
+      }
+    },
+    "Issues on GitHub are public.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "GitHub 上的议题是公开的。"
+          }
+        }
+      }
+    },
+    "Not in this list": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "不在此列表中"
+          }
+        }
+      }
+    },
+    "Opening an archive": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "打开压缩包"
+          }
+        }
+      }
+    },
+    "Problem": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "问题"
+          }
+        }
+      }
+    },
+    "Report": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "报告"
+          }
+        }
+      }
+    },
+    "Report a Problem": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "报告问题"
+          }
+        }
+      }
+    },
+    "Report a Problem…": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "报告问题…"
+          }
+        }
+      }
+    },
+    "Report this problem without naming your files": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "报告此问题，不包含你的文件名"
+          }
+        }
+      }
+    },
+    "Report…": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "报告…"
+          }
+        }
+      }
+    },
+    "Stow keeps the last %lld problems for two weeks, only on this Mac.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Stow 会保留最近 %lld 个问题，为期两周，且仅保存在这台 Mac 上。"
+          }
+        }
+      }
+    },
+    "This is the whole report. It names no files, folders or passwords, and it stays on this Mac until you send it yourself.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "报告的全部内容都在这里。其中不含文件名、文件夹或密码，在你自己发送之前，它只会留在这台 Mac 上。"
           }
         }
       }

@@ -517,7 +517,7 @@ final class EditSession {
                     var failure = Failure(error, .pack, name: url.lastPathComponent)
                     // Retry stays on Save, with the staged plan intact.
                     failure.action = nil
-                    _ = await Prompts.explain(failure)
+                    _ = await Prompts.explain(failure, in: .editing)
                 }
             }
             return false

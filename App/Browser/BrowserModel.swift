@@ -1513,9 +1513,9 @@ final class BrowserModel {
         guard archive.source != nil else { return run(.openInside, on: [entry]) }
         guard levels.count < Self.maxDepth else {
             activity = Activity(step: .openInside, itemCount: 1,
-                                phase: .failed(Failure(String(localized: "Stow opens archives up to \(Self.maxDepth) levels deep"),
-                                                       advice: String(localized: "Extract this one first, then open it from Finder."),
-                                                       code: ErrorCode(.open, .limit))))
+                                phase: failed(Failure(String(localized: "Stow opens archives up to \(Self.maxDepth) levels deep"),
+                                                      advice: String(localized: "Extract this one first, then open it from Finder."),
+                                                      code: ErrorCode(.open, .limit))))
             return
         }
         let archive = archive, parentLevels = levels
@@ -1560,6 +1560,13 @@ final class BrowserModel {
         return await DiskImageAliasLoader.prepare(archive, password: password)
     }
 
+    /// The failed phase, kept for a problem report with where the task was (#455).
+    private func failed(_ failure: Failure) -> Activity.Phase {
+        ProblemLog.shared.record(failure, in: .browser, format: ProblemFormat(fileName: archive.name),
+                                 progress: activity?.phase.progress, depth: levels.count - 1)
+        return .failed(failure)
+    }
+
     private func report(_ error: any Error, step: NextStep, count: Int, name: String? = nil) {
         let error = EngineError(error)
         withAnimation(Motion.current(Motion.status)) {
@@ -1567,7 +1574,7 @@ final class BrowserModel {
                 activity = nil
             } else {
                 activity = Activity(step: step, itemCount: count,
-                                    phase: .failed(Failure(error, step.failureOperation, name: name ?? archive.name)))
+                                    phase: failed(Failure(error, step.failureOperation, name: name ?? archive.name)))
             }
         }
     }
@@ -1680,9 +1687,10 @@ final class BrowserModel {
                     if EngineError(error).failure == .cancelled {
                         activity = nil
                     } else {
-                        activity?.phase = .failed(failure)
+                        let phase = failed(failure)
+                        activity?.phase = phase
                         if activity == nil {
-                            activity = Activity(step: step, itemCount: itemCount, phase: .failed(failure), name: name)
+                            activity = Activity(step: step, itemCount: itemCount, phase: phase, name: name)
                         }
                     }
                 }
@@ -2036,7 +2044,8 @@ final class BrowserModel {
             } catch {
                 guard let self, error.failure != .cancelled else { return }
                 let failure = Failure(error, .pack, name: entries.count == 1 ? entries[0].name : archive.name)
-                withAnimation(Motion.current(Motion.status)) { activity?.phase = .failed(failure) }
+                let phase = failed(failure)
+                withAnimation(Motion.current(Motion.status)) { activity?.phase = phase }
             }
         }
     }
