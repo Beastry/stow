@@ -1,12 +1,12 @@
 #!/bin/zsh
-# Retakes every website screenshot and walkthrough frame in light and dark (#69):
-#   scripts/website-shots.sh [name]      # e.g. grid, install-3; no name retakes all of them
+# Retakes every website and README screenshot in light and dark (#69):
+#   scripts/website-shots.sh [name]      # e.g. grid, install-2; no name retakes all of them
 # Builds nothing: run after `xcodebuild … build`. PNGs land in snapshots/website/, WebPs in
 # website/assets/ (needs `cwebp`: brew install webp). Brings Stow to the front for each capture, so
 # windows look active; leave the Mac alone while it runs. A locked screen captures blank windows.
 #
 # The browsing shots open Try the Sample's own ZIP through the engine, so they show exactly what it
-# shows. The install walkthrough uses "Harbor Prototype 1.3.zip" (an app build; the sample holds no
+# shows. The install shots use "Harbor Prototype 1.3.zip" (an app build; the sample holds no
 # app), and Pack packs a real "Harbor Handoff" folder made here from the sample's files.
 set -e; setopt null_glob
 cd "${0:a:h}/.."
@@ -15,7 +15,7 @@ png=snapshots/website; mkdir -p $png
 zip="$PWD/build/Build/Products/Debug/Stow.app/Contents/Resources/Sample/Harbor Rebrand Handoff.zip"
 [[ -f $zip ]] || { echo "Build Stow first: $zip is missing" >&2; exit 1; }
 
-# The Pack frames' folder, inside Stow's sandbox: the sample's files, plus the Finder files and
+# The Pack shot's folder, inside Stow's sandbox: the sample's files, plus the Finder files and
 # names Windows rejects that a real handoff folder picks up.
 handoff=~/Library/Containers/app.stow.Stow/Data/tmp/Harbor\ Handoff
 rm -rf $handoff; mkdir -p $handoff
@@ -58,12 +58,6 @@ shoot quicklook quicklook 550x450 -StowOpen $zip -StowSnapshotDelay 4
 # Installing an app: the `checkup` scene is the archive just opened, with its notice above the files.
 shoot install-1 checkup 800x573
 shoot install-2 checkup 800x573 -StowSelect "Harbor Prototype.app"
-pick=combined shoot install-3 signature-warning 800x573 -StowSnapshotDelay 2
 pick=combined shoot install-4 replace-app 800x573 -StowSnapshotDelay 2
-shoot install-5 install-done 800x573
 
 pick=combined shoot pack-1 pack 800x582 -StowPack $handoff -PackAudience windows -StowSnapshotDelay 3
-pick=combined shoot pack-2 pack 800x582 -StowPack $handoff -PackAudience mac -StowSnapshotDelay 3
-pick=combined shoot pack-3 pack 800x582 -StowPack $handoff -PackAudience linux -StowSnapshotDelay 3
-shoot pack-4 packing 800x582
-shoot pack-5 packed 800x582
