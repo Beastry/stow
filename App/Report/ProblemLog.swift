@@ -79,7 +79,8 @@ final class ProblemLog {
         var facts = failure.facts
         if let format { facts.format = format }
         let record = ProblemRecord(date: now, code: failure.code, place: place, facts: facts,
-                                   percent: progress.map { Int((min(max($0, 0), 1) * 100).rounded(.down)) },
+                                   // 0.29 × 100 is a hair under 29.
+                                   percent: progress.map { Int(min(max($0, 0), 1) * 100 + 1e-6) },
                                    depth: depth, stopRequested: stopRequested, environment: environment)
         records.insert(record, at: 0)
         keep(records, now: now)

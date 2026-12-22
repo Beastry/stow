@@ -90,7 +90,7 @@ nonisolated enum EngineMessage: String, Codable, CaseIterable, Sendable {
 
 /// An archive's kind, read from the end of its name and written from Stow's own list of types.
 nonisolated struct ProblemFormat: Codable, Equatable, Sendable, CustomStringConvertible {
-    private static let combined = ["tar.gz", "tar.bz2", "tar.xz", "tar.zst", "tar.lzma", "tar.lz", "tar.z"]
+    private static let combined = ["tar.gz", "tar.bz2", "tar.xz", "tar.zst", "tar.lzma", "tar.lz", "tar.lz4", "tar.z"]
     static let known = Set(combined + ArchiveTypes.all.flatMap(\.extensions)).subtracting(["001"])
 
     let name: String
