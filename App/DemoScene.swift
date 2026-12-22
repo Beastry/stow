@@ -377,7 +377,16 @@ enum DemoScene {
                 ])
             }
         case "verify", "verify-results", "verify-one", "verify-tar", "verify-edits", "verify-with-batch":
-            app.openArchive(named: SampleArchive.make().name)
+            // `-StowEdited YES`: with the unsaved-changes bar under the results. `-StowGlance YES`: in Glance.
+            if defaults.bool(forKey: "StowEdited") { BrowseDemo.editing(in: app) } else { app.openArchive(named: SampleArchive.make().name) }
+            if defaults.bool(forKey: "StowGlance") {
+                let visible = (NSScreen.main ?? NSScreen.screens[0]).visibleFrame
+                let middle = CGPoint(x: visible.midX, y: visible.midY)
+                app.glance.collapse(near: middle, animated: false)
+                if let size = defaults.string(forKey: "StowWindowSize")?.split(separator: "x").compactMap({ Double($0) }), size.count == 2 {
+                    app.glance.show(near: middle, size: CGSize(width: size[0], height: size[1]), animated: false)
+                }
+            }
             let full = IntegrityReport(type: "7z", basis: .files, files: 214, checked: 214)
             let none = IntegrityReport(type: "tar", basis: .files, files: 32, checked: 0)
             var bad = EngineError(.failed, "CRC Failed : Masters/Take 04.wav")

@@ -15,6 +15,13 @@ enum FloatingGlass {
     static let topInset: CGFloat = Space.xs
 }
 
+/// How much of a window's lower edge its own controls take: the floating row with the gap over it,
+/// and the unsaved-changes bar. Results that rise in that corner (`BatchStack`) rest on top (#464).
+nonisolated struct BottomControlsHeight: PreferenceKey {
+    static let defaultValue: CGFloat = 0
+    static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) { value = max(value, nextValue()) }
+}
+
 /// The row over the top of the files (#160): Back, Forward and Up beside where you are, in one
 /// glass capsule. Search lives in the title bar (#215, #242), so a deep path has the whole row,
 /// and opening Search never takes width from it.

@@ -26,9 +26,17 @@ struct VerifyStack: View {
     }
 
     private var panel: some View {
+        // As the batch panel in a low window: the rows scroll, the header and the footer stay.
+        ViewThatFits(in: .vertical) {
+            panel { rows }
+            panel { ScrollingRows { ForEach(showsAllResults ? queue.jobs : collapsedJobs) { VerifyRow(job: $0, queue: queue) } } }
+        }
+    }
+
+    private func panel(@ViewBuilder rows: () -> some View) -> some View {
         VStack(alignment: .leading, spacing: Space.s) {
             header
-            rows
+            rows()
             if summary.passed > 0, !queue.isActive { limits }
             if canExpand || !queue.isActive { footer }
         }
@@ -159,16 +167,10 @@ struct VerifyStack: View {
 
     @ViewBuilder private var rows: some View {
         if showsAllResults {
-            ScrollView {
-                VStack(alignment: .leading, spacing: Space.s) {
-                    ForEach(queue.jobs) { VerifyRow(job: $0, queue: queue) }
-                }
-            }
-            .frame(maxHeight: expandedHeight)
-            .fixedSize(horizontal: false, vertical: true)
-            .scrollBounceBehavior(.basedOnSize)
-            .scrollEdgeEffectStyle(.soft, for: .vertical)
-            .transition(.opacity)
+            ScrollingRows { ForEach(queue.jobs) { VerifyRow(job: $0, queue: queue) } }
+                .frame(maxHeight: expandedHeight)
+                .fixedSize(horizontal: false, vertical: true)
+                .transition(.opacity)
         } else {
             ForEach(collapsedJobs) { VerifyRow(job: $0, queue: queue) }
         }

@@ -41,7 +41,9 @@ struct GlanceRoot: View {
         .sheet(item: Binding(get: { glance.isShown ? app.packRequest : nil }, set: { app.packRequest = $0 })) { request in
             PackSheet(request: request).environment(app)
         }
-        .overlay(alignment: .bottomTrailing) { if glance.isShown { BatchStack(queue: app.batch, verify: app.verify) } }
+        .overlayPreferenceValue(BottomControlsHeight.self, alignment: .bottomTrailing) { controls in
+            if glance.isShown { BatchStack(queue: app.batch, verify: app.verify, clearance: controls) }
+        }
         .inWindowPasswordCard(app.passwords, isActive: glance.isShown)
         .cloudDownloadSheet(app, isActive: glance.isShown)
         // The same failure card as the full window; that window is closed while Glance shows.
@@ -93,6 +95,9 @@ struct GlanceView: View {
     let glance: GlanceController
     @AppStorage(SettingsKeys.nextStepsShown) private var showsNextSteps = true
     @AppStorage(SettingsKeys.nextStepsHidden) private var hiddenSteps = NextStepsSettings.encode(NextStepsSettings.defaultHidden)
+    /// The floating row's height, and the bar's under the files while there is one.
+    @State private var floatingHeight: CGFloat = 0
+    @State private var editingBarHeight: CGFloat = 0
     /// Taking over from the opening card, when it was seen.
     @State private var arrival: ArchiveArrival
 
@@ -116,6 +121,7 @@ struct GlanceView: View {
             .arriving(arrival)
             files
         }
+        .preference(key: BottomControlsHeight.self, value: floatingHeight + Space.s + editingBarHeight)
         .arrivalCard(arrival, name: model.archive.name, phase: app.openingPhase, showsCancel: false, reduceMotion: reduceMotion)
         .task { await arrival.play(reduceMotion: reduceMotion) }
         // The header takes the title bar's place, so it starts at the window's top edge.
@@ -171,13 +177,22 @@ struct GlanceView: View {
                 .padding(.horizontal, GlanceLayout.inset)
                 .arriving(arrival)
             }
-            .overlay(alignment: .bottom) { floatingControls }
+            .overlay(alignment: .bottom) {
+                floatingControls
+                    // As in the Browser: fanning Actions out doesn't move what rests on the row.
+                    .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height in
+                        if !model.isActionStackOpen, !model.isActionStackGrown { floatingHeight = height }
+                    }
+            }
             // Glance shares the Browser's editable files surface, including its navigation and
             // floating action band. ArchiveDrop retains format guards and groups each gesture.
             .archiveSurfaceDrop(model: model)
             .safeAreaInset(edge: .bottom, spacing: 0) {
-                if model.editSession.showsExternalChange { ExternalChangeBar(model: model) }
-                else if model.editSession.isEdited { UnsavedChangesBar(model: model) }
+                VStack(spacing: 0) {
+                    if model.editSession.showsExternalChange { ExternalChangeBar(model: model) }
+                    else if model.editSession.isEdited { UnsavedChangesBar(model: model) }
+                }
+                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { editingBarHeight = $0 }
             }
     }
 

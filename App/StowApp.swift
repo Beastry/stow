@@ -893,7 +893,9 @@ struct AppRoot: ViewModifier {
                 }
             }
             .cloudDownloadSheet(app, isActive: isHost && !app.glance.isShown)
-            .overlay(alignment: .bottomTrailing) { if isHost { BatchStack(queue: app.batch, verify: app.verify) } }
+            .overlayPreferenceValue(BottomControlsHeight.self, alignment: .bottomTrailing) { controls in
+                if isHost { BatchStack(queue: app.batch, verify: app.verify, clearance: controls) }
+            }
             .onChange(of: app.usesBrowserWindow, initial: true) { _, browser in handOver(noArchive: !browser) }
     }
 
