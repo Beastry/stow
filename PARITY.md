@@ -98,6 +98,7 @@ Legend: ✅ verified within the stated scope · ❌ confirmed native failure · 
 | Encrypted entries: preview after unlock | ✅ | The Browser and Glance expose a lock/password action. Explicit unlock verifies encrypted file data; Space Quick Look and Open can ask and retry directly. Hover never prompts. Previews refresh after a password changes; passwords are shared with extraction and nested levels, with optional Keychain storage |
 | Extract to temp & open with default app | ✅ | Open / double-click / ⌘↓. Files land read-only in a per-window cache (512 MB, least recently used first, keyed by archive identity + entry path + date), removed on close and quit, swept at launch |
 | Drag out to Finder | ✅ | `NSFilePromiseProvider` per item; extracted only when dropped, through the usual staging and no-clobber placement, progress in Actions |
+| Drag the archive file itself out of its window | 🧪 (#452) | The format badge in Archive Info and Glance's header carries the saved file's URL, copy only; pending edits stay out and the drag says so. Not for samples, inner archives or split parts. Real drops into Finder and chat apps still to be checked by hand |
 
 ## 3. Extraction
 

@@ -399,7 +399,7 @@ and retain the archive level and Browser view preference.
 
 | Region | Holds |
 | --- | --- |
-| Header (no title bar) | The archive's format badge (32 pt), its name semibold with “ZIP archive · 17 files” under it, wherever you are inside it; when encrypted, a 20 pt lock badge right after the name: accent-filled while locked, a spinner while a password is checked, a quiet open lock once one has worked. Dragging the header moves the window; the window keeps its title for the Window menu |
+| Header (no title bar) | The archive's format badge (32 pt), its name semibold with “ZIP archive · 17 files” under it, wherever you are inside it; when encrypted, a 20 pt lock badge right after the name: accent-filled while locked, a spinner while a password is checked, a quiet open lock once one has worked. Dragging the header moves the window, except by the badge, which drags the archive (see Dragging the archive); the window keeps its title for the Window menu |
 | Navigation, floating under the header | The Browser's capsule: Back · Forward · Up │ the path from the archive down, running the window's width (no Search beside it); a deep path folds its middle folders into a ⋯ menu and keeps where you are in view (#242). After it, in their own glass: the hidden-items switch when there are any, and **Icons · List** (#370), the Browser's two symbols as a segmented switch (⌘1 / ⌘2; not over a laid-out installer window, which has its own layout). Settings › Glance sets the default for new archives |
 | Icons | Compact tiles, not the Browser's: 100–132 pt wide, 124 pt tall with a 60 pt thumbnail, 12 pt apart and a 16 pt margin, so a 440 pt Glance shows three across where the Browser's tiles fit two |
 | Files | Name and size, straight on the window's one surface: Liquid Glass with a wash of the window colour for legibility, or classic frosted (Settings › Glance); solid under Reduce Transparency. No card, no frame. The badge and the rows' icons share the 16 pt margin |
@@ -649,6 +649,16 @@ default, so Return alone never writes an archive Java may refuse.
 own footer: *Remember passwords in Keychain* (what is kept, and where) and *Unlock archives
 automatically* (a saved password opens only the archive it was saved for; Pack uses one only when
 it's chosen from *Use Saved Password*).
+
+**Dragging the archive (#452).** The format badge is the archive, so dragging it drags the saved
+file, as a title bar's proxy icon would: in Archive Info (Details with nothing selected, or the
+title's menu) and in Glance's header. The Browser's own title bar has no proxy icon to drag, since
+the archive's menu takes the system title's place. An open hand and a help tag are the only signs;
+the badge looks the same with or without a file behind it. The drag shows Finder's icon and the
+file's name. With changes pending a second, quieter line says “Without your unsaved changes”, in
+view for the whole drag, and nothing is saved. It's always a copy. An archive opened inside
+another, a sample and one part of a split archive offer no drag; a file that has moved or changed
+on disk says so when someone tries.
 
 **Quick Look folders (#369).** Every row has a disclosure column, so files and folders at one depth
 line up; a folder that can open shows Finder's chevron, turned down when open, at once. Past the

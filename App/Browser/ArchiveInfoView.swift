@@ -18,7 +18,7 @@ struct ArchiveInfoView: View {
         let packed = Self.packedFigures(packedArchive)
         VStack(alignment: .leading, spacing: Space.l) {
             HStack(alignment: .top, spacing: Space.m) {
-                FormatBadge(format: archive.format)
+                ArchiveBadge(model: model)
                 VStack(alignment: .leading, spacing: 2) {
                     Text(archive.name)
                         .font(.headline)

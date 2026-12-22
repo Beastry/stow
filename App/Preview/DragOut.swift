@@ -511,22 +511,30 @@ enum DragImage {
     }
 }
 
-/// A drag image's name: the system font in the label colour, cut short in the middle.
+/// A drag image's name: the system font in the label colour, cut short in the middle, with an
+/// optional second line under it.
 enum DragLabel {
-    static func image(_ name: String, maxWidth: CGFloat, appearance: NSAppearance) -> NSImage {
-        let style = NSMutableParagraphStyle()
-        style.lineBreakMode = .byTruncatingMiddle
-        let attributes: [NSAttributedString.Key: Any] = [
-            .font: NSFont.systemFont(ofSize: NSFont.systemFontSize),
-            .foregroundColor: NSColor.labelColor,
-            .paragraphStyle: style,
-        ]
-        let text = NSAttributedString(string: name, attributes: attributes)
-        let size = NSSize(width: min(maxWidth, ceil(text.size().width)), height: ceil(text.size().height))
+    static func image(_ name: String, maxWidth: CGFloat, detail: String? = nil, appearance: NSAppearance) -> NSImage {
+        func line(_ string: String, size: CGFloat, color: NSColor) -> NSAttributedString {
+            let style = NSMutableParagraphStyle()
+            style.lineBreakMode = .byTruncatingMiddle
+            return NSAttributedString(string: string, attributes: [
+                .font: NSFont.systemFont(ofSize: size), .foregroundColor: color, .paragraphStyle: style,
+            ])
+        }
+        var lines = [line(name, size: NSFont.systemFontSize, color: .labelColor)]
+        if let detail { lines.append(line(detail, size: NSFont.smallSystemFontSize, color: .secondaryLabelColor)) }
+        let heights = lines.map { ceil($0.size().height) }
+        let size = NSSize(width: min(maxWidth, lines.map { ceil($0.size().width) }.max() ?? 0), height: heights.reduce(0, +))
         // Drawn when AppKit renders the drag, in the list's light or dark, not whatever is current then.
         return NSImage(size: size, flipped: false) { rect in
             appearance.performAsCurrentDrawingAppearance {
-                text.draw(with: rect, options: [.usesLineFragmentOrigin, .truncatesLastVisibleLine])
+                var top = rect.maxY
+                for (text, height) in zip(lines, heights) {
+                    top -= height
+                    text.draw(with: NSRect(x: rect.minX, y: top, width: rect.width, height: height),
+                              options: [.usesLineFragmentOrigin, .truncatesLastVisibleLine])
+                }
             }
             return true
         }

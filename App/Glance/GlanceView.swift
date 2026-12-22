@@ -277,15 +277,15 @@ enum GlanceLayout {
 
 /// The archive Glance shows: its format badge, its name and what it is, wherever you are inside
 /// it, and its password beside the name when it's encrypted. It's where the title bar was, so it
-/// moves the window; the lock keeps its click.
+/// moves the window; the lock keeps its click, and the badge drags the archive as a title bar's
+/// proxy icon does (#452).
 private struct GlanceHeader: View {
     let model: BrowserModel
 
     var body: some View {
         HStack(spacing: Space.m) {
-            FormatBadge(format: model.archive.format, height: 32)
-                // The subtitle under the name says the same.
-                .accessibilityHidden(true)
+            // The badge's place in the row: the badge itself is over the header, outside its window drag.
+            FormatBadge(format: model.archive.format, height: 32).hidden()
             VStack(alignment: .leading, spacing: 1) {
                 HStack(spacing: 6) {
                     Text(model.title)
@@ -304,16 +304,30 @@ private struct GlanceHeader: View {
             }
             Spacer(minLength: 0)
         }
-        .padding(.horizontal, GlanceLayout.margin)
-        .padding(.top, Space.m + 2)
-        .padding(.bottom, GlanceLayout.inset - 2)
+        .modifier(HeaderMargins())
         .help(model.title)
-        // Dragging anywhere but the lock moves the window, as the title bar did. (SwiftUI never
-        // passes a background drag to AppKit, so `isMovableByWindowBackground` alone wouldn't.)
+        // Dragging anywhere but the lock and the badge moves the window, as the title bar did.
+        // (SwiftUI never passes a background drag to AppKit, so `isMovableByWindowBackground`
+        // alone wouldn't.)
         .contentShape(.rect)
         .gesture(WindowDragGesture())
         .allowsWindowActivationEvents(true)
+        .overlay(alignment: .leading) {
+            ArchiveBadge(model: model, height: 32)
+                // The subtitle under the name says the same.
+                .accessibilityHidden(true)
+                .modifier(HeaderMargins())
+        }
         .accessibilityElement(children: .contain)
+    }
+
+    private struct HeaderMargins: ViewModifier {
+        func body(content: Content) -> some View {
+            content
+                .padding(.horizontal, GlanceLayout.margin)
+                .padding(.top, Space.m + 2)
+                .padding(.bottom, GlanceLayout.inset - 2)
+        }
     }
 }
 

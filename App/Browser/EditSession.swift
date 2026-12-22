@@ -122,7 +122,7 @@ final class EditSession {
 
     var readOnlyReason: String {
         let lower = name.lowercased()
-        if lower.range(of: #"\.(\d{3,}|z\d+|r\d+)$|(^|\.)part\d+\."#, options: .regularExpression) != nil {
+        if SavedArchiveDrag.isSplitPart(name) {
             return String(localized: "Split archives are read-only.")
         }
         if lower.contains(".tar.") || ["tgz", "tbz", "tbz2", "txz"].contains((lower as NSString).pathExtension) {
