@@ -296,6 +296,25 @@ struct SevenZipTests {
         #expect(byPath["Docs/link"]?.isSymlink == true)
     }
 
+    @Test(arguments: [(".", true), ("./", true), ("./.", true), ("", false), ("/", false), ("..", false),
+                      (".hidden", false), ("./a", false), ("_", false)])
+    func recognisesTheArchivesOwnFolder(stored: String, isRoot: Bool) {
+        #expect(PathContainment.isRoot(stored) == isRoot)
+    }
+
+    /// `tar czf x.tgz .` stores its own folder first, as `./`. It isn't a folder in the archive.
+    @Test func theArchivesOwnFolderIsNotListed() async throws {
+        let folder = try TemporaryFolder()
+        defer { folder.cleanUp() }
+        let zip = folder.url.appending(path: "dot.zip")
+        try ZipFixture(entries: [.folder("./"), .folder("./Docs"), .file("./Docs/a.txt", "1"), .file("./b.txt", "2")]).write(to: zip)
+        let listing = try await sevenZip.list(zip)
+        #expect(listing.entries.contains { $0.isFolder && PathContainment.isRoot($0.path) })
+        let archive = Archive(listing: listing, url: zip)
+        #expect(Set(archive.children(of: "").map(\.path)) == ["Docs", "b.txt"])
+        #expect(archive.source?.storedPaths["_"] == nil)
+    }
+
     /// Pins `PathContainment.containedPath` to what this 7-Zip build actually writes.
     @Test func containedPathsMatchWhatSevenZipWrites() async throws {
         let folder = try TemporaryFolder()
