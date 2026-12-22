@@ -323,7 +323,8 @@ section { padding-bottom: var(--gap); }
   display: flex; width: 100%; align-items: center; gap: 10px; padding: 9px 10px; border: 0; border-radius: 7px;
   background: none; cursor: pointer; text-align: left; color: var(--ink);
 }
-.menu button:focus-visible, .menu button:hover { background: var(--bg-2); outline: none; }
+.menu button:focus-visible, .menu button:hover { background: var(--bg-2); }
+.menu button:focus-visible { outline-offset: -2px; }   /* the grey alone is too faint to follow with the arrow keys */
 .menu .check { width: 14px; opacity: 0; color: var(--accent-ink); }
 .menu [aria-checked="true"] .check { opacity: 1; }
 
