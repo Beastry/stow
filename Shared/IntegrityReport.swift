@@ -140,8 +140,11 @@ nonisolated extension SevenZip {
         let arguments = ["t", "-bso0", "-bsp1", "-sccUTF-8"]
         var types = type.map { ["-t" + $0] } ?? []
         if type == nil, Self.isTarball(name: archive.name) {
-            let result = try await testTarball(path: input.path, descriptor: input.descriptor, onProgress: onOutput)
+            let result = try await testTarball(path: input.path, descriptor: input.descriptor, progress: progress)
             try await check(result, input: input, types: [], password: password)
+            if let stream = result.lz4 { return IntegrityReport(stream) }
+        } else if type == nil, LZ4.isStream(atPath: input.path) {
+            return IntegrityReport(try await Self.testLZ4(input.path, progress: progress))
         } else {
             var result = try await read(arguments + types + [input.path], input: input, password: password, onOutput: onOutput)
             if !types.isEmpty, Self.isUnrecognized(result) {

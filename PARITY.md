@@ -70,7 +70,7 @@ Legend: ✅ verified within the stated scope · ❌ confirmed native failure · 
 
 | ArcZip | Stow | Notes / how Stow goes further |
 | --- | --- | --- |
-| 30+ formats: zip zipx 7z rar cbr tar tgz tbz tbz2 txz gz bz2 xz lzma lz dmg iso cab cpio arj lha lzh xar rpm msi pkg jar apk spk exe(SFX) swf .001 | ✅ via 7zz; 34 types registered (Shared/ArchiveTypes.swift), disk images & installers as Alternate | ➕ add zstd/.tar.zst, .deb, .cbz/.cb7, .epub/.docx “Show Package Contents” |
+| 30+ formats: zip zipx 7z rar cbr tar tgz tbz tbz2 txz gz bz2 xz lzma lz dmg iso cab cpio arj lha lzh xar rpm msi pkg jar apk spk exe(SFX) swf .001 | ✅ via 7zz; 37 types registered (Shared/ArchiveTypes.swift), disk images & installers as Alternate. WAR (1.2.8) and ITZ (1.3.0) are other names for containers 7zz reads, by content; single-file LZ4 (1.3.0) has Stow's own reader (#454) | ➕ add zstd/.tar.zst, .tar.lz4, .deb, .cbz/.cb7, .epub/.docx “Show Package Contents” |
 | Icon, list, **column** views | ✅ icons, list, columns (⌘1 ⌘2 ⌘3) | Column view shows folders only; a selected file previews in Details beside it (#160) |
 | Folder navigation, back/forward history, Up One Level, path bar | ✅ | ⌘[ ⌘] ⌘↑ ⌘↓; going back selects where you came from; the path bar spans nested archives |
 | Marquee selection, arrow-key navigation, Shift-extend, scroll-into-view | ✅ | Grid: arrows by row/column, ⇧ extends, ⌘/⇧ click, marquee (⇧/⌘ adds), type-to-select, Return opens, Space Quick Look. No animation on keyboard moves |
@@ -85,7 +85,7 @@ Legend: ✅ verified within the stated scope · ❌ confirmed native failure · 
 | iCloud placeholders: wait for download, cancel | 🧪 (pending verification) | Placeholders (iCloud's not-downloaded status, or a File Provider's dataless file) are asked for, then a card shows the progress iCloud reports (a moving bar when it doesn't) with Cancel; opens when the file is here |
 | Open Recent menu, clear history | ✅ (#83) | Welcome and File › Open Recent share real security-scoped bookmark history and Clear; missing/trashed files are hidden, not forgotten. Sample entries only via `-StowScene recents` → `recents.preview(...)` for screenshots |
 | Read-only preview of DMG/ISO (mount read-only, verify, skip installer extras like the Applications alias) | ✅ through the engine, no mounting (HFS+, APFS, ISO; zlib/LZFSE/LZMA) | ➕ nothing is attached, so nothing to detach or report busy; opens at the volume with the app selected; background art, volume icon and "drag here" shortcuts hidden and left out; checksums checked in the background; encrypted images explained with an Open in Finder way out; unfinished downloads caught |
-| Compressed tarballs; documents that are ZIPs | ✅ | ➕ .tar.gz/.tgz/.tar.xz/.tar.bz2/.tar.zst/.tar.lz… browse as the tar inside (two 7zz piped, nothing written to disk), so the inner-.tar fallback no longer shows for them. ➕ “Show Package Contents” on .docx/.xlsx/.pptx/.epub/.pages opens them as the ZIPs they are |
+| Compressed tarballs; documents that are ZIPs | ✅ | ➕ .tar.gz/.tgz/.tar.xz/.tar.bz2/.tar.zst/.tar.lz/.tar.lz4… browse as the tar inside (two 7zz piped, nothing written to disk), so the inner-.tar fallback no longer shows for them. ➕ “Show Package Contents” on .docx/.xlsx/.pptx/.epub/.pages opens them as the ZIPs they are |
 
 ## 2. Previews
 
@@ -94,7 +94,7 @@ Legend: ✅ verified within the stated scope · ❌ confirmed native failure · 
 | Space → Quick Look of an entry; arrow keys switch target | ✅ | System Quick Look panel; arrow keys move the browser's selection and the panel follows; several selected page with ← →; ⌘Y too |
 | Hover preview after ~1 s (images, PDF, Office, text, Markdown, CSV, code, audio artwork, video frames); toggle in Settings | ✅ content paths · 🧪 hover timing/settings | Real content read from the archive: images (downsampled), PDF/Office/others (Quick Look), Markdown (rendered), CSV (table), code/logs (monospaced, unwrapped), fonts (the real face), audio (artwork, title, length, and a player that waits for Play), video (plays muted and looping in the card, with AVKit's own controls for pausing, scrubbing and sound; waits for Play under Reduce Motion; #323). The pointer can rest on the card and use the player; the player stops and lets go of the file when the card closes. Details keeps the still and the length. ➕ design target: 450 ms, then immediate warm neighbors; actual pointer timing remains unverified |
 | Thumbnails in icon view | ✅ | Quick Look thumbnails, only for tiles on screen, batched into one engine trip; files over 48 MB keep their icon |
-| Quick Look extension for archives in Finder | ✅ | ➕ all 34 types, not just zip/7z/tar; one-line Checkup, encryption, sizes; 3 s timeout with fallbacks; Open in Stow. .tar.xz/.tar.gz show the inner .tar until tarballs are unwrapped |
+| Quick Look extension for archives in Finder | ✅ | ➕ all 37 types, not just zip/7z/tar; one-line Checkup, encryption, sizes; 3 s timeout with fallbacks; Open in Stow. .tar.xz/.tar.gz show the inner .tar until tarballs are unwrapped |
 | Encrypted entries: preview after unlock | ✅ | The Browser and Glance expose a lock/password action. Explicit unlock verifies encrypted file data; Space Quick Look and Open can ask and retry directly. Hover never prompts. Previews refresh after a password changes; passwords are shared with extraction and nested levels, with optional Keychain storage |
 | Extract to temp & open with default app | ✅ | Open / double-click / ⌘↓. Files land read-only in a per-window cache (512 MB, least recently used first, keyed by archive identity + entry path + date), removed on close and quit, swept at launch |
 | Drag out to Finder | ✅ | `NSFilePromiseProvider` per item; extracted only when dropped, through the usual staging and no-clobber placement, progress in Actions |
@@ -125,6 +125,7 @@ Legend: ✅ verified within the stated scope · ❌ confirmed native failure · 
 | Purpose presets: General sharing, Windows, Mac-to-Mac (xattrs), Linux & servers (Unix attrs), smaller archive | ✅ Windows/Mac/Linux/Web | ➕ each audience changes the archive itself: Windows/Web get safe names, NFC, no Finder files, no links; Linux keeps links and modes; Mac keeps tags/xattrs as `__MACOSX` AppleDouble (ZIP) |
 | Compression levels: Store, Fastest, Fast, Balanced, Maximum, Smallest (LZMA2 solid block sizes, store incompressible files) | ✅ More Options | -mx 0/1/3/5/7/9 with 7-Zip's solid-block defaults; ZIP stores incompressible files per entry |
 | Each preset remembers its level; default preset & level in Settings | ✅ remembered · 🧪 Settings UI (pending verification) | The Pack window starts with the last audience packed for, Macs before the first, or always with the one chosen in Settings |
+| Named presets with create, duplicate, rename, delete, and Use Once / Update / Save as New (1.3.0) | 🧪 Settings › Packing › Presets and the Pack window (#448; native acceptance pending) | ➕ names from a template with the item, date and preset name, and a remembered folder that's asked for again when it can't be reached, never replaced by another. A password is asked for each time and never saved in a preset. No pinned favourites, icons or trashing of the originals; the Finder menu is #451 |
 | Windows filename check with editable suggested names | ✅ | ➕ clashes after renaming (incl. case-only) are numbered; edited names are made safe too |
 | AES encryption (ZIP), header/filename encryption (7Z), AES-256 disk images (DMG); ZIP passwords ASCII-only warning | ✅ ZIP/7Z · ⏳ DMG (#84) | Password goes to 7-Zip on stdin, never argv. DMG AES packing deferred: sandbox blocks MediaKit attach (#84, following #77) |
 | Split volumes, default volume size | ✅ 100 MB / 700 MB / 4 GB · 🧪 default in Settings (pending verification) | `Name.7z.001…`; Archive Utility can't open split ZIPs |
@@ -211,7 +212,7 @@ when unpinned. Functional code is local; Claude Code visual/motion review remain
 | Onboarding: intro, file associations, Finder extension, permissions, interactive Box demo | 🧪 pending verification | |
 | Updates: automatic check, install after tasks finish | 🧪 pending verification | Sparkle 2.10 (#35): Check for Updates…, General › Updates (check / download automatically), relaunch held until running tasks finish. Notarized releases through v0.1.3 shipped on GitHub Releases with appcasts; the live update/relaunch hand-test remains (ROADMAP Tests #21) |
 | Open-source licence viewer | 🧪 pending verification | |
-| Native dialogs, detailed error codes + request IDs for support | ✅ codes + Copy Details | Stable `AREA-NNN` codes ([ERROR-CODES.md](ERROR-CODES.md)) on every failure card, failed capsule and batch row (right-click); Copy Details copies code, what people saw, the error's own words and domain/code chain, Stow and macOS versions and the time. No request IDs: Stow has no server to correlate them with |
+| Native dialogs, detailed error codes + request IDs for support | ✅ codes + Copy Details | Stable `AREA-NNN` codes ([ERROR-CODES.md](ERROR-CODES.md)) on every failure card, failed capsule and batch row (right-click); Copy Details copies code, what people saw, the error's own words and domain/code chain, Stow and macOS versions and the time. No request IDs: Stow has no server to correlate them with. Report a Problem (#455) shows, copies, saves or takes to GitHub a report that names no files |
 
 ## Deliberately not copied
 
@@ -221,6 +222,6 @@ when unpinned. Functional code is local; Claude Code visual/motion review remain
 ## Where Stow already goes further
 
 - Contextual archive findings in plain words, with ordinary findings available on demand.
-- Pack sentence with a live compatibility report (ArcZip shows a preset picker).
+- Pack sentence with a live compatibility report (ArcZip shows a preset picker); presets fill the sentence in.
 - Engine never sees a path; extraction is streamed and audited twice.
 - Warm hover previews (instant once one is open).

@@ -190,6 +190,26 @@
         }
       }
     },
+    "ITZ archive": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ITZ 压缩包"
+          }
+        }
+      }
+    },
+    "LZ4 file": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "LZ4 文件"
+          }
+        }
+      }
+    },
     "Zstandard file": {
       "localizations": {
         "zh-Hans": {

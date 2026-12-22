@@ -142,11 +142,11 @@ Most archive tools answer one question: where should this be extracted? Stow ans
 
 | Format | Extensions | Stow can |
 | --- | --- | --- |
-| ZIP | `.zip` `.zipx` `.jar` `.apk` | Open, edit, create (encryption, split volumes) |
+| ZIP | `.zip` `.zipx` `.jar` `.war` `.apk` `.itz` | Open, edit, create (encryption, split volumes) |
 | 7Z | `.7z` | Open, edit, create (encrypted file names) |
 | TAR family | `.tar` `.tgz` `.tbz2` `.txz` `.tar.zst` | Open, edit, create (keeps permissions) |
 | RAR 4 and 5 | `.rar` `.cbr` `.partN.rar` | Open and extract |
-| Compressed files | `.gz` `.bz2` `.xz` `.lzma` `.lz` `.zst` | Open and extract |
+| Compressed files | `.gz` `.bz2` `.xz` `.lzma` `.lz` `.zst` `.lz4` `.tar.lz4` | Open and extract |
 | Disk images | `.dmg` `.iso` | Open and extract, without mounting |
 | Packages | `.pkg` `.xar` `.cab` `.msi` `.rpm` `.deb` `.cpio` `.arj` `.lzh` | Open and extract |
 

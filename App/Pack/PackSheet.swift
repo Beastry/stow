@@ -26,7 +26,18 @@ struct PackSheet: View {
     /// A password reviewed on screen or explicitly chosen from Keychain.
     @State private var seenPassword: String?
     @FocusState private var focus: Field?
-    @State private var name = ""
+    /// The archive's name, which a preset can fill in (#448).
+    @State private var nameField = PackNameField(suggested: "", source: "")
+    @AppStorage(PackPresets.key) private var storedPresets = ""
+    @State private var presets = PackPresets()
+    /// The preset this archive started from, as it was when it was picked.
+    @State private var preset: PackPreset?
+    @State private var naming = PackNaming.plain
+    /// Where the archive goes without asking, and access to it; no access means Stow asks after all.
+    @State private var folder: PackPreset.Destination?
+    @State private var folderAccess: PackDestinationAccess?
+    @State private var isSavingPreset = false
+    @State private var presetProblem: String?
     @State private var overrides: [String: String] = [:]
     @State private var showDetails = false
     @State private var showLeftOut = false
@@ -63,6 +74,7 @@ struct PackSheet: View {
 
     private var hasExclusions: Bool { request.exclusions.isActive || !request.leftOut.isEmpty }
 
+    private var name: String { nameField.text }
     private var archiveName: String { Compatibility.archiveName(name, for: options.audience) }
 
     /// A sheet takes its height from its content's minimum, and a scroll view's is almost nothing.
@@ -89,7 +101,10 @@ struct PackSheet: View {
         let report = report
         VStack(alignment: .leading, spacing: Space.xl) {
             // Draft creation and quick Pack share the sentence and one configuration state.
-            sentence
+            VStack(alignment: .leading, spacing: Space.m) {
+                if preset != nil || !presets.isEmpty || !presets.isReadable { presetRow }
+                sentence
+            }
             // The middle grows with what people open (names, options). It asks for its full height,
             // so the sheet fits it when it can; when the screen can't, only the middle scrolls and
             // the sentence, name and buttons stay where they are. One copy of the fields, so focus
@@ -131,7 +146,12 @@ struct PackSheet: View {
             }
             .padding(-Space.xs) // …without moving the content off the sheet's grid
             VStack(alignment: .leading, spacing: Space.l) {
-                saveRow
+                VStack(alignment: .leading, spacing: Space.s) {
+                    saveRow
+                    if let folder {
+                        PackFolderRow(folder: folder, current: openFolder, choose: chooseFolder) { setFolder(nil) }
+                    }
+                }
                 if !cpuLimit.isValid(available: availableCores) {
                     // Names the setting: with More Options closed, this line is all that shows.
                     Label(String(localized: "Enter a whole number from 1 to \(availableCores) for CPU threads."), systemImage: "exclamationmark.circle")
@@ -175,7 +195,18 @@ struct PackSheet: View {
                 cpuLimit = CPUCoreLimitInput(inherited: inheritedThreadLimit, available: availableCores)
             }
         }
+        .onChange(of: storedPresets, initial: true) { _, stored in presets = PackPresets(encoded: stored) }
         .onAppear(perform: restore)
+        .sheet(isPresented: $isSavingPreset) {
+            PackPresetEditor(newPreset, isNew: true, editsOptions: false, exampleName: request.sourceName) { saved in
+                // The archive keeps its name unless the new preset names it.
+                preset = saved
+                presetProblem = nil
+                setFolder(saved.destination)
+                naming = saved.naming()
+                if saved.nameTemplate != nil { nameField.fill(with: naming) }
+            }
+        }
         .task(id: options.ignoresExclusions) {
             guard isReadingLeftOut else { return }
             // Turned back on halfway, the rest isn't needed.
@@ -183,7 +214,7 @@ struct PackSheet: View {
         }
         .onDisappear {
             if let draft, !handedOffCleanup {
-                draft.configuration = .init(options: options, name: name, overrides: overrides, archiveComment: archiveComment)
+                draft.configuration = configuration
                 draft.name = name
                 draft.format = options.format
             }
@@ -202,6 +233,104 @@ struct PackSheet: View {
                   let content = window.contentView,
                   abs(content.frame.width - sheetSize.width) > 1 || abs(content.frame.height - sheetSize.height) > 1 else { return }
             window.setContentSize(sheetSize)
+        }
+    }
+
+    // MARK: Preset
+
+    private var presetRow: some View {
+        VStack(alignment: .leading, spacing: Space.xs) {
+            PackPresetRow(presets: presets, chosen: preset, isChanged: isChangedFromPreset, canSave: canSavePreset,
+                          choose: choose, update: updatePreset) { isSavingPreset = true }
+            if let presetProblem {
+                Text(verbatim: presetProblem).font(.callout).foregroundStyle(.red)
+            }
+        }
+    }
+
+    /// Whatever a preset keeps is something else now: the options, or the folder.
+    private var isChangedFromPreset: Bool {
+        guard let preset else { return false }
+        var original = options
+        preset.settings.apply(to: &original)
+        return PackPreset.Settings(options) != PackPreset.Settings(original) || folder?.path != preset.destination?.path
+    }
+
+    private var canSavePreset: Bool { cpuLimit.isValid(available: availableCores) }
+
+    /// This archive's choices, for people to name.
+    private var newPreset: PackPreset {
+        PackPreset(name: preset.map { presets.availableName(basedOn: $0.name) } ?? "", settings: .init(options),
+                   nameTemplate: preset?.nameTemplate, destination: folder)
+    }
+
+    /// Everything the preset says, or without one, how the Pack window starts.
+    private func choose(_ chosen: PackPreset?) {
+        preset = chosen
+        presetProblem = nil
+        if let chosen {
+            chosen.settings.apply(to: &options)
+        } else {
+            options = PackPreferences.options(initialFormat: request.initialFormat)
+        }
+        cpuLimit = CPUCoreLimitInput(threads: options.threads, inherited: inheritedThreadLimit, available: availableCores)
+        naming = chosen?.naming() ?? .plain
+        nameField.fill(with: naming)
+        setFolder(chosen?.destination)
+    }
+
+    private func updatePreset() {
+        guard let preset, canSavePreset else { return }
+        let settings = PackPreset.Settings(options), folder = folder
+        do throws(PackPresets.Problem) {
+            self.preset = try PackPresets.edit { presets throws(PackPresets.Problem) in
+                try presets.update(preset.id, settings: settings, destination: folder)
+            }
+            presetProblem = nil
+        } catch {
+            presetProblem = error.explanation
+        }
+    }
+
+    /// Where the archive goes without asking; nil while there's no such folder or it can't be used.
+    /// Design review (#448): -StowPackFolderReady YES shows a sample preset's folder as available.
+    private var openFolder: URL? {
+        folderAccess?.folder ?? (request.isSample && UserDefaults.standard.bool(forKey: "StowPackFolderReady") ? folder?.url : nil)
+    }
+
+    /// Opens the folder now, so the sheet says beforehand whether it can be used.
+    private func setFolder(_ destination: PackPreset.Destination?) {
+        folder = destination
+        folderAccess = destination.flatMap { try? PackDestinationAccess($0) }
+        if let renewed = folderAccess?.renewed { renewFolder(renewed) }
+    }
+
+    /// The same folder with a bookmark that works again. This isn't a change to the preset, so the
+    /// one it came from is brought up to date without asking.
+    private func renewFolder(_ renewed: PackPreset.Destination) {
+        if let preset, preset.destination?.path == folder?.path {
+            self.preset?.destination = renewed
+            _ = try? PackPresets.edit { presets throws(PackPresets.Problem) in
+                guard var saved = presets[preset.id], saved.destination == preset.destination else { return }
+                saved.destination = renewed
+                try presets.save(saved)
+            }
+        }
+        folder = renewed
+    }
+
+    private func chooseFolder() {
+        Task {
+            guard let chosen = await PackDestination.choose(for: archiveName + "." + options.format.fileExtension,
+                                                            startingAt: folderAccess?.folder ?? folder?.url) else { return }
+            do {
+                let destination = try PackPreset.Destination(remembering: chosen)
+                if destination.path == folder?.path { renewFolder(destination) }
+                setFolder(destination)
+                presetProblem = nil
+            } catch {
+                presetProblem = PackPreset.Destination.notRemembered(chosen)
+            }
         }
     }
 
@@ -338,11 +467,17 @@ struct PackSheet: View {
             if options.format == .zip { zipCommentField }
             ReportView(report: report, audience: options.audience,
                        partsNote: separateArchives ? nil : Compatibility.partsNote(for: options, parts: report.parts, archiveName: archiveName),
-                       rules: rulesNote(report),
+                       rules: rulesNote(report), preset: presetNote,
                        overrides: $overrides, showDetails: $showDetails, showLeftOut: $showLeftOut)
             moreOptions(report)
                 .id(Self.moreOptionsID)
         }
+    }
+
+    /// The preset wants something its format can't do (#448): said first, as nobody chose it here.
+    private var presetNote: PackReport.Note? {
+        guard let preset, options.format == preset.settings.format, let detail = preset.settings.conflictExplanation else { return nil }
+        return .init(tone: .caution, title: String(localized: "“\(preset.shortName)” can’t be followed completely"), detail: detail)
     }
 
     /// What to say about the person's own rules beyond the items they left out (#446).
@@ -522,12 +657,12 @@ struct PackSheet: View {
     }
 
     /// What More Options is set to, so a closed section still says what it holds. Compression
-    /// always; a planned check while it's on; then every choice that differs from the purpose,
-    /// last and marked, so the heading reads "usual, usual, changed, changed — Reset". The
+    /// always; a planned check while it's on; then every choice that differs from the purpose, or
+    /// from the preset, last and marked, so the heading reads "usual, usual, changed, changed — Reset". The
     /// password goes without saying (the sentence has it); the part size is named only when it's
     /// one Reset would change.
     private var summaryItems: [SummaryItem] {
-        let defaults = purposeDefaults
+        let defaults = usualOptions
         var usual = [SummaryItem(text: compressionSummary)]
         var changed: [SummaryItem] = []
         func add(_ text: String, changed isChanged: Bool, otherwise mark: SummaryItem.Mark = .none) {
@@ -541,10 +676,8 @@ struct PackSheet: View {
         if options.format == .dmg {
             add(options.diskImageFilesystem.title, changed: options.diskImageFilesystem != defaults.diskImageFilesystem)
         }
-        if options.partCount != nil {
+        if options.partCount != defaults.partCount || options.split != defaults.split {
             add(options.splitPhrase.sentenceCased, changed: true)
-        } else if options.split != defaults.split {
-            add(options.split.phrase.sentenceCased, changed: true)
         }
         if options.format == .dmg {
             if options.diskImageApplicationsLink != defaults.diskImageApplicationsLink {
@@ -556,24 +689,28 @@ struct PackSheet: View {
                                                   : String(localized: "No Finder window layout"), changed: true)
             }
         }
-        if changesHelperFiles {
+        // A preset's own exceptions are named too, without the mark: they're as saved, not changed.
+        if changesHelperFiles || options.dropsMacHelperFiles != options.audience.dropsMacHelperFiles {
             add(options.dropsMacHelperFiles
                 ? String(localized: "Finder support files omitted")
-                : String(localized: "Finder support files included"), changed: true)
+                : String(localized: "Finder support files included"), changed: changesHelperFiles)
         }
-        if changesMacMetadata {
+        if changesMacMetadata || (options.format == .zip && options.effectiveKeepsMacMetadata != options.audience.keepsMacMetadata) {
             add(options.effectiveKeepsMacMetadata
                 ? String(localized: "Finder tags and attributes kept")
-                : String(localized: "Finder tags and attributes omitted"), changed: true)
+                : String(localized: "Finder tags and attributes omitted"), changed: changesMacMetadata)
         }
-        if hasExclusions, options.ignoresExclusions {
-            add(String(localized: "Your rules are off"), changed: true)
+        if hasExclusions, options.ignoresExclusions || changesRules {
+            add(options.ignoresExclusions ? String(localized: "Your rules are off") : String(localized: "Your rules are on"),
+                changed: changesRules)
         }
-        if options.format == .sevenZip, options.usesPassword, !options.encryptFilenames {
-            add(String(localized: "File names visible"), changed: true)
+        if options.format == .sevenZip, options.usesPassword, !options.encryptFilenames || changesFileNames {
+            add(options.encryptFilenames ? String(localized: "File names hidden") : String(localized: "File names visible"),
+                changed: changesFileNames)
         }
         if let threads = options.threads {
-            add(threads == 1 ? String(localized: "1 CPU thread") : String(localized: "\(threads) CPU threads"), changed: true)
+            add(threads == 1 ? String(localized: "1 CPU thread") : String(localized: "\(threads) CPU threads"),
+                changed: threads != defaults.threads)
         }
         return usual + changed
     }
@@ -583,34 +720,51 @@ struct PackSheet: View {
         summaryItems.map(\.text).joined(separator: " · ")
     }
 
-    // MARK: Changed from the purpose
+    // MARK: Changed from the usual
 
-    /// What Reset would bring back from Settings. Changes in this job remain local.
-    private var purposeDefaults: PackOptions {
-        var defaults = options
-        defaults.resetToPurposeDefaults()
-        return defaults
+    /// The preset this archive is still like enough to compare with: once it's for someone else, the
+    /// usual choices are that purpose's.
+    private var comparedPreset: PackPreset? { preset.flatMap { $0.settings.audience == options.audience ? $0 : nil } }
+
+    /// What Reset would bring back: the preset's choices, or the purpose's from Settings. Changes in
+    /// this job remain local.
+    private var usualOptions: PackOptions {
+        var usual = options
+        guard let settings = comparedPreset?.settings else {
+            usual.resetToPurposeDefaults()
+            return usual
+        }
+        settings.applyDetails(to: &usual)
+        usual.level = !usual.format.isCompressed ? .store
+            : settings.format.isCompressed ? settings.level : PackPreferences.level(for: usual.audience)
+        return usual
     }
 
-    private var changesHelperFiles: Bool { options.dropsMacHelperFiles != options.audience.dropsMacHelperFiles }
+    private var changesHelperFiles: Bool { options.dropsMacHelperFiles != usualOptions.dropsMacHelperFiles }
 
     private var changesMacMetadata: Bool {
-        options.format == .zip && options.effectiveKeepsMacMetadata != options.audience.keepsMacMetadata
+        options.format == .zip && options.effectiveKeepsMacMetadata != usualOptions.effectiveKeepsMacMetadata
     }
 
-    /// Something in More Options does other than the usual for this purpose. Compared by what it
-    /// does, so a choice the current format ignores (file-name encryption for a ZIP) doesn't count.
+    private var changesRules: Bool { hasExclusions && options.ignoresExclusions != usualOptions.ignoresExclusions }
+
+    private var changesFileNames: Bool {
+        options.format == .sevenZip && options.usesPassword && options.encryptFilenames != usualOptions.encryptFilenames
+    }
+
+    /// Something in More Options does other than the usual. Compared by what it does, so a choice
+    /// the current format ignores (file-name encryption for a ZIP) doesn't count.
     private var isCustomized: Bool {
-        let defaults = purposeDefaults
+        let defaults = usualOptions
         return options.level != defaults.level
             || options.verify != defaults.verify
             || options.split != defaults.split
-            || options.partCount != nil
+            || options.partCount != defaults.partCount
             || changesHelperFiles
             || changesMacMetadata
-            || (hasExclusions && options.ignoresExclusions)
-            || (options.format == .sevenZip && options.usesPassword && !options.encryptFilenames)
-            || cpuLimit.isCustom
+            || changesRules
+            || changesFileNames
+            || (cpuLimit.isCustom && (defaults.threads == nil || cpuLimit.overrideValue(available: availableCores) != defaults.threads))
             || options.diskImageFilesystem != defaults.diskImageFilesystem
             || options.diskImageApplicationsLink != defaults.diskImageApplicationsLink
             || options.diskImageFinderChrome != defaults.diskImageFinderChrome
@@ -729,23 +883,8 @@ struct PackSheet: View {
             // The same choices as the sentence's last words, bound to the same state.
             optionRow("Split archives") {
                 if options.format.supportsSplit {
-                    Picker("Split archives", selection: splitPickerSelection) {
-                        ForEach(SplitSize.allCases) { Text($0.phrase.sentenceCased).tag($0) }
-                        if options.split.isCustom {
-                            Text(options.split.phrase.sentenceCased).tag(options.split)
-                        }
-                        if options.partCount != nil {
-                            Text(options.splitPhrase.sentenceCased).tag(Self.partCountTag)
-                        }
-                        Divider()
-                        Text("Custom…").tag(Self.customSplitTag)
-                        if options.format.supportsPartCount {
-                            Text("Number of Parts…").tag(Self.editCountTag)
-                        }
-                    }
-                    .labelsHidden()
-                    .revealsKeyboardFocus()
-                    .fixedSize()
+                    PackSplitPicker(options: $options) { editingSplit = .options } editCount: { editingCount = .options }
+                        .revealsKeyboardFocus()
                     .popover(isPresented: isEditingSplit(from: .options), arrowEdge: .trailing) { splitEditor }
                     .popover(isPresented: isEditingCount(from: .options), arrowEdge: .trailing) { countEditor }
                 } else {
@@ -850,10 +989,22 @@ struct PackSheet: View {
                     Color.clear.frame(width: 0, height: 0)
                     VStack(alignment: .leading, spacing: Space.xs) {
                         resetButton.revealsKeyboardFocus()
-                        caption(String(localized: "Puts back the usual choices for \(options.audience.phrase), for this archive only. Compression stays as you set it, and Settings don’t change."))
+                        caption(comparedPreset.map { String(localized: "Puts back what “\($0.shortName)” has saved, for this archive only.") }
+                            ?? String(localized: "Puts back the usual choices for \(options.audience.phrase), for this archive only. Compression stays as you set it, and Settings don’t change."))
                     }
                 }
                 .transition(.opacity)
+            }
+
+            // The way to a first preset. Once there is one, the line above the sentence has this.
+            if presets.isEmpty, presets.isReadable, preset == nil {
+                groupDivider
+                optionRow("Preset") {
+                    Button("Save as Preset…") { isSavingPreset = true }
+                        .revealsKeyboardFocus()
+                        .disabled(!canSavePreset)
+                    caption(String(localized: "Keeps these choices under a name, to pick for other archives."))
+                }
             }
         }
         .padding(.top, Space.m)
@@ -901,18 +1052,23 @@ struct PackSheet: View {
     /// Short and in the sentence's amber, like the other words here that change things.
     private var resetButton: some View {
         Button {
-            options.resetToPurposeDefaults()
-            cpuLimit = CPUCoreLimitInput(inherited: inheritedThreadLimit, available: availableCores)
+            options = usualOptions
+            cpuLimit = CPUCoreLimitInput(threads: options.threads, inherited: inheritedThreadLimit, available: availableCores)
         } label: {
             Label("Reset These Options", systemImage: "arrow.uturn.backward")
         }
         .buttonStyle(.borderless)
         .foregroundStyle(.accentText)
         .fixedSize()
-        .help(String(localized: "Go back to the usual choices for \(options.audience.phrase)"))
+        .help(resetHelp)
         .accessibilityLabel(String(localized: "Reset More Options"))
-        .accessibilityHint(String(localized: "Go back to the usual choices for \(options.audience.phrase)"))
+        .accessibilityHint(resetHelp)
         .transition(.opacity)
+    }
+
+    private var resetHelp: String {
+        comparedPreset.map { String(localized: "Go back to what “\($0.shortName)” has saved") }
+            ?? String(localized: "Go back to the usual choices for \(options.audience.phrase)")
     }
 
     /// Between groups: a hairline across both columns, inside the grid's own spacing.
@@ -923,7 +1079,8 @@ struct PackSheet: View {
     /// Under a purpose choice someone changed: what Reset would undo.
     private var changedCaption: some View {
         Label {
-            Text("Changed from the usual choice for \(options.audience.phrase).")
+            Text(comparedPreset.map { String(localized: "Changed from “\($0.shortName)”.") }
+                ?? String(localized: "Changed from the usual choice for \(options.audience.phrase)."))
                 .foregroundStyle(.secondary)
         } icon: {
             Image(systemName: "pencil.circle.fill").foregroundStyle(.accentText).accessibilityHidden(true)
@@ -994,7 +1151,7 @@ struct PackSheet: View {
             }
         }
         optionRow("Where") {
-            if let directory = request.directory {
+            if let directory = openFolder ?? request.directory {
                 HStack(spacing: Space.xs) {
                     Image(nsImage: NSWorkspace.shared.icon(forFile: directory.path))
                         .resizable()
@@ -1005,7 +1162,8 @@ struct PackSheet: View {
                         .truncationMode(.middle)
                 }
                 .help(directory.path)
-                caption(String(localized: "Suggested. You’ll confirm the folder next."))
+                caption(openFolder != nil ? String(localized: "Packing starts without asking again.")
+                                            : String(localized: "Suggested. You’ll confirm the folder next."))
             } else {
                 Text("You’ll choose a folder next.")
                     .foregroundStyle(.secondary)
@@ -1043,7 +1201,7 @@ struct PackSheet: View {
             Text("Save as")
                 .foregroundStyle(.secondary)
             HStack(spacing: Space.xs) {
-                TextField("Name", text: $name)
+                TextField("Name", text: $nameField.text)
                     .textFieldStyle(.roundedBorder)
                     // Gives way to the switch beside it rather than pushing it out.
                     .frame(minWidth: 120, maxWidth: 220)
@@ -1067,7 +1225,7 @@ struct PackSheet: View {
     /// when the suggested folder is already known — at the same height as the field it stands in
     /// for, so the footer doesn't move. The help tag lists every name.
     private var separateNamesRow: some View {
-        let names = request.separateNames(audience: options.audience, format: options.format)
+        let names = request.separateNames(audience: options.audience, format: options.format, naming: naming, in: openFolder)
             .map { "“\($0).\(options.format.fileExtension)”" }
         func list(_ count: Int) -> Text {
             let shown = names.prefix(count).joined(separator: String(localized: "list.separator", defaultValue: ", ",
@@ -1104,7 +1262,8 @@ struct PackSheet: View {
             Button("Cancel", role: .cancel) { dismiss() }
                 .keyboardShortcut(.cancelAction)
                 .controlSize(.large)
-            Button("Pack…") { pack(report) }
+            // The ellipsis is the folder panel's: with a preset's folder at hand, nothing is asked.
+            Button(openFolder == nil ? "Pack…" : "Pack", action: pack)
                 .keyboardShortcut(.defaultAction)
                 .buttonStyle(.glassProminent)
                 .controlSize(.large)
@@ -1133,7 +1292,12 @@ struct PackSheet: View {
         }
         if let configuration = draft?.configuration {
             options = configuration.options
-            name = request.suggestedName
+            nameField = configuration.nameField ?? PackNameField(for: request)
+            // Renamed in the draft's title since: that's the name people typed.
+            nameField.text = request.suggestedName
+            preset = configuration.preset
+            naming = configuration.naming
+            setFolder(configuration.folder)
             if let format = request.initialFormat, format != options.format {
                 options.setCustomFormat(format)
             }
@@ -1142,7 +1306,7 @@ struct PackSheet: View {
             revealsPassword = SettingsKeys.flag(SettingsKeys.showPassword)
             return
         }
-        name = request.suggestedName
+        nameField = PackNameField(for: request)
         options = PackPreferences.options(initialFormat: request.initialFormat)
         // Settings › Passwords: visible by default also lets Chinese and Japanese input methods work.
         revealsPassword = SettingsKeys.flag(SettingsKeys.showPassword)
@@ -1162,6 +1326,15 @@ struct PackSheet: View {
         // opens the part-size editor from that control once the sheet is up.
         let defaults = UserDefaults.standard
         if defaults.bool(forKey: "StowPackMore") { showMore = true }
+        // Design review (#448): -StowPackPreset 1 picks the first saved preset, -StowPackSavePreset YES opens New Preset.
+        let saved = PackPresets.load().presets, number = defaults.integer(forKey: "StowPackPreset")
+        if saved.indices.contains(number - 1) { choose(saved[number - 1]) }
+        if defaults.bool(forKey: "StowPackSavePreset") {
+            Task {
+                try? await Task.sleep(for: .milliseconds(500))
+                isSavingPreset = true
+            }
+        }
         // Design review (#446): -StowPackIgnoreRules YES turns the person's rules off for this archive.
         if defaults.bool(forKey: "StowPackIgnoreRules") { options.ignoresExclusions = true }
         // Design review (#366): -StowPackSeparate YES packs each item into its own archive.
@@ -1190,29 +1363,13 @@ struct PackSheet: View {
         PackPreferences.applyDefaults(to: &options, for: audience)
     }
 
-    /// The Custom… item's tag: no real size is negative.
-    private static let customSplitTag = SplitSize(rawValue: -1)
-    /// Number of Parts…'s tag, and the count in use (#322); no real size is negative.
-    private static let editCountTag = SplitSize(rawValue: -2)
-    private static let partCountTag = SplitSize(rawValue: -3)
-
-    /// Presets and the custom size in use pick themselves; Custom… opens the editor beside the
-    /// menu and leaves the menu showing what's in use until the editor's Use.
-    private var splitPickerSelection: Binding<SplitSize> {
-        Binding(
-            get: { options.partCount != nil ? Self.partCountTag : options.split },
-            set: { chosen in
-                switch chosen {
-                case Self.customSplitTag: editingSplit = .options
-                case Self.editCountTag: editingCount = .options
-                case Self.partCountTag: break
-                default: options.setSplit(chosen)
-                }
-            }
-        )
+    /// What the draft's next Pack window starts from.
+    private var configuration: ArchiveDraft.Configuration {
+        .init(options: options, name: name, overrides: overrides, archiveComment: archiveComment,
+              preset: preset, naming: naming, nameField: nameField, folder: folder)
     }
 
-    private func pack(_ report: PackReport) {
+    private func pack() {
         guard cpuLimit.isValid(available: availableCores) else { return }
         // Recheck at dispatch as well as disabling the button; never run with stale valid input.
         options.threads = cpuLimit.overrideValue(available: availableCores)
@@ -1225,19 +1382,12 @@ struct PackSheet: View {
             return
         }
         let separate = separateArchives
-        let options = options
-        let password = password
-        let archiveComment = archiveComment
-        let threads = options.effectiveThreads(global: inheritedThreadLimit)
-        let overrides = overrides
-        let inheritedName = name
+        let packed = packed, options = options, password = password, comment = archiveComment
+        let overrides = overrides, threads = inheritedThreadLimit, naming = naming
         isChoosing = true
         Task {
             defer { isChoosing = false }
-            let severalFolders = GatherDestination.sources(of: request.origins).count > 1
-            let destinationLabel = separate ? String(localized: "Choose where to save the separate archives.") : nil
-            guard let destination = await PackDestination.choose(for: fileName, startingAt: request.directory,
-                                                                  severalFolders: severalFolders, message: destinationLabel) else { return }
+            guard let (destination, access) = await destination(for: fileName, separate: separate) else { return }
             if let directory = request.cleanupDirectory {
                 let source = directory.resolvingSymlinksInPath().standardizedFileURL.path
                 let target = destination.resolvingSymlinksInPath().standardizedFileURL.path
@@ -1249,43 +1399,24 @@ struct PackSheet: View {
                     return
                 }
             }
-            GatherDestination.remember(destination, for: request.origins)
-            var conflict = ArchiveCreation.Conflict.keepBoth
+            var plan = PackPlan(request: packed, options: options, password: password, comment: comment, overrides: overrides,
+                                threads: threads, name: combinedName, naming: naming, destination: destination, access: access)
             if !separate, !ArchiveCreation.existing(named: combinedName, format: format, in: destination).isEmpty {
                 var free = 2
                 while !ArchiveCreation.existing(named: "\(combinedName) \(free)", format: format, in: destination).isEmpty { free += 1 }
                 guard let choice = await PackDestination.resolveConflict(
                     fileName: fileName, keepBothName: "\(combinedName) \(free).\(format.fileExtension)", in: destination
                 ) else { return }
-                conflict = choice
+                plan.conflict = choice
             }
-            let keepsMetadata = options.effectiveKeepsMacMetadata
-            let cleanupDirectory = self.request.cleanupDirectory
-            let cleanupOnlyOnSuccess = self.request.cleanupOnlyOnSuccess
-            var request = CreateRequest(
-                operationID: UUID().uuidString,
-                archiveName: combinedName,
-                format: format,
-                level: options.level,
-                password: options.usesPassword ? password : nil,
-                volumeSize: options.split.isNone || options.partCount != nil ? nil : options.split.rawValue,
-                keepsMacMetadata: keepsMetadata,
-                verify: options.verify,
-                threads: threads,
-                diskImageFilesystem: format == .dmg ? options.diskImageFilesystem : .hfsPlus,
-                diskImageApplicationsLink: format == .dmg && options.diskImageApplicationsLink,
-                diskImageFinderChrome: format == .dmg && options.diskImageFinderChrome
-            )
-            request.encryptFilenames = options.format == .sevenZip && options.encryptFilenames
-            request.partCount = format.supportsPartCount ? options.partCount : nil
-            request.archiveComment = options.storedZipComment(archiveComment)
             guard !app.packing.isRunning else { return }
             handedOffCleanup = true
-            PackPreferences.rememberAudience(options.audience)
+            // A preset says who it's for itself; one used now and then doesn't change what the next
+            // Pack window starts with.
+            if preset == nil { PackPreferences.rememberAudience(options.audience) }
             if let draft {
-                draft.configuration = .init(options: options, name: inheritedName, overrides: overrides,
-                                            archiveComment: archiveComment)
-                draft.name = inheritedName
+                draft.configuration = configuration
+                draft.name = name
                 draft.format = format
                 draft.beganSaving()
             }
@@ -1294,24 +1425,37 @@ struct PackSheet: View {
                 if case .success(let urls) = result, draft != nil { didCreate(urls) }
             }
             if separate {
-                let reports = packed.separateReports(options: options, password: password, overrides: overrides)
-                let jobs = reports.map { name, report in
-                    var itemRequest = request
-                    itemRequest.archiveName = name
-                    return PackController.Job(items: report.items, totalBytes: report.totalBytes,
-                                              attributes: keepsMetadata, request: itemRequest,
-                                              name: name, destination: destination)
-                }
-                app.packing.startSeparate(jobs, cleanupDirectory: cleanupDirectory,
-                                          cleanupOnlyOnSuccess: cleanupOnlyOnSuccess, completion: finished)
+                app.packing.startSeparate(plan.separateJobs(), cleanupDirectory: request.cleanupDirectory,
+                                          cleanupOnlyOnSuccess: request.cleanupOnlyOnSuccess, completion: finished)
             } else {
-                app.packing.start(.init(items: report.items, totalBytes: report.totalBytes, attributes: keepsMetadata,
-                                        request: request, name: combinedName, destination: destination, conflict: conflict,
-                                        cleanupDirectory: cleanupDirectory, cleanupOnlyOnSuccess: cleanupOnlyOnSuccess),
-                                  allowsRetry: draft == nil, completion: finished)
+                app.packing.start(plan.job(), allowsRetry: draft == nil, completion: finished)
             }
             dismiss()
         }
+    }
+
+    /// The preset's folder, if it can still be used at this moment, or the one people choose now.
+    /// Nil when they cancel. Nothing else ever stands in for a folder that can't be reached.
+    private func destination(for fileName: String, separate: Bool) async -> (URL, PackDestinationAccess?)? {
+        var message = separate ? String(localized: "Choose where to save the separate archives.") : nil
+        if let folder {
+            // A disk can have been ejected since the sheet opened.
+            setFolder(folder)
+            if let folderAccess { return (folderAccess.folder, folderAccess) }
+            message = String(localized: "“\(folder.name)” isn’t available. Choose where to save “\(fileName)”.")
+        }
+        let severalFolders = GatherDestination.sources(of: request.origins).count > 1
+        guard let chosen = await PackDestination.choose(for: fileName, startingAt: request.directory,
+                                                        severalFolders: severalFolders, message: message) else { return nil }
+        guard let folder else {
+            GatherDestination.remember(chosen, for: request.origins)
+            return (chosen, nil)
+        }
+        // The very folder that couldn't be reached: allowed again, so the preset has it back.
+        if chosen.standardizedFileURL.path == folder.path, let renewed = try? PackPreset.Destination(remembering: chosen) {
+            renewFolder(renewed)
+        }
+        return (chosen, nil)
     }
 
     static func suggestedPassword() -> String {
@@ -1347,11 +1491,6 @@ private struct SpokenAs: ViewModifier {
             content
         }
     }
-}
-
-private extension String {
-    /// `Audience` and `SplitSize` phrases sit inside the sentence; a menu item or label starts upper-case.
-    var sentenceCased: String { prefix(1).uppercased() + dropFirst() }
 }
 
 /// A sentence word you can change. Looks like text, behaves like a menu. The new-archive draft's
@@ -1434,6 +1573,8 @@ private struct ReportView: View {
     let partsNote: PackReport.Note?
     /// Something about the person's own rules, apart from the items they left out.
     let rules: RulesNote?
+    /// What a preset wants and can't have; before anything else.
+    let preset: PackReport.Note?
     @Binding var overrides: [String: String]
     @Binding var showDetails: Bool
     @Binding var showLeftOut: Bool
@@ -1456,6 +1597,7 @@ private struct ReportView: View {
     /// work there" is good news worth a line, but never above a change: it goes last.
     var body: some View {
         VStack(alignment: .leading, spacing: Space.m) {
+            if let preset { row(preset.tone, preset.title, preset.detail) }
             ForEach(report.notes.filter { $0.tone == .caution }, id: \.title) { note in
                 row(note.tone, note.title, note.detail)
             }

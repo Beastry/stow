@@ -248,7 +248,7 @@ final class SystemActions {
         } else {
             Failure(error, .pack, name: String(localized: "the selection"), destination: destination)
         }
-        guard let action = await Prompts.explain(failure), let archive else { return }
+        guard let action = await Prompts.explain(failure, in: .finder), let archive else { return }
         switch action {
         case .openInStow:
             app?.openInBrowser(archive)

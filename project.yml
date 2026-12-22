@@ -129,11 +129,11 @@ targets:
           - CFBundleTypeName: Archive
             CFBundleTypeRole: Viewer
             LSHandlerRank: Default
-            LSItemContentTypes: [public.zip-archive, com.winzip.zipx-archive, org.7-zip.7-zip-archive, com.rarlab.rar-archive, app.stow.split-archive, public.tar-archive, org.gnu.gnu-zip-tar-archive, public.tar-bzip2-archive, org.tukaani.tar-xz-archive, org.gnu.gnu-zip-archive, public.bzip2-archive, org.tukaani.xz-archive, org.tukaani.lzma-archive, public.lzip-archive, public.z-archive, app.stow.zstd-archive, public.cpio-archive, com.microsoft.cab, app.stow.arj-archive, cx.c3.lha-archive, app.stow.cbz-archive, app.stow.cbr-archive, app.stow.cb7-archive]
+            LSItemContentTypes: [public.zip-archive, com.winzip.zipx-archive, org.7-zip.7-zip-archive, com.rarlab.rar-archive, app.stow.split-archive, public.tar-archive, org.gnu.gnu-zip-tar-archive, public.tar-bzip2-archive, org.tukaani.tar-xz-archive, org.gnu.gnu-zip-archive, public.bzip2-archive, org.tukaani.xz-archive, org.tukaani.lzma-archive, public.lzip-archive, public.z-archive, app.stow.zstd-archive, app.stow.lz4-archive, public.cpio-archive, com.microsoft.cab, app.stow.arj-archive, cx.c3.lha-archive, app.stow.cbz-archive, app.stow.cbr-archive, app.stow.cb7-archive]
           - CFBundleTypeName: Disk image or package
             CFBundleTypeRole: Viewer
             LSHandlerRank: Alternate
-            LSItemContentTypes: [com.apple.disk-image-udif, public.iso-image, app.stow.wim-image, app.stow.vhd-image, com.apple.xar-archive, com.apple.installer-package-archive, com.redhat.rpm-archive, app.stow.deb-archive, app.stow.msi-installer, com.sun.java-archive, public.archive.apk]
+            LSItemContentTypes: [app.stow.itz-archive, com.apple.disk-image-udif, public.iso-image, app.stow.wim-image, app.stow.vhd-image, com.apple.xar-archive, com.apple.installer-package-archive, com.redhat.rpm-archive, app.stow.deb-archive, app.stow.msi-installer, com.sun.java-archive, com.sun.web-application-archive, public.archive.apk]
         UTExportedTypeDeclarations:
           # SwiftUI resolves accepted drop identifiers through Uniform Type Identifiers before
           # registering the native target. Raw pasteboard data alone does not declare this type.
@@ -194,6 +194,17 @@ targets:
             UTTypeConformsTo: [public.archive, public.data]
             UTTypeTagSpecification:
               public.filename-extension: [zst, tzst]
+          - UTTypeIdentifier: app.stow.lz4-archive
+            UTTypeDescription: LZ4 file
+            UTTypeConformsTo: [public.archive, public.data]
+            UTTypeTagSpecification:
+              public.filename-extension: [lz4, tlz4]
+          # Not a public.zip-archive: most are one, but they can be a RAR too.
+          - UTTypeIdentifier: app.stow.itz-archive
+            UTTypeDescription: ITZ archive
+            UTTypeConformsTo: [public.archive, public.data]
+            UTTypeTagSpecification:
+              public.filename-extension: [itz]
           - UTTypeIdentifier: app.stow.arj-archive
             UTTypeDescription: ARJ archive
             UTTypeConformsTo: [public.archive, public.data]
@@ -352,7 +363,7 @@ targets:
           NSExtensionAttributes:
             QLIsDataBasedPreview: false
             QLSupportsSearchableItems: false
-            QLSupportedContentTypes: [public.zip-archive, com.winzip.zipx-archive, org.7-zip.7-zip-archive, com.rarlab.rar-archive, app.stow.split-archive, public.tar-archive, org.gnu.gnu-zip-tar-archive, public.tar-bzip2-archive, org.tukaani.tar-xz-archive, org.gnu.gnu-zip-archive, public.bzip2-archive, org.tukaani.xz-archive, org.tukaani.lzma-archive, public.lzip-archive, public.z-archive, app.stow.zstd-archive, public.cpio-archive, com.microsoft.cab, app.stow.arj-archive, cx.c3.lha-archive, app.stow.cbz-archive, app.stow.cbr-archive, app.stow.cb7-archive, com.apple.disk-image-udif, public.iso-image, app.stow.wim-image, app.stow.vhd-image, com.apple.xar-archive, com.apple.installer-package-archive, com.redhat.rpm-archive, app.stow.deb-archive, app.stow.msi-installer, com.sun.java-archive, public.archive.apk]
+            QLSupportedContentTypes: [public.zip-archive, com.winzip.zipx-archive, org.7-zip.7-zip-archive, com.rarlab.rar-archive, app.stow.split-archive, public.tar-archive, org.gnu.gnu-zip-tar-archive, public.tar-bzip2-archive, org.tukaani.tar-xz-archive, org.gnu.gnu-zip-archive, public.bzip2-archive, org.tukaani.xz-archive, org.tukaani.lzma-archive, public.lzip-archive, public.z-archive, app.stow.zstd-archive, app.stow.lz4-archive, public.cpio-archive, com.microsoft.cab, app.stow.arj-archive, cx.c3.lha-archive, app.stow.itz-archive, app.stow.cbz-archive, app.stow.cbr-archive, app.stow.cb7-archive, com.apple.disk-image-udif, public.iso-image, app.stow.wim-image, app.stow.vhd-image, com.apple.xar-archive, com.apple.installer-package-archive, com.redhat.rpm-archive, app.stow.deb-archive, app.stow.msi-installer, com.sun.java-archive, com.sun.web-application-archive, public.archive.apk]
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: app.stow.Stow.QuickLook

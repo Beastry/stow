@@ -104,9 +104,9 @@ final class EditSession {
         return listing
     }
 
-    /// Recognizes the conventional JAR signature metadata without asserting it is valid.
+    /// Recognizes the conventional JAR signature metadata, which a WAR has too, without asserting it is valid.
     var hasJARSignature: Bool {
-        guard format == .zip, (name as NSString).pathExtension.lowercased() == "jar" else { return false }
+        guard format == .zip, isWAR || (name as NSString).pathExtension.lowercased() == "jar" else { return false }
         let names = Set(base.entries.compactMap { entry -> String? in
             guard !entry.isFolder, !entry.isSymlink else { return nil }
             let components = entry.path.uppercased().split(separator: "/")
@@ -119,6 +119,8 @@ final class EditSession {
                 && names.contains(file.deletingPathExtension + ".SF")
         }
     }
+
+    var isWAR: Bool { (name as NSString).pathExtension.lowercased() == "war" }
 
     var readOnlyReason: String {
         let lower = name.lowercased()
@@ -515,7 +517,7 @@ final class EditSession {
                     var failure = Failure(error, .pack, name: url.lastPathComponent)
                     // Retry stays on Save, with the staged plan intact.
                     failure.action = nil
-                    _ = await Prompts.explain(failure)
+                    _ = await Prompts.explain(failure, in: .editing)
                 }
             }
             return false

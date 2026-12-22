@@ -60,12 +60,6 @@ nonisolated enum Zstd {
         try outcome.get()
     }
 
-    private nonisolated final class CancelFlag: Sendable {
-        private let value = Atomic<Bool>(false)
-        var isSet: Bool { value.load(ordering: .relaxed) }
-        func set() { value.store(true, ordering: .relaxed) }
-    }
-
     static func compressNow(_ source: URL, into archive: URL, level: Int32, volumeSize: Int64?,
                             cancelled: () -> Bool = { false },
                             progress: (Double) -> Void = { _ in }) throws(EngineError) {
@@ -192,4 +186,11 @@ nonisolated enum Zstd {
             for file in files { try? FileManager.default.removeItem(at: file) }
         }
     }
+}
+
+/// Tells blocking work on a GCD queue that its task was cancelled.
+nonisolated final class CancelFlag: Sendable {
+    private let value = Atomic<Bool>(false)
+    var isSet: Bool { value.load(ordering: .relaxed) }
+    func set() { value.store(true, ordering: .relaxed) }
 }

@@ -12,7 +12,7 @@ nonisolated enum EditableFormat: String, Codable, CaseIterable, Sendable {
 
     init?(listingType: String, fileName: String) {
         let name = fileName.lowercased()
-        guard !name.contains(".tar."), name.range(of: #"\.(\d{3,}|z\d+|r\d+)$|(^|\.)part\d+\.|\.(tgz|tbz2?|txz|gz|bz2|xz|lz|lzma|zst)$"#,
+        guard !name.contains(".tar."), name.range(of: #"\.(\d{3,}|z\d+|r\d+)$|(^|\.)part\d+\.|\.(tgz|tbz2?|txz|tlz4|gz|bz2|xz|lz|lzma|zst|lz4)$"#,
                          options: .regularExpression) == nil else { return nil }
         switch listingType.lowercased() {
         case "zip": self = .zip
