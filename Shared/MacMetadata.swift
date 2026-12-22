@@ -10,6 +10,22 @@ nonisolated enum MacMetadata {
 
     static let folderName = "__MACOSX"
 
+    private static let quarantine = "com.apple.quarantine"
+    /// Set on the engine's copy of a file whose original is quarantined. The engine's sandbox marks
+    /// every copy it writes, and won't let the original's mark be set, so the copy can't tell by itself.
+    private static let quarantineNote = "app.stow.quarantined"
+
+    /// What `TreeStream` hands to the engine: the attributes worth carrying, a quarantine as a note.
+    static func attributesToSend(at path: String) -> [(name: String, value: [UInt8])] {
+        attributes(at: path).map { $0.name == quarantine ? (quarantineNote, [1]) : $0 }
+    }
+
+    /// What not to pack from the engine's copy at `path`.
+    private static func ignoredAttributes(ofCopyAt path: String) -> Set<String> {
+        let isNoted = getxattr(path, quarantineNote, nil, 0, 0, XATTR_NOFOLLOW) >= 0
+        return ignoredAttributes.union(isNoted ? [quarantineNote] : [quarantineNote, quarantine])
+    }
+
     /// The attributes worth carrying, without following links.
     static func attributes(at path: String) -> [(name: String, value: [UInt8])] {
         let length = listxattr(path, nil, 0, XATTR_NOFOLLOW)
@@ -27,11 +43,11 @@ nonisolated enum MacMetadata {
     }
 
     /// Writes `__MACOSX/<path>/._<name>` inside `root` for every item there whose attributes are worth
-    /// keeping. Links carry none.
+    /// keeping. Links carry none. `root` holds the engine's copies, made from `attributesToSend`.
     static func sequester(in root: URL) throws(EngineError) {
         let fileManager = FileManager.default
         guard let walker = fileManager.enumerator(atPath: root.path) else { return }
-        var pending: [String] = []
+        var pending: [(path: String, ignored: Set<String>)] = []
         for case let path as String in walker {
             if path == folderName || path.hasPrefix(folderName + "/") {
                 walker.skipDescendants()
@@ -39,10 +55,12 @@ nonisolated enum MacMetadata {
             }
             let full = root.appending(path: path).path
             var info = stat()
-            guard lstat(full, &info) == 0, info.st_mode & S_IFMT != S_IFLNK, !attributes(at: full).isEmpty else { continue }
-            pending.append(path)
+            guard lstat(full, &info) == 0, info.st_mode & S_IFMT != S_IFLNK else { continue }
+            let ignored = ignoredAttributes(ofCopyAt: full)
+            guard attributes(at: full).contains(where: { !ignored.contains($0.name) }) else { continue }
+            pending.append((path, ignored))
         }
-        for path in pending {
+        for (path, ignored) in pending {
             let parent = (path as NSString).deletingLastPathComponent
             let folder = root.appending(path: folderName).appending(path: parent, directoryHint: .isDirectory)
             let double = folder.appending(path: "._" + (path as NSString).lastPathComponent)
@@ -51,24 +69,28 @@ nonisolated enum MacMetadata {
             } catch {
                 throw EngineError(error)
             }
-            guard pack(root.appending(path: path).path, into: double.path) else {
+            guard pack(root.appending(path: path).path, into: double.path, ignoring: ignored) else {
                 throw EngineError(.failed, String(localized: "Couldn’t keep the Finder details of “\((path as NSString).lastPathComponent)”."))
             }
         }
     }
 
-    /// `copyfile`'s AppleDouble packing, skipping the ignored attributes.
-    private static func pack(_ source: String, into destination: String) -> Bool {
+    /// `copyfile`'s AppleDouble packing, skipping the `ignored` attributes.
+    private static func pack(_ source: String, into destination: String, ignoring ignored: Set<String>) -> Bool {
         let state = copyfile_state_alloc()
         defer { copyfile_state_free(state) }
-        let callback: copyfile_callback_t = { what, stage, state, _, _, _ in
+        let callback: copyfile_callback_t = { what, stage, state, _, _, context in
             guard what == COPYFILE_COPY_XATTR, stage == COPYFILE_START, let state else { return COPYFILE_CONTINUE }
             var name: UnsafePointer<CChar>?
             copyfile_state_get(state, UInt32(COPYFILE_STATE_XATTRNAME), &name)
-            guard let name else { return COPYFILE_CONTINUE }
-            return MacMetadata.ignoredAttributes.contains(String(cString: name)) ? COPYFILE_SKIP : COPYFILE_CONTINUE
+            guard let name, let context else { return COPYFILE_CONTINUE }
+            let ignored = context.assumingMemoryBound(to: Set<String>.self).pointee
+            return ignored.contains(String(cString: name)) ? COPYFILE_SKIP : COPYFILE_CONTINUE
         }
         copyfile_state_set(state, UInt32(COPYFILE_STATE_STATUS_CB), unsafeBitCast(callback, to: UnsafeRawPointer.self))
-        return copyfile(source, destination, state, copyfile_flags_t(COPYFILE_PACK | COPYFILE_XATTR)) == 0
+        return withUnsafePointer(to: ignored) { context in
+            copyfile_state_set(state, UInt32(COPYFILE_STATE_STATUS_CTX), context)
+            return copyfile(source, destination, state, copyfile_flags_t(COPYFILE_PACK | COPYFILE_XATTR)) == 0
+        }
     }
 }

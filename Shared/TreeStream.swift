@@ -135,7 +135,7 @@ nonisolated enum TreeStream {
 
         var extended: [UInt8]?
         if attributes, kind != S_IFLNK {
-            let found = MacMetadata.attributes(at: path)
+            let found = MacMetadata.attributesToSend(at: path)
             if !found.isEmpty {
                 let blob = ArchiveHeader.EntryXATBlob()
                 for attribute in found { blob.append(.init(key: attribute.name, data: ContiguousArray(attribute.value))) }

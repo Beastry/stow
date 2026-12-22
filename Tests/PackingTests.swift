@@ -369,6 +369,57 @@ struct PackingTests {
         #expect(FileManager.default.fileExists(atPath: back.appending(path: "Project/.DS_Store").path))
     }
 
+    /// The engine works in a sandbox, where macOS marks every file it writes as quarantined. That
+    /// mark is about its own copies: packed, it gave each file of a ZIP for Macs a pointless twin
+    /// in `__MACOSX`. A mark the original had still goes along.
+    @Test func onlyTheOriginalsOwnQuarantineIsKept() throws {
+        let temp = try TemporaryFolder()
+        defer { temp.cleanUp() }
+        let quarantine = "com.apple.quarantine"
+        func names(_ url: URL) -> Set<String> { Set(MacMetadata.attributes(at: url.path).map(\.name)) }
+        func write(_ name: String, in folder: String) throws -> URL {
+            let folder = temp.url.appending(path: folder, directoryHint: .isDirectory)
+            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+            let file = folder.appending(path: name)
+            try Data(name.utf8).write(to: file)
+            let mark = Array("0083;00000000;Sample;".utf8)
+            if !names(file).contains(quarantine) { setxattr(file.path, quarantine, mark, mark.count, 0, 0) }
+            try #require(names(file).contains(quarantine))
+            return file
+        }
+        func twin(of name: String, in folder: String) -> Data? {
+            try? Data(contentsOf: temp.url.appending(path: "\(folder)/__MACOSX/._\(name)"))
+        }
+
+        // As the engine finds its copies: marked by the system, whatever the original was.
+        _ = try write("plain.txt", in: "Staged")
+        let tagged = try write("tagged.txt", in: "Staged")
+        let tag = Array("bplist00-tag".utf8)
+        setxattr(tagged.path, "com.apple.metadata:_kMDItemUserTags", tag, tag.count, 0, 0)
+        try MacMetadata.sequester(in: temp.url.appending(path: "Staged"))
+        #expect(twin(of: "plain.txt", in: "Staged") == nil)
+        let kept = try #require(twin(of: "tagged.txt", in: "Staged"))
+        #expect(kept.range(of: Data("_kMDItemUserTags".utf8)) != nil)
+        #expect(kept.range(of: Data(quarantine.utf8)) == nil)
+
+        // A downloaded original, handed over the way the app hands files to the engine.
+        let download = try write("download.txt", in: "Originals")
+        let received = temp.url.appending(path: "Received", directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: received, withIntermediateDirectories: false)
+        let stream = temp.url.appending(path: "stream")
+        try #require(FileManager.default.createFile(atPath: stream.path, contents: nil))
+        let output = try FileHandle(forWritingTo: stream)
+        try TreeStream.write([.init(source: download, path: "download.txt")], to: output.fileDescriptor, attributes: true)
+        try output.close()
+        let input = try FileHandle(forReadingFrom: stream)
+        try TreeStream.read(from: input.fileDescriptor, into: received, flags: [.ignoreOperationNotPermitted])
+        try input.close()
+        try MacMetadata.sequester(in: received)
+        let marked = try #require(twin(of: "download.txt", in: "Received"))
+        #expect(marked.range(of: Data(quarantine.utf8)) != nil)
+        #expect(marked.range(of: Data("app.stow".utf8)) == nil)
+    }
+
     @Test func windowsCanIncludeMacHelperFiles() async throws {
         let tree = try SourceTree()
         defer { tree.cleanUp() }
