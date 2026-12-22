@@ -77,6 +77,7 @@ final class AppState {
     private var openingTask: Task<Void, Never>?
     /// Lets go of the archive once its Browser window has closed (`mainWindowDidClose`).
     @ObservationIgnored private(set) var closingArchive: Task<Void, Never>?
+    @ObservationIgnored private(set) var closingEmptyWindow: Task<Void, Never>?
     private var openingID = UUID()
     var openFailure: OpenFailure?
     /// A cloud placeholder being downloaded before it opens.
@@ -572,6 +573,23 @@ final class AppState {
         }
     }
 
+    /// Closes an archive window that has nothing left to show, because its archive couldn't be opened
+    /// or opening it was cancelled. Only for the windows after the first, which goes back to the
+    /// welcome instead (`AppRoot.handOver`). Opening something else in the meantime keeps the window.
+    func closeWindowWithoutArchive() {
+        guard workspaceOwner != nil, closingEmptyWindow == nil else { return }
+        closingEmptyWindow = Task {
+            defer { closingEmptyWindow = nil }
+            // The failure card is still sliding away, and a window mustn't close under its sheet.
+            let deadline = ContinuousClock.now + .seconds(2)
+            repeat { try? await Task.sleep(for: .milliseconds(50)) }
+            while archiveWindow?.attachedSheet != nil && .now < deadline
+            guard !usesBrowserWindow, !glance.isShown, !mainWindowDismissed else { return }
+            mainWindowDismissed = true
+            archiveWindow?.close()
+        }
+    }
+
     /// Called only after AppKit has accepted the close (including the unsaved-edits decision).
     /// Automatic Welcome/Browser handovers and transfers to Glance do not end the session.
     func mainWindowDidClose(_ host: AppRoot.Host) {
@@ -931,8 +949,12 @@ struct AppRoot: ViewModifier {
     /// over. Glance showing the archive keeps the Browser away. A key press switches them without
     /// window animation (DESIGN.md › Motion).
     private func handOver(noArchive: Bool) {
-        // AppKit-owned secondary windows never close or replace another session's SwiftUI scene.
-        guard app.workspaceOwner == nil else { return }
+        // AppKit-owned secondary windows never close or replace another session's SwiftUI scene:
+        // with nothing to show, they only close themselves.
+        guard app.workspaceOwner == nil else {
+            if noArchive { app.closeWindowWithoutArchive() }
+            return
+        }
         guard !app.mainWindowDismissed else { return }
         if app.glance.isShown {
             dismissWindow(id: host == .welcome ? "welcome" : "main")
@@ -974,6 +996,16 @@ struct AppRoot: ViewModifier {
 struct PackActivityAccessory: View {
     @Environment(AppState.self) private var app
     @Environment(\.reducesMotion) private var reduceMotion
+    /// The capsule or panel with the space under it, and the window's width.
+    @State private var size = CGSize.zero
+    @State private var windowWidth: CGFloat = 0
+
+    /// What extraction and check results rest on (`BatchStack`), when the corner they rise in
+    /// isn't clear of this: always over the welcome, only in a narrow window over the Browser.
+    static func clearance(size: CGSize, windowWidth: CGFloat) -> CGFloat {
+        let corner = windowWidth - Space.l - BatchStack.width - Space.s
+        return (windowWidth + size.width) / 2 > corner ? size.height + Space.s : 0
+    }
 
     var body: some View {
         // The separate-pack panel is as wide as the batch panel: over an archive it clears the
@@ -986,6 +1018,11 @@ struct PackActivityAccessory: View {
             }
         }
         .padding(.bottom, !app.packing.hasActivity ? 0 : nextSteps ? 76 : Space.l)
+        .onGeometryChange(for: CGSize.self) { $0.size } action: { size = $0 }
+        .frame(maxWidth: .infinity)
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { windowWidth = $0 }
+        .preference(key: BottomControlsHeight.self,
+                    value: app.packing.hasActivity ? Self.clearance(size: size, windowWidth: windowWidth) : 0)
         .animation(Motion.presence(app.packing.hasActivity, reduceMotion: reduceMotion), value: !app.packing.hasActivity)
     }
 }

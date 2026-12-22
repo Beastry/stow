@@ -114,6 +114,71 @@ struct ArchiveWindowsTests {
         #expect(!first.editSession.isEdited)
     }
 
+    /// The first archive's window goes back to the welcome; the others had nothing to show and stayed
+    /// open, empty, once the failure card was dismissed.
+    @Test(arguments: [false, true])
+    func anotherArchiveThatCannotBeOpenedLeavesNoEmptyWindow(cancelled: Bool) async throws {
+        let temp = try TemporaryFolder()
+        defer { temp.cleanUp() }
+        let url = temp.url.appending(path: "Not an archive.txt")
+        try Data("plain words".utf8).write(to: url)
+        let app = AppState()
+        app.presentsArchiveWindows = false
+        app.openArchive(named: "First.zip")
+        let other = app.sessionForOpening(url)
+        #expect(other !== app)
+        other.open(url)
+        let controller = ArchiveWindowController(session: other)
+        other.archiveWindowController = controller
+        let window = try #require(controller.window)
+        window.animationBehavior = .none
+        window.orderFront(nil)
+        defer { window.close() }
+        if cancelled {
+            other.cancelOpening()
+        } else {
+            try await until { other.openFailure != nil && window.attachedSheet != nil }
+            #expect(window.isVisible)
+            other.openFailure = nil
+        }
+        try await until { !window.isVisible }
+        #expect(!window.isVisible && window.attachedSheet == nil)
+        app.releaseFinishedWork()
+        #expect(app.additionalSessions.isEmpty)
+        #expect(app.browser?.archive.name == "First.zip")
+    }
+
+    /// Try Again on the failure card opens in the same window, so it has to stay.
+    @Test func openingAgainStraightAwayKeepsTheWindow() async throws {
+        let app = AppState()
+        app.presentsArchiveWindows = false
+        app.openArchive(named: "First.zip")
+        let other = app.sessionForOpening(URL(filePath: "/tmp/Second.zip"))
+        other.closeWindowWithoutArchive()
+        other.openArchive(named: "Second.zip")
+        await other.closingEmptyWindow?.value
+        #expect(!other.mainWindowDismissed && other.browser != nil)
+        app.openArchive(named: "First.zip")
+        app.closeWindowWithoutArchive()
+        #expect(app.closingEmptyWindow == nil, "The first window goes back to the welcome instead")
+    }
+
+    private func until(_ condition: () -> Bool) async throws {
+        let deadline = ContinuousClock.now + .seconds(10)
+        while !condition(), ContinuousClock.now < deadline { try await Task.sleep(for: .milliseconds(20)) }
+        #expect(condition())
+    }
+
+    /// Extraction and check results rise in the window's corner; packing's sit in the middle. They
+    /// covered each other wherever the window is too narrow for both.
+    @Test func resultsInTheCornerClearPackingsOnlyWhereTheyWouldMeet() {
+        let panel = CGSize(width: BatchStack.width, height: 190)
+        let welcome = PackActivityAccessory.clearance(size: panel, windowWidth: WelcomeWindow.size.width)
+        #expect(welcome == 190 + Space.s)
+        #expect(PackActivityAccessory.clearance(size: panel, windowWidth: 1120) == 0)
+        #expect(PackActivityAccessory.clearance(size: panel, windowWidth: 900) == 190 + Space.s)
+    }
+
     @Test func focusAndGlanceOwnershipNeverIncludeAnotherArchiveWindow() throws {
         let app = AppState()
         app.presentsArchiveWindows = false
