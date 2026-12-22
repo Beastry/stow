@@ -17,7 +17,7 @@ no dates:
 
 | Issue | What |
 | --- | --- |
-| [#448](https://github.com/Beastry/stow/issues/448) | Named packing presets with naming and destination rules |
+| [#448](https://github.com/Beastry/stow/issues/448) | Named packing presets with naming and destination rules (built; native acceptance pending) |
 | [#449](https://github.com/Beastry/stow/issues/449) | Edits made in other apps staged back into the archive, with recoverable working copies |
 | [#450](https://github.com/Beastry/stow/issues/450) | Folders that expand in the Browser's and Glance's lists |
 | [#451](https://github.com/Beastry/stow/issues/451) | Finder menu actions people choose, for files and for one or several archives |

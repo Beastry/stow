@@ -125,6 +125,7 @@ Legend: ✅ verified within the stated scope · ❌ confirmed native failure · 
 | Purpose presets: General sharing, Windows, Mac-to-Mac (xattrs), Linux & servers (Unix attrs), smaller archive | ✅ Windows/Mac/Linux/Web | ➕ each audience changes the archive itself: Windows/Web get safe names, NFC, no Finder files, no links; Linux keeps links and modes; Mac keeps tags/xattrs as `__MACOSX` AppleDouble (ZIP) |
 | Compression levels: Store, Fastest, Fast, Balanced, Maximum, Smallest (LZMA2 solid block sizes, store incompressible files) | ✅ More Options | -mx 0/1/3/5/7/9 with 7-Zip's solid-block defaults; ZIP stores incompressible files per entry |
 | Each preset remembers its level; default preset & level in Settings | ✅ remembered · 🧪 Settings UI (pending verification) | The Pack window starts with the last audience packed for, Macs before the first, or always with the one chosen in Settings |
+| Named presets with create, duplicate, rename, delete, and Use Once / Update / Save as New (1.3.0) | 🧪 Settings › Packing › Presets and the Pack window (#448; native acceptance pending) | ➕ names from a template with the item, date and preset name, and a remembered folder that's asked for again when it can't be reached, never replaced by another. A password is asked for each time and never saved in a preset. No pinned favourites, icons or trashing of the originals; the Finder menu is #451 |
 | Windows filename check with editable suggested names | ✅ | ➕ clashes after renaming (incl. case-only) are numbered; edited names are made safe too |
 | AES encryption (ZIP), header/filename encryption (7Z), AES-256 disk images (DMG); ZIP passwords ASCII-only warning | ✅ ZIP/7Z · ⏳ DMG (#84) | Password goes to 7-Zip on stdin, never argv. DMG AES packing deferred: sandbox blocks MediaKit attach (#84, following #77) |
 | Split volumes, default volume size | ✅ 100 MB / 700 MB / 4 GB · 🧪 default in Settings (pending verification) | `Name.7z.001…`; Archive Utility can't open split ZIPs |
@@ -221,6 +222,6 @@ when unpinned. Functional code is local; Claude Code visual/motion review remain
 ## Where Stow already goes further
 
 - Contextual archive findings in plain words, with ordinary findings available on demand.
-- Pack sentence with a live compatibility report (ArcZip shows a preset picker).
+- Pack sentence with a live compatibility report (ArcZip shows a preset picker); presets fill the sentence in.
 - Engine never sees a path; extraction is streamed and audited twice.
 - Warm hover previews (instant once one is open).

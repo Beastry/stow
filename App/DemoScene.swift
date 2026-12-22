@@ -21,7 +21,8 @@ import SwiftUI
 /// `-StowScene associations -StowAssociationsCheck <UTI>` makes Stow the real default for one
 /// type, switches it back, prints both reports and quits — a live check of Launch Services.
 /// settings (`-StowSettingsPane packing` selects a pane in the real Settings window, where
-/// `-StowRuleEditor new|<number>` opens an exclusion rule's editor; any `SettingsPane`
+/// `-StowRuleEditor new|<number>` opens an exclusion rule's editor, `-StowPresetEditor new|<number>` a
+/// packing preset's, and `-StowPackingEnd YES` starts at the end of Packing; any `SettingsPane`
 /// raw value: general, extraction, installing, packing, nextSteps, glance, previews, passwords, fileTypes,
 /// integration, advanced, licenses; `-StowLongLists YES` fills Passwords and Integration with made-up
 /// entries, in memory only; `-StowActionsExample app` picks the Actions preview's sample: photos, app,
