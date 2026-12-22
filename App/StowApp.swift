@@ -251,7 +251,9 @@ final class AppState {
                         failure = Failure(kind: .notAnArchive, title: String(localized: "Stow can’t look inside “\(url.lastPathComponent)”"),
                                           advice: error.message, action: .openInFinder, code: original.code)
                         failure.diagnostic = original.diagnostic
+                        failure.facts = original.facts
                     }
+                    ProblemLog.shared.record(failure, in: .opening)
                     openFailure = OpenFailure(failure: failure, url: url)
                 }
             }
@@ -261,7 +263,8 @@ final class AppState {
     /// The archive opened, but its folder's grant couldn't be saved for next time.
     static func unsavedSourceAccess(_ error: Error) -> Failure {
         var notice = Failure(String(localized: "Folder access wasn’t saved"),
-                             advice: String(localized: "The archive is open for now, but Stow couldn’t save access to this folder, so it may ask again next time."))
+                             advice: String(localized: "The archive is open for now, but Stow couldn’t save access to this folder, so it may ask again next time."),
+                             error: error)
         notice.diagnostic = String(describing: error)
         return notice
     }
@@ -756,6 +759,15 @@ struct StowApp: App {
         .defaultLaunchBehavior(.suppressed)
         .restorationBehavior(.disabled)
         .handlesExternalEvents(matching: [])
+        Window("Report a Problem", id: ProblemReportView.window) {
+            ProblemReportView().releasedWhenClosed(ProblemReportView.window)
+        }
+        .windowResizability(.contentSize)
+        .handlesExternalEvents(matching: [])
+        .defaultLaunchBehavior(.suppressed)
+        .restorationBehavior(.disabled)
+        .handlesExternalEvents(matching: [])
+        .commandsRemoved()
         Window("Create Archive", id: "creation") {
             CreationWindow().environment(app)
         }
@@ -797,6 +809,9 @@ struct StowApp: App {
         }
         OnboardingRouter.shared.open = {
             ApplicationLifecycle.shared.presentWindow("onboarding") { open(id: "onboarding") }
+        }
+        ProblemReporter.shared.present = {
+            ApplicationLifecycle.shared.presentWindow(ProblemReportView.window) { open(id: ProblemReportView.window) }
         }
         delegate.app = app
     }
@@ -1027,6 +1042,7 @@ struct StowCommands: Commands {
             Button("Welcome to Stow") { OnboardingRouter.shared.open() }
             // This version's notes on the web (#330). No ellipsis: the browser opens at once.
             Button("Release Notes") { NSWorkspace.shared.open(ReleaseNotes.url()) }
+            Button("Report a Problem…") { ProblemReporter.shared.open() }
             // The sample is a web download now, so it lives with the app's other web pages in Help,
             // not in File beside commands that open archives here. No ellipsis: nothing is asked
             // before the browser takes over.

@@ -63,7 +63,7 @@ Scenes: `editing`, `readonly`, `welcome`, `grid`, `list`, `fonts`, `search`, `se
 `packing`, `packed`, `packrun`, `pack-queue`, `pack-queue-mixed`, `pack-queue-done` (separate packing's results; `pack` takes `-StowPackSeparate YES`, and `-StowPackComment <text>` fills the ZIP comment, `\n` for a new line, and `-StowPackIgnoreRules YES` turns the exclusion rules off for that archive), `import-conflict`, `import-conflict-folder`, `import-conflict-many`, `jar-signed`, `checkup`, `install-preparing`, `install-done`, `open-unreadable`, Details and archive notices (`details-clean`, `details-planned`,
 `details-more`, `details-notices-open`, `details-folder`, `details-multi`, `details-edited`, `details-app`,
 `details-app-signed`, `details-long`; `-StowNoticesOpen YES` opens the notice card in any scene, `-StowArchiveInfoOpen YES` the title menu's Archive Info popover; `details-*` scenes take `-StowComment <text>` for an archive comment, `\n` for a new line), `source-access`, `source-access-file` (both take `-StowSourcePath <file>` or
-`-StowSourceName <name>`), `source-access-unsaved`, `browser-opening` and `glance-opening` (an archive still opening), `finder-progress`, `finder-progress-start` (nothing measured yet), `finder-progress-several` and `finder-progress-compress` (the panel for what runs behind Finder; the `-desk` capture has a stand-in desktop under its glass). Browsing scenes take `-StowOpen <path>`
+`-StowSourceName <name>`), `source-access-unsaved`, `browser-opening` and `glance-opening` (an archive still opening), `problem-report` and `problem-report-empty` (Report a Problem, with and without recorded failures), `finder-progress`, `finder-progress-start` (nothing measured yet), `finder-progress-several` and `finder-progress-compress` (the panel for what runs behind Finder; the `-desk` capture has a stand-in desktop under its glass). Browsing scenes take `-StowOpen <path>`
 (`-StowOpenPreferred YES` routes it as Finder does, into the window Settings › Glance picks) plus the flags listed in
 `App/Browser/BrowseDemo.swift`.
 `open -StowOpen <path> -StowRun extractAll|install|fonts|installer` runs a real step
@@ -132,6 +132,7 @@ Settings keys (UserDefaults; the resettable list and defaults are in `SettingsKe
 | `App/Engine` | Engine client (XPC), staged extraction, conflict-aware placement, destination picker |
 | `App/Install` | App/font/package installers, folder grants, prompts, archive aftercare |
 | `App/Batch` | Batch extraction queue and its progress stack |
+| `App/Report` | Report a Problem: what a failure may tell, the log of the last ones, the report window |
 | `App/Verify` | Verify Archive: the queue of checks, its results and what they add to Archive Info |
 | `App/Options` | Extraction and install settings views |
 | `App/Updates` | Sparkle updater, when it may run (`UpdatePolicy`), installs that wait for running tasks |

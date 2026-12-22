@@ -93,6 +93,7 @@ final class PackController {
                     if cancelled || !allowsRetry {
                         self?.activity = nil
                     } else {
+                        ProblemLog.shared.record(failure, in: .pack, progress: self?.activity?.phase.progress)
                         self?.activity?.phase = .failed(failure)
                     }
                 }

@@ -23,7 +23,6 @@ Verify Archive (#447). The P2 items are open and have no dates:
 | [#452](https://github.com/Beastry/stow/issues/452) | Dragging the saved archive itself out of the Browser and Glance |
 | [#453](https://github.com/Beastry/stow/issues/453) | Read-only recovery of ZIPs with a damaged directory (assessment first) |
 | [#454](https://github.com/Beastry/stow/issues/454) | WAR and ITZ checks, and bounded LZ4 reading |
-| [#455](https://github.com/Beastry/stow/issues/455) | A reviewable, privacy-filtered report for failed tasks |
 
 The earlier wave, approved on 2026-11-06 from the
 [update assessment](Handoff/arczip-update-gap-assessment-2026-11-06.md), has shipped: batch passwords

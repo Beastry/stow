@@ -291,7 +291,7 @@ Details is a solid reading surface with the same light rim, brighter along its t
 nothing yet (a password, the engine starting) shows its capsule with a turning ring and no
 percentage; then the ring fills with the percentage beside it, and Stop. Done says where things
 went, with Show in Finder; a failure grows into a card with what happened, its one action, Copy
-Details and Dismiss. Stopping leaves nothing behind and the stack comes straight back. While a step
+Details, Report… and Dismiss. Stopping leaves nothing behind and the stack comes straight back. While a step
 runs, Extract All waits, dimmed, its help tag saying why; while the archive is still being listed,
 Actions and Extract All are dimmed the same way. A dimmed stack button gives up the accent rather
 than fading. In a narrow window the words give way first: stacked labels shorten in the middle
@@ -653,6 +653,23 @@ it's chosen from *Use Saved Password*).
 **Quick Look folders (#369).** Every row has a disclosure column, so files and folders at one depth
 line up; a folder that can open shows Finder's chevron, turned down when open, at once. Past the
 display budget the last line says “Plus 1,204 more not listed here. Open in Stow to see everything.”
+
+**Reporting a problem (#455).** *Report…* sits beside Copy Details on every failure, small and
+borderless, before the code; a failed row has *Report a Problem…* in its context menu, and so has
+Help. It opens a window of its own, never a sheet or a step in the failure: the failure, its archive
+and any unsaved edits stay exactly as they were, also when the window closes. An app-modal prompt,
+shown when Stow has no window, leaves the button out, since nothing else could be used beside it.
+
+- The report itself is the window: monospaced, selectable, all of it in view, in English for whoever
+  reads the issue. What's on screen is to the letter what Copy, Save… and Copy and Open GitHub give
+  out. One sentence above says it names no files and stays on this Mac.
+- A menu picks the failure, newest first (“Extracting files · EXT-120 · Today at 14:02”), with *Not in
+  this list* for anything else; then only the versions are left. Under it, how long Stow keeps them,
+  and Clear. With none recorded, both are gone.
+- *Copy and Open GitHub* is the default. A caption says issues are public. The page never gets the
+  report by itself; people paste it.
+- What a report may hold is in [ERROR-CODES.md](ERROR-CODES.md#problem-reports). Add a field only as
+  a number or from a closed list.
 
 ## Color
 

@@ -39,6 +39,7 @@ import SwiftUI
 /// tray-more and tray-more-selected (the More menu open over real files; also captured as -menu.png).
 /// Source access (#213): source-access (the recovery picker, folder mode), source-access-file ("Allow only this
 /// archive" checked; `-StowSourcePath <file>` or `-StowSourceName <name>` for either), source-access-unsaved (the grant couldn't be saved).
+/// Report a Problem (#455): problem-report, problem-report-empty.
 /// Empty and error states: open-failed, open-damaged, open-unreadable, finder-failed, extract-damaged, extract-full, extract-full-working, extract-denied, extract-retry,
 /// pack-failed, pack-failed-dmg, empty-archive, empty-folder, search-empty, tray-empty.
 /// Editing states: editing, editing-saving (Save part-way), editing-refused (an edit Stow can't make), external, readonly,
@@ -539,6 +540,10 @@ enum DemoScene {
                 try? await Task.sleep(for: .milliseconds(300))
                 _ = await Prompts.explain(demoFailure("extract-damaged", name: "Quarterly Backup.zip"))
             }
+        case "problem-report", "problem-report-empty":
+            // Report a Problem (#455), with a few failures to choose from; -empty as on a Mac without any.
+            if scene == "problem-report" { seedProblems() }
+            ProblemReporter.shared.open()
         case "extract-damaged", "extract-full", "extract-full-working", "extract-denied", "extract-retry":
             app.openArchive(named: SampleArchive.make().name)
             app.browser?.folder = "Photos"
@@ -1110,6 +1115,18 @@ enum DemoScene {
         manager.createFile(atPath: client.appending(path: "Budget 2027.numbers").path, contents: Data(repeating: 0x2A, count: 412_000))
         return [photos, kickoff.appending(path: "Notes.txt"), pdf, client.appending(path: "Notes.txt"),
                 client.appending(path: "Budget 2027.numbers")]
+    }
+
+    private static func seedProblems() {
+        let log = ProblemLog.shared
+        var damaged = EngineError(.failed, "ERROR: CRC Failed : Photos/Lighthouse.jpg")
+        damaged.damage = DamagedFiles(["Photos/Lighthouse.jpg", "Photos/Pier at Dawn.jpg", "Notes.txt"], count: 3)
+        log.record(demoFailure("pack-failed", name: "Handoff.zip"), in: .pack, progress: 0.8, stopRequested: false,
+                   now: .now - 3 * 24 * 60 * 60)
+        log.record(Failure(EngineError(.missingVolume), .open, name: "Field Recordings.7z.001"), in: .opening,
+                   stopRequested: false, now: .now - 26 * 60 * 60)
+        log.record(Failure(damaged, .extract, name: "Quarterly Backup.tar.gz"), in: .browser, progress: 0.42, depth: 1,
+                   stopRequested: false, now: .now - 4 * 60)
     }
 
     /// The error scenes' failures, made from the errors the engine and the file system really throw.
