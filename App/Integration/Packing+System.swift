@@ -12,13 +12,14 @@ enum Packers {
     static var current: any ArchivePacking = EnginePacker()
 }
 
-/// Quick Compress uses a snapshot of the configured recipient's defaults, saved beside the items.
+/// Quick Compress uses a snapshot of the defaults for the purpose chosen in Settings, or for Macs
+/// until one is (`PackPreferences.quickAudience`), saved beside the items.
 /// It remains a single unencrypted output; password and split choices require the Pack window.
 enum QuickCompress {
     static var options: PackOptions { options(in: .standard) }
 
     static func options(in store: UserDefaults) -> PackOptions {
-        var options = PackPreferences.options(in: store)
+        var options = PackPreferences.options(for: PackPreferences.quickAudience(in: store), in: store)
         options.split = .none
         return options
     }

@@ -184,9 +184,29 @@ final class PackController {
 enum PackPreferences {
     private static var defaults: UserDefaults { .standard }
 
-    static var audience: Audience {
-        get { defaults.string(forKey: "PackAudience").flatMap(Audience.init(rawValue:)) ?? .windows }
-        set { defaults.set(newValue.rawValue, forKey: "PackAudience") }
+    /// Settings › Packing › Pack for; nil while it says Last Used, as it does until someone
+    /// chooses a purpose there.
+    private static func chosenAudience(in store: UserDefaults) -> Audience? {
+        store.string(forKey: SettingsKeys.packAudience).flatMap(Audience.init(rawValue:))
+    }
+
+    /// Who a new Pack window or draft starts with: the purpose chosen in Settings, or else the last
+    /// one packed for. Before the first pack that's Macs, what the person has in front of them.
+    static func audience(in store: UserDefaults = .standard) -> Audience {
+        chosenAudience(in: store)
+            ?? store.string(forKey: SettingsKeys.lastPackAudience).flatMap(Audience.init(rawValue:))
+            ?? .mac
+    }
+
+    /// Finder's Quick Compress says nowhere who it packs for, so one archive made for Windows
+    /// mustn't change it: only a purpose chosen in Settings does.
+    static func quickAudience(in store: UserDefaults = .standard) -> Audience {
+        chosenAudience(in: store) ?? .mac
+    }
+
+    /// The Pack window started packing for `audience`. Nothing else about the job is kept (#314).
+    static func rememberAudience(_ audience: Audience, in store: UserDefaults = .standard) {
+        store.set(audience.rawValue, forKey: SettingsKeys.lastPackAudience)
     }
 
     /// Existing installations had no saved format: keep their ZIP starting point. Recommendations
@@ -210,10 +230,12 @@ enum PackPreferences {
         store.set(level.rawValue, forKey: "PackLevel.\(audience.rawValue)")
     }
 
-    /// A snapshot for a new Pack sheet, draft or Quick Compress operation. Job edits never write
-    /// back; Settings is the explicit place to change defaults.
-    static func options(initialFormat: PackFormat? = nil, in store: UserDefaults = .standard) -> PackOptions {
-        let audience = store.string(forKey: "PackAudience").flatMap(Audience.init(rawValue:)) ?? .windows
+    /// A snapshot for a new Pack sheet, draft or Quick Compress operation. Of a job's edits only
+    /// its purpose is remembered (`rememberAudience`); Settings is the explicit place to change defaults.
+    /// `audience` nil: the one a Pack window starts with.
+    static func options(initialFormat: PackFormat? = nil, for audience: Audience? = nil,
+                        in store: UserDefaults = .standard) -> PackOptions {
+        let audience = audience ?? self.audience(in: store)
         var options = PackOptions()
         applyDefaults(to: &options, for: audience, in: store)
         if let initialFormat {

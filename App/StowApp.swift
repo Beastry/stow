@@ -697,6 +697,7 @@ struct StowApp: App {
         let domain = store.persistentDomain(forName: Bundle.main.bundleIdentifier ?? "app.stow.Stow") ?? [:]
         if NSClassFromString("XCTestCase") == nil, store.string(forKey: "StowScene") == nil {
             SettingsKeys.migrateTray(in: store, persistent: domain)
+            SettingsKeys.migratePackAudience(in: store, persistent: domain)
         }
         _app = State(initialValue: AppState())
     }

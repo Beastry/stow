@@ -8,7 +8,7 @@ import SwiftUI
 /// Scenes: onboarding, welcome (no history), recents (the welcome window with history),
 /// grid, list, fonts, search, search-open (Search opened by ⌘F, nothing typed yet), search-nested (results inside an inner archive; search-nested-many selects two), activity, pack, tray, open (`-StowOpen <path>`),
 /// packing / packed (the pack capsule), packrun (a real pack, see `runPack`).
-/// `pack` with `-StowPack <path>` shows the sentence for real files; `-PackAudience mac` and the other
+/// `pack` with `-StowPack <path>[:<path>…]` shows the sentence for real files; `-PackAudience mac` and the other
 /// `PackPreferences` keys work as launch arguments too; `-StowPackPassword YES` starts with “with a password”;
 /// `-StowPackPasswordReview mismatch|shown` fills in a sample password (`pack-password` shows the mismatch);
 /// `-StowPackFormat sevenZip` starts with that format, `-StowPackMore YES` opens More Options alone,
@@ -216,7 +216,7 @@ enum DemoScene {
             app.browser?.run(.moveToApplications)
         case "pack":
             if let path = defaults.string(forKey: "StowPack") {
-                app.pack([URL(filePath: path)])
+                app.pack(path.split(separator: ":").map { URL(filePath: String($0)) })
             } else {
                 // -StowPackFormat sevenZip|dmg|tarGz|… starts with that format (and its purpose).
                 var request = PackRequest(files: SampleArchive.packCandidates)
@@ -1144,7 +1144,7 @@ enum DemoScene {
         Task {
             guard let request = try? await PackRequest.gather([URL(filePath: source)], exclusions: .load()) else { exit(1) }
             var options = PackOptions()
-            options.setAudience(PackPreferences.audience)
+            options.setAudience(PackPreferences.audience())
             if let format = defaults.string(forKey: "StowFormat").flatMap(PackFormat.init(rawValue:)) {
                 options.setFormat(format)
             }

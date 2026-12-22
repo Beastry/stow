@@ -15120,13 +15120,13 @@
         }
       }
     },
-    "Changes in the Pack window apply only to that archive. Change defaults here.": {
+    "Format and compression changes in the Pack window apply only to that archive. Change defaults here.": {
       "extractionState": "manual",
       "localizations": {
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "打包窗口中的更改仅用于当前压缩包。请在此处更改默认设置。"
+            "value": "在打包窗口中更改格式和压缩方式仅影响当前压缩包。请在此处更改默认设置。"
           }
         }
       }
@@ -17138,6 +17138,59 @@
           "stringUnit": {
             "state": "translated",
             "value": "macOS 无法创建“%@”：名称或路径过长，或压缩包中有文件与它的某个上级文件夹同名。"
+          }
+        }
+      }
+    },
+    "Last Used": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "上次所选"
+          }
+        }
+      }
+    },
+    "Last Used starts each archive with your last choice in the Pack window, and with Macs before the first. Quick Compress in Finder uses Macs unless you choose something else here.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "“上次所选”会让新压缩包沿用你上次在打包窗口中的选择，首次打包前为 Mac。访达中的“快速压缩”使用 Mac，除非你在此处选择其他用途。"
+          }
+        }
+      }
+    },
+    "One Archive": {
+      "comment": "Segment beside \"Save as\" in the Pack window: everything goes into one archive. Pairs with \"One per Item\".",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "合为一个"
+          }
+        }
+      }
+    },
+    "One per Item": {
+      "comment": "Segment beside \"Save as\" in the Pack window: each chosen item gets an archive of its own. Pairs with \"One Archive\".",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "每项一个"
+          }
+        }
+      }
+    },
+    "Archives to make": {
+      "comment": "Name of the \"One Archive / One per Item\" control, for VoiceOver.",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "压缩包数量"
           }
         }
       }

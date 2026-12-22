@@ -108,7 +108,8 @@ Settings keys (UserDefaults; the resettable list and defaults are in `SettingsKe
 | `browse.hoverPreviews` | `true` | |
 | `password.showByDefault` | `false` | |
 | `glance.colourfulControls` | `false` | Red Close, yellow Pin and green Open in Full Window controls |
-| `PackAudience` | `windows` | `windows`, `mac`, `linux`, `web` |
+| `PackAudience` | `lastUsed` | `lastUsed`, `general`, `windows`, `mac`, `linux`, `web`. Quick Compress takes `lastUsed` as `mac`. A `windows` saved before 0.1.22 is dropped once (`migratePackAudience`, marker `PackAudienceMigrated`) |
+| `PackLastAudience` | `mac` | Who the Pack window last packed for |
 | `PackLevel.<audience>` | `5` (Balanced) | One compression level per audience |
 | `PackVolumeSize` | `0` | `0`, `100000000`, `700000000`, `4000000000` bytes |
 | `PackVerify` / `PackCPUCores` | `false` / `0` | 0 cores means all |

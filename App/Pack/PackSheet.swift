@@ -131,7 +131,7 @@ struct PackSheet: View {
             }
             .padding(-Space.xs) // …without moving the content off the sheet's grid
             VStack(alignment: .leading, spacing: Space.l) {
-                if separateArchives { separateNamesRow } else { nameRow }
+                saveRow
                 if !cpuLimit.isValid(available: availableCores) {
                     // Names the setting: with More Options closed, this line is all that shows.
                     Label(String(localized: "Enter a whole number from 1 to \(availableCores) for CPU threads."), systemImage: "exclamationmark.circle")
@@ -1016,6 +1016,28 @@ struct PackSheet: View {
 
     // MARK: Footer
 
+    /// What the archive is called and, for several items, whether there's one archive or one for
+    /// each. The sentence's first menu says the same (#366), but nothing about "7 items" tells
+    /// people that choice is in it, so it's also here, in the open, where its result is named.
+    private var saveRow: some View {
+        HStack(spacing: Space.s) {
+            if separateArchives { separateNamesRow } else { nameRow }
+            if request.roots.count > 1 {
+                Spacer(minLength: Space.s)
+                Picker("Archives to make", selection: $separateArchives) {
+                    Text("One Archive").tag(false)
+                    Text("One per Item").tag(true)
+                }
+                .pickerStyle(.segmented)
+                .labelsHidden()
+                .revealsKeyboardFocus()
+                .fixedSize()
+                .layoutPriority(1)
+            }
+        }
+        .frame(minHeight: 24) // the name field's height, so the window keeps its size
+    }
+
     private var nameRow: some View {
         HStack(spacing: Space.s) {
             Text("Save as")
@@ -1023,7 +1045,8 @@ struct PackSheet: View {
             HStack(spacing: Space.xs) {
                 TextField("Name", text: $name)
                     .textFieldStyle(.roundedBorder)
-                    .frame(width: 220)
+                    // Gives way to the switch beside it rather than pushing it out.
+                    .frame(minWidth: 120, maxWidth: 220)
                 Text("." + options.format.fileExtension)
                     .foregroundStyle(.secondary)
                     .lineLimit(1)
@@ -1046,16 +1069,23 @@ struct PackSheet: View {
     private var separateNamesRow: some View {
         let names = request.separateNames(audience: options.audience, format: options.format)
             .map { "“\($0).\(options.format.fileExtension)”" }
-        let shown = names.prefix(2).joined(separator: String(localized: "list.separator", defaultValue: ", ",
-                                                                comment: "Between names in a short list (Chinese uses 、)."))
-        let rest = names.count - min(2, names.count)
+        func list(_ count: Int) -> Text {
+            let shown = names.prefix(count).joined(separator: String(localized: "list.separator", defaultValue: ", ",
+                                                                     comment: "Between names in a short list (Chinese uses 、)."))
+            let rest = names.count - min(count, names.count)
+            return Text(rest > 0 ? String(localized: "\(shown) and \(rest) more") : shown)
+        }
         return HStack(spacing: Space.s) {
             Text("Save as")
                 .foregroundStyle(.secondary)
-            Text(rest > 0 ? String(localized: "\(shown) and \(rest) more") : shown)
-                .lineLimit(1)
-                .truncationMode(.middle)
-                .help(names.joined(separator: "\n"))
+            // One name whole says more than two run together around an ellipsis.
+            ViewThatFits(in: .horizontal) {
+                list(2)
+                list(1)
+            }
+            .lineLimit(1)
+            .truncationMode(.middle)
+            .help(names.joined(separator: "\n"))
         }
         .frame(minHeight: 22)
         .accessibilityElement(children: .combine)
@@ -1251,6 +1281,7 @@ struct PackSheet: View {
             request.archiveComment = options.storedZipComment(archiveComment)
             guard !app.packing.isRunning else { return }
             handedOffCleanup = true
+            PackPreferences.rememberAudience(options.audience)
             if let draft {
                 draft.configuration = .init(options: options, name: inheritedName, overrides: overrides,
                                             archiveComment: archiveComment)

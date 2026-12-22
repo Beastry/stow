@@ -72,6 +72,37 @@ private func pack(_ tree: SourceTree, audience: Audience, format: PackFormat, pa
 @Suite("Packing", .enabled(if: SevenZip.bundled() != nil, "7zz isn't bundled — run scripts/fetch-7zip.sh"))
 @MainActor
 struct PackingTests {
+    /// Nothing on screen says what Quick Compress leaves out, so left alone it leaves nothing out:
+    /// for Windows, an app's framework would lose the links it needs to open.
+    @Test func quickCompressKeepsLinksAndNamesUntilAnotherPurposeIsChosen() async throws {
+        let temp = try TemporaryFolder()
+        defer { temp.cleanUp() }
+        let framework = temp.url.appending(path: "Sample.framework", directoryHint: .isDirectory)
+        let version = framework.appending(path: "Versions/A", directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: version, withIntermediateDirectories: true)
+        try Data("code".utf8).write(to: version.appending(path: "Sample"))
+        try Data("note".utf8).write(to: version.appending(path: "What?.txt"))
+        try FileManager.default.createSymbolicLink(atPath: framework.appending(path: "Versions/Current").path, withDestinationPath: "A")
+        try FileManager.default.createSymbolicLink(atPath: framework.appending(path: "Sample").path, withDestinationPath: "Versions/Current/Sample")
+        let name = "QuickCompressPurpose.\(UUID().uuidString)"
+        let store = try #require(UserDefaults(suiteName: name))
+        defer { store.removePersistentDomain(forName: name) }
+
+        func names(_ archive: String) async throws -> Set<String> {
+            let output = temp.url.appending(path: archive)
+            try await EnginePacker().pack([framework], options: QuickCompress.options(in: store), to: output) { _ in }
+            return Set(try await ArchiveEngine.shared.list(output).entries.map(\.path))
+        }
+        let links: Set = ["Sample.framework/Versions/Current", "Sample.framework/Sample"]
+        let untouched = try await names("default.zip")
+        #expect(untouched.isSuperset(of: links.union(["Sample.framework/Versions/A/What?.txt"])))
+
+        store.set(Audience.windows.rawValue, forKey: SettingsKeys.packAudience)
+        let forWindows = try await names("windows.zip")
+        #expect(forWindows.isDisjoint(with: links))
+        #expect(!forWindows.contains("Sample.framework/Versions/A/What?.txt"))
+    }
+
     @Test func quickCompressUsesCompoundFormatWithoutDuplicatingItsSuffix() async throws {
         let temp = try TemporaryFolder()
         defer { temp.cleanUp() }
@@ -367,6 +398,57 @@ struct PackingTests {
         #expect(double.range(of: Data("_kMDItemUserTags".utf8)) != nil)
         #expect(double.range(of: Data("com.apple.provenance".utf8)) == nil)
         #expect(FileManager.default.fileExists(atPath: back.appending(path: "Project/.DS_Store").path))
+    }
+
+    /// The engine works in a sandbox, where macOS marks every file it writes as quarantined. That
+    /// mark is about its own copies: packed, it gave each file of a ZIP for Macs a pointless twin
+    /// in `__MACOSX`. A mark the original had still goes along.
+    @Test func onlyTheOriginalsOwnQuarantineIsKept() throws {
+        let temp = try TemporaryFolder()
+        defer { temp.cleanUp() }
+        let quarantine = "com.apple.quarantine"
+        func names(_ url: URL) -> Set<String> { Set(MacMetadata.attributes(at: url.path).map(\.name)) }
+        func write(_ name: String, in folder: String) throws -> URL {
+            let folder = temp.url.appending(path: folder, directoryHint: .isDirectory)
+            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+            let file = folder.appending(path: name)
+            try Data(name.utf8).write(to: file)
+            let mark = Array("0083;00000000;Sample;".utf8)
+            if !names(file).contains(quarantine) { setxattr(file.path, quarantine, mark, mark.count, 0, 0) }
+            try #require(names(file).contains(quarantine))
+            return file
+        }
+        func twin(of name: String, in folder: String) -> Data? {
+            try? Data(contentsOf: temp.url.appending(path: "\(folder)/__MACOSX/._\(name)"))
+        }
+
+        // As the engine finds its copies: marked by the system, whatever the original was.
+        _ = try write("plain.txt", in: "Staged")
+        let tagged = try write("tagged.txt", in: "Staged")
+        let tag = Array("bplist00-tag".utf8)
+        setxattr(tagged.path, "com.apple.metadata:_kMDItemUserTags", tag, tag.count, 0, 0)
+        try MacMetadata.sequester(in: temp.url.appending(path: "Staged"))
+        #expect(twin(of: "plain.txt", in: "Staged") == nil)
+        let kept = try #require(twin(of: "tagged.txt", in: "Staged"))
+        #expect(kept.range(of: Data("_kMDItemUserTags".utf8)) != nil)
+        #expect(kept.range(of: Data(quarantine.utf8)) == nil)
+
+        // A downloaded original, handed over the way the app hands files to the engine.
+        let download = try write("download.txt", in: "Originals")
+        let received = temp.url.appending(path: "Received", directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: received, withIntermediateDirectories: false)
+        let stream = temp.url.appending(path: "stream")
+        try #require(FileManager.default.createFile(atPath: stream.path, contents: nil))
+        let output = try FileHandle(forWritingTo: stream)
+        try TreeStream.write([.init(source: download, path: "download.txt")], to: output.fileDescriptor, attributes: true)
+        try output.close()
+        let input = try FileHandle(forReadingFrom: stream)
+        try TreeStream.read(from: input.fileDescriptor, into: received, flags: [.ignoreOperationNotPermitted])
+        try input.close()
+        try MacMetadata.sequester(in: received)
+        let marked = try #require(twin(of: "download.txt", in: "Received"))
+        #expect(marked.range(of: Data(quarantine.utf8)) != nil)
+        #expect(marked.range(of: Data("app.stow".utf8)) == nil)
     }
 
     @Test func windowsCanIncludeMacHelperFiles() async throws {
