@@ -46,7 +46,7 @@ private struct SeparatePackActivity: View {
             if hasFooter { footer }
         }
         .padding(Space.m)
-        .frame(width: 320)
+        .frame(width: BatchStack.width)
         .accessibleGlass(in: .rect(cornerRadius: Radius.panel))
         .onChange(of: queue.rows.count) { _, count in
             if count <= visibleRows { showsAll = false }

@@ -15,6 +15,9 @@ struct BatchStack: View {
     var clearance: CGFloat = 0
     @Environment(\.reducesMotion) private var reduceMotion
 
+    /// The panels' width, for these results and for a check's (`VerifyStack`).
+    static let width: CGFloat = 320
+
     @State private var showsAllResults = DemoScene.batchStartsExpanded
     private let visibleRows = 4
     /// Four and a half rows: the cut row says the list scrolls.
@@ -53,7 +56,7 @@ struct BatchStack: View {
             if hasFooter { footer }
         }
         .padding(Space.m)
-        .frame(width: 320)
+        .frame(width: Self.width)
         .accessibleGlass(in: .rect(cornerRadius: Radius.panel))
     }
 
