@@ -418,7 +418,8 @@ struct SettingsTests {
                 "install.folderBookmarks": ["/Applications": Data([4, 5, 6])],
                 GatherDestination.key: "/tmp/Keep",
                 "recent.archives": Data([7, 8, 9]),
-                PackPresets.key: "kept as it is"
+                PackPresets.key: "kept as it is",
+                FavoriteFolders.key: "kept as it is"
             ]
             for (key, value) in preserved { store.set(value, forKey: key) }
             let scopes: [SettingsKeys.ResetScope] = [.all] + SettingsPane.allCases.map { .pane($0) }

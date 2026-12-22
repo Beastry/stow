@@ -23,6 +23,7 @@ private extension FinderMenuLayout.Row {
 
 private extension FinderMenuCommand {
     static func preset(_ id: String) -> FinderMenuCommand { FinderMenuCommand(.compressWithPreset, ref: id)! }
+    static func folder(_ id: String) -> FinderMenuCommand { FinderMenuCommand(.extractToFolder, ref: id)! }
 }
 
 @Suite("Finder selections")
@@ -231,7 +232,7 @@ struct FinderMenuLayoutTests {
 
     // MARK: Presets
 
-    private let presets = [FinderMenuPreset(id: "A1", name: "Client"), FinderMenuPreset(id: "B2", name: "Web")]
+    private let presets = FinderMenuChoices(presets: [.init(id: "A1", name: "Client"), .init(id: "B2", name: "Web")])
 
     @Test func newPresetsAreListedLastAndOff() {
         let menu = FinderMenuLayout.standard.offering(presets)
@@ -252,18 +253,20 @@ struct FinderMenuLayoutTests {
         #expect(!menu.encoded.contains("Web"))
         let saved = try #require(layout(menu.encoded))
         #expect(saved.offering(presets) == menu)
-        #expect(saved.offering([presets[0], .init(id: "B2", name: "Website")]).commands(for: .files) == menu.commands(for: .files))
+        var renamed = presets
+        renamed.presets[1] = .init(id: "B2", name: "Website")
+        #expect(saved.offering(renamed).commands(for: .files) == menu.commands(for: .files))
     }
 
     @Test func aDeletedPresetLeavesTheMenuAndTheOthersStay() throws {
         var menu = FinderMenuLayout.standard.offering(presets)
-        for preset in presets { menu.set(.preset(preset.id), isOn: true, for: .files) }
-        let after = menu.offering([presets[1]])
+        for preset in presets.presets { menu.set(.preset(preset.id), isOn: true, for: .files) }
+        let after = menu.offering(FinderMenuChoices(presets: [presets.presets[1]]))
         #expect(after.commands(for: .files) == [FinderMenuCommand(.compress)!, .preset("B2")])
         #expect(!after.encoded.contains("A1"))
         // It was the only thing turned on: nothing takes its place.
         menu.set(.compress, isOn: false, for: .files)
-        #expect(menu.offering([]).commands(for: .files).isEmpty)
+        #expect(menu.offering(.init()).commands(for: .files).isEmpty)
     }
 
     /// Presets from a newer Stow can't be read, but they're still there.
@@ -271,7 +274,7 @@ struct FinderMenuLayoutTests {
         var menu = FinderMenuLayout.standard.offering(presets)
         menu.set(.preset("A1"), isOn: true, for: .files)
         menu.move(.preset("A1"), by: -1, for: .files)
-        var without = menu.offering([], isComplete: false)
+        var without = menu.offering(FinderMenuChoices(unreadable: [.compressWithPreset]))
         #expect(without.actions(for: .files) == [.compress])
         #expect(!without.rows(for: .files).contains { $0.action == .compressWithPreset })
         without.usesSubmenu = true
@@ -287,16 +290,43 @@ struct FinderMenuLayoutTests {
         #expect(menu.actions(for: .files) == [.quickCompress])
     }
 
+    // MARK: Folders
+
+    @Test func foldersAreForArchivesAndANewOneGoesUnderTheLast() {
+        let choices = FinderMenuChoices(presets: presets.presets, folders: [.init(id: "F1", name: "Projects"), .init(id: "F2", name: "Photos")])
+        var menu = FinderMenuLayout.standard.offering(choices)
+        for selection in FinderSelection.allCases {
+            menu.add(.folder("F1"), under: .extractTo, for: selection)
+            menu.add(.folder("F2"), under: .extractTo, for: selection)
+        }
+        let extract = [HandoffAction.extractHere, .extractTo].map { FinderMenuCommand($0)! }
+        #expect(menu.commands(for: .archive) == extract + [.folder("F1"), .folder("F2")] + [.open, .compress].map { FinderMenuCommand($0)! })
+        #expect(menu.commands(for: .archives) == extract + [.folder("F1"), .folder("F2"), FinderMenuCommand(.compress)!])
+        #expect(menu.commands(for: .files) == [FinderMenuCommand(.compress)!])
+        #expect(!menu.rows(for: .files).contains { $0.action == .extractToFolder })
+        // Taking one away leaves the presets and the other folder.
+        let after = menu.offering(FinderMenuChoices(presets: presets.presets, folders: [choices.folders[1]]))
+        #expect(after.commands(for: .archives) == extract + [.folder("F2"), FinderMenuCommand(.compress)!])
+        #expect(after.rows(for: .archives).suffix(2).map(\.command) == [.preset("A1"), .preset("B2")])
+    }
+
+    /// The same identifier under the other action is something else.
+    @Test func aPresetIsNotAFolder() {
+        let menu = FinderMenuLayout.standard.offering(FinderMenuChoices(presets: [.init(id: "X", name: "Client")]))
+        #expect(menu.choice(for: .preset("X"))?.name == "Client")
+        #expect(menu.choice(for: .folder("X")) == nil)
+    }
+
     // MARK: Publishing
 
     @Test func onlyThePresetsInTheMenuArePublished() {
         var menu = FinderMenuLayout.standard.offering(presets)
         menu.set(.preset("B2"), isOn: true, for: .archives)
         let published = menu.published { _ in true }
-        #expect(published.presets == [presets[1]])
+        #expect(published.choices == FinderMenuChoices(presets: [presets.presets[1]]))
         #expect(published.commands(for: .archives) == menu.commands(for: .archives))
         #expect(published.commands(for: .files) == menu.commands(for: .files))
-        #expect(menu.published { !$0.takesRef }.presets.isEmpty)
+        #expect(menu.published { !$0.takesRef }.choices == FinderMenuChoices())
     }
 
     @Test func onlyWhatStowCanDoIsPublished() throws {
@@ -343,20 +373,23 @@ struct FinderMenuSettingsTests {
     }
 
     @Test func presetsArriveWithTheirNames() throws {
-        var menu = edited.offering([.init(id: "A1", name: "Client"), .init(id: "B2", name: "Web")])
+        var menu = edited.offering(FinderMenuChoices(presets: [.init(id: "A1", name: "Client"), .init(id: "B2", name: "Web")],
+                                                     folders: [.init(id: "F1", name: "Projects")]))
         menu.set(.preset("B2"), isOn: true, for: .archives)
+        menu.set(.folder("F1"), isOn: true, for: .archives)
         try folder { root in
             let settings = FinderMenuSettings(menu: menu.published { _ in true })
             try FinderMenuSettings.publish(settings, into: root)
             let read = try #require(FinderMenuSettings.published(from: root))
             #expect(read == settings)
-            #expect(FinderMenu(for: ["/u/a.zip", "/u/b.zip"], settings: read)?.items.last?.title == "Compress with “Web”…")
+            #expect(FinderMenu(for: ["/u/a.zip", "/u/b.zip"], settings: read)?.items.suffix(2).map(\.title)
+                == ["Extract to “Projects”", "Compress with “Web”…"])
         }
     }
 
     /// The extension shows names as they are, so it takes only what Stow would write.
     @Test func presetsWithNamesStowWouldNotWriteAreLeftOut() throws {
-        let names = ["Fine", "", "two\nlines", "tab\t", String(repeating: "x", count: 481)]
+        let names = ["Fine", "", "two\nlines", "tab\t", String(repeating: "x", count: FinderMenuChoice.maximumNameBytes + 1)]
         let presets = names.enumerated().map { ["id": "P\($0.offset)", "name": $0.element] as Any }
             + [["id": "", "name": "No identity"], ["id": String(repeating: "x", count: 129), "name": "Long"], ["name": "None"], 7, "text"]
         let items = ((0..<names.count).map { "P\($0)" } + ["Q"]).map { ["action": "compressWithPreset", "isOn": true, "ref": $0] as [String: Any] }
@@ -368,19 +401,30 @@ struct FinderMenuSettingsTests {
         #expect(menu.items.map(\.title) == ["Compress with “Fine”…"])
     }
 
+    /// A folder can have a line break in its name, which a menu can't show.
+    @Test func aFoldersNameIsMadeFitToShow() throws {
+        let choice = FinderMenuChoice(id: "F1", name: "Two\nlines\u{2028}here")
+        #expect(choice.name == "Two lines here")
+        #expect(try JSONDecoder().decode(FinderMenuChoice.self, from: JSONEncoder().encode(choice)) == choice)
+    }
+
     /// As much as people can turn on, with the longest names there are, still fits.
     @Test func aFullMenuIsRead() throws {
         let presets = (0..<PackPresets.maximumPresets).map {
-            FinderMenuPreset(id: UUID().uuidString, name: String(String(repeating: "👩‍👩‍👧‍👦", count: 18) + "\($0)"))
+            FinderMenuChoice(id: UUID().uuidString, name: String(String(repeating: "👩‍👩‍👧‍👦", count: 18) + "\($0)"))
         }
-        var menu = FinderMenuLayout.standard.offering(presets)
+        let folders = (0..<FavoriteFolders.maximumFolders).map {
+            FinderMenuChoice(id: UUID().uuidString, name: String(repeating: "界", count: 84) + "/" + String(repeating: "界", count: 84) + "\($0)")
+        }
+        var menu = FinderMenuLayout.standard.offering(FinderMenuChoices(presets: presets, folders: folders))
         for selection in FinderSelection.allCases {
             for row in menu.rows(for: selection) { menu.set(row.command, isOn: true, for: selection) }
         }
         let settings = FinderMenuSettings(menu: menu.published { _ in true })
         let data = try JSONEncoder().encode(settings)
         #expect(FinderMenuSettings(data: data) == settings)
-        #expect(settings.menu.commands(for: .archive).count == PackPresets.maximumPresets + 7)
+        #expect(settings.menu.commands(for: .archive).count == PackPresets.maximumPresets + FavoriteFolders.maximumFolders + 7)
+        #expect(settings.menu.commands(for: .archive).count < FinderMenuLayout.maximumItems)
     }
 
     @Test func anOlderExtensionStillReadsItsSwitch() throws {
@@ -485,7 +529,7 @@ struct FinderMenuPreferencesTests {
             menu.set(.preset(client.id), isOn: true, for: .files)
             settings.setFinderMenu(menu)
             #expect(!settings.isStandardFinderMenu)
-            #expect(settings.finderSettings.menu.presets == [FinderMenuPreset(id: client.id, name: "Client")])
+            #expect(settings.finderSettings.menu.choices.presets == [FinderMenuChoice(id: client.id, name: "Client")])
 
             try PackPresets.edit(in: store) { presets throws(PackPresets.Problem) in
                 var renamed = client
@@ -493,13 +537,13 @@ struct FinderMenuPreferencesTests {
                 try presets.save(renamed)
             }
             settings.reloadPreferences()
-            #expect(settings.finderSettings.menu.presets.map(\.name) == ["Client Delivery"])
+            #expect(settings.finderSettings.menu.choices.presets.map(\.name) == ["Client Delivery"])
             #expect(settings.finderSettings.menu.commands(for: .files).last == .preset(client.id))
 
             try PackPresets.edit(in: store) { $0.remove(client.id) }
             settings.reloadPreferences()
             #expect(settings.finderSettings.menu.actions(for: .files) == [.compress])
-            #expect(settings.finderSettings.menu.presets.isEmpty)
+            #expect(settings.finderSettings.menu.choices.presets.isEmpty)
 
             menu = try #require(settings.finderMenu)
             menu.set(.compress, isOn: true, for: .files)
@@ -508,18 +552,63 @@ struct FinderMenuPreferencesTests {
         }
     }
 
+    @Test func aFavoriteFolderIsInTheMenuUntilItIsRemoved() throws {
+        try withStore { store in
+            let settings = IntegrationSettings(defaults: store)
+            let place = PackPreset.Destination(path: "/tmp/Work/Projects", bookmark: Data("secret".utf8))
+            try settings.addFavoriteFolder(place)
+            let folder = try #require(settings.favoriteFolders.folders.first)
+            #expect(folder.place == place)
+            for selection in [FinderSelection.archive, .archives] {
+                #expect(settings.finderSettings.menu.commands(for: selection)[2] == .folder(folder.id))
+            }
+            #expect(settings.finderSettings.menu.actions(for: .files) == [.compress])
+            // Neither the path nor the bookmark leaves Stow.
+            let published = String(decoding: try JSONEncoder().encode(settings.finderSettings), as: UTF8.self)
+            #expect(published.contains(folder.id) && published.contains("Projects"))
+            #expect(!published.contains("Work") && !published.contains(place.bookmark.base64EncodedString()))
+
+            // Turned off, it stays in the list. Chosen again, it's back.
+            var menu = try #require(settings.finderMenu)
+            menu.set(.folder(folder.id), isOn: false, for: .archive)
+            settings.setFinderMenu(menu)
+            #expect(!settings.finderSettings.menu.commands(for: .archive).contains(.folder(folder.id)))
+            try settings.addFavoriteFolder(place)
+            #expect(settings.favoriteFolders.folders.count == 1)
+            #expect(settings.finderSettings.menu.commands(for: .archive)[2] == .folder(folder.id))
+
+            settings.removeFavoriteFolder(folder.id)
+            #expect(settings.isStandardFinderMenu && settings.finderSettings.menu.choices.folders.isEmpty)
+        }
+    }
+
+    /// A menu that can't be read isn't written over because someone added a folder.
+    @Test func addingAFolderLeavesAnUnreadableMenuAlone() throws {
+        try withStore { store in
+            let newer = #"{"version":2}"#
+            store.set(newer, forKey: SettingsKeys.finderMenu)
+            let settings = IntegrationSettings(defaults: store)
+            try settings.addFavoriteFolder(.init(path: "/tmp/Projects", bookmark: Data()))
+            #expect(settings.favoriteFolders.folders.count == 1)
+            #expect(store.string(forKey: SettingsKeys.finderMenu) == newer && settings.finderMenu == nil)
+        }
+    }
+
     /// The list is as tall as its rows, because the page scrolls and the list doesn't: a row that
     /// doesn't fit couldn't be reached.
     @Test(arguments: FinderSelection.allCases, [false, true])
-    func everyRowFitsInTheList(_ selection: FinderSelection, withPresets: Bool) async throws {
+    func everyRowFitsInTheList(_ selection: FinderSelection, withChoices: Bool) async throws {
         let name = "FinderMenuPreferencesTests.\(UUID().uuidString)"
         let store = try #require(UserDefaults(suiteName: name))
         defer { store.removePersistentDomain(forName: name) }
-        if withPresets {
+        if withChoices {
             for name in ["Client", "Web"] {
                 try PackPresets.edit(in: store) { presets throws(PackPresets.Problem) in
                     try presets.save(PackPreset(name: name, settings: .init(PackOptions())))
                 }
+            }
+            try FavoriteFolders.edit(in: store) { folders throws(FavoriteFolders.Problem) in
+                try folders.add(.init(path: "/tmp/Projects", bookmark: Data()))
             }
         }
         let editor = Form { FinderMenuEditor(settings: IntegrationSettings(defaults: store), selection: selection) }
@@ -529,7 +618,7 @@ struct FinderMenuPreferencesTests {
         let host = NSHostingView(rootView: editor)
         window.contentView = host
         defer { window.contentView = nil }
-        let rows = FinderMenuLayout.standard.rows(for: selection).count + (withPresets ? 2 : 0)
+        let rows = FinderMenuLayout.standard.rows(for: selection).count + (withChoices ? selection == .files ? 2 : 3 : 0)
         func table(in view: NSView) -> NSTableView? {
             if let table = view as? NSTableView { return table }
             return view.subviews.lazy.compactMap(table).first

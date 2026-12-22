@@ -17,8 +17,7 @@ final class IntegrationSettings {
         self.defaults = defaults
         showsOnExternalDrives = defaults.bool(forKey: Keys.externalDrives)
         savedMenu = Self.savedMenu(in: defaults)
-        storedPresets = defaults.string(forKey: PackPresets.key) ?? ""
-        packPresets = PackPresets(encoded: storedPresets)
+        reloadChoices()
         refresh()
     }
 
@@ -43,29 +42,56 @@ final class IntegrationSettings {
         }
     }
 
-    /// Finder's menu as people arranged it (#451), with the packing presets there are now. Nil when
+    /// Finder's menu as people arranged it (#451), with the presets and folders there are now. Nil when
     /// what's saved can't be read: Finder shows the standard menu then, and what's saved stays until
     /// someone restores the defaults.
-    var finderMenu: FinderMenuLayout? { savedMenu.map(offeringPresets) }
+    var finderMenu: FinderMenuLayout? { savedMenu?.offering(choices) }
 
-    /// Nobody arranged it, or it's back to how it was. Presets are listed, but none is turned on.
-    var isStandardFinderMenu: Bool { finderMenu == offeringPresets(.standard) }
+    /// Nobody arranged it, or it's back to how it was. Presets and folders are listed, but none is turned on.
+    var isStandardFinderMenu: Bool { finderMenu == FinderMenuLayout.standard.offering(choices) }
 
     private var savedMenu: FinderMenuLayout?
-    /// The presets people can add to the menu (#448), as last seen by `reloadPresets`.
-    private(set) var packPresets: PackPresets
-    @ObservationIgnored private var storedPresets: String
+    /// The presets people can add to the menu (#448) and their favorite folders, as last seen by `reloadChoices`.
+    private(set) var packPresets = PackPresets()
+    private(set) var favoriteFolders = FavoriteFolders()
+    private var choices = FinderMenuChoices()
+    /// What those were read from.
+    @ObservationIgnored private var stored = (presets: "", folders: "")
 
-    private func offeringPresets(_ menu: FinderMenuLayout) -> FinderMenuLayout {
-        menu.offering(packPresets.summaries, isComplete: packPresets.isReadable)
+    /// Reads the presets and folders again if they were changed, wherever that was.
+    private func reloadChoices() {
+        let presets = defaults.string(forKey: PackPresets.key) ?? "", folders = defaults.string(forKey: FavoriteFolders.key) ?? ""
+        guard stored != (presets, folders) else { return }
+        stored = (presets, folders)
+        packPresets = PackPresets(encoded: presets)
+        favoriteFolders = FavoriteFolders(encoded: folders)
+        choices = FinderMenuChoices(presets: packPresets.summaries, folders: favoriteFolders.summaries,
+                                    unreadable: Set((packPresets.isReadable ? [] : [.compressWithPreset])
+                                        + (favoriteFolders.isReadable ? [] : [.extractToFolder])))
     }
 
-    /// Reads the presets again if they were changed, wherever that was.
-    private func reloadPresets() {
-        let stored = defaults.string(forKey: PackPresets.key) ?? ""
-        guard stored != storedPresets else { return }
-        storedPresets = stored
-        packPresets = PackPresets(encoded: stored)
+    /// A folder people just chose. They want it in Finder's menu, so it's turned on for archives there.
+    func addFavoriteFolder(_ place: PackPreset.Destination) throws(FavoriteFolders.Problem) {
+        let folder = try FavoriteFolders.edit(in: defaults) { folders throws(FavoriteFolders.Problem) in try folders.add(place) }
+        reloadChoices()
+        if var menu = finderMenu, let command = FinderMenuCommand(.extractToFolder, ref: folder.id) {
+            for selection in FinderSelection.allCases where !menu.commands(for: selection).contains(command) {
+                menu.add(command, under: .extractTo, for: selection)
+            }
+            setFinderMenu(menu)
+        }
+        publishFinderSettings()
+    }
+
+    func removeFavoriteFolder(_ id: FavoriteFolder.ID) {
+        _ = try? FavoriteFolders.edit(in: defaults) { $0.remove(id) }
+        publishFinderSettings()
+    }
+
+    /// Only for a list that can't be read: it's gone after this.
+    func startNewFavoriteFolders() {
+        defaults.removeObject(forKey: FavoriteFolders.key)
+        publishFinderSettings()
     }
 
     /// An edit in Settings. Loading what's saved never comes through here, so it never writes.
@@ -100,18 +126,18 @@ final class IntegrationSettings {
     var finderSettings: FinderMenuSettings {
         let hasTray = SettingsKeys.flag(SettingsKeys.trayEnabled, in: defaults)
         return FinderMenuSettings(showsOnExternalDrives: showsOnExternalDrives,
-                                  menu: (finderMenu ?? offeringPresets(.standard)).published { $0 != .addToTray || hasTray })
+                                  menu: (finderMenu ?? FinderMenuLayout.standard.offering(choices)).published { $0 != .addToTray || hasTray })
     }
 
     /// The extension reads these at menu time (see FinderMenuSettings).
     func publishFinderSettings() {
-        reloadPresets()
+        reloadChoices()
         let settings = finderSettings
         settings.publish()
         published = settings
     }
 
-    /// Publishes now, and again whenever the Tray is turned on or off or a preset in the menu changes.
+    /// Publishes now, and again whenever the Tray is turned on or off or something in the menu changes.
     func keepFinderSettingsPublished() {
         publishFinderSettings()
         guard defaultsObserver == nil else { return }
@@ -119,7 +145,7 @@ final class IntegrationSettings {
                                                                   queue: .main) { [weak self] _ in
             MainActor.assumeIsolated {
                 guard let self else { return }
-                self.reloadPresets()
+                self.reloadChoices()
                 if self.finderSettings != self.published { self.publishFinderSettings() }
             }
         }

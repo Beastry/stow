@@ -31,7 +31,7 @@ struct HandoffTests {
     /// #417: the extension activates Stow only for actions that show a window or a panel.
     @Test func actionsThatNeedNoWindowLeaveFinderInFront() {
         let staysBehind = HandoffAction.allCases.filter { !$0.bringsStowForward }
-        #expect(staysBehind == [.extractHere, .quickCompress, .addToTray])
+        #expect(staysBehind == [.extractHere, .extractToFolder, .quickCompress, .addToTray])
     }
 
     @Test func tokensWorkOnce() throws {
@@ -102,6 +102,7 @@ struct HandoffTests {
     @Test(arguments: [
         (HandoffAction.extractHere, ["/x/notes.pdf"]),
         (.extractTo, ["/x/a.zip", "/x/notes.pdf"]),
+        (.extractToFolder, ["/x/notes.pdf"]),
         (.verify, ["/x/a.zip.002"]),
         (.open, ["/x/a.zip", "/x/b.zip"]),
     ])
@@ -128,7 +129,7 @@ struct HandoffTests {
     }
 
     @Test(arguments: [
-        (HandoffAction.compressWithPreset, nil), (.compressWithPreset, ""), (.compress, "A1"),
+        (HandoffAction.compressWithPreset, nil), (.compressWithPreset, ""), (.compress, "A1"), (.extractToFolder, nil), (.extractTo, "F1"),
         (.compressWithPreset, String(repeating: "x", count: FinderMenuCommand.maximumRefBytes + 1)),
     ] as [(HandoffAction, String?)])
     func anIdentifierThatDoesNotFitTheActionIsRefused(_ action: HandoffAction, _ ref: String?) throws {

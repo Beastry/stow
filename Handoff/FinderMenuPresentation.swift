@@ -8,7 +8,7 @@ nonisolated enum FinderMenuPresentation {
     }
 
     /// Finder shows a copy of this menu, without any object an item carries, so what an item does has
-    /// to be in its selector (`FinderMenuCommand.selectorName` for a preset).
+    /// to be in its selector (`FinderMenuCommand.selectorName` for a preset or a folder).
     static func makeMenu(_ content: FinderMenu, selector: (FinderMenuCommand) -> Selector) -> NSMenu {
         let entries = content.items.map { (title: $0.title, symbol: $0.symbol, selector: selector($0.command)) }
         let isSubmenu = content.isSubmenu

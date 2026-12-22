@@ -123,6 +123,7 @@ nonisolated enum SettingsKeys {
     // destination.severalFolders is the last folder chosen for a mix (GatherDestination), not a preference.
     // batch.collectsInNewFolder is the batch panel's last checkbox state (ResultFolder), not a preference.
     // PackPresets.key holds what people made and named, folder grants included (#448). It's deleted there, one by one.
+    // FavoriteFolders.key holds folder grants people chose one by one (#451), and they're removed that way too.
     static let resettable: [Entry] = [
         .init(key: Preferences.Key.extractAllFolder, defaultValue: .string(Preferences.defaults.extractAllFolder.rawValue)),
         .init(key: Preferences.Key.afterExtractAll, defaultValue: .string(Preferences.defaults.afterExtractAll.rawValue)),

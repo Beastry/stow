@@ -109,7 +109,8 @@ looked up in Stow's own list; it's never a path or a bookmark.
 
 `FinderMenuLayout` (`Handoff/`, #451) holds what people chose in Settings: the actions for each of
 three selections, in order, each on or off, and whether they sit in one Stow submenu. Packing presets
-(#448) are items like the others: the action `compressWithPreset`, with the preset's `id` as `ref`.
+(#448) and favorite folders are items like the others: the action `compressWithPreset` or
+`extractToFolder`, with the preset's or folder's `id` as `ref`.
 
 | Selection | What counts |
 | --- | --- |
@@ -129,11 +130,12 @@ access, since that would hold up Finder's menu.
   until someone changes the menu, so everyone else keeps the standard one. It publishes the layout
   with the external-drives switch (`FinderMenuSettings`), through the same App Group file and
   pasteboard as before, and leaves out what it can't do now: Add to Tray while the Tray is off.
-- **Presets.** The layout stores identifiers, never names, so a rename needs no edit. What's published
-  adds `presets`, a list of `{"id":…,"name":…}` for the ones in the menu and no others, and it's
-  published again when one of them changes. A new preset is listed in Settings, off, and changes
-  nobody's menu. A deleted one is left out at once and dropped from the stored layout at the next edit;
-  while the presets can't be read, their places are kept. The extension refuses names Stow wouldn't write.
+- **Presets and folders.** The layout stores identifiers, never names, so a rename needs no edit. What's
+  published adds `presets` and `folders`, lists of `{"id":…,"name":…}` for the ones in the menu and no
+  others, and it's published again when one of them changes. A new preset is listed in Settings, off, and
+  changes nobody's menu; a new folder is turned on, since people add it for this menu. A deleted one is
+  left out at once and dropped from the stored layout at the next edit; while its list can't be read, its
+  place is kept. The extension refuses names Stow wouldn't write.
 - **From the menu item to the request.** Finder sends an item back as its title, state and selector
   name, without the objects it carried. So the identifier is in the selector (`FinderMenuCommand.selectorName`,
   in hex), and the extension adds that method when it's asked for (`resolveInstanceMethod`). Nothing is
@@ -141,13 +143,18 @@ access, since that would hold up Finder's menu.
 - **What a preset does.** The Pack window opens with it (`PackRequest.preset`), so the name, the folder and
   a password are seen before anything's written. If it was deleted in the meantime, the window opens
   without one and says so.
+- **What a folder does.** `FavoriteFolders` (`App/Model/`) keeps up to 20 folders people chose in an Open
+  panel, each as a path to show and a security-scoped bookmark, under a defaults key of its own. The
+  extension gets the name only; two folders with the same name are published with the folder they're in.
+  `PackDestinationAccess` opens the bookmark for as long as the extraction runs, Try Again included, and
+  follows a folder that was moved. One that's gone, in the Trash, on a disk that isn't connected or no
+  longer allowed is never replaced by another: nothing is extracted, and Stow offers the panel.
 - **Limits.** 256 KB, 8 levels of JSON, 128 actions per selection, 64-byte action names. A list that's
   too long is cut; a duplicate, or an action that doesn't fit the selection, is ignored; an action
   that's missing is added at the end, off.
 - **Later actions.** An action this version doesn't know keeps its place in the stored layout and
-  isn't shown. Favourite folders can arrive as a new action name with a `ref`, as presets did, without a
-  new `version`. A different `version` isn't guessed at: Finder shows the standard menu, and Settings
-  says the menu can't be read and keeps it until Restore Defaults.
+  isn't shown, so a new action needs no new `version`. A different `version` isn't guessed at: Finder
+  shows the standard menu, and Settings says the menu can't be read and keeps it until Restore Defaults.
 - **Two versions at once.** Finder can keep an old extension running until it's relaunched. One from
   0.1.22 or earlier reads only the external-drives switch and shows its fixed menu, whose requests
   Stow still takes. A newer extension that finds settings from an older Stow shows the standard menu.

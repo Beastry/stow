@@ -116,7 +116,8 @@ Settings keys (UserDefaults; the resettable list and defaults are in `SettingsKe
 | `PackExclusions` | absent (no rules) | JSON string, `{"rules":[{"id":…,"isEnabled":true,"kind":"name\|suffix\|wildcard","pattern":…,"scope":"anything\|folders\|files"}],"version":1}` (#446; ARCHITECTURE.md › Packing exclusions). As a launch argument it needs a quoted string inside the shell's quotes: `-PackExclusions '"{\"rules\":…}"'` |
 | `PackPresets` | absent (no presets) | JSON string, `{"presets":[{"id":…,"name":…,"settings":{…},"nameTemplate":…,"destination":{"path":…,"bookmark":…}}],"version":1}` (#448; ARCHITECTURE.md › Packing presets). Not reset with the other settings. Quoted like `PackExclusions` as a launch argument |
 | `FinderMenuOnExternalDrives` | `false` | |
-| `FinderMenuLayout` | absent (the standard menu) | JSON string, `{"version":1,"submenu":false,"files":[{"action":…,"isOn":true}],"archive":[…],"archives":[…]}`, with a `ref` for `compressWithPreset` (#451; ARCHITECTURE.md › The Finder menu's layout) |
+| `FinderMenuLayout` | absent (the standard menu) | JSON string, `{"version":1,"submenu":false,"files":[{"action":…,"isOn":true}],"archive":[…],"archives":[…]}`, with a `ref` for `compressWithPreset` and `extractToFolder` (#451; ARCHITECTURE.md › The Finder menu's layout) |
+| `FavoriteFolders` | absent (no folders) | JSON string, `{"folders":[{"id":…,"place":{"path":…,"bookmark":…}}],"version":1}` (#451). Not reset with the other settings |
 | `tray.enabled` | `false` for fresh installs | Existing effective Tray availability is migrated once; reset does not remigrate |
 | `tray.menuBarIcon` / `tray.showWhileDragging` | `true` / `true` | Subordinate to the master switch; no idle timer |
 | `SUEnableAutomaticChecks` / `SUAutomaticallyUpdate` | `true` / `false` | Sparkle's own keys (General › Updates); reset falls back to Info.plist |

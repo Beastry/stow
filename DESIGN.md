@@ -506,6 +506,12 @@ footer right under it, no boxes of our own. Plain sidebar symbols, no coloured t
   packs, in the words Settings › Packing uses. New ones come last and off. In Finder the ellipsis keeps
   its meaning: the Pack window opens with the preset picked, ready to pack. If that preset was deleted
   since, the window says so in red under its preset line and starts without one.
+- **Favorite Folders** is the section under it: each folder's name over its path, as in the other lists of
+  folders, with **Remove**, and **Add Folder…** below. A folder added there is on in the menu at once,
+  under Extract To…, for one archive and for several; the switch and the order are in the list above, like
+  everything else in the menu. *Extract to “Projects”* has no ellipsis: it extracts without asking, with
+  progress in the panel as Extract Here has. If the folder can't be used, a card says that nothing was
+  extracted and offers **Choose Folder…**.
 - **Installing** and **Finder & Permissions** show folder access the same way (#162): a folder
   symbol, the folder's name over its path (home as `~`), **Forget** on the trailing edge, and the
   same footer sentences about subfolders and what Forget does. **Passwords** lists saved passwords

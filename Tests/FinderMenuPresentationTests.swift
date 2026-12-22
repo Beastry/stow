@@ -42,15 +42,17 @@ struct FinderMenuPresentationTests {
     @Test(arguments: HandoffAction.allCases) func everyActionCanBeShown(_ action: HandoffAction) {
         #expect(NSImage(systemSymbolName: FinderMenu.symbol(for: action), accessibilityDescription: nil) != nil)
         for selection in FinderSelection.allCases where action.applies(to: selection) {
-            #expect(!FinderMenu.title(for: action, selection: selection, preset: "Client").isEmpty)
-            #expect(FinderMenuLayout.standard.offering([.init(id: "A1", name: "Client")]).rows(for: selection).contains { $0.command.action == action })
+            #expect(!FinderMenu.title(for: action, selection: selection, name: "Client").isEmpty)
+            let one = [FinderMenuChoice(id: "A1", name: "Client")]
+            #expect(FinderMenuLayout.standard.offering(FinderMenuChoices(presets: one, folders: one)).rows(for: selection)
+                .contains { $0.command.action == action })
         }
         #expect(FinderSelection.allCases.contains(where: action.applies))
     }
 
     @Test func aPresetIsNamedAndItsSelectorSaysWhichOneItIs() throws {
-        let presets = [FinderMenuPreset(id: "A1", name: "Client"), FinderMenuPreset(id: "客户 2", name: String(repeating: "x", count: 60))]
-        var layout = FinderMenuLayout.standard.offering(presets)
+        let presets = [FinderMenuChoice(id: "A1", name: "Client"), FinderMenuChoice(id: "客户 2", name: String(repeating: "x", count: 60))]
+        var layout = FinderMenuLayout.standard.offering(FinderMenuChoices(presets: presets))
         let commands = try presets.map { try #require(FinderMenuCommand(.compressWithPreset, ref: $0.id)) }
         for command in commands { layout.set(command, isOn: true, for: .files) }
         let content = try #require(FinderMenu(for: ["/u/a.pdf"], settings: FinderMenuSettings(menu: layout)))
@@ -63,7 +65,7 @@ struct FinderMenuPresentationTests {
 
     @Test(arguments: ["compress:", "compressWithPreset:", "compressWithPreset_:", "compressWithPreset_4:", "compressWithPreset_4g:",
                       "compressWithPreset_+1:", "compressWithPreset_4A:", "compressWithPreset_ff:", "compressWithPreset_41", "compress_41:",
-                      "formatDisk_41:", "_41:", ":", "", "compressWithPreset_é1:",
+                      "formatDisk_41:", "_41:", ":", "", "compressWithPreset_é1:", "extractToFolder:",
                       "compressWithPreset_" + String(repeating: "41", count: FinderMenuCommand.maximumRefBytes + 1) + ":"])
     func onlyItsOwnSelectorsAreRead(_ name: String) {
         #expect(FinderMenuCommand(selectorName: name) == nil)
@@ -82,7 +84,9 @@ struct FinderMenuPresentationTests {
     }
 
     @Test func aPresetsSelectorReachesTheReceiverWithoutTheMenu() throws {
-        let commands = try ["A1", "B2"].map { try #require(FinderMenuCommand(.compressWithPreset, ref: $0)) }
+        let commands = try [HandoffAction.compressWithPreset, .extractToFolder].flatMap { action in
+            try ["A1", "B2"].map { try #require(FinderMenuCommand(action, ref: $0)) }
+        }
         let receiver = Receiver()
         for command in commands + commands.prefix(1) {
             let selector = NSSelectorFromString(try #require(command.selectorName))

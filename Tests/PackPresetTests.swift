@@ -338,7 +338,7 @@ struct PackPresetStorageTests {
 
 /// Bookmarks to plain temporary folders. The data is the path; `moved` says where one leads now.
 @MainActor
-private final class FakeBookmarks {
+final class FakeBookmarks {
     var moved: [String: String] = [:]
     var stale = false, allows = true
     private(set) var open: [String: Int] = [:]

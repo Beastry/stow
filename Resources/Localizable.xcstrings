@@ -5943,6 +5943,17 @@
         }
       }
     },
+    "Extract to “%@”": {
+      "comment": "Finder menu: extracts into the favorite folder of this name",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "解压缩到“%@”"
+          }
+        }
+      }
+    },
     "Extract To…": {
       "localizations": {
         "zh-Hans": {
@@ -9322,6 +9333,86 @@
           "stringUnit": {
             "state": "translated",
             "value": "你在访达中选择的预设已被删除。请在下方选择压缩方式。"
+          }
+        }
+      }
+    },
+    "Favorite Folders": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "常用文件夹"
+          }
+        }
+      }
+    },
+    "Add Folder…": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "添加文件夹…"
+          }
+        }
+      }
+    },
+    "These folders can’t be read": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "无法读取这些文件夹"
+          }
+        }
+      }
+    },
+    "They may be from a newer version of Stow.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "它们可能来自较新版本的 Stow。"
+          }
+        }
+      }
+    },
+    "Add the folders you extract into often. When you select archives, Finder’s menu extracts straight into them. If one can’t be reached, Stow asks where to extract.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "添加经常用来存放解压内容的文件夹。选择压缩包时，可以从访达菜单直接解压缩到这些文件夹。如果无法访问某个文件夹，Stow 会询问解压缩位置。"
+          }
+        }
+      }
+    },
+    "Choose a folder to extract into from Finder’s menu.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "选择一个文件夹，以便从访达菜单直接解压缩到其中。"
+          }
+        }
+      }
+    },
+    "That folder isn’t one of your favorites anymore": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "该文件夹已不在常用文件夹中"
+          }
+        }
+      }
+    },
+    "Nothing was extracted. A folder may have been deleted, or be on a disk that isn’t connected. Your favorite folders are in Settings › Finder & Permissions.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "没有解压缩任何内容。文件夹可能已被删除，或位于未连接的磁盘上。你可以在“设置”›“访达与权限”中管理常用文件夹。"
           }
         }
       }

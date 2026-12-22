@@ -59,7 +59,7 @@ struct FinderMenuEditor: View {
         let rows = menu.rows(for: selection)
         return List(selection: $focused) {
             ForEach(rows) { row in
-                FinderMenuRow(title: FinderMenu.title(for: row.command.action, selection: selection, preset: menu.preset(for: row.command)?.name),
+                FinderMenuRow(title: FinderMenu.title(for: row.command.action, selection: selection, name: menu.choice(for: row.command)?.name),
                               detail: detail(row.command), symbol: FinderMenu.symbol(for: row.command.action),
                               isAvailable: row.command.action != .addToTray || trayIsOn,
                               isOn: Binding(get: { row.isOn }, set: { isOn in
@@ -105,6 +105,7 @@ struct FinderMenuEditor: View {
         switch command.action {
         case .extractHere: String(localized: "Into the folder the archive is in")
         case .extractTo: String(localized: "Into a folder you choose")
+        case .extractToFolder: command.ref.flatMap { settings.favoriteFolders[$0] }.map { SavedItemRow<EmptyView>.displayPath($0.place.url) } ?? ""
         case .open: String(localized: "Look inside without extracting")
         case .compress: String(localized: "Choose the name, format and password first")
         // What it packs, as in the list of presets under Packing.
@@ -113,6 +114,59 @@ struct FinderMenuEditor: View {
         case .verify: String(localized: "Look for damage without extracting")
         case .addToTray where !trayIsOn: String(localized: "Needs the Tray, which is off")
         case .addToTray: String(localized: "Gather files to pack, extract or collect later")
+        }
+    }
+}
+
+/// Settings › Finder & Permissions › Favorite Folders (#451): each folder over where it is. What the
+/// menu above does with them is arranged there, like everything else in it.
+struct FavoriteFoldersSection: View {
+    let settings: IntegrationSettings
+    @State private var problem: String?
+
+    var body: some View {
+        let favorites = settings.favoriteFolders
+        Section {
+            if favorites.isReadable {
+                ForEach(favorites.folders) { folder in
+                    SavedItemRow(folder: folder.place.url) {
+                        Button("Remove") {
+                            problem = nil
+                            settings.removeFavoriteFolder(folder.id)
+                        }
+                        .accessibilityHint(folder.place.name)
+                    }
+                }
+                Button("Add Folder…", action: add)
+                    .disabled(favorites.folders.count >= FavoriteFolders.maximumFolders)
+            } else {
+                LabeledContent {
+                    Button("Start a New List") { settings.startNewFavoriteFolders() }
+                } label: {
+                    Text("These folders can’t be read")
+                    Text("They may be from a newer version of Stow.")
+                }
+            }
+        } header: {
+            Text("Favorite Folders").accessibilityAddTraits(.isHeader)
+        } footer: {
+            if let problem {
+                Text(verbatim: problem).foregroundStyle(.red)
+            } else {
+                Text("Add the folders you extract into often. When you select archives, Finder’s menu extracts straight into them. If one can’t be reached, Stow asks where to extract.")
+            }
+        }
+    }
+
+    private func add() {
+        Task {
+            guard let folder = await PackDestination.chooseFavorite() else { return }
+            do {
+                try settings.addFavoriteFolder(PackPreset.Destination(remembering: folder))
+                problem = nil
+            } catch {
+                problem = PackPreset.Destination.notRemembered(folder)
+            }
         }
     }
 }

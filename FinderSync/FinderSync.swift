@@ -38,7 +38,7 @@ nonisolated final class FinderSync: FIFinderSync {
         if let name = command.selectorName { return NSSelectorFromString(name) }
         return switch command.action {
         case .extractHere: #selector(extractHere(_:))
-        case .extractTo: #selector(extractTo(_:))
+        case .extractTo, .extractToFolder: #selector(extractTo(_:))
         case .open: #selector(openInStow(_:))
         case .compress, .compressWithPreset: #selector(compress(_:))
         case .quickCompress: #selector(quickCompress(_:))
@@ -55,7 +55,7 @@ nonisolated final class FinderSync: FIFinderSync {
     @objc func verify(_ sender: AnyObject?) { send(.verify) }
     @objc func addToTray(_ sender: AnyObject?) { send(.addToTray) }
 
-    /// An item for one of several presets, whose selector says which (`FinderMenuCommand.selectorName`).
+    /// An item for one of several presets or folders, whose selector says which (`FinderMenuCommand.selectorName`).
     override class func resolveInstanceMethod(_ selector: Selector!) -> Bool {
         FinderMenuCommand.addMethod(for: selector, to: self) { receiver, command in
             (receiver as? FinderSync)?.send(command.action, ref: command.ref)

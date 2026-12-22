@@ -44,16 +44,16 @@ nonisolated extension HandoffAction {
     func applies(to selection: FinderSelection) -> Bool {
         switch self {
         case .compress, .compressWithPreset, .quickCompress, .addToTray: true
-        case .extractHere, .extractTo, .verify: selection != .files
+        case .extractHere, .extractTo, .extractToFolder, .verify: selection != .files
         case .open: selection == .archive
         }
     }
 
     /// It's about one of several things, which `FinderMenuCommand.ref` names.
-    var takesRef: Bool { self == .compressWithPreset }
+    var takesRef: Bool { self == .compressWithPreset || self == .extractToFolder }
 }
 
-/// What one item in Stow's menu does: an action, and which preset for the one that has several.
+/// What one item in Stow's menu does: an action and, for one that has several, which preset or folder.
 nonisolated struct FinderMenuCommand: Hashable, Sendable {
     let action: HandoffAction
     let ref: String?
@@ -68,15 +68,20 @@ nonisolated struct FinderMenuCommand: Hashable, Sendable {
     static let maximumRefBytes = 128
 }
 
-/// A packing preset (#448) as far as a menu goes: what to call it, and what to ask Stow for. No
-/// settings and no folder.
-nonisolated struct FinderMenuPreset: Codable, Hashable, Identifiable, Sendable {
+/// A packing preset (#448) or a favorite folder as far as a menu goes: what to call it, and what to ask
+/// Stow for. No settings, no path and no bookmark.
+nonisolated struct FinderMenuChoice: Codable, Hashable, Identifiable, Sendable {
     let id: String
     let name: String
 
+    /// A folder's name may have a line break in it, which a menu can't show.
     init(id: String, name: String) {
         self.id = id
-        self.name = name
+        self.name = String(String.UnicodeScalarView(name.unicodeScalars.map { Self.isShown($0) ? $0 : " " }))
+    }
+
+    private static func isShown(_ scalar: Unicode.Scalar) -> Bool {
+        ![.control, .lineSeparator, .paragraphSeparator].contains(scalar.properties.generalCategory)
     }
 
     /// Refuses what Stow never writes: the extension shows the name as it is.
@@ -84,11 +89,28 @@ nonisolated struct FinderMenuPreset: Codable, Hashable, Identifiable, Sendable {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         id = try container.decode(String.self, forKey: .id)
         name = try container.decode(String.self, forKey: .name)
-        guard FinderMenuCommand(.compressWithPreset, ref: id) != nil, !name.isEmpty, name.utf8.count <= 480,
-              !name.unicodeScalars.contains(where: {
-                  [.control, .lineSeparator, .paragraphSeparator].contains($0.properties.generalCategory)
-              }) else {
-            throw DecodingError.dataCorrupted(.init(codingPath: decoder.codingPath, debugDescription: "Not a preset's name"))
+        guard (1...FinderMenuCommand.maximumRefBytes).contains(id.utf8.count), (1...Self.maximumNameBytes).contains(name.utf8.count),
+              name.unicodeScalars.allSatisfy(Self.isShown) else {
+            throw DecodingError.dataCorrupted(.init(codingPath: decoder.codingPath, debugDescription: "Not a name Stow writes"))
+        }
+    }
+
+    /// Room for the longest preset name, and for a folder's name after its parent's.
+    static let maximumNameBytes = 600
+}
+
+/// Everything a `ref` can stand for now. It's saved elsewhere; the layout only has the identifiers.
+nonisolated struct FinderMenuChoices: Equatable, Sendable {
+    var presets: [FinderMenuChoice] = []
+    var folders: [FinderMenuChoice] = []
+    /// The actions whose saved list can't be read. Their items keep their places, but aren't shown.
+    var unreadable: Set<HandoffAction> = []
+
+    subscript(action: HandoffAction) -> [FinderMenuChoice] {
+        switch action {
+        case .compressWithPreset: presets
+        case .extractToFolder: folders
+        default: []
         }
     }
 }
@@ -103,16 +125,16 @@ nonisolated struct FinderMenuPreset: Codable, Hashable, Identifiable, Sendable {
 /// shown; an action that's missing is added at the end, turned off; and a selection that's missing
 /// has its usual actions.
 ///
-/// **Later additions need no new version** as long as an older Stow can skip them. A packing preset
-/// has an action of its own, with the preset in `ref`: an identifier Stow looks up, never a path, a
-/// bookmark or a password. A favorite folder can come the same way. `version` goes up only when an
-/// older Stow would misread the rest; it then shows its usual menu.
+/// **Later additions need no new version** as long as an older Stow can skip them. Packing presets and
+/// favorite folders each have an action of their own, with the preset or folder in `ref`: an identifier
+/// Stow looks up, never a path, a bookmark or a password. `version` goes up only when an older Stow
+/// would misread the rest; it then shows its usual menu.
 nonisolated struct FinderMenuLayout: Equatable, Sendable {
     struct Item: Codable, Hashable, Sendable {
         /// A `HandoffAction`, or one from a newer Stow.
         var action: String
         var isOn: Bool
-        /// Which preset `compressWithPreset` is about, or what a later action is.
+        /// Which preset or folder it's about, for the actions with several (`HandoffAction.takesRef`).
         var ref: String?
 
         init(_ command: FinderMenuCommand, isOn: Bool) {
@@ -142,16 +164,15 @@ nonisolated struct FinderMenuLayout: Equatable, Sendable {
             return FinderMenuCommand(action, ref: ref)
         }
 
-        fileprivate var isPreset: Bool { action == HandoffAction.compressWithPreset.rawValue }
-
         private var identity: [String?] { [action, ref] }
 
-        /// The items without repeats, and with every action and preset the selection can have.
-        fileprivate static func completed(_ items: [Item], for selection: FinderSelection, presets: [FinderMenuPreset] = []) -> [Item] {
+        /// The items without repeats, and with everything the selection can have.
+        fileprivate static func completed(_ items: [Item], for selection: FinderSelection, choices: FinderMenuChoices = .init()) -> [Item] {
             var seen: Set<[String?]> = []
             let items = items.filter { seen.insert($0.identity).inserted }
-            return items + (FinderMenuLayout.offered.filter { $0.applies(to: selection) }.map { Item($0, isOn: false) }
-                + presets.compactMap { FinderMenuCommand(.compressWithPreset, ref: $0.id).map { Item($0, isOn: false) } })
+            let commands = FinderMenuLayout.offered.compactMap { FinderMenuCommand($0) }
+                + FinderMenuLayout.offeredWithChoices.flatMap { action in choices[action].compactMap { FinderMenuCommand(action, ref: $0.id) } }
+            return items + commands.filter { $0.action.applies(to: selection) }.map { Item($0, isOn: false) }
                 .filter { !seen.contains($0.identity) }
         }
     }
@@ -159,8 +180,10 @@ nonisolated struct FinderMenuLayout: Equatable, Sendable {
     static let version = 1
     static let maximumItems = 128
 
-    /// Every action, in the order the ones nobody turned on are listed. Presets follow them.
+    /// Every action there's one of, in the order the ones nobody turned on are listed.
     private static let offered: [HandoffAction] = [.extractHere, .extractTo, .open, .verify, .compress, .quickCompress, .addToTray]
+    /// The others follow them.
+    private static let offeredWithChoices: [HandoffAction] = [.extractToFolder, .compressWithPreset]
 
     /// Stow's menu until someone changes it.
     static func standardActions(for selection: FinderSelection) -> [HandoffAction] {
@@ -176,8 +199,8 @@ nonisolated struct FinderMenuLayout: Equatable, Sendable {
     /// One "Stow" item that opens to the actions, rather than each of them in Finder's own menu.
     var usesSubmenu = false
     private var lists: [FinderSelection: [Item]]
-    /// The presets there are (`offering`). They're saved elsewhere; an item for another one isn't shown.
-    private(set) var presets: [FinderMenuPreset] = []
+    /// The presets and folders there are (`offering`). An item for another one isn't shown.
+    private(set) var choices = FinderMenuChoices()
 
     private init(lists: [FinderSelection: [Item]] = [:]) {
         self.lists = Dictionary(uniqueKeysWithValues: FinderSelection.allCases.map { selection in
@@ -188,29 +211,31 @@ nonisolated struct FinderMenuLayout: Equatable, Sendable {
         })
     }
 
-    // MARK: - Presets
+    // MARK: - Presets and folders
 
-    /// This layout with these presets to choose from. One it hasn't met comes last, turned off, so a
-    /// new preset changes nobody's menu. One that isn't among them was deleted and is dropped, unless
-    /// `isComplete` is false because the saved presets can't be read; then it's kept but not shown.
-    func offering(_ presets: [FinderMenuPreset], isComplete: Bool = true) -> FinderMenuLayout {
-        let ids = Set(presets.map(\.id))
+    /// This layout with these to choose from. One it hasn't met comes last, turned off, so a new preset
+    /// changes nobody's menu. One that isn't among them was deleted and is dropped, unless the list it
+    /// was in can't be read.
+    func offering(_ choices: FinderMenuChoices) -> FinderMenuLayout {
         var layout = self
-        layout.presets = presets
+        layout.choices = choices
         for (selection, items) in lists {
-            let kept = items.filter { !$0.isPreset || !isComplete || $0.ref.map(ids.contains) ?? false }
-            layout.lists[selection] = Item.completed(kept, for: selection, presets: presets)
+            let kept = items.filter { item in
+                guard let action = HandoffAction(rawValue: item.action), action.takesRef, !choices.unreadable.contains(action) else { return true }
+                return choices[action].contains { $0.id == item.ref }
+            }
+            layout.lists[selection] = Item.completed(kept, for: selection, choices: choices)
         }
         return layout
     }
 
-    func preset(for command: FinderMenuCommand) -> FinderMenuPreset? {
-        command.action == .compressWithPreset ? presets.first { $0.id == command.ref } : nil
+    func choice(for command: FinderMenuCommand) -> FinderMenuChoice? {
+        choices[command.action].first { $0.id == command.ref }
     }
 
-    /// What this Stow can show for `item`: nothing for an action or a preset it doesn't know.
+    /// What this Stow can show for `item`: nothing for an action, a preset or a folder it doesn't know.
     private func command(_ item: Item, for selection: FinderSelection) -> FinderMenuCommand? {
-        guard let command = item.command(for: selection), !command.action.takesRef || preset(for: command) != nil else { return nil }
+        guard let command = item.command(for: selection), !command.action.takesRef || choice(for: command) != nil else { return nil }
         return command
     }
 
@@ -225,7 +250,7 @@ nonisolated struct FinderMenuLayout: Equatable, Sendable {
         return Self.standardActions(for: selection).compactMap { FinderMenuCommand($0) }
     }
 
-    /// What the extension gets: only what this Stow can carry out now, and the names of the presets in it.
+    /// What the extension gets: only what this Stow can carry out now, and the names that takes.
     func published(offering isUsable: (HandoffAction) -> Bool) -> FinderMenuLayout {
         let commands = Dictionary(uniqueKeysWithValues: FinderSelection.allCases.map { selection in
             (selection, self.commands(for: selection).filter { isUsable($0.action) })
@@ -233,7 +258,10 @@ nonisolated struct FinderMenuLayout: Equatable, Sendable {
         var layout = FinderMenuLayout(lists: commands.mapValues { $0.map { Item($0, isOn: true) } })
         layout.usesSubmenu = usesSubmenu
         let used = Set(commands.values.joined())
-        return layout.offering(presets.filter { preset in used.contains { $0.ref == preset.id } })
+        func named(_ action: HandoffAction) -> [FinderMenuChoice] {
+            choices[action].filter { FinderMenuCommand(action, ref: $0.id).map(used.contains) ?? false }
+        }
+        return layout.offering(FinderMenuChoices(presets: named(.compressWithPreset), folders: named(.extractToFolder)))
     }
 
     // MARK: - Editing
@@ -254,6 +282,16 @@ nonisolated struct FinderMenuLayout: Equatable, Sendable {
     mutating func set(_ command: FinderMenuCommand, isOn: Bool, for selection: FinderSelection) {
         guard let index = lists[selection]?.firstIndex(where: { self.command($0, for: selection) == command }) else { return }
         lists[selection]?[index].isOn = isOn
+    }
+
+    /// Turns something new on, under the last of its kind that is on or, for the first one, under `action`.
+    mutating func add(_ command: FinderMenuCommand, under action: HandoffAction, for selection: FinderSelection) {
+        set(command, isOn: true, for: selection)
+        let rows = rows(for: selection)
+        guard let index = rows.firstIndex(where: { $0.command == command }),
+              let above = rows.lastIndex(where: { $0.isOn && $0.command.action == command.action && $0.command != command })
+                ?? rows.lastIndex(where: { $0.command.action == action }) else { return }
+        move([index], to: above + 1, for: selection)
     }
 
     /// Moves rows, with offsets as `onMove` gives them. What this Stow doesn't show stays where it is.

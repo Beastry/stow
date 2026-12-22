@@ -65,6 +65,9 @@ final class SystemActions {
                 await self.extract(archives, to: destination.folder)
                 destination.claim?.removeIfEmpty()
             }
+        case .extractToFolder:
+            let archives = SplitArchive.onePerArchive(urls)
+            launch { await self.extract(archives, toFavorite: ref) }
         case .compress:
             app?.pack(urls)
         case .compressWithPreset:
@@ -110,6 +113,29 @@ final class SystemActions {
     }
 
     // MARK: - Actions
+
+    /// Extract To… without the panel (#451). A folder that can't be used is never replaced by another
+    /// unasked: Stow says so and offers the panel.
+    private func extract(_ archives: [URL], toFavorite id: FavoriteFolder.ID?) async {
+        let title: String
+        do throws(FavoriteFolders.Unavailable) {
+            let access = try FavoriteFolders.open(id)
+            // Open until the last archive is done, a failed one that's tried again included.
+            defer { withExtendedLifetime(access) {} }
+            return await extract(archives, to: access.folder)
+        } catch {
+            title = switch error {
+            case .removed: String(localized: "That folder isn’t one of your favorites anymore")
+            case .missing(let name): String(localized: "“\(name)” isn’t available")
+            }
+        }
+        let answer = await Prompts.present(Prompt(
+            symbol: "folder.badge.questionmark", title: title,
+            message: String(localized: "Nothing was extracted. A folder may have been deleted, or be on a disk that isn’t connected. Your favorite folders are in Settings › Finder & Permissions."),
+            choices: [.init(title: String(localized: "Cancel"), role: .cancel),
+                      .init(title: String(localized: "Choose Folder…"), role: .primary)]))
+        if answer.choice == 1 { perform(.extractTo, on: archives) }
+    }
 
     /// `destination` nil: next to each archive. `afterwards` nil: Settings › Extraction's choice.
     private func extract(_ archives: [URL], to destination: URL?,
