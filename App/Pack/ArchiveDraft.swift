@@ -36,6 +36,11 @@ final class ArchiveDraft: Identifiable {
         var overrides: [String: String]
         /// ZIP archive comment typed in the pack sheet (#395). Blank omits it.
         var archiveComment = ""
+        /// The preset picked there (#448), what it names the archive and where it saves it.
+        var preset: PackPreset?
+        var naming = PackNaming.plain
+        var nameField: PackNameField?
+        var folder: PackPreset.Destination?
     }
 
     var isEdited: Bool {

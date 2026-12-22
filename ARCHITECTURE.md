@@ -224,6 +224,66 @@ Help > Download Sample Archive (also in Welcome to Stow) is an explicit browser 
 and license directory. Open the downloaded ZIP normally. No sample is fetched at launch, no
 network code is added for sample downloads, and a missing fixture never becomes a fabricated production archive.
 
+## Packing presets
+
+A preset (#448) is a set of packing choices under a name, picked for one job at a time in the Pack window
+and managed in Settings › Packing. There are none until someone saves one. `App/Model/PackPresets.swift`
+holds the model, `App/Model/PackNameTemplate.swift` the names, `App/Pack/PackDestinationAccess.swift` the
+folder.
+
+**What it holds.** An `id` that never changes, a name, what the Pack sentence and More Options hold
+(`PackPreset.Settings`), and optionally a name template and a folder. Settings are kept in one form only, so
+two that pack alike are equal; that's how the sheet knows whether anything was changed. Not in a preset:
+- **A password.** It can only say that one is wanted (`asksForPassword`); the Pack window asks each time,
+  and saved archive passwords stay in the Keychain as before.
+- **Exclusion rules.** It turns the list in Settings › Packing on or off for its jobs and has no copy.
+- The ZIP comment, renamed files, and One per Item, which belong to the items of one job.
+
+**Nothing is migrated.** `PackAudience`, `PackLastAudience`, `PackFormat.<audience>`, `PackLevel.<audience>`,
+`PackVerify` and the rest stay where they are and mean what they meant. Presets are a separate key, they
+aren't made from those settings by themselves, and the Pack window starts without one. Resetting
+preferences leaves presets alone, like folder grants.
+
+**Saved form.** `PackPresets` in the defaults: a JSON string with a version and at most 50 presets. Like the
+exclusion rules it's read whole or not at all: damaged text, a newer version, or one value no version of
+Stow writes means there are no presets for now. The text is kept as it is, every change is refused
+(`PackPresets.edit`), and Settings offers to start a new list. Changes are made to what's saved at that
+moment, so two windows can't undo each other's.
+
+**One snapshot per job.** Pack turns the sheet into a `PackPlan` of values, and that into jobs. Updating,
+renaming or deleting a preset later doesn't reach one that's waiting, running or tried again. A draft keeps
+the preset it was last set up with.
+
+**Names.** A template is ordinary text with `{name}`, `{date}` and `{preset}`, each at most once.
+
+| | Rule |
+| --- | --- |
+| `{name}` | The item without its extension, compound ones included (`Site.tar.gz` gives `Site`); a folder's whole name. Several items in one archive give "Archive", or the new archive's own name. With One per Item, each archive gets its item's name |
+| `{date}` | `2026-12-22` in the Mac's time zone and the Gregorian calendar, whatever the language. Read once, when the preset is picked: what the sheet shows is what's written, and all archives of a job share it |
+| `{preset}` | The preset's name |
+| Refused | `/`, `:`, control characters, a leading dot, other braces, a packing extension at the end, more than 120 bytes of text |
+| In values | `/`, `:` and control characters become `-`; a preset's name can't start the file name with a dot |
+| Length | At most 220 bytes as the disk counts them (decomposed UTF-8), which leaves room for a number and `.tar.zst.001`. Only the item's name is shortened, between characters |
+
+The result then takes the path every archive name takes: `Compatibility.archiveName` for the recipient's
+rules, and `ArchiveCreation` for names that are taken, in any case or accent form. A template without
+`{name}` gives One per Item equal names, which are numbered like any others.
+
+**Folders.** A preset's folder is a security-scoped bookmark plus the path to show. `PackDestinationAccess`
+opens it when the preset is picked and again when Pack is clicked, and every job holds it until it's done,
+a failed one that can be tried again included. macOS follows a folder that was moved or renamed; the sheet
+shows where it is now and the bookmark is renewed. One that's gone, in the Trash, on a disk that isn't
+connected (it's never mounted to find out) or no longer allowed makes Stow ask. Nothing is written to a
+path without its bookmark. Choosing the same folder again repairs the preset.
+
+**Unsupported combinations.** Stow never saves one, but a later version could change what a format allows.
+`PackPreset.Settings.conflicts` names what a format can't do; the options go through
+`reconcileCapabilities` as always, and the sheet and Settings say what won't happen.
+
+**For other parts of Stow.** `PackPresets.summaries()` gives identities and names, nothing else, and
+`PackPresets.preset(_:)` the preset as saved now, or nil once it's deleted. The Finder menu of #451 starts
+from these.
+
 ## Packing exclusions
 
 People can keep a list of rules for what a new archive leaves out (#446): Settings › Packing › Leave
@@ -268,7 +328,7 @@ with a message when the rules can't be read or leave nothing to pack. Adding fil
 archive doesn't use the rules.
 
 **Saved form.** `PackExclusions` in the defaults: a JSON string with a version and, for each rule, an
-`id` that survives editing, for named presets (#448) to refer to. Text that's damaged, from a newer
+`id` that survives editing. Named presets (#448) refer to the whole list, not to single rules. Text that's damaged, from a newer
 version or partly invalid counts as unreadable as a whole. Nothing is left out then, and the Pack sheet
 and Settings say so.
 

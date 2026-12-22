@@ -120,6 +120,7 @@ nonisolated enum SettingsKeys {
     // onboarding.completed is first-run state, not a preference. Keep completion remembered.
     // destination.severalFolders is the last folder chosen for a mix (GatherDestination), not a preference.
     // batch.collectsInNewFolder is the batch panel's last checkbox state (ResultFolder), not a preference.
+    // PackPresets.key holds what people made and named, folder grants included (#448). It's deleted there, one by one.
     static let resettable: [Entry] = [
         .init(key: Preferences.Key.extractAllFolder, defaultValue: .string(Preferences.defaults.extractAllFolder.rawValue)),
         .init(key: Preferences.Key.afterExtractAll, defaultValue: .string(Preferences.defaults.afterExtractAll.rawValue)),

@@ -30,6 +30,8 @@ final class PackController {
         /// The archive's name without extension.
         var name: String
         var destination: URL
+        /// Keeps `destination` writable when it's a preset's folder (#448).
+        var access: PackDestinationAccess?
         var conflict: ArchiveCreation.Conflict = .keepBoth
         var cleanupDirectory: URL?
         var cleanupOnlyOnSuccess = false
@@ -61,6 +63,7 @@ final class PackController {
         let fileName = job.name + "." + job.request.format.fileExtension
         activity = Activity(name: fileName, phase: .running(0))
         task = Task { [weak self] in
+            defer { withExtendedLifetime(job.access) {} }
             do {
                 let result = try await ArchiveCreation.run(
                     job.items, totalBytes: job.totalBytes, attributes: job.attributes, request: job.request,
@@ -156,6 +159,7 @@ final class PackController {
                 guard let folder = await PackDestination.choose(for: activity?.name ?? job.name, startingAt: nil) else { return }
                 var moved = job
                 moved.destination = folder
+                moved.access = nil
                 start(moved)
             }
         case .showInFinder, .openInStow, .openInFinder:
@@ -274,14 +278,25 @@ enum PackPreferences {
 enum PackDestination {
     /// `severalFolders`: the items come from more than one folder, so the panel says it's asking.
     static func choose(for fileName: String, startingAt directory: URL?, severalFolders: Bool = false, message: String? = nil) async -> URL? {
+        await chooseFolder(prompt: String(localized: "Save Here"), message: message ?? (severalFolders
+            ? String(localized: "These come from several folders. Choose where to save “\(fileName)”.")
+            : String(localized: "Choose where to save “\(fileName)”.")), startingAt: directory)
+    }
+
+    /// The folder a preset saves in (#448). Choosing it here is what lets Stow remember it.
+    static func chooseForPreset(startingAt directory: URL?) async -> URL? {
+        await chooseFolder(prompt: String(localized: "Choose"),
+                           message: String(localized: "Choose where archives packed with this preset are saved. Stow won’t ask again while the folder is available."),
+                           startingAt: directory)
+    }
+
+    private static func chooseFolder(prompt: String, message: String, startingAt directory: URL?) async -> URL? {
         let panel = NSOpenPanel()
         panel.canChooseFiles = false
         panel.canChooseDirectories = true
         panel.canCreateDirectories = true
-        panel.prompt = String(localized: "Save Here")
-        panel.message = message ?? (severalFolders
-            ? String(localized: "These come from several folders. Choose where to save “\(fileName)”.")
-            : String(localized: "Choose where to save “\(fileName)”."))
+        panel.prompt = prompt
+        panel.message = message
         panel.directoryURL = directory
         let response = if let window = NSApp.keyWindow {
             await panel.beginSheetModal(for: window)

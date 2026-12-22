@@ -488,6 +488,12 @@ footer right under it, no boxes of our own. Plain sidebar symbols, no coloured t
   menu of checkmarks: developer folders, logs and .DS_Store are offered, never on by themselves, and
   `.git` isn't among them because leaving it out loses history. ArcZip keeps its rules in a separate
   Manage Exclusions window and also takes files dropped into it; here they're part of the page.
+  **Presets** (#448) sit between the two. A row is the preset's name over what it packs, in the Pack
+  sentence's own words ("ZIP for Windows PCs · With a password · …"), with the rules' pencil and a menu
+  for Duplicate and Delete…. The pencil opens a sheet: the name, the choices people make most, then the
+  file name with its **Insert** menu and a live example, and the folder. Choices made under More Options
+  that have no control there are named under them, never dropped. Reset leaves presets alone, and says so:
+  people made them.
 - **Installing** and **Finder & Permissions** show folder access the same way (#162): a folder
   symbol, the folder's name over its path (home as `~`), **Forget** on the trailing edge, and the
   same footer sentences about subfolders and what Forget does. **Passwords** lists saved passwords
@@ -580,6 +586,26 @@ platform, then whoever the Pack window last packed for. Only the purpose is reme
 once packing starts; everything else about a job stays with that job (#314). A purpose chosen in
 Settings › Packing leads instead. Quick Compress has nowhere to say who it packs for, so it uses
 the one chosen in Settings, or Macs, and never the last one.
+
+**Packing presets (#448).** The Pack sentence stays the centre: a preset fills it in and never replaces
+it. Until someone has made one, the sheet has nothing new but **Save as Preset…** at the end of More
+Options. With presets, one quiet line sits above the sentence, in body text with the sentence's tokens:
+“Preset **None** ⌄”. The sheet always opens on None, so whoever doesn't want a preset today does what
+they always did, and packing with one doesn't change who the next archive is for.
+- **What a preset's changes do is always said and always the person's choice.** Once anything differs
+  from the preset, “Changes **Use Once** ⌄” appears at the end of the same line. Use Once is what happens
+  without a decision; the others are *Update “Client Delivery”*, *Save as New Preset…* and *Undo Changes*.
+  The amber pencils and Reset in More Options compare with the preset too, while its purpose is kept.
+- **Save as** shows the name the template gives, ready to be changed for this one archive. A name someone
+  typed is never lost: it becomes what the template calls the item name.
+- **Save in** appears under it only when the preset has a folder: the folder as a token (Choose Another
+  Folder…, Ask When Packing) and its path. Then the button is **Pack**, without an ellipsis, since nothing
+  more is asked. A folder that can't be reached is a caution in that row, the button is **Pack…** again,
+  and Stow asks. It never picks another folder.
+- **New Preset** is a sheet, not a popover: choosing its folder opens a panel, which would close one.
+- Something a preset asks for that its format can't do leads the report as a caution, a wanted password
+  above all.
+- ArcZip pins presets as favourites and gives them icons; Stow has neither. The Finder menu for them is #451.
 
 **Separate packing's results.** The batch panel's form (`BatchStack`), centred where the pack
 capsule sits and lifted over an open archive's bottom row: a headline in words (“Packing 2 of 5
@@ -727,6 +753,8 @@ Values from Apple's fluid-interface guidance and Emil Kowalski's design-engineer
 | Pack password check rows (re-enter, mismatch) appear or go | Ease-out fade, never a spring; **none** when typed | 200 ms |
 | Pack part-size editor (Custom…) | The system popover, out of the control that was clicked: the sentence's last words, the Split archives menu, Settings › Packing. Nothing changes until Use | system |
 | Exclusion rule editor | The same popover, out of Add Rule… or the rule's pencil. Nothing changes until Add or Save | system |
+| “Changes” appears beside the preset, or goes | Fade; **none** when a key made the change | `status` 200 ms |
+| New Preset / Edit Preset | The system sheet, over the Pack sheet or Settings | system |
 | More Options opened on a short screen | Once the section has opened, the middle scrolls its heading to the top so the opened rows are in view; **none** (a jump) when a key opened it or under Reduce Motion | `response 0.32, damping 1.0` |
 | Details' disclosures (More Archive Information) and the notices card open or close | Ease-out, never a spring; **none** when a key (Space) toggled it | `status` 200 ms |
 | The password control changes state (locked → checking → open) | Ease-out as a check finishes; the symbol swap cross-fades under Reduce Motion; **none** when Return started the check or Esc cancelled it | `status` 200 ms |
