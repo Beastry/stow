@@ -876,21 +876,23 @@ transition frame by frame, by click and as after a key press, for review.
   ArcZip, which pours them together. The checkbox remembers its last state; it is absent for one
   archive. A folder that ends up empty (everything failed or was cancelled) is removed again.
 
-## Website (`website/index.html`, 2026-12-21)
+## Website (`website/index.html`, 2026-12-22)
 
-- **The stage is the app icon, opened up.** The hero is the icon's amber tile with its squirrel sitting
-  behind a real Stow window, paws over the edge; the page closes on the same tile with the whole animal.
-  The squirrel is the icon's own path (`Design/AppIcon.svg`), never redrawn. It rises once on load,
-  the page's only entrance: nothing else fades in on scroll.
-- **The page is the four questions.** They stand near the top as highlighted words, the way the app writes
-  its Pack sentence, and each leads to its chapter: the question in quiet grey, the answer in ink.
-- **Real captures do the explaining.** What's next? swaps real windows as you pick a selection. Captures are
-  1000, 900 or 800 pt wide and scaled so window edges line up; retake them with `scripts/website-shots.sh`
-  and keep their sizes. Around your Mac is one desktop, with each piece where it really turns up.
-- **Beastry's Cream, Charcoal and pastels are surfaces; the amber is Stow's.** Filled amber
-  means Download, or a control Stow itself fills that way. Beastry itself stays in the footer.
+- **Quiet, so the app is what you notice.** One warm near-white (near-black in dark), hairlines instead of
+  filled boxes, and headings at weight 500. Only the first headline is large. This replaces the amber tile,
+  highlighted words and pastel panels of 2026-12-21.
+- **Amber is for what you can press.** The filled button is Download, once at the top and once at the end;
+  elsewhere amber is a link, a word you can change, or the current choice. Inside captures it is Stow's own.
+- **The page is the four questions.** They stand near the top as links, and each leads to its chapter:
+  the question in quiet grey, the answer in ink.
+- **Real captures do the explaining.** They stand on a pale panel, never on color. What's next? swaps real
+  windows as you pick a selection. Captures are 1000, 900 or 800 pt wide; scale them so title bars and bottom
+  buttons line up when they swap. Retake them with `scripts/website-shots.sh` and keep their sizes.
+- **The squirrel appears once,** small, sitting on the footer line as a sign-off. It is the icon's own path
+  (`Design/AppIcon.svg`), never redrawn. Nothing moves in on load or on scroll.
 - **Sections size themselves from the page column, not the window.** beastry.app shows this page beside a
   side rail, so inside `<main>` use `cqi` and `@container page`; only the nav, `.wrap` and footer use `@media`.
+- The documentation pages take the same colors and heading weights from `scripts/build-site.py`.
 - The picture links unfurl into is `Design/SocialCard.html`; its header has the command that retakes it.
 
 ## Not doing (on purpose)
