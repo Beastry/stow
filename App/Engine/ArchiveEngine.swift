@@ -247,18 +247,36 @@ final class ArchiveEngine {
         try TreeStream.write(items, to: pipe.handle.fileDescriptor, attributes: attributes, onBytes: onSent)
     }
 
-    /// Checks every entry against the archive's checksums without extracting anything.
-    func verify(_ archive: URL, password: String? = nil) async throws(EngineError) {
+    /// Reads every entry against the archive's checksums without extracting anything, and says what
+    /// there was to compare with. Cancelling the task stops 7-Zip.
+    @discardableResult
+    func verify(_ archive: URL, password: String? = nil,
+                onProgress: @escaping @Sendable (Double) -> Void = { _ in }) async throws(EngineError) -> IntegrityReport {
+        if Task.isCancelled { throw EngineError(.cancelled) }
         calls += 1
         defer { calls -= 1 }
         let id = UUID().uuidString
         let request = try encode(ExtractRequest(operationID: id, password: password, testOnly: true))
         let handle = try await Self.open(archive)
         defer { try? handle.close() }
+        progress.register(id, onProgress)
+        defer { progress.remove(id) }
+        let connection = XPCConnection(try await verifiedConnection())
+        let file = SendableHandle(handle)
+        let name = SplitArchive.baseName(archive.lastPathComponent) ?? archive.lastPathComponent
         do {
-            _ = try await call { proxy, reply in
-                proxy.extract(handle, named: SplitArchive.baseName(archive.lastPathComponent) ?? archive.lastPathComponent, request: request, reply: reply)
-            }
+            let reply = try await withTaskCancellationHandler {
+                try await Self.call(on: connection) { proxy, once in
+                    proxy.extract(file.handle, named: name, request: request) { data, error in
+                        Self.resume(once, data, error)
+                    }
+                    // The request must precede cancel even when already cancelled at entry.
+                    if Task.isCancelled { proxy.cancel(operation: id) }
+                }
+            } onCancel: { connection.proxy?.cancel(operation: id) }
+            if Task.isCancelled { throw EngineError(.cancelled) }
+            guard let report = try decode(ExtractReport.self, from: reply).integrity else { throw EngineError(.failed) }
+            return report
         } catch { throw SplitArchive.recover(EngineError(error), name: archive.lastPathComponent) }
     }
 
@@ -315,27 +333,33 @@ final class ArchiveEngine {
         connection.map(XPCConnection.init)?.proxy?.discard(operation: id)
     }
 
-    private static func open(_ archive: URL) async throws(EngineError) -> FileHandle {
-        if SplitArchive.baseName(archive.lastPathComponent) != nil {
-            let folder = archive.deletingLastPathComponent()
+    /// The files an archive is made of: every part of a split one, in order, readable. Asks for the
+    /// folder when the parts can't be read without it.
+    static func parts(of archive: URL) async throws(EngineError) -> [URL] {
+        guard SplitArchive.baseName(archive.lastPathComponent) != nil else { return [archive] }
+        let folder = archive.deletingLastPathComponent()
+        #if !STOW_NO_ZSTD
+        // FolderAccess lives in the app target only; Quick Look already has the file grant.
+        do {
+            _ = try FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)
+        } catch {
+            guard await FolderAccess.shared.readableParts(in: folder) else { throw EngineError(.cancelled) }
+        }
+        #endif
+        do {
+            let parts = try SplitArchive.parts(for: archive)
             #if !STOW_NO_ZSTD
-            // FolderAccess lives in the app target only; Quick Look already has the file grant.
-            do {
-                _ = try FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)
-            } catch {
+            if parts.contains(where: { !FileManager.default.isReadableFile(atPath: $0.path) }) {
                 guard await FolderAccess.shared.readableParts(in: folder) else { throw EngineError(.cancelled) }
             }
             #endif
-            do {
-                let parts = try SplitArchive.parts(for: archive)
-                #if !STOW_NO_ZSTD
-                if parts.contains(where: { !FileManager.default.isReadableFile(atPath: $0.path) }) {
-                    guard await FolderAccess.shared.readableParts(in: folder) else { throw EngineError(.cancelled) }
-                }
-                #endif
-                return try await SplitArchive.open(parts)
-            } catch { throw EngineError(error) }
-        }
+            return parts
+        } catch { throw EngineError(error) }
+    }
+
+    private static func open(_ archive: URL) async throws(EngineError) -> FileHandle {
+        let parts = try await parts(of: archive)
+        if SplitArchive.baseName(archive.lastPathComponent) != nil { return try await SplitArchive.open(parts) }
         do { return try FileHandle(forReadingFrom: archive) }
         catch { throw EngineError(.failed, error.localizedDescription) }
     }
@@ -421,18 +445,6 @@ final class ArchiveEngine {
         connection.resume()
         self.connection = connection
         return connection
-    }
-
-    private func call(_ send: @escaping (EngineXPCProtocol, @escaping @Sendable (Data?, NSError?) -> Void) -> Void)
-        async throws(EngineError) -> Data {
-        let connection = XPCConnection(try await verifiedConnection())
-        do {
-            return try await Self.call(on: connection) { proxy, once in
-                send(proxy) { data, error in Self.resume(once, data, error) }
-            }
-        } catch {
-            throw EngineError(error)
-        }
     }
 
     private nonisolated static func call<T: Sendable>(on connection: XPCConnection,

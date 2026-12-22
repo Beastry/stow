@@ -214,6 +214,8 @@ struct BrowserView: View {
         if let url = model.levels.first?.archive.source?.url {
             Button("Show in Finder", systemImage: "folder") { NSWorkspace.shared.activateFileViewerSelecting([url]) }
         }
+        Button("Verify Archive", systemImage: "checkmark.circle") { app.verifyOpenArchive() }
+            .disabled(!model.canVerifySavedArchive)
         Button("Rename Archive…", systemImage: "pencil") { Task { await model.renameArchive() } }
             .disabled(model.archive.source == nil || model.editSession.isSaving || model.levels.count != 1)
         Divider()

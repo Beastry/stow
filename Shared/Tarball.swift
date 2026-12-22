@@ -68,6 +68,13 @@ nonisolated extension SevenZip {
         return Extracted(refusedLinks: refused, unwritable: unwritable)
     }
 
+    /// Reads the whole stream against its checksum and the tar inside to its end, writing nothing.
+    func testTarball(path: String, descriptor: Int32?,
+                     onProgress: @escaping @Sendable (Data) -> Void) async throws(EngineError) -> RunResult {
+        try await pipeline(path: path, descriptor: descriptor, consumer: ["t", "-bso0", "-sccUTF-8", "-si", "-ttar"],
+                           checksStream: true, onProducerProgress: onProgress)
+    }
+
     /// `7zz x -so <archive> | 7zz <consumer>`. Returns the consumer's result; a producer that
     /// failed first (a damaged stream) is reported instead. `onProducerProgress` gets the
     /// decompressor's `-bsp2` output — the only progress there is, since the tar's size is unknown.

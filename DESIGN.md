@@ -94,6 +94,7 @@ And when packing: **"Will it work on their computer?"**
 | Purpose presets | **"For…" destinations** | Windows PCs · Macs · Linux & servers · Web upload |
 | Compression dialog | **Pack sentence** | Sentence-builder with tappable tokens |
 | Archive findings | **Archive Info** | Background checks remain; relevant notices appear with the files, ordinary findings are disclosed in archive information. Checkup remains an internal name. |
+| Integrity check | **Verify Archive** | Reads the saved archive against its own checksums. Finds damage; never described as safe, scanned or genuine |
 
 **Clarity update, confirmed 2026-10-31 (#229/#230):** remove the permanent Checkup button
 and prominent normal-status report. Keep archive checks and concrete notices, without implying
@@ -583,6 +584,27 @@ each is named for its archive for VoiceOver and the pointer, and the real paths 
 and Copy Path. Four rows show, failures and the running one first; Show All opens a short scrolling
 list. **Stop All** sits in the header while anything runs; **Done** at the foot once nothing does
 (it returns a draft with unfinished rows to editing). Rises in and leaves as the batch panel does.
+
+**Checking archives (#447).** File › **Verify Archive** and the title menu check the open archive's
+saved file at once; File › **Verify Archives…** asks which ones first. Results use the batch panel's
+form and corner (above an extraction, when both run), a row per archive: its name, then “Waiting”,
+“Preparing…” or the percentage, then what was compared, in full:
+- *Everything had a checksum:* the green check, “Every file matches its checksum” (“The data
+  matches…” for one stream, “Every block…” for a disk image). Headline “No damage found”.
+- *Read without errors, with nothing or not everything to compare* (TAR, ISO, a raw disk image): a
+  quiet hollow check, “Read to the end; it has no checksums to compare”. Headline “Read without
+  errors”. Green would say more than Stow knows.
+- *Damaged:* the caution triangle and the file's name, or how many; the first names are in the help
+  tag, up to twenty in Copy Error Details.
+- *Not an archive, or packed with a method Stow can't read:* a hollow question mark. That's Stow's
+  limit, not the archive's fault, so it isn't a caution and counts apart from failures.
+- A skipped password, missing parts, and a file that changed meanwhile say so, with Try Again.
+
+An archive with unsaved edits adds a line from the start: “Saved archive only — your unsaved changes
+weren’t checked”. Nothing is saved or discarded for a check. Once something passed, one line under
+the rows says checks find damage, and don't scan for malware or show who made an archive. The open
+archive's result also goes to Archive Info, until it's saved, reloaded or checked again. The panel
+moves as the batch panel does. ArcZip's own check wasn't compared natively for this.
 
 **Same names when adding files (#367).** The extraction conflict prompt's form, more specific
 than ArcZip's (whose prompt sits behind its paywall). The title names what collides and where

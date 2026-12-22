@@ -115,6 +115,7 @@ Legend: ✅ verified within the stated scope · ❌ confirmed native failure · 
 | One result folder for a batch | ✅ **Collect them in a new folder** in the batch's destination panel (File › Extract Archives…, several dropped, Finder's Extract to… with several), off until chosen, remembered (#326) | ArcZip pours every archive's contents into one folder and numbers clashes; Stow makes a new “Extracted Archives” folder (numbered, never an existing one) and keeps each archive in its own place inside, so archives never mix. Removed again if nothing was extracted into it |
 | Staged writes, cleanup on cancel/failure | ✅ | |
 | Integrity check of disk images before browsing | ✅ in the background (browsing doesn’t wait) | |
+| Verify an archive on its own, or several in a row | 🧪 File › Verify Archive and Verify Archives… (#447; pending native verification) | Says what was compared: per file, per stream, or nothing when the format stores no checksums (TAR, ISO) |
 
 ## 4. Creating archives
 

@@ -228,6 +228,8 @@ nonisolated struct CheckupFinding: Identifiable, Hashable, Sendable {
     let severity: Severity
     let title: String
     let detail: String
+    /// The result of reading the archive against its checksums; a later one replaces it.
+    var isIntegrity = false
 
     /// Listing-time planned protections and post-extraction reports both remain discoverable.
     /// The finding's own words establish timing; severity alone does not mean work is complete.
