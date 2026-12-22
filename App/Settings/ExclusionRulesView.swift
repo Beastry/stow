@@ -4,8 +4,10 @@ import SwiftUI
 /// row says what its rule does in words; the pencil opens it and the switch rests it.
 struct ExclusionRulesSection: View {
     @AppStorage(PackExclusions.key) private var stored = ""
-    /// The rule whose editor is open; a new one isn't in the list yet.
-    @State private var editing: String?
+    /// The editor that's open. A new rule isn't told apart by its id: once added it's in the list
+    /// under the same one, and its pencil would open the New Rule editor again (#463).
+    private enum Editor: Equatable { case new, rule(PackExclusions.Rule.ID) }
+    @State private var editing: Editor?
     @State private var draft = PackExclusions.Rule(kind: .name, pattern: "")
     @State private var confirmsNewList = false
 
@@ -19,9 +21,9 @@ struct ExclusionRulesSection: View {
                 HStack {
                     Button("Add Rule…") {
                         draft = .init(kind: .name, pattern: "")
-                        editing = draft.id
+                        editing = .new
                     }
-                    .popover(isPresented: isEditing(draft.id), arrowEdge: .bottom) {
+                    .popover(isPresented: isEditing(.new), arrowEdge: .bottom) {
                         ExclusionRuleEditor(rule: draft, exclusions: exclusions, isNew: true, apply: save)
                     }
                     Spacer()
@@ -64,12 +66,12 @@ struct ExclusionRulesSection: View {
                 .help(rule.title)
                 .accessibilityHidden(true) // the switch says it
             Spacer(minLength: 0)
-            Button { editing = rule.id } label: { Image(systemName: "pencil") }
+            Button { editing = .rule(rule.id) } label: { Image(systemName: "pencil") }
                 .buttonStyle(.borderless)
                 .help(String(localized: "Edit Rule"))
                 .accessibilityLabel(String(localized: "Edit Rule"))
                 .accessibilityHint(rule.title)
-                .popover(isPresented: isEditing(rule.id), arrowEdge: .bottom) {
+                .popover(isPresented: isEditing(.rule(rule.id)), arrowEdge: .bottom) {
                     ExclusionRuleEditor(rule: rule, exclusions: exclusions, isNew: false, apply: save)
                 }
             Toggle(rule.title, isOn: Binding(get: { rule.isEnabled }, set: { isOn in
@@ -105,8 +107,8 @@ struct ExclusionRulesSection: View {
         .fixedSize()
     }
 
-    private func isEditing(_ id: String) -> Binding<Bool> {
-        Binding(get: { editing == id }, set: { if !$0, editing == id { editing = nil } })
+    private func isEditing(_ editor: Editor) -> Binding<Bool> {
+        Binding(get: { editing == editor }, set: { if !$0, editing == editor { editing = nil } })
     }
 
     private func save(_ changed: PackExclusions) { stored = changed.encoded }
@@ -117,7 +119,7 @@ struct ExclusionRulesSection: View {
         Task {
             try? await Task.sleep(for: .milliseconds(500))
             let rules = exclusions.rules
-            editing = Int(choice).flatMap { rules.indices.contains($0 - 1) ? rules[$0 - 1].id : nil } ?? draft.id
+            editing = Int(choice).flatMap { rules.indices.contains($0 - 1) ? .rule(rules[$0 - 1].id) : nil } ?? .new
         }
     }
 }

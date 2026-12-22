@@ -606,6 +606,16 @@ the rows says checks find damage, and don't scan for malware or show who made an
 archive's result also goes to Archive Info, until it's saved, reloaded or checked again. The panel
 moves as the batch panel does. ArcZip's own check wasn't compared natively for this.
 
+**Results never cover a window's controls (#464).** Over an archive, in the Browser and in Glance,
+the batch and verify panels rest 8 pt above the floating row and the unsaved-changes bar
+(`BottomControlsHeight`); in the welcome they keep the 16 pt margin. Actions fanning out doesn't
+move them. In a window too low for the whole panel its rows scroll, and the header with Stop All and
+the footer with Clear Results stay in view.
+
+**A split archive's parts count as one (#465).** Chosen, dropped or opened together, `name.7z.001`,
+`.002`, … are one archive, read through the lowest part among them, so a list of results has one
+row for it. Dropped on the welcome, `.001` opens as any archive does.
+
 **Same names when adding files (#367).** The extraction conflict prompt's form, more specific
 than ArcZip's (whose prompt sits behind its paywall). The title names what collides and where
 (““README.md” is already in “Harbor Handoff.zip”.”, two names, or the first and a count). Every

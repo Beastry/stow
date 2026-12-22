@@ -11,6 +11,8 @@ struct BatchStack: View {
     let queue: BatchQueue
     /// Archives being checked share the corner, above the extraction (#447).
     let verify: VerifyQueue
+    /// How much of the window's lower edge its own controls take (`BottomControlsHeight`).
+    var clearance: CGFloat = 0
     @Environment(\.reducesMotion) private var reduceMotion
 
     @State private var showsAllResults = DemoScene.batchStartsExpanded
@@ -28,7 +30,8 @@ struct BatchStack: View {
                 }
             }
         }
-        .padding(Space.l)
+        .padding([.horizontal, .top], Space.l)
+        .padding(.bottom, max(Space.l, clearance))
         .animation(Motion.presence(!queue.jobs.isEmpty, reduceMotion: reduceMotion), value: queue.jobs.isEmpty)
         .onChange(of: queue.jobs.count) { _, count in
             if count <= visibleRows { showsAllResults = false }
@@ -36,9 +39,17 @@ struct BatchStack: View {
     }
 
     private var panel: some View {
+        // In a window too low for all of it, the rows scroll; the header and the footer stay.
+        ViewThatFits(in: .vertical) {
+            panel { rows }
+            panel { ScrollingRows { ForEach(showsAllResults ? queue.jobs : collapsedJobs) { BatchRow(job: $0, queue: queue) } } }
+        }
+    }
+
+    private func panel(@ViewBuilder rows: () -> some View) -> some View {
         VStack(alignment: .leading, spacing: Space.s) {
             header
-            rows
+            rows()
             if hasFooter { footer }
         }
         .padding(Space.m)
@@ -124,16 +135,10 @@ struct BatchStack: View {
 
     @ViewBuilder private var rows: some View {
         if showsAllResults {
-            ScrollView {
-                VStack(alignment: .leading, spacing: Space.s) {
-                    ForEach(queue.jobs) { job in BatchRow(job: job, queue: queue) }
-                }
-            }
-            .frame(maxHeight: expandedHeight)
-            .fixedSize(horizontal: false, vertical: true)
-            .scrollBounceBehavior(.basedOnSize)
-            .scrollEdgeEffectStyle(.soft, for: .vertical)
-            .transition(.opacity)
+            ScrollingRows { ForEach(queue.jobs) { job in BatchRow(job: job, queue: queue) } }
+                .frame(maxHeight: expandedHeight)
+                .fixedSize(horizontal: false, vertical: true)
+                .transition(.opacity)
         } else {
             ForEach(collapsedJobs) { job in BatchRow(job: job, queue: queue) }
         }
@@ -197,6 +202,19 @@ struct BatchStack: View {
         .controlSize(.small)
         .font(.callout)
         .padding(.top, Space.xs)
+    }
+}
+
+/// The rows of a results panel as a short scrolling region. The verify panel shares it.
+struct ScrollingRows<Rows: View>: View {
+    @ViewBuilder let rows: Rows
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: Space.s) { rows }
+        }
+        .scrollBounceBehavior(.basedOnSize)
+        .scrollEdgeEffectStyle(.soft, for: .vertical)
     }
 }
 

@@ -22,6 +22,8 @@ struct BrowserView: View {
     /// How tall the floating controls are (taller while a failure card shows), so the files keep
     /// exactly that much room below their last row.
     @State private var floatingHeight: CGFloat = 62
+    /// The unsaved-changes or changed-on-disk bar under them, while there is one.
+    @State private var editingBarHeight: CGFloat = 0
     /// The window's width, which the title bar shares between the archive's name and Search.
     @State private var windowWidth: CGFloat = 1100
     /// The title bar's height, which `TitleBarBackdrop` keeps the files out from under.
@@ -87,6 +89,7 @@ struct BrowserView: View {
                     // Save is in the title bar; the bar says what's pending and offers Revert.
                     else if model.editSession.isEdited { UnsavedChangesBar(model: model, showsSave: false) }
                 }
+                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { editingBarHeight = $0 }
             }
             .arriving(arrival)
             // Over the files' column, where the opening card stood and the files will be.
@@ -99,6 +102,7 @@ struct BrowserView: View {
                     .accessibilitySortPriority(1)
                     .inspectorColumnWidth(min: 250, ideal: DetailsPane.idealWidth, max: 400)
             }
+            .preference(key: BottomControlsHeight.self, value: floatingHeight + editingBarHeight)
             .task { await arrival.play(reduceMotion: reduceMotion) }
             // The whole window's width, Details included: the title bar spans it (`TitleBarLayout`).
             .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { windowWidth = $0 }
