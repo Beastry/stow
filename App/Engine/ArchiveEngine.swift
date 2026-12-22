@@ -391,18 +391,22 @@ final class ArchiveEngine {
     }
 
     private func verifiedConnection() async throws(EngineError) -> NSXPCConnection {
+        let first = connect()
         do {
-            return try await handshake()
+            try await handshake(on: first)
+            return first
         } catch where error.failure == .engineMissing {
             // An engine exiting idle turns a new connection away; launchd starts another for the next.
-            dropConnection()
-            return try await handshake()
+            // A request turned away at the same moment may have made that one already: it stays.
+            if connection === first { dropConnection() }
+            let next = connect()
+            try await handshake(on: next)
+            return next
         }
     }
 
-    private func handshake() async throws(EngineError) -> NSXPCConnection {
-        let connection = connect()
-        guard !isVerified else { return connection }
+    private func handshake(on connection: NSXPCConnection) async throws(EngineError) {
+        guard !isVerified || connection !== self.connection else { return }
         let version: Int
         do {
             version = try await withCheckedThrowingContinuation { continuation in
@@ -416,8 +420,7 @@ final class ArchiveEngine {
             throw EngineError(error)
         }
         guard version == EngineContract.version else { throw EngineError(.incompatibleVersion) }
-        isVerified = true
-        return connection
+        if connection === self.connection { isVerified = true }
     }
 
     private func connect() -> NSXPCConnection {
