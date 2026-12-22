@@ -3516,6 +3516,16 @@
         }
       }
     },
+    "ITZ archive": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ITZ 压缩包"
+          }
+        }
+      }
+    },
     "ARJ archive": {
       "localizations": {
         "zh-Hans": {
@@ -6597,6 +6607,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "日文（Shift JIS）"
+          }
+        }
+      }
+    },
+    "Java web archive": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Java Web 压缩包"
           }
         }
       }
@@ -10398,6 +10418,16 @@
         }
       }
     },
+    "LZ4 file": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "LZ4 文件"
+          }
+        }
+      }
+    },
     "Zstandard file": {
       "localizations": {
         "zh-Hans": {
@@ -11505,12 +11535,32 @@
         }
       }
     },
+    "Save changes to a signed WAR?": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "要保存对已签名 WAR 的更改吗？"
+          }
+        }
+      }
+    },
     "Save changes to a signed JAR?": {
       "localizations": {
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
             "value": "要保存对已签名 JAR 的更改吗？"
+          }
+        }
+      }
+    },
+    "Editing a signed WAR can invalidate its signature. A server may refuse to deploy the edited archive.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "编辑已签名的 WAR 可能会使签名失效。服务器可能会拒绝部署编辑后的压缩包。"
           }
         }
       }

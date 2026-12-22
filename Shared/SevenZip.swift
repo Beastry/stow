@@ -41,6 +41,12 @@ nonisolated struct SevenZip: Sendable {
         if Task.isCancelled { throw EngineError(.cancelled) }
         let input = try Prepared(archive)
         defer { input.cleanUp() }
+        if LZ4.isStream(atPath: input.path) {
+            let listing = try Self.listLZ4(input.path)
+            if let tarball = try await tarballListing(listing, input: input, onEntries: onEntries) { return tarball }
+            onEntries?(listing.entries)
+            return listing
+        }
         let stream = ListingStream()
         let cancelled = Mutex(false)
         var onOutput: (@Sendable (Data) -> Void)?
@@ -74,17 +80,7 @@ nonisolated struct SevenZip: Sendable {
         if listing.type == "zip" {
             listing.comment = ZipComment.read(atPath: input.path, tailSize: listing.tailSize ?? 0)
         }
-        if Self.isTarball(name: (input.path as NSString).lastPathComponent),
-           let entries = try? await tarballEntries(path: input.path, descriptor: input.descriptor) {
-            listing.entries = entries.map { entry in
-                var entry = entry
-                entry.packedSize = nil // TAR blocks are not compressed entry sizes.
-                return entry
-            } // still "gzip", "xz"…: the format reads as TAR.GZ, TAR.XZ
-            if Task.isCancelled { throw EngineError(.cancelled) }
-            onEntries?(listing.entries)
-            return listing
-        }
+        if let tarball = try await tarballListing(listing, input: input, onEntries: onEntries) { return tarball }
         if let onEntries {
             let remaining = streamed && fast != nil ? stream.takeEntries() : listing.entries
             if !remaining.isEmpty { onEntries(remaining) }
@@ -106,6 +102,23 @@ nonisolated struct SevenZip: Sendable {
                 }
             }
         }
+        return listing
+    }
+
+    /// The tar inside a compressed stream's listing; nil when the name or the contents say it isn't one.
+    private func tarballListing(_ stream: ArchiveListing, input: Prepared,
+                                onEntries: (@Sendable ([ListedEntry]) -> Void)?) async throws(EngineError) -> ArchiveListing? {
+        guard Self.isTarball(name: (input.path as NSString).lastPathComponent) else { return nil }
+        let entries = try? await tarballEntries(path: input.path, descriptor: input.descriptor)
+        if Task.isCancelled { throw EngineError(.cancelled) }
+        guard let entries else { return nil }
+        var listing = stream // still "gzip", "xz"…: the format reads as TAR.GZ, TAR.XZ
+        listing.entries = entries.map { entry in
+            var entry = entry
+            entry.packedSize = nil // TAR blocks are not compressed entry sizes.
+            return entry
+        }
+        onEntries?(listing.entries)
         return listing
     }
 
@@ -133,6 +146,10 @@ nonisolated struct SevenZip: Sendable {
 
         let input = try Prepared(archive)
         defer { input.cleanUp() }
+        if LZ4.isStream(atPath: input.path) {
+            try await Self.extractLZ4(input.path, into: directory, paths: paths, progress: progress)
+            return Extracted()
+        }
         let restoration = ContainedLinkRestoration(in: directory)
         // `-sns-`: on macOS 7-Zip would write HFS+/APFS extended attributes as extra files named
         // "file:com.apple.quarantine", which breaks the seal of every signed app in a disk image.
@@ -311,8 +328,8 @@ nonisolated struct SevenZip: Sendable {
         let name = (archive as NSString).lastPathComponent
         let ext = (name as NSString).pathExtension.lowercased()
         let stem = (name as NSString).deletingPathExtension
-        if ["tgz", "tbz", "tbz2", "txz", "tzst", "taz"].contains(ext) { return stem + ".tar" }
-        return stem.isEmpty ? name : stem
+        if ["tgz", "tbz", "tbz2", "txz", "tzst", "taz", "tlz4"].contains(ext) { return stem + ".tar" }
+        return stem.isEmpty || stem == "." || stem == ".." ? name : stem
     }
 
     private static func entry(from fields: [String: String]) -> ListedEntry? {
@@ -503,6 +520,8 @@ nonisolated struct SevenZip: Sendable {
         var status: Int32
         var output: String
         var errors: String
+        /// What Stow's own reader found when the tar came out of an LZ4 file.
+        var lz4: LZ4.Summary? = nil
     }
 
     /// Runs `7zz` to completion. Cancelling the calling task terminates it. A password, when given,

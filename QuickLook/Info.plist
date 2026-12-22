@@ -49,10 +49,12 @@
 				<string>public.lzip-archive</string>
 				<string>public.z-archive</string>
 				<string>app.stow.zstd-archive</string>
+				<string>app.stow.lz4-archive</string>
 				<string>public.cpio-archive</string>
 				<string>com.microsoft.cab</string>
 				<string>app.stow.arj-archive</string>
 				<string>cx.c3.lha-archive</string>
+				<string>app.stow.itz-archive</string>
 				<string>app.stow.cbz-archive</string>
 				<string>app.stow.cbr-archive</string>
 				<string>app.stow.cb7-archive</string>
@@ -66,6 +68,7 @@
 				<string>app.stow.deb-archive</string>
 				<string>app.stow.msi-installer</string>
 				<string>com.sun.java-archive</string>
+				<string>com.sun.web-application-archive</string>
 				<string>public.archive.apk</string>
 			</array>
 			<key>QLSupportsSearchableItems</key>
