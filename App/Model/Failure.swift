@@ -68,6 +68,8 @@ struct Failure: Equatable, Sendable {
     var code: ErrorCode
     /// The error's own words and codes, for the copied details (not shown on screen).
     var diagnostic = ""
+    /// The error without its words, for a problem report (#455).
+    var facts = ProblemFacts()
     /// The files a check found damaged.
     var damagedFiles: DamagedFiles?
 
@@ -94,8 +96,11 @@ struct Failure: Equatable, Sendable {
     }
 
     /// A message that has no more to say (Stow's own limits, like nesting depth).
-    init(_ title: String, advice: String = "", action: Action? = nil, code: ErrorCode = ErrorCode(.general, .limit)) {
+    /// `error` is what stopped it, when something did; only its codes go in a problem report.
+    init(_ title: String, advice: String = "", action: Action? = nil, code: ErrorCode = ErrorCode(.general, .limit),
+         error: (any Error)? = nil) {
         self.init(kind: .other, title: title, advice: advice, action: action, code: code)
+        if let error { facts = ProblemFacts(error) }
     }
 
     init(kind: Kind, title: String, advice: String, action: Action? = nil, code: ErrorCode? = nil) {
@@ -137,6 +142,7 @@ struct Failure: Equatable, Sendable {
                               advice: String(localized: "It was moved or deleted after you chose it, so nothing was written. Pack again without it, or put it back first."),
                               code: ErrorCode(.pack, .sourceMissing))
         failure.diagnostic = ErrorReport.diagnostic(for: error, message: engine.message)
+        failure.facts = ProblemFacts(error, message: engine.message, fileName: name)
         return failure
     }
 
@@ -167,6 +173,7 @@ struct Failure: Equatable, Sendable {
                       advice: running.localizedDescription + " " + String(localized: "The installed app wasn’t changed."),
                       action: .tryAgain, code: ErrorCode(operation.area, .appRunning))
             diagnostic = ErrorReport.diagnostic(for: error, message: running.localizedDescription)
+            facts = ProblemFacts(error)
             return
         }
         let engine = EngineError(error)
@@ -174,6 +181,7 @@ struct Failure: Equatable, Sendable {
         self.init(explaining: engine, cause: cause, operation, name: name, destination: destination, needs: bytes)
         code = ErrorCode(operation.area, Self.reason(failure: engine.failure, cause: cause, message: engine.message))
         diagnostic = ErrorReport.diagnostic(for: error, message: engine.message)
+        facts = ProblemFacts(error, message: engine.message, damage: engine.damage, fileName: name)
         if let damage = engine.damage {
             damagedFiles = damage
             if damage.count > 1 {

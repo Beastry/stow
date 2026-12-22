@@ -5,6 +5,10 @@ language and every version. The failure card, the failed-activity capsule and th
 have **Copy Details**, which puts the code, what people saw, the error's own words and codes, and
 the Stow and macOS versions on the clipboard, ready to paste into a bug report.
 
+**Copy Details names files.** It copies what people saw and the error's own words, so it can hold the
+archive's name, names of files inside it, disk and folder names, and sometimes whole paths. Read it
+before posting it anywhere public, or use a problem report instead.
+
 Codes are `<area>-<reason>`. Numbers are never reused or renumbered; new reasons get new numbers.
 `ErrorCodeTests` pins this table.
 
@@ -43,6 +47,34 @@ Codes are `<area>-<reason>`. Numbers are never reused or renumbered; new reasons
 | `180` | Stow's own limit (e.g. archives nested more than 8 levels deep) | Stow |
 | `181` | Installed app is running; quit it before replacing it | Stow's application installer |
 | `199` | Anything else | the details hold the error's own words |
+
+## Problem reports
+
+**Report…** beside Copy Details, *Report a Problem…* in a failed row's context menu, and **Help ›
+Report a Problem…** open a report that names no files (#455). The window shows all of it; Copy, Save
+and Copy and Open GitHub give out exactly that text. Opening GitHub sends nothing: the new-issue page
+gets the same three questions from everyone, and the report goes along once it's pasted.
+
+A report can only say what its fields allow. They are filled in when the failure happens, from closed
+lists and numbers, and no text is copied from the error (`App/Report/ProblemFacts.swift`):
+
+| Line | Holds |
+| --- | --- |
+| Error | The code, and its row in the tables here in a few words |
+| Where | Which part of Stow was working |
+| Format | A type Stow knows, read from the end of the name, and whether it's split |
+| Progress, Inside, Stop requested | How far the task was, how many archives deep, and whether it had been told to stop |
+| Engine messages | Those of 7-Zip's own phrases Stow lists (“CRC Failed”), without the file they're about |
+| Error codes | Domain and number of the error and those under it; a domain Stow doesn't list is “other” |
+| System error, Damaged files, Time | A number each, and the time in UTC |
+| Stow, 7-Zip, macOS, Mac | Versions at the time of the failure, and the chip |
+
+Never in it: names of files, folders, disks or people's accounts, paths, passwords, anything from the
+Keychain or an archive's contents, and access bookmarks.
+
+Stow keeps the last 50 failures for two weeks in `Problems.json` in its container, so a report can be
+made after the failure has left the screen; that's about 20 KB. Clear, in the window, deletes them.
+Cancelled tasks aren't kept, nor is anything Quick Look's and Finder's extensions do by themselves.
 
 The engine's `EngineFailure` raw values (1–13) cross the XPC connection unchanged and map into the
 reasons above, so engine, extraction and packing failures share one table.

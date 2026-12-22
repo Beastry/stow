@@ -1955,12 +1955,212 @@
         }
       }
     },
-    "Copy the error code and details for a bug report": {
+    "Another task": {
       "localizations": {
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "拷贝错误代码和详细信息，用于报告问题"
+            "value": "其他任务"
+          }
+        }
+      }
+    },
+    "Checking an archive": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "验证压缩包"
+          }
+        }
+      }
+    },
+    "Copies the report and opens a new issue in your browser, where you paste it": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "拷贝报告，并在浏览器中打开新议题，供你粘贴"
+          }
+        }
+      }
+    },
+    "Copy and Open GitHub": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "拷贝并打开 GitHub"
+          }
+        }
+      }
+    },
+    "Copy the error code and details, with the names of the files involved": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "拷贝错误代码和详细信息，其中包含相关文件的名称"
+          }
+        }
+      }
+    },
+    "Copying files": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "拷贝文件"
+          }
+        }
+      }
+    },
+    "Creating an archive": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "创建压缩包"
+          }
+        }
+      }
+    },
+    "Extracting files": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "解压缩文件"
+          }
+        }
+      }
+    },
+    "Forget these problems": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "清除这些问题的记录"
+          }
+        }
+      }
+    },
+    "Installing from an archive": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "从压缩包安装"
+          }
+        }
+      }
+    },
+    "Issues on GitHub are public.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "GitHub 上的议题是公开的。"
+          }
+        }
+      }
+    },
+    "Not in this list": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "不在此列表中"
+          }
+        }
+      }
+    },
+    "Opening an archive": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "打开压缩包"
+          }
+        }
+      }
+    },
+    "Problem": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "问题"
+          }
+        }
+      }
+    },
+    "Report": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "报告"
+          }
+        }
+      }
+    },
+    "Report a Problem": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "报告问题"
+          }
+        }
+      }
+    },
+    "Report a Problem…": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "报告问题…"
+          }
+        }
+      }
+    },
+    "Report this problem without naming your files": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "报告此问题，不包含你的文件名"
+          }
+        }
+      }
+    },
+    "Report…": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "报告…"
+          }
+        }
+      }
+    },
+    "Stow keeps the last %lld problems for two weeks, only on this Mac.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Stow 会保留最近 %lld 个问题，为期两周，且仅保存在这台 Mac 上。"
+          }
+        }
+      }
+    },
+    "This is the whole report. It names no files, folders or passwords, and it stays on this Mac until you send it yourself.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "报告的全部内容都在这里。其中不含文件名、文件夹或密码，在你自己发送之前，它只会留在这台 Mac 上。"
           }
         }
       }
@@ -5954,16 +6154,6 @@
         }
       }
     },
-    "Extract Here, Extract To…, Open in Stow and Compress in Finder’s context menu.": {
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "在访达快捷菜单中使用“在此解压缩”“解压缩到…”“在 Stow 中打开”和“压缩”。"
-          }
-        }
-      }
-    },
     "Extract To…": {
       "localizations": {
         "zh-Hans": {
@@ -7138,7 +7328,7 @@
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "最大压缩"
+            "value": "最大"
           }
         }
       }
@@ -8214,12 +8404,12 @@
         }
       }
     },
-    "Restore Stow’s settings to their defaults. Your archives and remembered previous apps are kept.": {
+    "Restore Stow’s settings to their defaults. Your archives, packing presets and remembered previous apps are kept.": {
       "localizations": {
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "将 Stow 的设置还原为默认值。你的压缩包和已记住的原有 App 会保留。"
+            "value": "将 Stow 的设置还原为默认值。你的压缩包、压缩预设和已记住的原有 App 会保留。"
           }
         }
       }
@@ -8622,6 +8812,794 @@
           "stringUnit": {
             "state": "translated",
             "value": "编辑规则"
+          }
+        }
+      }
+    },
+    "%@ for %@": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@，用于%2$@"
+          }
+        }
+      }
+    },
+    "A %@ can’t be split this way, so it’s saved as one file.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ 无法这样分卷，因此会存为单个文件。"
+          }
+        }
+      }
+    },
+    "A %@ can’t have a password, so anyone with the file can open this archive.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ 不支持密码保护，因此任何拿到文件的人都能打开这个压缩包。"
+          }
+        }
+      }
+    },
+    "A file name can’t contain line breaks or tabs.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "文件名不能包含换行符或制表符。"
+          }
+        }
+      }
+    },
+    "A file name can’t contain “/” or “:”.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "文件名不能包含“/”或“:”。"
+          }
+        }
+      }
+    },
+    "A name can’t contain line breaks or tabs.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "名称不能包含换行符或制表符。"
+          }
+        }
+      }
+    },
+    "Also saved: %@. To change these, pick the preset in the Pack window, change them under More Options and choose Update.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "还存储了：%@。若要更改，请在打包窗口中选择此预设，在“更多选项”中修改，然后选择“更新”。"
+          }
+        }
+      }
+    },
+    "Archives made with it stay where they are, and one being packed now finishes as it was set up.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "用它制作的压缩包不受影响，正在压缩的任务也会按原来的设置完成。"
+          }
+        }
+      }
+    },
+    "Ask Each Time": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "每次询问"
+          }
+        }
+      }
+    },
+    "Ask When Packing": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "压缩时询问"
+          }
+        }
+      }
+    },
+    "Asked for each time. A preset never holds the password.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "每次压缩时输入。预设不会保存密码。"
+          }
+        }
+      }
+    },
+    "Changed from “%@”.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已与“%@”不同。"
+          }
+        }
+      }
+    },
+    "Changes": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "更改"
+          }
+        }
+      }
+    },
+    "Choose Another Folder…": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "选择其他文件夹…"
+          }
+        }
+      }
+    },
+    "Choose Folder…": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "选择文件夹…"
+          }
+        }
+      }
+    },
+    "Choose where archives packed with this preset are saved. Stow won’t ask again while the folder is available.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "选择用此预设制作的压缩包的存储位置。只要该文件夹可用，Stow 就不会再次询问。"
+          }
+        }
+      }
+    },
+    "Client Delivery": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "客户交付"
+          }
+        }
+      }
+    },
+    "Date": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "日期"
+          }
+        }
+      }
+    },
+    "Delete “%@”?": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "要删除“%@”吗？"
+          }
+        }
+      }
+    },
+    "Delete…": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "删除…"
+          }
+        }
+      }
+    },
+    "Duplicate": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "复制"
+          }
+        }
+      }
+    },
+    "Edit Preset": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "编辑预设"
+          }
+        }
+      }
+    },
+    "Enter a file name.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "请输入文件名。"
+          }
+        }
+      }
+    },
+    "Enter a name.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "请输入名称。"
+          }
+        }
+      }
+    },
+    "Example: %@": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "示例：%@"
+          }
+        }
+      }
+    },
+    "File name": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "文件名"
+          }
+        }
+      }
+    },
+    "File names hidden": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "文件名已隐藏"
+          }
+        }
+      }
+    },
+    "Finder hides files whose names start with a dot.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "访达会隐藏名称以点开头的文件。"
+          }
+        }
+      }
+    },
+    "Go back to what “%@” has saved": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "恢复为“%@”中存储的设置"
+          }
+        }
+      }
+    },
+    "Insert": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "插入"
+          }
+        }
+      }
+    },
+    "Item Name": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "项目名称"
+          }
+        }
+      }
+    },
+    "Its disk image choices only apply to a DMG.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "其中的磁盘映像选项仅适用于 DMG。"
+          }
+        }
+      }
+    },
+    "Keep a set of packing choices under a name, with its own file names and folder if you like, and pick it in the Pack window.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "将一组压缩选项存为一个名称，还可以指定文件名格式和存储位置，然后在打包窗口中选用。"
+          }
+        }
+      }
+    },
+    "Keeps these choices under a name, to pick for other archives.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "将这些选项存为一个名称，供其他压缩包选用。"
+          }
+        }
+      }
+    },
+    "Leave out “%@”. Stow adds the extension.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "请去掉“%@”。Stow 会自动添加扩展名。"
+          }
+        }
+      }
+    },
+    "New Preset": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "新建预设"
+          }
+        }
+      }
+    },
+    "New Preset…": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "新建预设…"
+          }
+        }
+      }
+    },
+    "Not available. Until you choose it again, Stow asks where to save.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "不可用。重新选择之前，Stow 会询问存储位置。"
+          }
+        }
+      }
+    },
+    "Not available. You’ll choose where to save next.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "不可用。接下来请选择存储位置。"
+          }
+        }
+      }
+    },
+    "Packing Settings…": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "压缩设置…"
+          }
+        }
+      }
+    },
+    "Packing starts without asking again.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "将直接开始压缩，不再询问。"
+          }
+        }
+      }
+    },
+    "Pick one in the Pack window. Editing or deleting it doesn’t change archives that are already being packed.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "在打包窗口中选用。编辑或删除预设不会影响正在压缩的压缩包。"
+          }
+        }
+      }
+    },
+    "Preset": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "预设"
+          }
+        }
+      }
+    },
+    "Preset Name": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "预设名称"
+          }
+        }
+      }
+    },
+    "Preset: %@": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "预设：%@"
+          }
+        }
+      }
+    },
+    "Presets": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "预设"
+          }
+        }
+      }
+    },
+    "Project": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "项目"
+          }
+        }
+      }
+    },
+    "Puts back what “%@” has saved, for this archive only.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "仅对这个压缩包恢复为“%@”中存储的设置。"
+          }
+        }
+      }
+    },
+    "Save as New Preset…": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "存储为新预设…"
+          }
+        }
+      }
+    },
+    "Save as Preset…": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "存储为预设…"
+          }
+        }
+      }
+    },
+    "Save in": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "存储到"
+          }
+        }
+      }
+    },
+    "Save in “%@”": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "存储到“%@”"
+          }
+        }
+      }
+    },
+    "Saves in “%@”": {
+      "comment": "What a packing preset does: its archives go to this folder",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "存储到“%@”"
+          }
+        }
+      }
+    },
+    "Start a new list of presets?": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "要新建预设列表吗？"
+          }
+        }
+      }
+    },
+    "Stow couldn’t remember “%@”. Choose another folder.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Stow 无法记住“%@”。请选择其他文件夹。"
+          }
+        }
+      }
+    },
+    "Stow doesn’t know “%@”. Use Insert to add a placeholder.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Stow 无法识别“%@”。请使用“插入”添加占位符。"
+          }
+        }
+      }
+    },
+    "Stow keeps at most %lld presets. Delete one first.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Stow 最多可存储 %lld 个预设。请先删除一个。"
+          }
+        }
+      }
+    },
+    "The date is today’s on this Mac. With several items in one archive, the item name is “Archive”.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "日期为这台 Mac 上的当天日期。将多个项目压缩为一个压缩包时，项目名称为“Archive”。"
+          }
+        }
+      }
+    },
+    "The saved presets that can’t be read are removed.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "无法读取的已存储预设将被移除。"
+          }
+        }
+      }
+    },
+    "There’s already a preset with this name.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已有同名预设。"
+          }
+        }
+      }
+    },
+    "These presets can’t be read": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "无法读取这些预设"
+          }
+        }
+      }
+    },
+    "They may be from a newer version of Stow. They’re kept as they are, and your other settings aren’t affected.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "它们可能来自较新版本的 Stow。这些预设会原样保留，其他设置不受影响。"
+          }
+        }
+      }
+    },
+    "This archive uses your changes. “%@” stays as it was.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "这个压缩包使用你的更改，“%@”保持不变。"
+          }
+        }
+      }
+    },
+    "This is too long. Leave room for the item’s name.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "太长了。请为项目名称留出空间。"
+          }
+        }
+      }
+    },
+    "This preset was deleted. Save your choices as a new one.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "此预设已删除。请将你的选项存储为新预设。"
+          }
+        }
+      }
+    },
+    "To save rarer choices too, set them under More Options in the Pack window and save a preset there.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "若还要存储较少用的选项，请在打包窗口的“更多选项”中设置，并在那里存储为预设。"
+          }
+        }
+      }
+    },
+    "Undo Changes": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "撤销更改"
+          }
+        }
+      }
+    },
+    "Update “%@”": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "更新“%@”"
+          }
+        }
+      }
+    },
+    "Use Once": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "仅用一次"
+          }
+        }
+      }
+    },
+    "Use “%@” only once.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "“%@”只能使用一次。"
+          }
+        }
+      }
+    },
+    "Usual name": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "默认名称"
+          }
+        }
+      }
+    },
+    "Your presets can’t be read": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "无法读取你的预设"
+          }
+        }
+      }
+    },
+    "Your presets can’t be read. Start a new list in Settings › Packing.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "无法读取你的预设。请在“设置”›“压缩”中新建列表。"
+          }
+        }
+      }
+    },
+    "Your rules are on": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "规则已开启"
+          }
+        }
+      }
+    },
+    "pack.preset.none": {
+      "comment": "Pack sheet: no packing preset is chosen",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "None"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "无"
+          }
+        }
+      }
+    },
+    "“%@” can’t be followed completely": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "无法完全按照“%@”压缩"
+          }
+        }
+      }
+    },
+    "“%@” isn’t available. Choose where to save “%@”.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "“%1$@”不可用。请选择“%2$@”的存储位置。"
+          }
+        }
+      }
+    },
+    "“{” and “}” are only for placeholders. Use Insert to add one.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "“{”和“}”只能用于占位符。请使用“插入”添加。"
           }
         }
       }
@@ -12869,22 +13847,22 @@
         }
       }
     },
-    "Reset This Page clears only that page’s preferences. Reset All restores every Stow preference. File types keep their previous apps so you can still switch back. Folder permissions, Keychain passwords and login items are managed separately.": {
+    "Reset This Page clears only that page’s preferences. Reset All restores every Stow preference. File types keep their previous apps so you can still switch back. Packing presets, folder permissions, Keychain passwords and login items are managed separately.": {
       "localizations": {
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "“还原此页面”只清除该页的设置，“还原所有设置”会还原 Stow 的全部设置。文件类型仍会记住之前使用的 App，方便你恢复。文件夹权限、钥匙串密码和登录项单独管理。"
+            "value": "“还原此页面”只清除该页的设置，“还原所有设置”会还原 Stow 的全部设置。文件类型仍会记住之前使用的 App，方便你恢复。压缩预设、文件夹权限、钥匙串密码和登录项单独管理。"
           }
         }
       }
     },
-    "Restore this page to its defaults. Other pages, archives, folder grants and remembered previous apps are kept.": {
+    "Restore this page to its defaults. Other pages, archives, packing presets, folder grants and remembered previous apps are kept.": {
       "localizations": {
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "将此页面还原为默认设置。其他页面、压缩包、文件夹授权和已记住的原有 App 会保留。"
+            "value": "将此页面还原为默认设置。其他页面、压缩包、压缩预设、文件夹授权和已记住的原有 App 会保留。"
           }
         }
       }
@@ -17463,6 +18441,277 @@
           "stringUnit": {
             "state": "translated",
             "value": "压缩包数量"
+          }
+        }
+      }
+    },
+    "Stow’s actions when you Control-click files in Finder.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "在访达中按住 Control 键点按文件时显示的 Stow 操作。"
+          }
+        }
+      }
+    },
+    "Finder Menu": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "访达菜单"
+          }
+        }
+      }
+    },
+    "Group in a Stow submenu": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "归入“Stow”子菜单"
+          }
+        }
+      }
+    },
+    "When only one action applies, it stays in the menu itself.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "只有一项操作可用时，会直接显示在菜单中。"
+          }
+        }
+      }
+    },
+    "Your menu can’t be read": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "无法读取你的菜单设置"
+          }
+        }
+      }
+    },
+    "It may be from a newer version of Stow. Finder shows the standard menu.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "它可能来自较新版本的 Stow。访达会显示标准菜单。"
+          }
+        }
+      }
+    },
+    "Drag actions into the order you want, or select one and press ⌥↑ or ⌥↓. If Finder still shows an earlier menu after an update, hold Option, Control-click Finder in the Dock and choose Relaunch.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "拖移操作可调整顺序，也可以选中一项后按 ⌥↑ 或 ⌥↓。如果更新后访达仍显示之前的菜单，请按住 Option 键，按住 Control 键点按程序坞中的“访达”，然后选择“重新开启”。"
+          }
+        }
+      }
+    },
+    "Move Up": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "上移"
+          }
+        }
+      }
+    },
+    "Move Down": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "下移"
+          }
+        }
+      }
+    },
+    "Into the folder the archive is in": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "解压缩到压缩包所在的文件夹"
+          }
+        }
+      }
+    },
+    "Into a folder you choose": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "解压缩到你选择的文件夹"
+          }
+        }
+      }
+    },
+    "Look inside without extracting": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "无需解压缩即可查看内容"
+          }
+        }
+      }
+    },
+    "Choose the name, format and password first": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "先选择名称、格式和密码"
+          }
+        }
+      }
+    },
+    "Look for damage without extracting": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "无需解压缩即可检查是否损坏"
+          }
+        }
+      }
+    },
+    "Needs the Tray, which is off": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "需要使用托盘，但托盘已关闭"
+          }
+        }
+      }
+    },
+    "Gather files to pack, extract or collect later": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "收集文件，稍后再压缩、解压缩或归集"
+          }
+        }
+      }
+    },
+    "Verify Archives": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "验证压缩包"
+          }
+        }
+      }
+    },
+    "Stow needs to read “%@” to compress it.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Stow 需要读取“%@”才能进行压缩。"
+          }
+        }
+      }
+    },
+    "Stow needs to read “%@” to keep it on the Tray.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Stow 需要读取“%@”才能将它放在托盘中。"
+          }
+        }
+      }
+    },
+    "The Tray is off": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "托盘已关闭"
+          }
+        }
+      }
+    },
+    "Turn it on in Settings to add files from Finder.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "请在“设置”中启用托盘，以便从访达添加文件。"
+          }
+        }
+      }
+    },
+    "finder.selection.files": {
+      "comment": "Settings › Finder Menu, after \"When you select\": which selection the list below is for.",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Files or Folders"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "文件或文件夹"
+          }
+        }
+      }
+    },
+    "finder.selection.archive": {
+      "comment": "Settings › Finder Menu, after \"When you select\": which selection the list below is for.",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "One Archive"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "一个压缩包"
+          }
+        }
+      }
+    },
+    "finder.selection.archives": {
+      "comment": "Settings › Finder Menu, after \"When you select\": which selection the list below is for.",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Several Archives"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "多个压缩包"
+          }
+        }
+      }
+    },
+    "Beside the original, with your Packing settings": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "按照“压缩”设置，存放在原文件旁边"
           }
         }
       }

@@ -64,14 +64,21 @@ nonisolated struct PackRequest: Identifiable, Sendable {
         return isFolder || stem.isEmpty ? root : stem
     }
 
+    /// What `{name}` stands for in one archive's name (#448): as `suggestedName`, but a file loses
+    /// all of a compound extension.
+    var sourceName: String {
+        guard suggestedNameOverride == nil, roots.count == 1, let root = roots.first, suggestedName != root else { return suggestedName }
+        return Self.stem(of: root, isFolder: false)
+    }
+
     /// What separate packing names each input's archive, in order, without building the reports.
     /// These are the ideal stems. The Pack sheet uses `separateNames(audience:format:)` so a known
     /// folder can show the uniquified name publication will actually write.
-    func separateNames(audience: Audience) -> [String] {
+    func separateNames(audience: Audience, naming: PackNaming = .plain) -> [String] {
         roots.enumerated().map { index, root in
             let sourceName = origins.indices.contains(index) ? origins[index].lastPathComponent : root
             let folder = files.first { $0.path == root }?.isFolder == true
-            return Self.separateName(sourceName, isFolder: folder, audience: audience)
+            return Self.separateName(sourceName, isFolder: folder, audience: audience, naming: naming)
         }
     }
 
@@ -79,9 +86,10 @@ nonisolated struct PackRequest: Identifiable, Sendable {
     /// is the one `ArchiveCreation.place` publishes for `format` (`portableNames`): an existing
     /// `Report.zip` is listed as `Report 2`, and earlier items in this batch reserve their names.
     /// With no directory yet, these are the ideal stems; the folder is chosen after the sheet closes.
-    func separateNames(audience: Audience, format: PackFormat) -> [String] {
-        let ideals = separateNames(audience: audience)
-        guard let directory else { return ideals }
+    /// `folder` is where a preset saves them (#448), instead of beside the items.
+    func separateNames(audience: Audience, format: PackFormat, naming: PackNaming = .plain, in folder: URL? = nil) -> [String] {
+        let ideals = separateNames(audience: audience, naming: naming)
+        guard let directory = folder ?? directory else { return ideals }
         var reserved: [String] = []
         return ideals.map { ideal in
             let stem = ArchiveCreation.portableStem(named: ideal, format: format, in: directory, reserved: reserved)
@@ -91,7 +99,8 @@ nonisolated struct PackRequest: Identifiable, Sendable {
     }
 
     /// Each top-level input keeps its own tree and gets its own compatibility pass.
-    func separateReports(options: PackOptions, password: String, overrides: [String: String]) -> [(String, PackReport)] {
+    func separateReports(options: PackOptions, password: String, overrides: [String: String],
+                         naming: PackNaming = .plain) -> [(String, PackReport)] {
         func root(of path: String) -> String { path.split(separator: "/", maxSplits: 1).first.map(String.init) ?? "" }
         let grouped = Dictionary(grouping: files) { root(of: $0.path) }
         let groupedLeftOut = Dictionary(grouping: leftOut) { root(of: $0.file.path) }
@@ -99,7 +108,7 @@ nonisolated struct PackRequest: Identifiable, Sendable {
             let group = grouped[root] ?? []
             let sourceName = origins.indices.contains(index) ? origins[index].lastPathComponent : root
             let folder = group.first { $0.path == root }?.isFolder == true
-            let name = Self.separateName(sourceName, isFolder: folder, audience: options.audience)
+            let name = Self.separateName(sourceName, isFolder: folder, audience: options.audience, naming: naming)
             // Gathering numbers repeated names so the combined report can tell them apart.
             // Separate archives can restore each input's original name inside its own tree.
             var localOverrides = overrides
@@ -114,25 +123,24 @@ nonisolated struct PackRequest: Identifiable, Sendable {
         Compatibility.report(for: files, leftOut: leftOut, options: options, password: password, overrides: overrides)
     }
 
-    static func separateName(_ sourceName: String, isFolder: Bool, audience: Audience) -> String {
+    /// An item's name without its extension, compound ones included. A folder's is all name.
+    private static func stem(of sourceName: String, isFolder: Bool) -> String {
+        if isFolder { return sourceName }
         let compounds = PackFormat.allCases.map(\.fileExtension).filter { $0.contains(".") } + ["tar.lz", "tar.lzma", "tar.Z"]
-        let stem: String
-        if isFolder {
-            stem = sourceName
-        } else if let compound = compounds.first(where: { sourceName.lowercased().hasSuffix("." + $0.lowercased()) }) {
-            stem = String(sourceName.dropLast(compound.count + 1))
+        let stem = if let compound = compounds.first(where: { sourceName.lowercased().hasSuffix("." + $0.lowercased()) }) {
+            String(sourceName.dropLast(compound.count + 1))
         } else {
-            stem = (sourceName as NSString).deletingPathExtension
+            (sourceName as NSString).deletingPathExtension
         }
-        let safe = Compatibility.archiveName(stem.isEmpty ? sourceName : stem, for: audience)
+        return stem.isEmpty ? sourceName : stem
+    }
+
+    static func separateName(_ sourceName: String, isFolder: Bool, audience: Audience, naming: PackNaming = .plain) -> String {
+        let stem = stem(of: sourceName, isFolder: isFolder)
+        let safe = Compatibility.archiveName(naming.name(for: stem) ?? stem, for: audience)
         let clean = safe.replacingOccurrences(of: "[\\p{Cc}]", with: "-", options: .regularExpression)
         // Leave room for the compound extension, split part and collision number.
-        var bounded = ""
-        for character in clean {
-            guard bounded.decomposedStringWithCanonicalMapping.utf8.count + String(character).decomposedStringWithCanonicalMapping.utf8.count <= 220 else { break }
-            bounded.append(character)
-        }
-        return SevenZip.safeName(bounded)
+        return SevenZip.safeName(clean.truncated(toBytes: PackNameTemplate.maximumBytes))
     }
 
     /// Walks the chosen items (without following links). Two items with the same name get numbered.
@@ -267,7 +275,7 @@ nonisolated struct PackRequest: Identifiable, Sendable {
     }
 }
 
-nonisolated enum Audience: String, CaseIterable, Identifiable, Sendable {
+nonisolated enum Audience: String, Codable, CaseIterable, Identifiable, Sendable {
     case general, windows, mac, linux, web
     var id: Self { self }
 

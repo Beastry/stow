@@ -41,7 +41,7 @@ struct VerifyStack: View {
             if canExpand || !queue.isActive { footer }
         }
         .padding(Space.m)
-        .frame(width: 320)
+        .frame(width: BatchStack.width)
         .accessibleGlass(in: .rect(cornerRadius: Radius.panel))
     }
 
@@ -288,11 +288,15 @@ private struct VerifyRow: View {
             } else if let action = job.action {
                 Button(action.title) { queue.follow(action, for: job.id) }
             }
-            if let failure { Button("Copy Details") { ErrorReport.Copyable(failure).copy() } }
+            if let failure {
+                Button("Copy Details") { ErrorReport.Copyable(failure).copy() }
+                ReportProblemButton(failure: failure)
+            }
         }
         .contextMenu {
             if let failure {
                 Button("Copy Error Details (\(failure.code.description))") { ErrorReport.Copyable(failure).copy() }
+                ReportProblemButton(failure: failure)
             }
             if job.isFinished {
                 if job.action != .tryAgain { Button("Check Again") { queue.follow(.tryAgain, for: job.id) } }

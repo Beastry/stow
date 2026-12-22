@@ -3,6 +3,8 @@ import SwiftUI
 /// Where a long job is: packing, extracting, installing, opening, or one archive of a batch.
 enum ActivityPhase: Equatable {
     case running(Double), done, failed(Failure)
+
+    var progress: Double? { if case .running(let fraction) = self { fraction } else { nil } }
 }
 
 /// The floating glass capsule every long job reports in — packing, extracting, installing — with
@@ -148,6 +150,7 @@ struct ActivityLabel: View {
                     Button(action.title) { perform(action) }
                 }
                 Button("Copy Details") { ErrorReport.Copyable(failure).copy() }
+                ReportProblemButton(failure: failure)
             }
             if let dismiss {
                 Button("Dismiss", action: dismiss)

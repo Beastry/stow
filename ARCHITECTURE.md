@@ -61,7 +61,9 @@ a Zstd-in-7Z decoder registration, and TAR pax reading fixes for archives made b
   processes and can't reach the app's XPC services, so the extension carries its own copy of
   `StowEngine.xpc` and sends it the file as a handle, exactly like the app does.
 - **Finder menu** (`FinderSync/`): Extract Here, Extract To…, Open in Stow, Compress with Stow…;
-  external drives are opt-in.
+  Quick Compress, Verify Archive and Add to Tray can be turned on. Settings › Finder & Permissions
+  decides which actions show, and in what order, for files, one archive and several archives (see
+  [The Finder menu's layout](#the-finder-menus-layout)). External drives are opt-in.
 - **Services**: Stow: Extract Here, Extract To…, Quick Compress, Compress…, and Send to Stow.
 - **Activation on a Finder open**: Launch Services makes Stow active, and its key window is raised,
   about 50 ms before the `odoc` event arrives. `OpenActivation` notes the window order as Stow is
@@ -71,8 +73,8 @@ a Zstd-in-7Z decoder registration, and TAR pax reading fixes for archives made b
   put back then, and Finder becomes active straight away (#421). `NSApp.activate()` is refused after
   that, so a question comes forward through Launch Services instead
   (`ApplicationLifecycle.comeForward`). The Finder menu can say it up front: Extract Here opens its
-  hand-off without activating Stow, and Extract To…, Open in Stow and Compress… open theirs with
-  activation (`HandoffAction.bringsStowForward`, #417).
+  hand-off without activating Stow, as do Quick Compress and Add to Tray, and Extract To…, Open in
+  Stow, Compress… and Verify open theirs with activation (`HandoffAction.bringsStowForward`, #417).
 - **File types**: Settings › File Types sets Stow as the default per type, remembers the previous
   app and switches back. macOS confirms each change in its own dialog.
 - **Login item & residency**: `SMAppService` remains opt-in. Enable Tray to keep a menu-bar resident
@@ -103,6 +105,44 @@ back to the pasteboard, and Stow takes a token from both, so the token rules (`H
 the same either way. The signature decides, not a probe of the folder: in a signed, sandboxed Stow
 `access(W_OK)` on the container fails with `EPERM` even though writing there works, and that check
 kept every release up to 0.1.16 on the pasteboard (#431).
+
+A request is untrusted input until it's checked: at most 16 MB and 8 levels of JSON, a known action,
+and an action that fits what was selected (`HandoffAction.applies(to:)`). Anything else is dropped
+like an unknown token.
+
+### The Finder menu's layout
+
+`FinderMenuLayout` (`Handoff/`, #451) holds what people chose in Settings: the actions for each of
+three selections, in order, each on or off, and whether they sit in one Stow submenu.
+
+| Selection | What counts |
+| --- | --- |
+| `files` | Anything else: files, folders, or archives together with files |
+| `archive` | One archive by name, or selected parts of one split archive, its first part included |
+| `archives` | Several archives |
+
+Only names are looked at. The extension never opens an archive, reads a password or asks for folder
+access, since that would hold up Finder's menu.
+
+```json
+{"version":1,"submenu":false,
+ "files":[{"action":"compress","isOn":true}, …],"archive":[…],"archives":[…]}
+```
+
+- **Storage.** The app keeps the layout under `FinderMenuLayout` in its defaults; the key is absent
+  until someone changes the menu, so everyone else keeps the standard one. It publishes the layout
+  with the external-drives switch (`FinderMenuSettings`), through the same App Group file and
+  pasteboard as before, and leaves out what it can't do now: Add to Tray while the Tray is off.
+- **Limits.** 64 KB, 8 levels of JSON, 64 actions per selection, 64-byte action names. A list that's
+  too long is cut; a duplicate, or an action that doesn't fit the selection, is ignored; an action
+  that's missing is added at the end, off.
+- **Later actions.** An action this version doesn't know keeps its place in the stored layout and
+  isn't shown. Packing presets (#448) and favourite folders can arrive as new action names with a
+  `ref` to what they use, without a new `version`. A different `version` isn't guessed at: Finder
+  shows the standard menu, and Settings says the menu can't be read and keeps it until Restore Defaults.
+- **Two versions at once.** Finder can keep an old extension running until it's relaunched. One from
+  0.1.22 or earlier reads only the external-drives switch and shows its fixed menu, whose requests
+  Stow still takes. A newer extension that finds settings from an older Stow shows the standard menu.
 
 ### Sandbox and Finder actions: why Stow asks once per folder
 
@@ -239,6 +279,66 @@ Help > Download Sample Archive (also in Welcome to Stow) is an explicit browser 
 and license directory. Open the downloaded ZIP normally. No sample is fetched at launch, no
 network code is added for sample downloads, and a missing fixture never becomes a fabricated production archive.
 
+## Packing presets
+
+A preset (#448) is a set of packing choices under a name, picked for one job at a time in the Pack window
+and managed in Settings › Packing. There are none until someone saves one. `App/Model/PackPresets.swift`
+holds the model, `App/Model/PackNameTemplate.swift` the names, `App/Pack/PackDestinationAccess.swift` the
+folder.
+
+**What it holds.** An `id` that never changes, a name, what the Pack sentence and More Options hold
+(`PackPreset.Settings`), and optionally a name template and a folder. Settings are kept in one form only, so
+two that pack alike are equal; that's how the sheet knows whether anything was changed. Not in a preset:
+- **A password.** It can only say that one is wanted (`asksForPassword`); the Pack window asks each time,
+  and saved archive passwords stay in the Keychain as before.
+- **Exclusion rules.** It turns the list in Settings › Packing on or off for its jobs and has no copy.
+- The ZIP comment, renamed files, and One per Item, which belong to the items of one job.
+
+**Nothing is migrated.** `PackAudience`, `PackLastAudience`, `PackFormat.<audience>`, `PackLevel.<audience>`,
+`PackVerify` and the rest stay where they are and mean what they meant. Presets are a separate key, they
+aren't made from those settings by themselves, and the Pack window starts without one. Resetting
+preferences leaves presets alone, like folder grants.
+
+**Saved form.** `PackPresets` in the defaults: a JSON string with a version and at most 50 presets. Like the
+exclusion rules it's read whole or not at all: damaged text, a newer version, or one value no version of
+Stow writes means there are no presets for now. The text is kept as it is, every change is refused
+(`PackPresets.edit`), and Settings offers to start a new list. Changes are made to what's saved at that
+moment, so two windows can't undo each other's.
+
+**One snapshot per job.** Pack turns the sheet into a `PackPlan` of values, and that into jobs. Updating,
+renaming or deleting a preset later doesn't reach one that's waiting, running or tried again. A draft keeps
+the preset it was last set up with.
+
+**Names.** A template is ordinary text with `{name}`, `{date}` and `{preset}`, each at most once.
+
+| | Rule |
+| --- | --- |
+| `{name}` | The item without its extension, compound ones included (`Site.tar.gz` gives `Site`); a folder's whole name. Several items in one archive give "Archive", or the new archive's own name. With One per Item, each archive gets its item's name |
+| `{date}` | `2026-12-22` in the Mac's time zone and the Gregorian calendar, whatever the language. Read once, when the preset is picked: what the sheet shows is what's written, and all archives of a job share it |
+| `{preset}` | The preset's name |
+| Refused | `/`, `:`, control characters, a leading dot, other braces, a packing extension at the end, more than 120 bytes of text |
+| In values | `/`, `:` and control characters become `-`; a preset's name can't start the file name with a dot |
+| Length | At most 220 bytes as the disk counts them (decomposed UTF-8), which leaves room for a number and `.tar.zst.001`. Only the item's name is shortened, between characters |
+
+The result then takes the path every archive name takes: `Compatibility.archiveName` for the recipient's
+rules, and `ArchiveCreation` for names that are taken, in any case or accent form. A template without
+`{name}` gives One per Item equal names, which are numbered like any others.
+
+**Folders.** A preset's folder is a security-scoped bookmark plus the path to show. `PackDestinationAccess`
+opens it when the preset is picked and again when Pack is clicked, and every job holds it until it's done,
+a failed one that can be tried again included. macOS follows a folder that was moved or renamed; the sheet
+shows where it is now and the bookmark is renewed. One that's gone, in the Trash, on a disk that isn't
+connected (it's never mounted to find out) or no longer allowed makes Stow ask. Nothing is written to a
+path without its bookmark. Choosing the same folder again repairs the preset.
+
+**Unsupported combinations.** Stow never saves one, but a later version could change what a format allows.
+`PackPreset.Settings.conflicts` names what a format can't do; the options go through
+`reconcileCapabilities` as always, and the sheet and Settings say what won't happen.
+
+**For other parts of Stow.** `PackPresets.summaries()` gives identities and names, nothing else, and
+`PackPresets.preset(_:)` the preset as saved now, or nil once it's deleted. The Finder menu of #451 starts
+from these.
+
 ## Packing exclusions
 
 People can keep a list of rules for what a new archive leaves out (#446): Settings › Packing › Leave
@@ -283,7 +383,7 @@ with a message when the rules can't be read or leave nothing to pack. Adding fil
 archive doesn't use the rules.
 
 **Saved form.** `PackExclusions` in the defaults: a JSON string with a version and, for each rule, an
-`id` that survives editing, for named presets (#448) to refer to. Text that's damaged, from a newer
+`id` that survives editing. Named presets (#448) refer to the whole list, not to single rules. Text that's damaged, from a newer
 version or partly invalid counts as unreadable as a whole. Nothing is left out then, and the Pack sheet
 and Settings say so.
 

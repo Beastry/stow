@@ -7,6 +7,8 @@ import Observation
 final class SeparatePackQueue {
     enum Phase: Equatable {
         case waiting, running(Double), completed, failed(Failure), cancelled
+
+        var progress: Double? { if case .running(let fraction) = self { fraction } else { nil } }
     }
 
     struct Row: Identifiable {
@@ -146,10 +148,15 @@ final class SeparatePackQueue {
                     rows[index].phase = .completed
                     jobs[id] = nil
                 case .failure(let error):
-                    rows[index].phase = EngineError(error).failure == .cancelled
-                        ? .cancelled
-                        : .failed(Failure.packing(error, name: rows[index].name, destination: snapshot.destination,
-                                                  needs: snapshot.totalBytes, sources: snapshot.items.map(\.source)))
+                    if EngineError(error).failure == .cancelled {
+                        rows[index].phase = .cancelled
+                    } else {
+                        let failure = Failure.packing(error, name: rows[index].name, destination: snapshot.destination,
+                                                      needs: snapshot.totalBytes, sources: snapshot.items.map(\.source))
+                        ProblemLog.shared.record(failure, in: .separatePack, progress: rows[index].phase.progress,
+                                                 stopRequested: work.isCancelled)
+                        rows[index].phase = .failed(failure)
+                    }
                 }
                 current = nil
                 activeAttempt = nil

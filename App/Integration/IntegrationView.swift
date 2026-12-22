@@ -18,7 +18,7 @@ struct IntegrationView: View {
                     Label {
                         VStack(alignment: .leading, spacing: 2) {
                             Text(settings.finderExtensionEnabled ? String(localized: "Finder menu is on") : String(localized: "Finder menu is off"))
-                            Text("Extract Here, Extract To…, Open in Stow and Compress in Finder’s context menu.")
+                            Text("Stow’s actions when you Control-click files in Finder.")
                                 .font(.caption)
                                 .foregroundStyle(.secondary)
                         }
@@ -43,6 +43,8 @@ struct IntegrationView: View {
             } header: {
                 Text("Finder").accessibilityAddTraits(.isHeader)
             }
+
+            FinderMenuEditor(settings: settings)
 
             Section {
                 Toggle(isOn: Binding(get: { settings.launchesAtLogin }, set: { settings.setLaunchesAtLogin($0) })) {

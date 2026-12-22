@@ -15,6 +15,9 @@ struct BatchStack: View {
     var clearance: CGFloat = 0
     @Environment(\.reducesMotion) private var reduceMotion
 
+    /// The panels' width, for these results and for a check's (`VerifyStack`).
+    static let width: CGFloat = 320
+
     @State private var showsAllResults = DemoScene.batchStartsExpanded
     private let visibleRows = 4
     /// Four and a half rows: the cut row says the list scrolls.
@@ -53,7 +56,7 @@ struct BatchStack: View {
             if hasFooter { footer }
         }
         .padding(Space.m)
-        .frame(width: 320)
+        .frame(width: Self.width)
         .accessibleGlass(in: .rect(cornerRadius: Radius.panel))
     }
 
@@ -303,6 +306,7 @@ private struct BatchRow: View {
                     Button(action.title) { queue.follow(action, for: job.id) }
                 }
                 Button("Copy Details") { ErrorReport.Copyable(failure).copy() }
+                ReportProblemButton(failure: failure)
             case .done where !job.placed.isEmpty:
                 Button("Show in Finder") { queue.showInFinder(job.id) }
             default:
@@ -312,6 +316,7 @@ private struct BatchRow: View {
         .contextMenu {
             if case .failed(let failure) = job.phase {
                 Button("Copy Error Details (\(failure.code.description))") { ErrorReport.Copyable(failure).copy() }
+                ReportProblemButton(failure: failure)
             }
         }
     }

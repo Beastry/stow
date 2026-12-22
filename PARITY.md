@@ -126,6 +126,7 @@ Legend: ✅ verified within the stated scope · ❌ confirmed native failure · 
 | Purpose presets: General sharing, Windows, Mac-to-Mac (xattrs), Linux & servers (Unix attrs), smaller archive | ✅ Windows/Mac/Linux/Web | ➕ each audience changes the archive itself: Windows/Web get safe names, NFC, no Finder files, no links; Linux keeps links and modes; Mac keeps tags/xattrs as `__MACOSX` AppleDouble (ZIP) |
 | Compression levels: Store, Fastest, Fast, Balanced, Maximum, Smallest (LZMA2 solid block sizes, store incompressible files) | ✅ More Options | -mx 0/1/3/5/7/9 with 7-Zip's solid-block defaults; ZIP stores incompressible files per entry |
 | Each preset remembers its level; default preset & level in Settings | ✅ remembered · 🧪 Settings UI (pending verification) | The Pack window starts with the last audience packed for, Macs before the first, or always with the one chosen in Settings |
+| Named presets with create, duplicate, rename, delete, and Use Once / Update / Save as New (1.3.0) | 🧪 Settings › Packing › Presets and the Pack window (#448; native acceptance pending) | ➕ names from a template with the item, date and preset name, and a remembered folder that's asked for again when it can't be reached, never replaced by another. A password is asked for each time and never saved in a preset. No pinned favourites, icons or trashing of the originals; the Finder menu is #451 |
 | Windows filename check with editable suggested names | ✅ | ➕ clashes after renaming (incl. case-only) are numbered; edited names are made safe too |
 | AES encryption (ZIP), header/filename encryption (7Z), AES-256 disk images (DMG); ZIP passwords ASCII-only warning | ✅ ZIP/7Z · ⏳ DMG (#84) | Password goes to 7-Zip on stdin, never argv. DMG AES packing deferred: sandbox blocks MediaKit attach (#84, following #77) |
 | Split volumes, default volume size | ✅ 100 MB / 700 MB / 4 GB · 🧪 default in Settings (pending verification) | `Name.7z.001…`; Archive Utility can't open split ZIPs |
@@ -194,7 +195,7 @@ when unpinned. Functional code is local; Claude Code visual/motion review remain
 
 | ArcZip | Stow | Notes |
 | --- | --- | --- |
-| Finder context menu (Finder Sync) incl. optional external drives; Repair Finder menu (re-register, restart Finder) | ✅ menu, external-drive setting · 🎨 repair (sandbox: LSRegisterURL/pluginkit refused, so it opens the extension switch and explains relaunching Finder) | Extract Here, Extract To…, Open in Stow, Compress with Stow… |
+| Finder context menu (Finder Sync) incl. optional external drives; Repair Finder menu (re-register, restart Finder) | ✅ menu, chosen and ordered per selection (#451), external-drive setting · 🎨 repair (sandbox: LSRegisterURL/pluginkit refused, so it opens the extension switch and explains relaunching Finder) | Extract Here, Extract To…, Open in Stow, Compress with Stow…; optional Quick Compress, Verify Archive, Add to Tray and a Stow submenu. Packing presets (#448) and favourite destinations are still to come |
 | Services: Extract Here, Extract To…, Quick Compress, Compress…, Send to app | ✅ (Quick Compress waits on the create engine) | results revealed in Finder; progress on the Dock icon and, after half a second, in a panel at the bottom right of the screen (#419) |
 | File associations UI: choose formats, set/restore default app, report result | ✅ implemented; user exercised per-type confirmation · 🧪 exact result/restore matrix | Settings › File Types; remembers previous apps, skips types already assigned and reports refusals. User confirmed the macOS confirmation-per-type flow; full selected-format/restore acceptance is not claimed. |
 | Launch at login, optional Box-only residency | 🧪 optional Tray residency (#289); login remains opt-in | Last-window/active-work coordination implemented; full native/signed matrix remains #38 |
@@ -212,7 +213,7 @@ when unpinned. Functional code is local; Claude Code visual/motion review remain
 | Onboarding: intro, file associations, Finder extension, permissions, interactive Box demo | 🧪 pending verification | |
 | Updates: automatic check, install after tasks finish | 🧪 pending verification | Sparkle 2.10 (#35): Check for Updates…, General › Updates (check / download automatically), relaunch held until running tasks finish. Notarized releases through v0.1.3 shipped on GitHub Releases with appcasts; the live update/relaunch hand-test remains (ROADMAP Tests #21) |
 | Open-source licence viewer | 🧪 pending verification | |
-| Native dialogs, detailed error codes + request IDs for support | ✅ codes + Copy Details | Stable `AREA-NNN` codes ([ERROR-CODES.md](ERROR-CODES.md)) on every failure card, failed capsule and batch row (right-click); Copy Details copies code, what people saw, the error's own words and domain/code chain, Stow and macOS versions and the time. No request IDs: Stow has no server to correlate them with |
+| Native dialogs, detailed error codes + request IDs for support | ✅ codes + Copy Details | Stable `AREA-NNN` codes ([ERROR-CODES.md](ERROR-CODES.md)) on every failure card, failed capsule and batch row (right-click); Copy Details copies code, what people saw, the error's own words and domain/code chain, Stow and macOS versions and the time. No request IDs: Stow has no server to correlate them with. Report a Problem (#455) shows, copies, saves or takes to GitHub a report that names no files |
 
 ## Deliberately not copied
 
@@ -222,6 +223,6 @@ when unpinned. Functional code is local; Claude Code visual/motion review remain
 ## Where Stow already goes further
 
 - Contextual archive findings in plain words, with ordinary findings available on demand.
-- Pack sentence with a live compatibility report (ArcZip shows a preset picker).
+- Pack sentence with a live compatibility report (ArcZip shows a preset picker); presets fill the sentence in.
 - Engine never sees a path; extraction is streamed and audited twice.
 - Warm hover previews (instant once one is open).

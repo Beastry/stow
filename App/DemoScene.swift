@@ -21,7 +21,8 @@ import SwiftUI
 /// `-StowScene associations -StowAssociationsCheck <UTI>` makes Stow the real default for one
 /// type, switches it back, prints both reports and quits — a live check of Launch Services.
 /// settings (`-StowSettingsPane packing` selects a pane in the real Settings window, where
-/// `-StowRuleEditor new|<number>` opens an exclusion rule's editor; any `SettingsPane`
+/// `-StowRuleEditor new|<number>` opens an exclusion rule's editor, `-StowPresetEditor new|<number>` a
+/// packing preset's, and `-StowPackingEnd YES` starts at the end of Packing; any `SettingsPane`
 /// raw value: general, extraction, installing, packing, nextSteps, glance, previews, passwords, fileTypes,
 /// integration, advanced, licenses; `-StowLongLists YES` fills Passwords and Integration with made-up
 /// entries, in memory only; `-StowActionsExample app` picks the Actions preview's sample: photos, app,
@@ -39,6 +40,7 @@ import SwiftUI
 /// tray-more and tray-more-selected (the More menu open over real files; also captured as -menu.png).
 /// Source access (#213): source-access (the recovery picker, folder mode), source-access-file ("Allow only this
 /// archive" checked; `-StowSourcePath <file>` or `-StowSourceName <name>` for either), source-access-unsaved (the grant couldn't be saved).
+/// Report a Problem (#455): problem-report, problem-report-empty.
 /// Empty and error states: open-failed, open-damaged, open-unreadable, finder-failed, extract-damaged, extract-full, extract-full-working, extract-denied, extract-retry,
 /// pack-failed, pack-failed-dmg, empty-archive, empty-folder, search-empty, tray-empty.
 /// Editing states: editing, editing-saving (Save part-way), editing-refused (an edit Stow can't make), external, readonly,
@@ -413,6 +415,12 @@ enum DemoScene {
                     app.batch.preview([("Brand Kit.zip", .running(0.3)), ("Photos.zip", .waiting)])
                 }
             }
+        case "verify-with-pack":
+            // Checked archives over separate packing's results, on the welcome; `-StowArchive YES`: in the Browser.
+            if defaults.bool(forKey: "StowArchive") { app.openArchive(named: SampleArchive.make().name) }
+            app.packing.separate.preview([("Brand Kit.zip", .completed, true), ("Field Recordings.zip", .completed, true),
+                                          ("Fonts 2026.zip", .completed, true)])
+            app.verify.preview([("Harbor Rebrand Handoff.7z", .passed(IntegrityReport(type: "7z", basis: .files, files: 214, checked: 214)))])
         case "conflict", "conflict-folder":
             app.openArchive(named: SampleArchive.make().name)
             let isFolder = scene == "conflict-folder"
@@ -539,6 +547,10 @@ enum DemoScene {
                 try? await Task.sleep(for: .milliseconds(300))
                 _ = await Prompts.explain(demoFailure("extract-damaged", name: "Quarterly Backup.zip"))
             }
+        case "problem-report", "problem-report-empty":
+            // Report a Problem (#455), with a few failures to choose from; -empty as on a Mac without any.
+            if scene == "problem-report" { seedProblems() }
+            ProblemReporter.shared.open()
         case "extract-damaged", "extract-full", "extract-full-working", "extract-denied", "extract-retry":
             app.openArchive(named: SampleArchive.make().name)
             app.browser?.folder = "Photos"
@@ -640,7 +652,10 @@ enum DemoScene {
             model.selection = ["public.zip-archive", "org.7-zip.7-zip-archive", "com.rarlab.rar-archive"]
             showSettingsPane(AssociationsView(model: model), title: String(localized: "File Types"), size: CGSize(width: 560, height: 640))
         case "integration":
-            showSettingsPane(IntegrationView(), title: String(localized: "Finder & Permissions"), size: CGSize(width: 560, height: 640))
+            // `-StowWindowSize 560x1100` shows the whole page.
+            let size = defaults.string(forKey: "StowWindowSize")?.split(separator: "x").compactMap { Double($0) } ?? []
+            showSettingsPane(IntegrationView(), title: String(localized: "Finder & Permissions"),
+                             size: size.count == 2 ? CGSize(width: size[0], height: size[1]) : CGSize(width: 560, height: 640))
             if defaults.bool(forKey: "StowRepair") { Task { await IntegrationSettings.shared.repairFinderExtension() } }
         case "glance", "glance-empty", "glance-search-empty", "glance-app", "glance-editing", "glance-editing-saving":
             if scene.hasPrefix("glance-editing") {
@@ -1110,6 +1125,18 @@ enum DemoScene {
         manager.createFile(atPath: client.appending(path: "Budget 2027.numbers").path, contents: Data(repeating: 0x2A, count: 412_000))
         return [photos, kickoff.appending(path: "Notes.txt"), pdf, client.appending(path: "Notes.txt"),
                 client.appending(path: "Budget 2027.numbers")]
+    }
+
+    private static func seedProblems() {
+        let log = ProblemLog.shared
+        var damaged = EngineError(.failed, "ERROR: CRC Failed : Photos/Lighthouse.jpg")
+        damaged.damage = DamagedFiles(["Photos/Lighthouse.jpg", "Photos/Pier at Dawn.jpg", "Notes.txt"], count: 3)
+        log.record(demoFailure("pack-failed", name: "Handoff.zip"), in: .pack, progress: 0.8, stopRequested: false,
+                   now: .now - 3 * 24 * 60 * 60)
+        log.record(Failure(EngineError(.missingVolume), .open, name: "Field Recordings.7z.001"), in: .opening,
+                   stopRequested: false, now: .now - 26 * 60 * 60)
+        log.record(Failure(damaged, .extract, name: "Quarterly Backup.tar.gz"), in: .browser, progress: 0.42, depth: 1,
+                   stopRequested: false, now: .now - 4 * 60)
     }
 
     /// The error scenes' failures, made from the errors the engine and the file system really throw.

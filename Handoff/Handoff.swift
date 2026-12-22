@@ -12,16 +12,17 @@ import AppKit
 /// builds fall back to a private pasteboard because macOS only opens the group to Team-signed
 /// binaries.
 nonisolated enum HandoffAction: String, Codable, CaseIterable, Sendable {
-    case extractHere, extractTo, open, compress, quickCompress
+    case extractHere, extractTo, open, compress, quickCompress, verify, addToTray
 
     /// Whether Stow comes to the front for it (#417): to show a window or a panel. The others only
-    /// leave a result in Finder. Opened with activation, Stow would have its key window raised by
-    /// macOS over what the person was looking at, and stay the active app until it's done. If one of
-    /// them has to ask something, Stow comes forward then (`SystemActions.receive`).
+    /// leave a result in Finder, or bring the Tray out over it. Opened with activation, Stow would
+    /// have its key window raised by macOS over what the person was looking at, and stay the active
+    /// app until it's done. If one of them has to ask something, Stow comes forward then
+    /// (`SystemActions.receive`).
     var bringsStowForward: Bool {
         switch self {
-        case .extractTo, .open, .compress: true
-        case .extractHere, .quickCompress: false
+        case .extractTo, .open, .compress, .verify: true
+        case .extractHere, .quickCompress, .addToTray: false
         }
     }
 }
@@ -81,6 +82,8 @@ nonisolated struct Handoff: Sendable {
     static let lifetime: TimeInterval = 60
     /// More than this is not a Finder selection anyone made by hand.
     static let maximumPaths = 10_000
+    /// Room for that many long paths. A larger request isn't read.
+    static let maximumBytes = 16 * 1024 * 1024
 
     let mailbox: any HandoffMailbox
 
@@ -132,11 +135,13 @@ nonisolated struct Handoff: Sendable {
         guard let data = mailbox.take(token) else { throw .unknownToken }
         let decoder = JSONDecoder()
         decoder.dateDecodingStrategy = .secondsSince1970
-        guard let request = try? decoder.decode(HandoffRequest.self, from: data) else { throw .invalidRequest }
+        guard let request = BoundedJSON.decode(HandoffRequest.self, from: data, maximumBytes: Self.maximumBytes,
+                                               decoder: decoder) else { throw .invalidRequest }
         let age = now.timeIntervalSince(request.created)
         guard age <= Self.lifetime, age > -5 else { throw .expired }
-        guard !request.paths.isEmpty, request.paths.count <= Self.maximumPaths,
-              request.paths.allSatisfy(Self.isPlausiblePath) else { throw .invalidRequest }
+        guard request.paths.count <= Self.maximumPaths, request.paths.allSatisfy(Self.isPlausiblePath),
+              let selection = FinderSelection(paths: request.paths),
+              request.action.applies(to: selection) else { throw .invalidRequest }
         return request
     }
 
@@ -170,9 +175,8 @@ nonisolated struct FileMailbox: HandoffMailbox {
 
     func take(_ token: HandoffToken) -> Data? {
         let url = fileURL(for: token)
-        guard let data = try? Data(contentsOf: url) else { return nil }
-        try? FileManager.default.removeItem(at: url)
-        return data
+        defer { try? FileManager.default.removeItem(at: url) }
+        return BoundedJSON.read(url, maximumBytes: Handoff.maximumBytes)
     }
 
     /// Drops request files older than twice the hand-off lifetime (abandoned posts).
@@ -237,8 +241,26 @@ nonisolated struct PasteboardMailbox: HandoffMailbox {
 /// The few Finder settings the extension needs from the app. Prefer the App Group container
 /// (#32); the named pasteboard remains the fallback when the group isn't available, and the
 /// extension keeps the last copy it saw for after a restart.
+///
+/// Extensions from Stow 0.1.22 and earlier read `showsOnExternalDrives` alone and need it to be
+/// there. Settings those versions published have no `menu`, which means the standard one (#451).
 nonisolated struct FinderMenuSettings: Codable, Equatable, Sendable {
     var showsOnExternalDrives = false
+    var menu = FinderMenuLayout.standard
+
+    /// Far more than Stow writes. Anything larger isn't read into Finder's process.
+    static let maximumBytes = 64 * 1024
+
+    init(showsOnExternalDrives: Bool = false, menu: FinderMenuLayout = .standard) {
+        self.showsOnExternalDrives = showsOnExternalDrives
+        self.menu = menu
+    }
+
+    init(from decoder: any Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        showsOnExternalDrives = try container.decode(Bool.self, forKey: .showsOnExternalDrives)
+        menu = (try? container.decode(FinderMenuLayout.self, forKey: .menu)) ?? .standard
+    }
 
     private static let pasteboard = NSPasteboard.Name("app.stow.finder-settings")
     private static let type = NSPasteboard.PasteboardType("app.stow.finder-settings")
@@ -246,6 +268,11 @@ nonisolated struct FinderMenuSettings: Codable, Equatable, Sendable {
 
     private static var settingsFileURL: URL? {
         AppGroup.containerURL?.appending(path: fileName)
+    }
+
+    init?(data: Data) {
+        guard let settings = BoundedJSON.decode(Self.self, from: data) else { return nil }
+        self = settings
     }
 
     func publish() {
@@ -259,12 +286,12 @@ nonisolated struct FinderMenuSettings: Codable, Equatable, Sendable {
     }
 
     static func published() -> FinderMenuSettings? {
-        if let url = settingsFileURL,
-           let data = try? Data(contentsOf: url),
-           let settings = try? JSONDecoder().decode(Self.self, from: data) {
-            return settings
-        }
-        return NSPasteboard(name: pasteboard).data(forType: type).flatMap { try? JSONDecoder().decode(Self.self, from: $0) }
+        if let url = settingsFileURL, let settings = read(url) { return settings }
+        return NSPasteboard(name: pasteboard).data(forType: type).flatMap(Self.init(data:))
+    }
+
+    private static func read(_ url: URL) -> FinderMenuSettings? {
+        BoundedJSON.read(url, maximumBytes: maximumBytes).flatMap(Self.init(data:))
     }
 
     /// Test helper: read/write settings through a folder the way the App Group path does.
@@ -274,23 +301,31 @@ nonisolated struct FinderMenuSettings: Codable, Equatable, Sendable {
     }
 
     static func published(from root: URL) -> FinderMenuSettings? {
-        let url = root.appending(path: fileName)
-        return (try? Data(contentsOf: url)).flatMap { try? JSONDecoder().decode(Self.self, from: $0) }
+        read(root.appending(path: fileName))
     }
 }
 
-/// Which Stow items Finder's context menu shows for a selection.
-nonisolated enum FinderMenu {
-    static func actions(for paths: [String], settings: FinderMenuSettings) -> [HandoffAction] {
-        guard !paths.isEmpty else { return [] }
-        if !settings.showsOnExternalDrives, paths.contains(where: isOnExternalVolume) { return [] }
-        var actions: [HandoffAction] = []
-        if paths.allSatisfy({ ArchiveTypes.type(forFileName: $0) != nil }) {
-            actions += [.extractHere, .extractTo]
-            if paths.count == 1 { actions.append(.open) }
-        }
-        actions.append(.compress)
-        return actions
+/// Stow's part of Finder's context menu for one selection.
+nonisolated struct FinderMenu: Equatable, Sendable {
+    let selection: FinderSelection
+    let actions: [HandoffAction]
+    /// In one "Stow" item. A single action stays in the menu itself, as macOS does with Services.
+    let isSubmenu: Bool
+
+    /// Nil when there's nothing to show.
+    init?(for paths: [String], settings: FinderMenuSettings) {
+        if !settings.showsOnExternalDrives, paths.contains(where: Self.isOnExternalVolume) { return nil }
+        guard let selection = FinderSelection(paths: paths) else { return nil }
+        self.selection = selection
+        actions = settings.menu.actions(for: selection)
+        guard !actions.isEmpty else { return nil }
+        isSubmenu = settings.menu.usesSubmenu && actions.count > 1
+    }
+
+    /// What Stow is handed: everything selected, or one path for each archive it should read. An
+    /// older Stow opens the first path it's given, which might be a later part.
+    static func paths(for action: HandoffAction, selected paths: [String]) -> [String] {
+        action.applies(to: .files) ? paths : FinderSelection.archives(in: paths) ?? paths
     }
 
     /// Other volumes mount under /Volumes; the startup disk's data volume is firmlinked into "/".
@@ -298,13 +333,15 @@ nonisolated enum FinderMenu {
         path.hasPrefix("/Volumes/")
     }
 
-    static func title(for action: HandoffAction) -> String {
+    static func title(for action: HandoffAction, selection: FinderSelection) -> String {
         switch action {
         case .extractHere: String(localized: "Extract Here")
         case .extractTo: String(localized: "Extract To…")
         case .open: String(localized: "Open in Stow")
         case .compress: String(localized: "Compress with Stow…")
         case .quickCompress: String(localized: "Quick Compress")
+        case .verify: selection == .archives ? String(localized: "Verify Archives") : String(localized: "Verify Archive")
+        case .addToTray: String(localized: "Add to Tray")
         }
     }
 
@@ -313,7 +350,10 @@ nonisolated enum FinderMenu {
         case .extractHere: "arrow.down.doc"
         case .extractTo: "folder.badge.plus"
         case .open: "eye"
-        case .compress, .quickCompress: "archivebox"
+        case .compress: "archivebox"
+        case .quickCompress: "doc.zipper"
+        case .verify: "checkmark.circle"
+        case .addToTray: "tray"
         }
     }
 }

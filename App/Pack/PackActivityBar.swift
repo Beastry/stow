@@ -46,7 +46,7 @@ private struct SeparatePackActivity: View {
             if hasFooter { footer }
         }
         .padding(Space.m)
-        .frame(width: 320)
+        .frame(width: BatchStack.width)
         .accessibleGlass(in: .rect(cornerRadius: Radius.panel))
         .onChange(of: queue.rows.count) { _, count in
             if count <= visibleRows { showsAll = false }
@@ -284,6 +284,7 @@ private struct SeparatePackRow: View {
             case .failed(let failure):
                 Button(String(localized: "Try packing “\(row.name)” again")) { queue.retry(row.id) }
                 Button("Copy Details") { ErrorReport.Copyable(failure).copy() }
+                ReportProblemButton(failure: failure)
             case .cancelled:
                 Button(String(localized: "Try packing “\(row.name)” again")) { queue.retry(row.id) }
             case .completed where !row.placed.isEmpty:
@@ -295,6 +296,7 @@ private struct SeparatePackRow: View {
         .contextMenu {
             if case .failed(let failure) = row.phase {
                 Button("Copy Error Details (\(failure.code.description))") { ErrorReport.Copyable(failure).copy() }
+                ReportProblemButton(failure: failure)
             }
             if !row.placed.isEmpty {
                 Button("Copy Path") {
