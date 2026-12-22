@@ -43,15 +43,22 @@ struct LicensesView: View {
 /// A license as plain selectable text that scrolls both ways. A `Text` in a `ScrollView` is drawn
 /// whole: the GPL took 16 MB while the page showed, and kept it once Settings had closed on it (#441).
 /// A text view draws only what's on screen.
-private struct LicenseText: NSViewRepresentable {
+struct LicenseText: NSViewRepresentable {
     let text: String
 
-    func makeNSView(context: Context) -> NSScrollView {
+    func makeNSView(context: Context) -> NSScrollView { Self.makeScrollView() }
+
+    func updateNSView(_ scroll: NSScrollView, context: Context) { Self.show(text, in: scroll) }
+
+    static func makeScrollView() -> NSScrollView {
         let scroll = NSTextView.scrollableTextView()
         scroll.drawsBackground = false
         scroll.hasHorizontalScroller = true
         scroll.autohidesScrollers = true
         guard let view = scroll.documentView as? NSTextView else { return scroll }
+        // Asking for the layout manager moves the view to TextKit 1. On TextKit 2 it came out narrower
+        // than the 7-Zip license's longest lines, and their ends couldn't be reached.
+        _ = view.layoutManager
         view.isEditable = false
         view.drawsBackground = false
         view.textContainerInset = NSSize(width: Space.s, height: Space.s)
@@ -65,7 +72,7 @@ private struct LicenseText: NSViewRepresentable {
         return scroll
     }
 
-    func updateNSView(_ scroll: NSScrollView, context: Context) {
+    static func show(_ text: String, in scroll: NSScrollView) {
         guard let view = scroll.documentView as? NSTextView, view.string != text else { return }
         let style = NSMutableParagraphStyle()
         style.minimumLineHeight = 13 // As SwiftUI sets this font.
@@ -74,6 +81,8 @@ private struct LicenseText: NSViewRepresentable {
             .foregroundColor: NSColor.labelColor,
             .paragraphStyle: style,
         ]))
+        // Lay out every line now, so the view is as wide as the longest one from the start.
+        if let container = view.textContainer { view.layoutManager?.ensureLayout(for: container) }
         view.scroll(.zero)
     }
 }
