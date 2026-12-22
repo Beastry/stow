@@ -138,14 +138,19 @@ final class PreviewCache {
                     return .failure(error)
                 }
             }
+            var started: [Task<Result<URL?, EngineError>, Never>] = []
             for (entry, key) in missing {
                 let task = Task { () -> Result<URL?, EngineError> in
                     defer { self.inFlight[key] = nil }
                     return await batch.value.map { $0[entry.path] }
                 }
                 inFlight[key] = Extraction(task: task, password: password, isShared: missing.count > 1)
+                started.append(task)
             }
-            found.merge(try await batch.value.get()) { _, new in new }
+            let result = await batch.value
+            // These hold the cache and take the files off `inFlight`: done before anyone hears back.
+            for task in started { _ = await task.value }
+            found.merge(try result.get()) { _, new in new }
         }
 
         // Someone else's extraction answers for this one only if it read this file alone, with the
