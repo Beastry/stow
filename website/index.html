@@ -194,6 +194,7 @@ section { padding-bottom: var(--gap); }
 .token[aria-expanded="true"] { background-size: 100% 2px; }
 .token[aria-disabled="true"] { color: var(--ink-3); cursor: not-allowed; }
 @media (hover: hover) and (pointer: fine) { .token:not([aria-disabled="true"]):hover { background-size: 100% 2px; } }
+.token-end { white-space: nowrap; }
 .token .t { display: inline-block; transition: filter 180ms ease, opacity 180ms ease; }
 .token.swap .t { filter: blur(3px); opacity: 0; transition-duration: 0ms; }
 .token .v { width: .34em; height: .34em; margin: 0 .06em .1em .24em; vertical-align: baseline; }
@@ -713,7 +714,7 @@ footer { padding: 32px 0 56px; font-size: 14px; color: var(--ink-3); }
         <tr><th scope="row">TAR family</th><td class="ext">.tar .tgz .tbz2 .txz .tar.zst</td><td class="makes">Keeps permissions</td></tr>
         <tr><th scope="row">RAR 4 &amp; 5</th><td class="ext">.rar .cbr .partN.rar</td><td class="opens">Open and extract</td></tr>
         <tr><th scope="row">Compressed files</th><td class="ext">.gz .bz2 .xz .lzma .lz .zst</td><td class="opens">Open and extract</td></tr>
-        <tr><th scope="row">Disk images</th><td class="ext">.dmg .iso</td><td class="opens">Open and extract</td></tr>
+        <tr><th scope="row">Disk images</th><td class="ext">.dmg .iso</td><td class="makes">DMG, for Macs</td></tr>
         <tr><th scope="row">Packages</th><td class="ext">.pkg .xar .cab .msi .rpm .deb .cpio .arj .lzh</td><td class="opens">Open and extract</td></tr>
       </tbody>
     </table>
@@ -887,8 +888,9 @@ footer { padding: 32px 0 56px; font-size: 14px; color: var(--ink-3); }
 
   function renderSentence(changedKey) {
     const r = report(), t = tokenDefs();
-    const tok = k => `<button class="token${k === changedKey ? ' swap' : ''}" data-key="${k}" aria-haspopup="menu" aria-expanded="false"${t[k].disabled ? ' aria-disabled="true" title="This format can’t be password-protected"' : ''}><span class="t">${t[k].value}</span><svg class="v" aria-hidden="true"><use href="#i-down"/></svg></button>`;
-    sentenceEl.innerHTML = `Pack “Harbor Handoff” as a ${tok('format')} for ${tok('audience')}, ${tok('password')}, ${tok('split')}.`;
+    // Each word keeps the punctuation after it: Safari would start a line with the comma otherwise.
+    const tok = (k, after = '') => `<span class="token-end"><button class="token${k === changedKey ? ' swap' : ''}" data-key="${k}" aria-haspopup="menu" aria-expanded="false"${t[k].disabled ? ' aria-disabled="true" title="This format can’t be password-protected"' : ''}><span class="t">${t[k].value}</span><svg class="v" aria-hidden="true"><use href="#i-down"/></svg></button>${after}</span>`;
+    sentenceEl.innerHTML = `Pack “Harbor Handoff” as a ${tok('format')} for ${tok('audience', ',')} ${tok('password', ',')} ${tok('split', '.')}`;
     if (changedKey) requestAnimationFrame(() => requestAnimationFrame(() =>
       sentenceEl.querySelector('.swap')?.classList.remove('swap')));
     renderReport(r);
