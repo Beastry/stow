@@ -88,7 +88,7 @@ private struct UpdateSettingsSection: View {
 
 struct PackingSettingsView: View {
     @AppStorage("PackCPUCores") private var cores = 0
-    @AppStorage("PackAudience") private var audience = Audience.windows.rawValue
+    @AppStorage(SettingsKeys.packAudience) private var audience = SettingsKeys.packAudienceLastUsed
     @AppStorage("PackVerify") private var verify = false
     @AppStorage(SettingsKeys.volumeSize) private var volume = 0
     /// The Pack sheet's part-size editor, popping out of this menu (#153).
@@ -102,8 +102,12 @@ struct PackingSettingsView: View {
         Form {
             Section {
                 Picker("Pack for", selection: $audience) {
+                    Text("Last Used").tag(SettingsKeys.packAudienceLastUsed)
+                    Divider()
                     ForEach(Audience.allCases) { item in Text(item.phrase.sentenceCased).tag(item.rawValue) }
                 }
+            } footer: {
+                Text("Last Used starts each archive with your last choice in the Pack window, and with Macs before the first. Quick Compress in Finder uses Macs unless you choose something else here.")
             }
             // One row per purpose (#319): its name, then the format and compression a new archive
             // for it starts with. Ten stacked rows pushed the options below off the page.
@@ -112,7 +116,7 @@ struct PackingSettingsView: View {
             } header: {
                 Text("Format and compression")
             } footer: {
-                Text("Changes in the Pack window apply only to that archive. Change defaults here.")
+                Text("Format and compression changes in the Pack window apply only to that archive. Change defaults here.")
             }
             // What comes out, then how hard the Mac works on it: the order of the Pack sheet's More Options.
             Section {

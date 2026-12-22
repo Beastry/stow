@@ -210,7 +210,7 @@ struct MemoryRunSession {
     private func startPacking(_ source: URL, into destination: URL) async {
         guard let request = try? await PackRequest.gather([source], exclusions: .load()) else { return }
         var options = PackOptions()
-        options.setAudience(PackPreferences.audience)
+        options.setAudience(PackPreferences.audience())
         options.level = PackPreferences.level(for: options.audience)
         let name = Compatibility.archiveName(request.suggestedName, for: options.audience)
         let report = Compatibility.report(for: request.files, options: options, password: "")

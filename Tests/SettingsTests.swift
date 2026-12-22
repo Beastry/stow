@@ -17,7 +17,7 @@ struct SettingsTests {
             let expected: Set<String> = [
                 "extract.allFolder", "extract.afterExtractAll", "extract.closeWindowAfter",
                 "extract.folderConflict", "extract.fileConflict", "extract.skipSystemFiles", "extract.quickExtractOnOpen",
-                "install.afterInstall", "install.removeQuarantine", "PackAudience", "PackVerify",
+                "install.afterInstall", "install.removeQuarantine", "PackAudience", "PackLastAudience", "PackVerify",
                 "PackCPUCores", "PackExclusions", "FinderMenuOnExternalDrives",
                 "general.appearance", "browse.defaultView", "PackVolumeSize",
                 "browse.hoverPreviews", "password.showByDefault", "password.rememberInKeychain", "password.automaticallyUnlockArchives",
@@ -85,6 +85,62 @@ struct SettingsTests {
             #expect(NSDictionary(dictionary: store.dictionaryRepresentation()).isEqual(to: saved))
             let next = PackPreferences.options(in: store)
             #expect(next.format == .tarXz && next.level == .maximum && next.audience == .windows)
+        }
+    }
+
+    /// Until someone chooses a purpose in Settings, the Pack window starts on Macs and then with
+    /// whoever it last packed for. Quick Compress shows no purpose, so it never follows that.
+    @Test @MainActor func packStartsOnMacsThenWithTheLastPurpose() throws {
+        try withStore { store in
+            #expect(PackPreferences.options(in: store).audience == .mac)
+            #expect(QuickCompress.options(in: store).audience == .mac)
+
+            // Changing the purpose isn't packing: a cancelled window leaves no trace.
+            var job = PackPreferences.options(in: store)
+            PackPreferences.applyDefaults(to: &job, for: .linux, in: store)
+            #expect(PackPreferences.options(in: store).audience == .mac)
+
+            PackPreferences.setFormat(.sevenZip, for: .windows, in: store)
+            PackPreferences.rememberAudience(.windows, in: store)
+            let next = PackPreferences.options(in: store)
+            #expect(next.audience == .windows && next.format == .sevenZip)
+            #expect(QuickCompress.options(in: store).audience == .mac)
+
+            // A purpose chosen in Settings leads everywhere, whatever was packed last.
+            store.set(Audience.linux.rawValue, forKey: SettingsKeys.packAudience)
+            #expect(PackPreferences.options(in: store).audience == .linux)
+            #expect(QuickCompress.options(in: store).audience == .linux)
+
+            // Back to Last Used, as the menu stores it.
+            store.set(SettingsKeys.packAudienceLastUsed, forKey: SettingsKeys.packAudience)
+            #expect(PackPreferences.options(in: store).audience == .windows)
+            #expect(QuickCompress.options(in: store).audience == .mac)
+
+            SettingsKeys.reset(.pane(.packing), in: store)
+            #expect(PackPreferences.options(in: store).audience == .mac)
+        }
+    }
+
+    /// 0.1.0–0.1.4 saved "windows" with every archive, chosen or not (`migratePackAudience`).
+    @Test @MainActor func theOldWindowsDefaultGoesOnce() throws {
+        try withStore { store in
+            store.set("windows", forKey: SettingsKeys.packAudience)
+            SettingsKeys.migratePackAudience(in: store, persistent: [SettingsKeys.packAudience: "windows"])
+            #expect(store.object(forKey: SettingsKeys.packAudience) == nil)
+            #expect(PackPreferences.options(in: store).audience == .mac)
+
+            // Chosen from now on, even after a reset, it stays.
+            SettingsKeys.reset(.all, in: store)
+            store.set("windows", forKey: SettingsKeys.packAudience)
+            SettingsKeys.migratePackAudience(in: store, persistent: [SettingsKeys.packAudience: "windows"])
+            #expect(PackPreferences.options(in: store).audience == .windows)
+        }
+        for purpose in Audience.allCases where purpose != .windows {
+            try withStore { store in
+                store.set(purpose.rawValue, forKey: SettingsKeys.packAudience)
+                SettingsKeys.migratePackAudience(in: store, persistent: [SettingsKeys.packAudience: purpose.rawValue])
+                #expect(PackPreferences.options(in: store).audience == purpose)
+            }
         }
     }
 
@@ -290,11 +346,12 @@ struct SettingsTests {
         try withStore { store in
             let entries = SettingsKeys.resettableEntries(for: .packing)
             #expect(Set(entries.map(\.key)) == Set([
-                "PackAudience", "PackVerify", "PackCPUCores", "PackExclusions", SettingsKeys.volumeSize,
+                "PackAudience", "PackLastAudience", "PackVerify", "PackCPUCores", "PackExclusions", SettingsKeys.volumeSize,
                 "PackLevel.general", "PackLevel.windows", "PackLevel.mac", "PackLevel.linux", "PackLevel.web",
                 "PackFormat.general", "PackFormat.windows", "PackFormat.mac", "PackFormat.linux", "PackFormat.web"
             ]))
             store.set("mac", forKey: "PackAudience")
+            store.set("linux", forKey: "PackLastAudience")
             store.set(true, forKey: "PackVerify")
             store.set(2, forKey: "PackCPUCores")
             store.set(123456, forKey: SettingsKeys.volumeSize)

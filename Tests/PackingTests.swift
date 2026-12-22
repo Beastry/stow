@@ -72,6 +72,37 @@ private func pack(_ tree: SourceTree, audience: Audience, format: PackFormat, pa
 @Suite("Packing", .enabled(if: SevenZip.bundled() != nil, "7zz isn't bundled — run scripts/fetch-7zip.sh"))
 @MainActor
 struct PackingTests {
+    /// Nothing on screen says what Quick Compress leaves out, so left alone it leaves nothing out:
+    /// for Windows, an app's framework would lose the links it needs to open.
+    @Test func quickCompressKeepsLinksAndNamesUntilAnotherPurposeIsChosen() async throws {
+        let temp = try TemporaryFolder()
+        defer { temp.cleanUp() }
+        let framework = temp.url.appending(path: "Sample.framework", directoryHint: .isDirectory)
+        let version = framework.appending(path: "Versions/A", directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: version, withIntermediateDirectories: true)
+        try Data("code".utf8).write(to: version.appending(path: "Sample"))
+        try Data("note".utf8).write(to: version.appending(path: "What?.txt"))
+        try FileManager.default.createSymbolicLink(atPath: framework.appending(path: "Versions/Current").path, withDestinationPath: "A")
+        try FileManager.default.createSymbolicLink(atPath: framework.appending(path: "Sample").path, withDestinationPath: "Versions/Current/Sample")
+        let name = "QuickCompressPurpose.\(UUID().uuidString)"
+        let store = try #require(UserDefaults(suiteName: name))
+        defer { store.removePersistentDomain(forName: name) }
+
+        func names(_ archive: String) async throws -> Set<String> {
+            let output = temp.url.appending(path: archive)
+            try await EnginePacker().pack([framework], options: QuickCompress.options(in: store), to: output) { _ in }
+            return Set(try await ArchiveEngine.shared.list(output).entries.map(\.path))
+        }
+        let links: Set = ["Sample.framework/Versions/Current", "Sample.framework/Sample"]
+        let untouched = try await names("default.zip")
+        #expect(untouched.isSuperset(of: links.union(["Sample.framework/Versions/A/What?.txt"])))
+
+        store.set(Audience.windows.rawValue, forKey: SettingsKeys.packAudience)
+        let forWindows = try await names("windows.zip")
+        #expect(forWindows.isDisjoint(with: links))
+        #expect(!forWindows.contains("Sample.framework/Versions/A/What?.txt"))
+    }
+
     @Test func quickCompressUsesCompoundFormatWithoutDuplicatingItsSuffix() async throws {
         let temp = try TemporaryFolder()
         defer { temp.cleanUp() }

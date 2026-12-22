@@ -13,6 +13,11 @@ nonisolated enum SettingsKeys {
     static let openInGlance = "glance.openFromFinder" // Legacy fixed-mode preference.
     static let archiveWindowMode = "browse.archiveWindowMode"
     static let lastArchiveWindow = "browse.lastArchiveWindow"
+    /// Settings › Packing › Pack for: an `Audience`, or `packAudienceLastUsed`.
+    static let packAudience = "PackAudience"
+    static let packAudienceLastUsed = "lastUsed"
+    /// Who the Pack window last packed for (`PackPreferences.rememberAudience`).
+    static let lastPackAudience = "PackLastAudience"
     /// Whether a disk image opens with its hidden items (its window dressing) shown: the last
     /// choice made with the switch beside the path or View › Show macOS Helper Items. Shown until
     /// someone hides them (#344).
@@ -125,7 +130,8 @@ nonisolated enum SettingsKeys {
         .init(key: Preferences.Key.skipSystemFiles, defaultValue: .bool(Preferences.defaults.skipSystemFiles)),
         .init(key: Preferences.Key.removeQuarantine, defaultValue: .bool(Preferences.defaults.removeQuarantine)),
         .init(key: Preferences.Key.quickExtractOnOpen, defaultValue: .bool(Preferences.defaults.quickExtractOnOpen)),
-        .init(key: "PackAudience", defaultValue: .string(Audience.windows.rawValue)),
+        .init(key: packAudience, defaultValue: .string(packAudienceLastUsed)),
+        .init(key: lastPackAudience, defaultValue: .string(Audience.mac.rawValue)),
         .init(key: "PackVerify", defaultValue: .bool(false)),
         .init(key: "PackCPUCores", defaultValue: .integer(0)),
         .init(key: PackExclusions.key, defaultValue: .string("")),
@@ -192,7 +198,7 @@ nonisolated enum SettingsKeys {
         case .installing:
             keys = [Preferences.Key.afterInstall, Preferences.Key.removeQuarantine]
         case .packing:
-            keys = Set(["PackAudience", "PackVerify", volumeSize, "PackCPUCores", PackExclusions.key]
+            keys = Set([packAudience, lastPackAudience, "PackVerify", volumeSize, "PackCPUCores", PackExclusions.key]
                        + Audience.allCases.flatMap { ["PackLevel.\($0.rawValue)", "PackFormat.\($0.rawValue)"] })
         case .nextSteps:
             keys = [nextStepsShown, nextStepsHidden]
@@ -261,6 +267,17 @@ nonisolated enum SettingsKeys {
             let drag = (persistent[trayShowWhileDragging] as? NSNumber)?.boolValue ?? true
             store.set(existing && (icon || drag), forKey: trayEnabled)
         }
+        store.set(true, forKey: marker)
+    }
+
+    /// Stow 0.1.0–0.1.4 wrote the Pack window's purpose to `PackAudience` with every archive, and it
+    /// started on Windows then. So a saved "windows" says nothing about who the person packs for,
+    /// and would hold Settings on it for good: it goes once, and Pack for says Last Used. Any other
+    /// purpose was picked by someone, and stays. Like the Tray's marker, this one isn't reset.
+    static func migratePackAudience(in store: UserDefaults, persistent: [String: Any]) {
+        let marker = "PackAudienceMigrated"
+        guard !store.bool(forKey: marker) else { return }
+        if persistent[packAudience] as? String == Audience.windows.rawValue { store.removeObject(forKey: packAudience) }
         store.set(true, forKey: marker)
     }
 

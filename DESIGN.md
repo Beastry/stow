@@ -476,9 +476,9 @@ footer right under it, no boxes of our own. Plain sidebar symbols, no coloured t
   them. Recomputed from the toggles below. The drawing is flat (no glass), smaller than the real
   buttons and takes no clicks, so it reads as a picture, not a control; VoiceOver reads it as one
   sentence (what's in front, what's behind it).
-- **Packing** (#319) keeps **Pack for** first, then **Format and compression**: one row per
+- **Packing** (#319) keeps **Pack for** first (**Last Used** until someone chooses a purpose), then **Format and compression**: one row per
   purpose, its name leading, the format menu and the compression menu trailing in two aligned
-  columns. The footer says changes in the Pack window stay with that archive. A format that
+  columns. The footer says format and compression changes in the Pack window stay with that archive. A format that
   doesn't compress (TAR) shows Store, dimmed, with the reason as its help. Split, Verify and CPU
   threads follow in their own group, on the page without scrolling.
   **Leave out of archives** (#446) comes last. Each rule is a row that reads as a phrase ("Folders
@@ -563,15 +563,23 @@ display/motion preferences.
 
 ## Archive workflows (#366, #367, #377)
 
-**One archive or one per item (#366).** Said in the Pack sentence, not by a checkbox beside it:
-with several items the subject is a token, “Pack **7 items** as a ZIP…” (the default, one archive)
+**One archive or one per item (#366).** Said in the Pack sentence and, since the user couldn't
+find it there (2026-12-21), also by a segmented **One Archive / One per Item** at the end of the
+Save as row, where the name or names it leads to are listed. Both set the same choice. In the
+sentence, with several items the subject is a token, “Pack **7 items** as a ZIP…” (the default, one archive)
 or “Pack **each of the 7 items** as a ZIP…” (zh “将**这 7 个项目分别**压缩为…”); its menu says
 *All in One Archive* / *Each in Its Own Archive*. Separate packing has no one name to type, so the
-Save as row lists the names the archives will take (the first two, then “and 5 more”; all of them
+Save as row lists the names the archives will take (the first two, or one when two don’t fit, then “and 5 more”; all of them
 in the help tag) at the field's height, and the footer says “7 archives, about 27.3 MB in all”.
 ArcZip has no counterpart in its Create Archive sheet (checked natively 2026-11-21: purpose cards,
 format, level, password, and Advanced Options with only Mac support files and Split Volumes), so
-this choice is Stow's own and follows the sentence rather than a card or switch.
+this choice is Stow's own.
+
+**Who an archive is for, to begin with.** The user's call (2026-12-21): Macs, the person's own
+platform, then whoever the Pack window last packed for. Only the purpose is remembered, and only
+once packing starts; everything else about a job stays with that job (#314). A purpose chosen in
+Settings › Packing leads instead. Quick Compress has nowhere to say who it packs for, so it uses
+the one chosen in Settings, or Macs, and never the last one.
 
 **Separate packing's results.** The batch panel's form (`BatchStack`), centred where the pack
 capsule sits and lifted over an open archive's bottom row: a headline in words (“Packing 2 of 5
