@@ -41,7 +41,7 @@ struct VerifyStack: View {
             if canExpand || !queue.isActive { footer }
         }
         .padding(Space.m)
-        .frame(width: 320)
+        .frame(width: BatchStack.width)
         .accessibleGlass(in: .rect(cornerRadius: Radius.panel))
     }
 

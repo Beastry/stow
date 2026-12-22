@@ -12,7 +12,8 @@ must follow are in [DESIGN.md](DESIGN.md).
 
 [#444](https://github.com/Beastry/stow/issues/444) compares Stow with ArcZip 1.2.6–1.3.0 and orders
 the work. Its P1 items are done: 7-Zip 26.06 (#445), leave-out rules for new archives (#446) and
-Verify Archive (#447). The P2 items are open and have no dates:
+Verify Archive (#447). So is one P2 item, WAR, ITZ and LZ4 files (#454). The others are open and have
+no dates:
 
 | Issue | What |
 | --- | --- |
@@ -22,7 +23,11 @@ Verify Archive (#447). The P2 items are open and have no dates:
 | [#451](https://github.com/Beastry/stow/issues/451) | Finder menu actions people choose, for files and for one or several archives |
 | [#452](https://github.com/Beastry/stow/issues/452) | Dragging the saved archive itself out of the Browser and Glance |
 | [#453](https://github.com/Beastry/stow/issues/453) | Read-only recovery of ZIPs with a damaged directory (assessment first) |
+<<<<<<< HEAD
 | [#454](https://github.com/Beastry/stow/issues/454) | WAR and ITZ checks, and bounded LZ4 reading |
+=======
+| [#455](https://github.com/Beastry/stow/issues/455) | A reviewable, privacy-filtered report for failed tasks |
+>>>>>>> origin/main
 
 The earlier wave, approved on 2026-11-06 from the
 [update assessment](Handoff/arczip-update-gap-assessment-2026-11-06.md), has shipped: batch passwords
@@ -37,7 +42,7 @@ Of its backlog, the password library in stages (#324) and Traditional Chinese (#
 engine; real thumbnails, Space-bar Quick Look, hover previews, column view, back/forward, path bar,
 path search with a background index, nested archives, legacy filename encodings; packing to ZIP, 7Z
 and TAR variants with levels, encryption, split volumes and Windows-safe names; Finder Quick Look
-for 34 archive types, Finder menu, Services, default-app settings, launch at login; disk images
+for 37 archive types, Finder menu, Services, default-app settings, launch at login; disk images
 without mounting; app/font/PKG installs with signature checks; Extract All options, conflict
 handling and batch extraction; password prompt with retry and an optional Keychain vault. Editing,
 Glance, Tray, Settings, onboarding and Simplified Chinese are also built; [PARITY.md](PARITY.md)

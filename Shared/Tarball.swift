@@ -3,7 +3,8 @@ import Foundation
 /// Compressed tarballs (`.tar.gz`, `.tgz`, `.tar.xz`, `.tar.bz2`, `.tar.zst`, …) browse as the tar
 /// inside, not as one compressed stream. 7-Zip can't open a tar through a gzip or xz stream (it
 /// isn't seekable), so two `7zz` run as a pipeline: one decompresses to standard output, the other
-/// reads the tar from standard input. Nothing is written to disk on the way.
+/// reads the tar from standard input. Nothing is written to disk on the way. For LZ4, which 7-Zip
+/// can't read, Stow's own reader (`LZ4`) takes the first one's place.
 nonisolated extension ArchiveInput {
     /// The archive's file name (the format hint 7-Zip goes by).
     var name: String {
@@ -16,7 +17,8 @@ nonisolated extension ArchiveInput {
 
 nonisolated extension SevenZip {
     private static let tarSuffixes = [".tar.gz", ".tgz", ".tar.xz", ".txz", ".tar.bz2", ".tbz", ".tbz2", ".tb2",
-                                      ".tar.zst", ".tzst", ".tar.lz", ".tar.lzma", ".tlz", ".tar.z", ".taz"]
+                                      ".tar.zst", ".tzst", ".tar.lz", ".tar.lzma", ".tlz", ".tar.z", ".taz",
+                                      ".tar.lz4", ".tlz4"]
 
     /// Decided by name, the same way for listing and extracting, so what's shown is what extracts.
     static func isTarball(name: String) -> Bool {
@@ -51,10 +53,8 @@ nonisolated extension SevenZip {
         }
         defer { if let listFile { try? FileManager.default.removeItem(at: listFile) } }
 
-        let parser = ProgressParser()
-        let result = try await pipeline(path: path, descriptor: descriptor, consumer: arguments, checksStream: true) { chunk in
-            if let fraction = parser.consume(chunk) { progress(fraction) }
-        }
+        let result = try await pipeline(path: path, descriptor: descriptor, consumer: arguments, checksStream: true,
+                                        progress: progress)
         let refused = Self.refusedLinks(in: result.errors)
         for link in refused {
             let placeholder = directory.appending(path: link.path)
@@ -70,20 +70,29 @@ nonisolated extension SevenZip {
 
     /// Reads the whole stream against its checksum and the tar inside to its end, writing nothing.
     func testTarball(path: String, descriptor: Int32?,
-                     onProgress: @escaping @Sendable (Data) -> Void) async throws(EngineError) -> RunResult {
+                     progress: @escaping @Sendable (Double) -> Void) async throws(EngineError) -> RunResult {
         try await pipeline(path: path, descriptor: descriptor, consumer: ["t", "-bso0", "-sccUTF-8", "-si", "-ttar"],
-                           checksStream: true, onProducerProgress: onProgress)
+                           checksStream: true, progress: progress)
     }
 
     /// `7zz x -so <archive> | 7zz <consumer>`. Returns the consumer's result; a producer that
-    /// failed first (a damaged stream) is reported instead. `onProducerProgress` gets the
-    /// decompressor's `-bsp2` output — the only progress there is, since the tar's size is unknown.
+    /// failed first (a damaged stream) is reported instead. `progress` is the decompressor's — the
+    /// only progress there is, since the tar's size is unknown.
     ///
     /// `checksStream`: damage fails the run even when the tar still reads (#423). The checksum is
     /// the stream's, at its end, so only the decompressor can tell that a file's contents are wrong.
     /// Listing does without: a damaged tarball still shows what can be read.
     private func pipeline(path: String, descriptor: Int32?, consumer: [String], checksStream: Bool = false,
-                          onProducerProgress: (@Sendable (Data) -> Void)? = nil) async throws(EngineError) -> RunResult {
+                          progress onProgress: (@Sendable (Double) -> Void)? = nil) async throws(EngineError) -> RunResult {
+        if LZ4.isStream(atPath: path) {
+            return try await lz4Pipeline(path: path, consumer: consumer, checksStream: checksStream, progress: onProgress)
+        }
+        let parser = ProgressParser()
+        let onProducerProgress = onProgress.map { onProgress in
+            { @Sendable (chunk: Data) in
+                if let fraction = parser.consume(chunk) { onProgress(fraction) }
+            }
+        }
         var stream: [Int32] = [-1, -1], output: [Int32] = [-1, -1], errors: [Int32] = [-1, -1], progress: [Int32] = [-1, -1]
         guard pipe(&stream) == 0, pipe(&output) == 0, pipe(&errors) == 0, pipe(&progress) == 0 else {
             throw EngineError(.failed, String(cString: strerror(errno)))
@@ -128,6 +137,69 @@ nonisolated extension SevenZip {
                                  errors: String(decoding: consumerErrors, as: UTF8.self))
         try Self.checkStream(decompressor, consumer: consumed, checksStream: checksStream)
         return consumed
+    }
+
+    /// `pipeline` with Stow's LZ4 reader as the producer.
+    private func lz4Pipeline(path: String, consumer: [String], checksStream: Bool,
+                             progress: (@Sendable (Double) -> Void)?) async throws(EngineError) -> RunResult {
+        var stream: [Int32] = [-1, -1], output: [Int32] = [-1, -1], errors: [Int32] = [-1, -1]
+        guard pipe(&stream) == 0, pipe(&output) == 0, pipe(&errors) == 0 else {
+            throw EngineError(.failed, String(cString: strerror(errno)))
+        }
+        let reader = spawn(consumer, stdin: stream[0], stdout: output[1], stderr: errors[1], fd3: -1)
+        for fd in [output[1], errors[1]] { close(fd) }
+        let writing = stream[1]
+        // Once the tar's reader is gone, writing fails with EPIPE instead of ending the engine.
+        _ = fcntl(writing, F_SETNOSIGPIPE, 1)
+        let streamHandle = FileHandle(fileDescriptor: stream[0], closeOnDealloc: true)
+        let outputHandle = FileHandle(fileDescriptor: output[0], closeOnDealloc: true)
+        let errorsHandle = FileHandle(fileDescriptor: errors[0], closeOnDealloc: true)
+        guard let reader else {
+            close(writing)
+            throw EngineError(.engineMissing)
+        }
+
+        let reading = ChildProcess(reader)
+        async let out = Self.readAll(outputHandle)
+        async let err = Self.readAll(errorsHandle)
+        let (unpacked, status) = await withTaskCancellationHandler {
+            async let first = Self.unpackLZ4(path, to: writing, progress: progress ?? { _ in })
+            let second = await reading.exitStatus()
+            // As in `pipeline`: on to the stream's checksum, or nobody left to write to.
+            if checksStream, second == 0 { await Self.readToEnd(streamHandle) }
+            try? streamHandle.close()
+            return await (first, second)
+        } onCancel: {
+            reading.terminate()
+        }
+        let (consumerOutput, consumerErrors) = await (out, err)
+        if Task.isCancelled { throw EngineError(.cancelled) }
+        var consumed = RunResult(status: status, output: String(decoding: consumerOutput, as: UTF8.self),
+                                 errors: String(decoding: consumerErrors, as: UTF8.self))
+        switch unpacked {
+        case .success(let summary):
+            consumed.lz4 = summary
+        case .failure(let failure):
+            // The same rules as `checkStream`.
+            let ranOut = consumed.status != 0 && Self.stoppingError(in: consumed.errors) != nil
+            if failure != .stopped, !ranOut, checksStream || consumed.status != 0 {
+                throw failure.engineError(for: Self.innerName(of: path))
+            }
+        }
+        return consumed
+    }
+
+    /// Unpacks into a pipe, and closes it.
+    private static func unpackLZ4(_ path: String, to pipe: Int32,
+                                  progress: @escaping @Sendable (Double) -> Void) async -> Result<LZ4.Summary, LZ4.Failure> {
+        defer { close(pipe) }
+        do throws(LZ4.Failure) {
+            return .success(try await LZ4.read(path, progress: progress) { bytes throws(LZ4.Failure) in
+                try LZ4.write(bytes, to: pipe)
+            })
+        } catch {
+            return .failure(error)
+        }
     }
 
     /// A broken stream usually ends the tar early: say what was wrong with the stream. But when the
