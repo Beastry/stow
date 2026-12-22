@@ -104,18 +104,18 @@ TEMPLATE = """<!doctype html>
 <link rel="icon" type="image/svg+xml" href="../favicon.svg">
 <style>
 :root {{
-  --bg: #fff6ee; --bg-2: #f9eadb; --surface: #fffdfa; --ink: #2a2421; --ink-2: #63584f; --ink-3: #7a6e66;
-  --line: rgba(42,36,33,.09); --accent: #d97b2b; --accent-ink: #a8541a; --accent-soft: rgba(217,123,43,.13);
-  --glass: rgba(255,246,238,.74);
+  --bg: #fbf9f7; --bg-2: #f3efeb; --surface: #ffffff; --ink: #26221f; --ink-2: #5e564f; --ink-3: #736a62;
+  --line: rgba(38,34,31,.13); --accent: #c9702a; --accent-ink: #98490f; --accent-soft: rgba(201,112,42,.1);
+  --glass: rgba(251,249,247,.82);
   --font: -apple-system, BlinkMacSystemFont, "SF Pro Text", system-ui, "Segoe UI", Roboto, sans-serif;
   --display: -apple-system, BlinkMacSystemFont, "SF Pro Display", system-ui, "Segoe UI", Roboto, sans-serif;
   --mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
 }}
 @media (prefers-color-scheme: dark) {{
   :root {{
-    --bg: #171311; --bg-2: #201a17; --surface: #2a2320; --ink: #fbf4ec; --ink-2: #b8ada4; --ink-3: #94887f;
-    --line: rgba(255,244,232,.09); --accent: #f0954a; --accent-ink: #f5a766; --accent-soft: rgba(240,149,74,.15);
-    --glass: rgba(23,19,17,.72);
+    --bg: #151312; --bg-2: #1e1b19; --surface: #282422; --ink: #f3ede6; --ink-2: #b3aaa1; --ink-3: #958b82;
+    --line: rgba(255,246,236,.13); --accent: #e08f4c; --accent-ink: #eda669; --accent-soft: rgba(224,143,76,.14);
+    --glass: rgba(21,19,18,.8);
   }}
 }}
 * {{ box-sizing: border-box; }}
@@ -126,27 +126,27 @@ a:hover {{ text-decoration: underline; text-underline-offset: 3px; }}
 .nav {{ position: sticky; top: 0; z-index: 10; background: var(--glass); -webkit-backdrop-filter: saturate(180%) blur(20px);
   backdrop-filter: saturate(180%) blur(20px); border-bottom: 1px solid var(--line); }}
 .nav-inner {{ max-width: 1100px; margin: 0 auto; padding: 0 16px; height: 56px; display: flex; align-items: center; gap: 24px; }}
-.brand {{ display: inline-flex; align-items: center; gap: 9px; font-weight: 700; color: var(--ink); letter-spacing: -.02em; }}
+.brand {{ display: inline-flex; align-items: center; gap: 9px; font-weight: 600; color: var(--ink); letter-spacing: -.014em; }}
 .brand:hover {{ text-decoration: none; }}
 .links {{ display: flex; gap: 18px; font-size: 14px; overflow-x: auto; scrollbar-width: none; }}
 .links a {{ color: var(--ink-2); white-space: nowrap; }}
-.links a[aria-current] {{ color: var(--ink); font-weight: 600; }}
+.links a[aria-current] {{ color: var(--ink); font-weight: 500; }}
 main {{ max-width: 860px; margin: 0 auto; padding: 48px 16px 96px; }}
-.markdown-body h1, .markdown-body h2, .markdown-body h3 {{ font-family: var(--display); letter-spacing: -.02em; line-height: 1.2; scroll-margin-top: 72px; }}
-.markdown-body h1 {{ font-size: clamp(34px, 5vw, 48px); letter-spacing: -.035em; margin: 0 0 16px; }}
+.markdown-body h1, .markdown-body h2, .markdown-body h3 {{ font-family: var(--display); font-weight: 500; letter-spacing: -.018em; line-height: 1.2; scroll-margin-top: 72px; }}
+.markdown-body h1 {{ font-size: clamp(32px, 5vw, 44px); letter-spacing: -.026em; margin: 0 0 16px; }}
 .markdown-body h2 {{ font-size: 28px; margin: 56px 0 12px; padding-top: 8px; }}
-.markdown-body h3 {{ font-size: 20px; margin: 32px 0 8px; }}
+.markdown-body h3 {{ font-size: 19px; font-weight: 600; letter-spacing: -.01em; margin: 32px 0 8px; }}
 .markdown-body p, .markdown-body li {{ color: var(--ink-2); }}
 .markdown-body strong {{ color: var(--ink); }}
 .markdown-body hr {{ border: 0; border-top: 1px solid var(--line); margin: 48px 0; }}
-.markdown-body blockquote {{ margin: 0; padding: 12px 18px; border-left: 3px solid var(--accent); background: var(--accent-soft); border-radius: 0 10px 10px 0; }}
+.markdown-body blockquote {{ margin: 0; padding: 12px 18px; background: var(--bg-2); border-radius: 12px; }}
 .markdown-body code {{ font: .88em var(--mono); background: var(--bg-2); padding: .15em .4em; border-radius: 6px; }}
 .markdown-body pre {{ background: var(--bg-2); padding: 16px 18px; border-radius: 12px; overflow-x: auto; }}
 .markdown-body pre code {{ background: none; padding: 0; }}
 .markdown-body table {{ display: block; overflow-x: auto; border-collapse: collapse; width: 100%; font-size: 14.5px; margin: 16px 0;
   border-radius: 12px; box-shadow: 0 0 0 1px var(--line); }}
 .markdown-body th, .markdown-body td {{ padding: 10px 14px; text-align: left; vertical-align: top; border-top: 1px solid var(--line); }}
-.markdown-body thead th {{ border-top: 0; background: var(--bg-2); font-size: 12.5px; text-transform: uppercase; letter-spacing: .04em; color: var(--ink-3); }}
+.markdown-body thead th {{ border-top: 0; font-size: 13.5px; font-weight: 500; color: var(--ink-3); }}
 .markdown-body td {{ color: var(--ink-2); }}
 .markdown-body img {{ max-width: 100%; }}
 .markdown-body .anchor {{ display: none; }}
