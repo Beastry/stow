@@ -12,7 +12,7 @@ import AppKit
 /// builds fall back to a private pasteboard because macOS only opens the group to Team-signed
 /// binaries.
 nonisolated enum HandoffAction: String, Codable, CaseIterable, Sendable {
-    case extractHere, extractTo, open, compress, quickCompress, verify, addToTray
+    case extractHere, extractTo, open, compress, compressWithPreset, quickCompress, verify, addToTray
 
     /// Whether Stow comes to the front for it (#417): to show a window or a panel. The others only
     /// leave a result in Finder, or bring the Tray out over it. Opened with activation, Stow would
@@ -21,7 +21,7 @@ nonisolated enum HandoffAction: String, Codable, CaseIterable, Sendable {
     /// (`SystemActions.receive`).
     var bringsStowForward: Bool {
         switch self {
-        case .extractTo, .open, .compress, .verify: true
+        case .extractTo, .open, .compress, .compressWithPreset, .verify: true
         case .extractHere, .quickCompress, .addToTray: false
         }
     }
@@ -29,12 +29,15 @@ nonisolated enum HandoffAction: String, Codable, CaseIterable, Sendable {
 
 nonisolated struct HandoffRequest: Codable, Equatable, Sendable {
     var action: HandoffAction
+    /// Which preset, for the action that has several: an identifier Stow looks up in its own list.
+    var ref: String?
     /// Absolute file paths, as Finder selected them.
     var paths: [String]
     var created: Date
 
-    init(action: HandoffAction, paths: [String], created: Date = .now) {
+    init(action: HandoffAction, ref: String? = nil, paths: [String], created: Date = .now) {
         self.action = action
+        self.ref = ref
         self.paths = paths
         self.created = created
     }
@@ -141,6 +144,7 @@ nonisolated struct Handoff: Sendable {
         guard age <= Self.lifetime, age > -5 else { throw .expired }
         guard request.paths.count <= Self.maximumPaths, request.paths.allSatisfy(Self.isPlausiblePath),
               let selection = FinderSelection(paths: request.paths),
+              FinderMenuCommand(request.action, ref: request.ref) != nil,
               request.action.applies(to: selection) else { throw .invalidRequest }
         return request
     }
@@ -244,12 +248,15 @@ nonisolated struct PasteboardMailbox: HandoffMailbox {
 ///
 /// Extensions from Stow 0.1.22 and earlier read `showsOnExternalDrives` alone and need it to be
 /// there. Settings those versions published have no `menu`, which means the standard one (#451).
+/// `presets` names the presets the menu refers to, once for all three selections.
 nonisolated struct FinderMenuSettings: Codable, Equatable, Sendable {
     var showsOnExternalDrives = false
     var menu = FinderMenuLayout.standard
 
     /// Far more than Stow writes. Anything larger isn't read into Finder's process.
-    static let maximumBytes = 64 * 1024
+    static let maximumBytes = 256 * 1024
+
+    private enum CodingKeys: String, CodingKey { case showsOnExternalDrives, menu, presets }
 
     init(showsOnExternalDrives: Bool = false, menu: FinderMenuLayout = .standard) {
         self.showsOnExternalDrives = showsOnExternalDrives
@@ -259,7 +266,16 @@ nonisolated struct FinderMenuSettings: Codable, Equatable, Sendable {
     init(from decoder: any Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         showsOnExternalDrives = try container.decode(Bool.self, forKey: .showsOnExternalDrives)
-        menu = (try? container.decode(FinderMenuLayout.self, forKey: .menu)) ?? .standard
+        let presets = (try? container.decode(ReadableItems<FinderMenuPreset>.self, forKey: .presets))?.items ?? []
+        menu = ((try? container.decode(FinderMenuLayout.self, forKey: .menu)) ?? .standard)
+            .offering(Array(presets.prefix(FinderMenuLayout.maximumItems)))
+    }
+
+    func encode(to encoder: any Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode(showsOnExternalDrives, forKey: .showsOnExternalDrives)
+        try container.encode(menu, forKey: .menu)
+        if !menu.presets.isEmpty { try container.encode(menu.presets, forKey: .presets) }
     }
 
     private static let pasteboard = NSPasteboard.Name("app.stow.finder-settings")
@@ -308,18 +324,27 @@ nonisolated struct FinderMenuSettings: Codable, Equatable, Sendable {
 /// Stow's part of Finder's context menu for one selection.
 nonisolated struct FinderMenu: Equatable, Sendable {
     let selection: FinderSelection
-    let actions: [HandoffAction]
+    let items: [Item]
     /// In one "Stow" item. A single action stays in the menu itself, as macOS does with Services.
     let isSubmenu: Bool
+
+    struct Item: Equatable, Sendable {
+        let command: FinderMenuCommand
+        let title: String
+        var symbol: String { FinderMenu.symbol(for: command.action) }
+    }
 
     /// Nil when there's nothing to show.
     init?(for paths: [String], settings: FinderMenuSettings) {
         if !settings.showsOnExternalDrives, paths.contains(where: Self.isOnExternalVolume) { return nil }
         guard let selection = FinderSelection(paths: paths) else { return nil }
         self.selection = selection
-        actions = settings.menu.actions(for: selection)
-        guard !actions.isEmpty else { return nil }
-        isSubmenu = settings.menu.usesSubmenu && actions.count > 1
+        items = settings.menu.commands(for: selection).map { command in
+            Item(command: command, title: Self.title(for: command.action, selection: selection,
+                                                     preset: settings.menu.preset(for: command)?.name))
+        }
+        guard !items.isEmpty else { return nil }
+        isSubmenu = settings.menu.usesSubmenu && items.count > 1
     }
 
     /// What Stow is handed: everything selected, or one path for each archive it should read. An
@@ -333,12 +358,15 @@ nonisolated struct FinderMenu: Equatable, Sendable {
         path.hasPrefix("/Volumes/")
     }
 
-    static func title(for action: HandoffAction, selection: FinderSelection) -> String {
+    /// `preset` is the name of the one `compressWithPreset` is about.
+    static func title(for action: HandoffAction, selection: FinderSelection, preset: String? = nil) -> String {
         switch action {
         case .extractHere: String(localized: "Extract Here")
         case .extractTo: String(localized: "Extract To…")
         case .open: String(localized: "Open in Stow")
         case .compress: String(localized: "Compress with Stow…")
+        case .compressWithPreset: String(localized: "Compress with “\((preset ?? "").shortened(to: 32))”…",
+                                         comment: "Finder menu: opens the Pack window with the packing preset of this name")
         case .quickCompress: String(localized: "Quick Compress")
         case .verify: selection == .archives ? String(localized: "Verify Archives") : String(localized: "Verify Archive")
         case .addToTray: String(localized: "Add to Tray")
@@ -350,10 +378,17 @@ nonisolated struct FinderMenu: Equatable, Sendable {
         case .extractHere: "arrow.down.doc"
         case .extractTo: "folder.badge.plus"
         case .open: "eye"
-        case .compress: "archivebox"
+        case .compress, .compressWithPreset: "archivebox"
         case .quickCompress: "doc.zipper"
         case .verify: "checkmark.circle"
         case .addToTray: "tray"
         }
+    }
+}
+
+nonisolated extension String {
+    /// Whole when it fits, else its two ends.
+    func shortened(to length: Int) -> String {
+        count <= length ? self : prefix(length * 2 / 3) + "…" + suffix(length / 3)
     }
 }

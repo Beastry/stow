@@ -4531,6 +4531,17 @@
         }
       }
     },
+    "Compress with “%@”…": {
+      "comment": "Finder menu: opens the Pack window with the packing preset of this name",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "使用“%@”压缩…"
+          }
+        }
+      }
+    },
     "Compress with Stow…": {
       "localizations": {
         "zh-Hans": {
@@ -9004,12 +9015,12 @@
         }
       }
     },
-    "Pick one in the Pack window. Editing or deleting it doesn’t change archives that are already being packed.": {
+    "Pick one in the Pack window, or add it to Finder’s menu in Finder & Permissions. Editing or deleting it doesn’t change archives that are already being packed.": {
       "localizations": {
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "在打包窗口中选用。编辑或删除预设不会影响正在压缩的压缩包。"
+            "value": "在打包窗口中选用，也可以在“访达与权限”中添加到访达菜单。编辑或删除预设不会影响正在压缩的压缩包。"
           }
         }
       }
@@ -9301,6 +9312,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "默认名称"
+          }
+        }
+      }
+    },
+    "The preset you picked in Finder was deleted. Choose how to pack below.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "你在访达中选择的预设已被删除。请在下方选择压缩方式。"
           }
         }
       }

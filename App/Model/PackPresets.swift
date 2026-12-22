@@ -301,14 +301,9 @@ nonisolated extension PackPresets {
 nonisolated extension PackPresets {
     /// All that a menu outside the Pack window needs to offer a preset, and all it's given: no
     /// settings and no folder. `id` is what it asks for again (#451).
-    struct Summary: Codable, Hashable, Identifiable, Sendable {
-        let id: PackPreset.ID
-        let name: String
-    }
+    var summaries: [FinderMenuPreset] { presets.map { FinderMenuPreset(id: $0.id, name: $0.name) } }
 
-    static func summaries(in store: UserDefaults = .standard) -> [Summary] {
-        load(from: store).presets.map { Summary(id: $0.id, name: $0.name) }
-    }
+    static func summaries(in store: UserDefaults = .standard) -> [FinderMenuPreset] { load(from: store).summaries }
 
     /// The preset as it's saved now; nil once it's deleted.
     static func preset(_ id: PackPreset.ID, in store: UserDefaults = .standard) -> PackPreset? {

@@ -119,6 +119,24 @@ struct HandoffTests {
         }
     }
 
+    @Test func aPresetGoesWithItsIdentifier() throws {
+        let handoff = Handoff(mailbox: MemoryMailbox())
+        let url = try handoff.send(HandoffRequest(action: .compressWithPreset, ref: "A1", paths: ["/x/a.zip", "/x/notes.pdf"]))
+        #expect(!url.absoluteString.contains("A1"))
+        let request = try handoff.receive(url)
+        #expect(request.action == .compressWithPreset && request.ref == "A1")
+    }
+
+    @Test(arguments: [
+        (HandoffAction.compressWithPreset, nil), (.compressWithPreset, ""), (.compress, "A1"),
+        (.compressWithPreset, String(repeating: "x", count: FinderMenuCommand.maximumRefBytes + 1)),
+    ] as [(HandoffAction, String?)])
+    func anIdentifierThatDoesNotFitTheActionIsRefused(_ action: HandoffAction, _ ref: String?) throws {
+        let handoff = Handoff(mailbox: MemoryMailbox())
+        let url = try handoff.send(HandoffRequest(action: action, ref: ref, paths: ["/x/a.zip"]))
+        #expect(throws: HandoffError.invalidRequest) { try handoff.receive(url) }
+    }
+
     /// What Stow 0.1.22's extension posts, byte for byte: the update keeps taking it.
     @Test func requestsFromTheLastReleaseAreTaken() throws {
         let mailbox = MemoryMailbox()

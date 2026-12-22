@@ -36,7 +36,7 @@ final class SystemActions {
             // Finder stays in front for an action that needs no window, so a question it has to ask
             // (a password, a conflict, folder access, a failure) brings Stow forward itself (#417).
             Prompts.$comesForward.withValue(!request.action.bringsStowForward) {
-                perform(request.action, on: request.urls)
+                perform(request.action, ref: request.ref, on: request.urls)
             }
         } catch {
             // Unknown, used or stale tokens are dropped without a word: they're replays, or pages
@@ -46,7 +46,8 @@ final class SystemActions {
     }
 
     /// Opening uses AppState's source recovery; extraction and packing check their own scopes.
-    func perform(_ action: HandoffAction, on urls: [URL]) {
+    /// `ref` is the identifier a request came with, for the action that needs one.
+    func perform(_ action: HandoffAction, ref: String? = nil, on urls: [URL]) {
         guard !urls.isEmpty else { return }
         switch action {
         case .open:
@@ -66,6 +67,9 @@ final class SystemActions {
             }
         case .compress:
             app?.pack(urls)
+        case .compressWithPreset:
+            // The Pack window opens with it, so its name, folder and password are seen before anything's written.
+            app?.pack(urls, preset: ref)
         case .quickCompress:
             launch { await self.quickCompress(urls) }
         case .verify:

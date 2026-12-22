@@ -417,13 +417,6 @@ struct PackSplitPicker: View {
 
 // MARK: - In words
 
-extension String {
-    /// Whole when it fits, else its two ends.
-    nonisolated func shortened(to length: Int) -> String {
-        count <= length ? self : prefix(length * 2 / 3) + "…" + suffix(length / 3)
-    }
-}
-
 extension PackPreset {
     /// For a word in the sheet and its menus; the whole name is in the list.
     var shortName: String { name.shortened(to: 32) }

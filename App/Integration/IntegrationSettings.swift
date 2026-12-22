@@ -16,14 +16,16 @@ final class IntegrationSettings {
     init(defaults: UserDefaults = .standard) {
         self.defaults = defaults
         showsOnExternalDrives = defaults.bool(forKey: Keys.externalDrives)
-        finderMenu = Self.savedMenu(in: defaults)
+        savedMenu = Self.savedMenu(in: defaults)
+        storedPresets = defaults.string(forKey: PackPresets.key) ?? ""
+        packPresets = PackPresets(encoded: storedPresets)
         refresh()
     }
 
     func reloadPreferences() {
         isReloadingPreferences = true
         defer { isReloadingPreferences = false }
-        finderMenu = Self.savedMenu(in: defaults)
+        savedMenu = Self.savedMenu(in: defaults)
         // Last: this publishes both.
         showsOnExternalDrives = defaults.bool(forKey: Keys.externalDrives)
     }
@@ -41,14 +43,36 @@ final class IntegrationSettings {
         }
     }
 
-    /// Finder's menu as people arranged it (#451). Nil when what's saved can't be read: Finder shows
-    /// the standard menu then, and what's saved stays until someone restores the defaults.
-    private(set) var finderMenu: FinderMenuLayout?
+    /// Finder's menu as people arranged it (#451), with the packing presets there are now. Nil when
+    /// what's saved can't be read: Finder shows the standard menu then, and what's saved stays until
+    /// someone restores the defaults.
+    var finderMenu: FinderMenuLayout? { savedMenu.map(offeringPresets) }
+
+    /// Nobody arranged it, or it's back to how it was. Presets are listed, but none is turned on.
+    var isStandardFinderMenu: Bool { finderMenu == offeringPresets(.standard) }
+
+    private var savedMenu: FinderMenuLayout?
+    /// The presets people can add to the menu (#448), as last seen by `reloadPresets`.
+    private(set) var packPresets: PackPresets
+    @ObservationIgnored private var storedPresets: String
+
+    private func offeringPresets(_ menu: FinderMenuLayout) -> FinderMenuLayout {
+        menu.offering(packPresets.summaries, isComplete: packPresets.isReadable)
+    }
+
+    /// Reads the presets again if they were changed, wherever that was.
+    private func reloadPresets() {
+        let stored = defaults.string(forKey: PackPresets.key) ?? ""
+        guard stored != storedPresets else { return }
+        storedPresets = stored
+        packPresets = PackPresets(encoded: stored)
+    }
 
     /// An edit in Settings. Loading what's saved never comes through here, so it never writes.
     func setFinderMenu(_ menu: FinderMenuLayout) {
-        finderMenu = menu
-        let saved = menu.encoded
+        savedMenu = menu
+        // Nothing for the standard menu, so later standards reach people who never changed it.
+        let saved = isStandardFinderMenu ? "" : menu.encoded
         if saved.isEmpty {
             defaults.removeObject(forKey: SettingsKeys.finderMenu)
         } else {
@@ -76,25 +100,27 @@ final class IntegrationSettings {
     var finderSettings: FinderMenuSettings {
         let hasTray = SettingsKeys.flag(SettingsKeys.trayEnabled, in: defaults)
         return FinderMenuSettings(showsOnExternalDrives: showsOnExternalDrives,
-                                  menu: (finderMenu ?? .standard).published { $0 != .addToTray || hasTray })
+                                  menu: (finderMenu ?? offeringPresets(.standard)).published { $0 != .addToTray || hasTray })
     }
 
     /// The extension reads these at menu time (see FinderMenuSettings).
     func publishFinderSettings() {
+        reloadPresets()
         let settings = finderSettings
         settings.publish()
         published = settings
     }
 
-    /// Publishes now, and again whenever the Tray is turned on or off.
+    /// Publishes now, and again whenever the Tray is turned on or off or a preset in the menu changes.
     func keepFinderSettingsPublished() {
         publishFinderSettings()
         guard defaultsObserver == nil else { return }
         defaultsObserver = NotificationCenter.default.addObserver(forName: UserDefaults.didChangeNotification, object: defaults,
                                                                   queue: .main) { [weak self] _ in
             MainActor.assumeIsolated {
-                guard let self, self.finderSettings != self.published else { return }
-                self.publishFinderSettings()
+                guard let self else { return }
+                self.reloadPresets()
+                if self.finderSettings != self.published { self.publishFinderSettings() }
             }
         }
     }

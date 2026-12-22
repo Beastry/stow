@@ -29,6 +29,8 @@ nonisolated struct PackRequest: Identifiable, Sendable {
     /// groups, #179). Extract-and-repack keeps the default (also remove on cancel/failure).
     var cleanupOnlyOnSuccess = false
     var initialFormat: PackFormat?
+    /// The preset picked before the Pack window opened, in Finder's menu (#451).
+    var preset: PackPreset.ID?
     /// The rules as they were when the items were read (#446). Editing them later changes nothing here.
     var exclusions = PackExclusions()
     /// What those rules left out of `files`, by path.

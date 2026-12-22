@@ -8,7 +8,7 @@ struct FinderMenuEditor: View {
     @AppStorage(SettingsKeys.trayEnabled) private var trayIsOn = false
     /// `-StowFinderSelection archive` (any `FinderSelection` raw value) picks the list for design shots.
     @State private var selection: FinderSelection
-    @State private var focused: HandoffAction?
+    @State private var focused: FinderMenuCommand?
 
     init(settings: IntegrationSettings, selection: FinderSelection? = nil) {
         self.settings = settings
@@ -50,7 +50,7 @@ struct FinderMenuEditor: View {
 
     private var restoreDefaults: some View {
         Button("Restore Defaults") { settings.setFinderMenu(.standard) }
-            .disabled(settings.finderMenu == .standard)
+            .disabled(settings.isStandardFinderMenu)
     }
 
     /// A list of its own inside the form, which can't reorder its rows. As tall as its rows, so the
@@ -59,15 +59,17 @@ struct FinderMenuEditor: View {
         let rows = menu.rows(for: selection)
         return List(selection: $focused) {
             ForEach(rows) { row in
-                FinderMenuRow(row: row, selection: selection, needsTray: row.action == .addToTray && !trayIsOn,
+                FinderMenuRow(title: FinderMenu.title(for: row.command.action, selection: selection, preset: menu.preset(for: row.command)?.name),
+                              detail: detail(row.command), symbol: FinderMenu.symbol(for: row.command.action),
+                              isAvailable: row.command.action != .addToTray || trayIsOn,
                               isOn: Binding(get: { row.isOn }, set: { isOn in
-                                  change { $0.set(row.action, isOn: isOn, for: selection) }
+                                  change { $0.set(row.command, isOn: isOn, for: selection) }
                               }))
                     .listRowInsets(EdgeInsets(top: 0, leading: FinderMenuRow.inset, bottom: 0, trailing: FinderMenuRow.inset))
                     // The form draws the line under the list.
                     .listRowSeparator(row == rows.last ? .hidden : .automatic, edges: .bottom)
-                    .contextMenu { moves(row.action, in: menu) }
-                    .accessibilityActions { moves(row.action, in: menu) }
+                    .contextMenu { moves(row.command, in: menu) }
+                    .accessibilityActions { moves(row.command, in: menu) }
             }
             .onMove { source, destination in change { $0.move(source, to: destination, for: selection) } }
         }
@@ -84,19 +86,34 @@ struct FinderMenuEditor: View {
         .onChange(of: selection) { focused = nil }
     }
 
-    @ViewBuilder private func moves(_ action: HandoffAction, in menu: FinderMenuLayout) -> some View {
-        Button("Move Up") { change { $0.move(action, by: -1, for: selection) } }
+    @ViewBuilder private func moves(_ command: FinderMenuCommand, in menu: FinderMenuLayout) -> some View {
+        Button("Move Up") { change { $0.move(command, by: -1, for: selection) } }
             .keyboardShortcut(.upArrow, modifiers: .option)
-            .disabled(!menu.canMove(action, by: -1, for: selection))
-        Button("Move Down") { change { $0.move(action, by: 1, for: selection) } }
+            .disabled(!menu.canMove(command, by: -1, for: selection))
+        Button("Move Down") { change { $0.move(command, by: 1, for: selection) } }
             .keyboardShortcut(.downArrow, modifiers: .option)
-            .disabled(!menu.canMove(action, by: 1, for: selection))
+            .disabled(!menu.canMove(command, by: 1, for: selection))
     }
 
     private func change(_ edit: (inout FinderMenuLayout) -> Void) {
         guard var menu = settings.finderMenu else { return }
         edit(&menu)
         settings.setFinderMenu(menu)
+    }
+
+    private func detail(_ command: FinderMenuCommand) -> String {
+        switch command.action {
+        case .extractHere: String(localized: "Into the folder the archive is in")
+        case .extractTo: String(localized: "Into a folder you choose")
+        case .open: String(localized: "Look inside without extracting")
+        case .compress: String(localized: "Choose the name, format and password first")
+        // What it packs, as in the list of presets under Packing.
+        case .compressWithPreset: command.ref.flatMap { settings.packPresets[$0]?.settings.summary } ?? ""
+        case .quickCompress: String(localized: "Beside the original, with your Packing settings")
+        case .verify: String(localized: "Look for damage without extracting")
+        case .addToTray where !trayIsOn: String(localized: "Needs the Tray, which is off")
+        case .addToTray: String(localized: "Gather files to pack, extract or collect later")
+        }
     }
 }
 
@@ -105,12 +122,11 @@ private struct FinderMenuRow: View {
     static let height: CGFloat = 46
     /// With the 8 points a plain list adds itself, lines the rows up with the form's own.
     static let inset: CGFloat = 2
-    let row: FinderMenuLayout.Row
-    let selection: FinderSelection
-    let needsTray: Bool
+    let title: String
+    let detail: String
+    let symbol: String
+    let isAvailable: Bool
     @Binding var isOn: Bool
-
-    private var title: String { FinderMenu.title(for: row.action, selection: selection) }
 
     var body: some View {
         HStack(spacing: Space.m) {
@@ -123,7 +139,7 @@ private struct FinderMenuRow: View {
                 }
                 .lineLimit(1)
             } icon: {
-                Image(systemName: FinderMenu.symbol(for: row.action))
+                Image(systemName: symbol)
                     .foregroundStyle(.secondary)
                     .frame(width: 20)
                     .accessibilityHidden(true)
@@ -134,26 +150,13 @@ private struct FinderMenuRow: View {
                 .toggleStyle(.switch)
                 .controlSize(.mini)
                 .labelsHidden()
-                .disabled(needsTray)
+                .disabled(!isAvailable)
                 .accessibilityHint(detail)
             Image(systemName: "line.3.horizontal")
                 .foregroundStyle(.tertiary)
                 .accessibilityHidden(true)
         }
         .frame(height: Self.height)
-    }
-
-    private var detail: String {
-        switch row.action {
-        case .extractHere: String(localized: "Into the folder the archive is in")
-        case .extractTo: String(localized: "Into a folder you choose")
-        case .open: String(localized: "Look inside without extracting")
-        case .compress: String(localized: "Choose the name, format and password first")
-        case .quickCompress: String(localized: "Beside the original, with your Packing settings")
-        case .verify: String(localized: "Look for damage without extracting")
-        case .addToTray where needsTray: String(localized: "Needs the Tray, which is off")
-        case .addToTray: String(localized: "Gather files to pack, extract or collect later")
-        }
     }
 }
 

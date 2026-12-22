@@ -502,6 +502,10 @@ footer right under it, no boxes of our own. Plain sidebar symbols, no coloured t
   in their place. Add to Tray is dimmed while the Tray is off and says so. **Group in a Stow
   submenu** follows the list and applies to all three; Restore Defaults is under the footer, dimmed
   until something changed. The list never scrolls inside the page.
+  Packing presets are rows here too, once there are any: *Compress with “Client Delivery”…* over what it
+  packs, in the words Settings › Packing uses. New ones come last and off. In Finder the ellipsis keeps
+  its meaning: the Pack window opens with the preset picked, ready to pack. If that preset was deleted
+  since, the window says so in red under its preset line and starts without one.
 - **Installing** and **Finder & Permissions** show folder access the same way (#162): a folder
   symbol, the folder's name over its path (home as `~`), **Forget** on the trailing edge, and the
   same footer sentences about subfolders and what Forget does. **Passwords** lists saved passwords
@@ -598,8 +602,9 @@ the one chosen in Settings, or Macs, and never the last one.
 **Packing presets (#448).** The Pack sentence stays the centre: a preset fills it in and never replaces
 it. Until someone has made one, the sheet has nothing new but **Save as Preset…** at the end of More
 Options. With presets, one quiet line sits above the sentence, in body text with the sentence's tokens:
-“Preset **None** ⌄”. The sheet always opens on None, so whoever doesn't want a preset today does what
-they always did, and packing with one doesn't change who the next archive is for.
+“Preset **None** ⌄”. The sheet opens on None unless a preset was picked in Finder's menu, so whoever
+doesn't want one today does what they always did, and packing with one doesn't change who the next archive
+is for.
 - **What a preset's changes do is always said and always the person's choice.** Once anything differs
   from the preset, “Changes **Use Once** ⌄” appears at the end of the same line. Use Once is what happens
   without a decision; the others are *Update “Client Delivery”*, *Save as New Preset…* and *Undo Changes*.
@@ -613,7 +618,7 @@ they always did, and packing with one doesn't change who the next archive is for
 - **New Preset** is a sheet, not a popover: choosing its folder opens a panel, which would close one.
 - Something a preset asks for that its format can't do leads the report as a caution, a wanted password
   above all.
-- ArcZip pins presets as favourites and gives them icons; Stow has neither. The Finder menu for them is #451.
+- ArcZip pins presets as favourites and gives them icons; Stow has neither. They can be added to Finder's menu (#451).
 
 **Separate packing's results.** The batch panel's form (`BatchStack`), centred where the pack
 capsule sits and lifted over an open archive's bottom row: a headline in words (“Packing 2 of 5

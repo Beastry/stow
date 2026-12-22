@@ -102,7 +102,7 @@ struct PackSheet: View {
         VStack(alignment: .leading, spacing: Space.xl) {
             // Draft creation and quick Pack share the sentence and one configuration state.
             VStack(alignment: .leading, spacing: Space.m) {
-                if preset != nil || !presets.isEmpty || !presets.isReadable { presetRow }
+                if preset != nil || !presets.isEmpty || !presets.isReadable || presetProblem != nil { presetRow }
                 sentence
             }
             // The middle grows with what people open (names, options). It asks for its full height,
@@ -277,6 +277,19 @@ struct PackSheet: View {
         naming = chosen?.naming() ?? .plain
         nameField.fill(with: naming)
         setFolder(chosen?.destination)
+    }
+
+    /// The preset picked in Finder's menu, as it's saved now (#451). Without it the sheet starts as it
+    /// does for anyone, and says why: packing some other way unasked would be worse than asking.
+    private func start(with id: PackPreset.ID) {
+        let presets = PackPresets.load()
+        if let preset = presets[id] {
+            choose(preset)
+        } else if presets.isReadable {
+            presetProblem = String(localized: "The preset you picked in Finder was deleted. Choose how to pack below.")
+        } else {
+            presetProblem = String(localized: "Your presets can’t be read")
+        }
     }
 
     private func updatePreset() {
@@ -1308,6 +1321,7 @@ struct PackSheet: View {
         }
         nameField = PackNameField(for: request)
         options = PackPreferences.options(initialFormat: request.initialFormat)
+        if let id = request.preset { start(with: id) }
         // Settings › Passwords: visible by default also lets Chinese and Japanese input methods work.
         revealsPassword = SettingsKeys.flag(SettingsKeys.showPassword)
         // Design review: -StowPackDetails YES opens both disclosures.

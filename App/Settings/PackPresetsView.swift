@@ -40,7 +40,7 @@ struct PackPresetsSection: View {
             } else if presets.isReadable, presets.isEmpty {
                 Text("Keep a set of packing choices under a name, with its own file names and folder if you like, and pick it in the Pack window.")
             } else if presets.isReadable {
-                Text("Pick one in the Pack window. Editing or deleting it doesn’t change archives that are already being packed.")
+                Text("Pick one in the Pack window, or add it to Finder’s menu in Finder & Permissions. Editing or deleting it doesn’t change archives that are already being packed.")
             }
         }
         .sheet(item: $editing) { editor in
