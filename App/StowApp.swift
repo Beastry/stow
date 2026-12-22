@@ -440,7 +440,7 @@ final class AppState {
             defer { self.pendingCommands -= 1 }
             guard response == .OK else { return }
             if let act { act(self, panel.urls) }
-            else { panel.urls.forEach { self.openPreferred($0) } }
+            else { SplitArchive.onePerArchive(panel.urls).forEach { self.openPreferred($0) } }
         }
         if let parent { panel.beginSheetModal(for: parent, completionHandler: finish) }
         else { panel.begin(completionHandler: finish) }
@@ -453,7 +453,7 @@ final class AppState {
         for url in urls where Handoff.isHandoff(url) {
             system.receive(url)
         }
-        let route = QuickExtraction.route(urls.filter(\.isFileURL), enabled: Preferences.current.quickExtractOnOpen,
+        let route = QuickExtraction.route(SplitArchive.onePerArchive(urls.filter(\.isFileURL)), enabled: Preferences.current.quickExtractOnOpen,
                                           origin: origin, isOpen: { [workspace] in workspace.shouldBrowseInsteadOfQuickExtracting($0) })
         // No window and no activation: the result is shown in Finder, where the open came from.
         // macOS has activated Stow for the open all the same, so Finder gets its place back first.
@@ -541,6 +541,7 @@ final class AppState {
     /// Extracts several archives, one after another, into a folder chosen once; optionally a new
     /// folder made there for this batch (#326).
     func extractArchives(_ urls: [URL]) {
+        let urls = SplitArchive.onePerArchive(urls)
         pendingCommands += 1
         Task {
             defer { pendingCommands -= 1 }

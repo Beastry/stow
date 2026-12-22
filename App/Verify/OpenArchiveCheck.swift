@@ -12,7 +12,7 @@ extension AppState {
     func verifyArchives(_ urls: [URL]) {
         guard !urls.isEmpty else { return }
         presentArchive()
-        verify.enqueue(urls.map { checkOfOpenArchive($0) ?? VerifyQueue.Request(url: $0) })
+        verify.enqueue(SplitArchive.onePerArchive(urls).map { checkOfOpenArchive($0) ?? VerifyQueue.Request(url: $0) })
     }
 
     /// What to check when a window has this file open, with its password and pending edits.

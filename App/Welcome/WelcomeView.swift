@@ -258,11 +258,12 @@ struct WelcomeView: View {
 
     private func handleDrop(_ urls: [URL]) -> Bool {
         guard !urls.isEmpty else { return false }
-        let archives = urls.allSatisfy { ArchiveFormat.infer(fromName: $0.lastPathComponent) != nil }
-        if urls.count == 1, archives {
-            app.openPreferred(urls[0])
-        } else if archives {
-            app.extractArchives(urls)
+        let archives = SplitArchive.onePerArchive(urls)
+        let isArchives = archives.allSatisfy { ArchiveFormat.infer(fromName: $0.lastPathComponent) != nil || SplitArchive.isFirstPart($0) }
+        if archives.count == 1, isArchives {
+            app.openPreferred(archives[0])
+        } else if isArchives {
+            app.extractArchives(archives)
         } else {
             app.pack(urls)
         }

@@ -51,13 +51,15 @@ final class SystemActions {
         case .open:
             app?.openPreferred(urls[0])
         case .extractHere:
-            launch { await self.extract(urls, to: nil) }
+            let archives = SplitArchive.onePerArchive(urls)
+            launch { await self.extract(archives, to: nil) }
         case .extractTo:
+            let archives = SplitArchive.onePerArchive(urls)
             launch {
                 NSApp.activate()
-                guard let choice = await ExtractDestination.chooseBatch(count: urls.count, near: urls.first, sheet: false),
+                guard let choice = await ExtractDestination.chooseBatch(count: archives.count, near: archives.first, sheet: false),
                       let destination = await ResultFolder.destination(for: choice) else { return }
-                await self.extract(urls, to: destination.folder)
+                await self.extract(archives, to: destination.folder)
                 destination.claim?.removeIfEmpty()
             }
         case .compress:
@@ -71,6 +73,7 @@ final class SystemActions {
     /// nothing stops to ask about the original afterwards (`QuickExtraction.afterwards`).
     func quickExtract(_ archives: [URL]) {
         guard !archives.isEmpty else { return }
+        let archives = SplitArchive.onePerArchive(archives)
         Self.log.info("Quick extraction of \(archives.count) archives opened from Finder")
         let afterwards = QuickExtraction.afterwards(Preferences.current.afterExtractAll)
         launch {

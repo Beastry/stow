@@ -30,6 +30,29 @@ struct SplitArchiveTests {
         expectEngineFailure(.missingVolume) { try SplitArchive.parts(for: first) }
     }
 
+    /// #465: every part of one archive chosen together is that archive, once.
+    @Test func partsChosenTogetherAreOneArchive() {
+        func one(_ paths: String...) -> [String] {
+            SplitArchive.onePerArchive(paths.map { URL(filePath: "/tmp/" + $0) }).map { String($0.path.dropFirst("/tmp/".count)) }
+        }
+        #expect(one("a.7z.001", "a.7z.002", "a.7z.003") == ["a.7z.001"])
+        // Whatever the order, where the first of them stood, among the others.
+        #expect(one("x.zip", "a.7z.003", "y.tar", "a.7z.001", "a.7z.002") == ["x.zip", "a.7z.001", "y.tar"])
+        // Without the first part, one of them still says what's missing.
+        #expect(one("a.zip.003", "a.zip.002") == ["a.zip.002"])
+        // Other archives stay apart: another folder, format or name.
+        #expect(one("a.7z.001", "b/a.7z.001", "a.zip.001", "A.7z.001") == ["a.7z.001", "b/a.7z.001", "a.zip.001", "A.7z.001"])
+        // Past .999, and names that only look numbered.
+        #expect(one("a.7z.1000", "a.7z.999", "a.7z.001") == ["a.7z.001"])
+        #expect(one("notes.001", "notes.002", "a.7z", "a.7z") == ["notes.001", "notes.002", "a.7z", "a.7z"])
+        #expect(one().isEmpty)
+    }
+
+    @Test func onlyPartOneOpensASplitArchive() {
+        let names = ["a.7z.001", "a.ZIP.001", "a.7z.0001", "a.7z.002", "notes.001", "a.7z"]
+        #expect(names.map { SplitArchive.isFirstPart(URL(filePath: "/tmp/" + $0)) } == [true, true, true, false, false, false])
+    }
+
     @Test func rejectsSymlinkParts() async throws {
         let folder = try TemporaryFolder()
         defer { folder.cleanUp() }
