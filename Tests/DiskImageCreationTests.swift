@@ -31,11 +31,19 @@ struct DiskImageCreationTests {
         #expect(DiskImageCreation.volumeName(for: "  ") == "Disk Image")
     }
 
-    @Test func dmgIsForMacsClearsPasswordAndAlwaysOneFile() {
+    @Test func passwordsStayOutOfTheArguments() {
+        let raw = URL(filePath: "/tmp/raw.dmg"), image = URL(filePath: "/tmp/image.dmg")
+        #expect(DiskImageCreation.convertArguments(raw, into: image, level: .maximum, encrypts: true)
+            == ["convert", "-quiet", "-format", "ULFO", "-encryption", "AES-256", "-stdinpass", "/tmp/raw.dmg", "-o", "/tmp/image.dmg"])
+        #expect(DiskImageCreation.convertArguments(raw, into: image, level: .store, encrypts: false)
+            == ["convert", "-quiet", "-format", "UDRO", "/tmp/raw.dmg", "-o", "/tmp/image.dmg"])
+    }
+
+    @Test func dmgIsForMacsKeepsThePasswordAndIsAlwaysOneFile() {
         #expect(Audience.mac.formats == [.zip, .sevenZip, .dmg])
         #expect(Audience.allCases.filter { $0.formats.contains(.dmg) } == [.mac])
         #expect(PackFormat.dmg.fileExtension == "dmg" && PackFormat.dmg.displayName == "DMG")
-        #expect(!PackFormat.dmg.supportsSplit && !PackFormat.dmg.supportsPassword && PackFormat.dmg.isCompressed)
+        #expect(!PackFormat.dmg.supportsSplit && PackFormat.dmg.supportsPassword && PackFormat.dmg.isCompressed)
 
         var options = PackOptions()
         options.setAudience(.mac)
@@ -45,7 +53,7 @@ struct DiskImageCreationTests {
         options.diskImageApplicationsLink = true
         options.setFormat(.dmg)
         #expect(options.split == .none)
-        #expect(!options.usesPassword) // AES DMG packing deferred (sandbox)
+        #expect(options.usesPassword) // Switching the format never turns encryption off unsaid (#84).
         #expect(options.diskImageFilesystem == .apfs && options.diskImageApplicationsLink)
         // Back to Windows: DMG isn't offered there, so ZIP; DMG-only options clear.
         options.setAudience(.windows)

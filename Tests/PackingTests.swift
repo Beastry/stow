@@ -212,15 +212,72 @@ struct PackingTests {
         #expect(!names.contains(".DS_Store") && !names.contains(".VolumeIcon.icns"))
     }
 
-    /// #77: Pack › DMG does not offer a password (AES packing deferred — sandbox blocks MediaKit).
-    @Test func diskImageDoesNotOfferPassword() {
-        #expect(!PackFormat.dmg.supportsPassword)
-        var options = PackOptions()
-        options.setAudience(.mac)
-        options.setFormat(.dmg)
-        options.usesPassword = true
-        options.setFormat(.dmg) // re-assert: switching to DMG clears password
-        #expect(!options.usesPassword)
+    /// #84: the whole image is encrypted, in the sandboxed test host as in the app. Finder's own tool
+    /// opens it with the password and refuses another one.
+    @Test(arguments: [(CompressionLevel.balanced, DiskImageFilesystem.hfsPlus), (.store, .apfs)])
+    func diskImageWithAPasswordRoundTrips(level: CompressionLevel, filesystem: DiskImageFilesystem) async throws {
+        let tree = try SourceTree()
+        defer { tree.cleanUp() }
+        let out = tree.folder.url.appending(path: "Out", directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: out, withIntermediateDirectories: false)
+        let password = "pässwort 密码 '\"$1"
+
+        let (result, report) = try await pack(tree, audience: .mac, format: .dmg, password: password, verify: true,
+                                              diskImageFilesystem: filesystem, configure: { $0.level = level }, into: out)
+        #expect(result.report.verified)
+        #expect(report.notes.contains { $0.title == "Contents and file names are encrypted" })
+        #expect(TemporaryFolder.contents(of: out) == ["Project.dmg"])
+        #expect(!Self.hasUnencryptedLeftovers)
+
+        let image = result.placed[0]
+        #expect(DiskImageCheck.isEncrypted(image))
+        let bytes = try Data(contentsOf: image)
+        for clue in ["Read me.", "README", "run.sh", "Project"] { #expect(bytes.range(of: Data(clue.utf8)) == nil) }
+        // Reads and decrypts all of it against its checksums. Seeing the files takes mounting, which the
+        // sandbox doesn't allow, and hdiutil doesn't convert an encrypted image to a plain one.
+        #expect(try Self.hdiutil(["verify", "-quiet", "-stdinpass", image.path], password: password) == 0)
+        #expect(try Self.hdiutil(["verify", "-quiet", "-stdinpass", image.path], password: "another") != 0)
+    }
+
+    /// Files that aren't encrypted yet stay in Stow's container, and go when packing stops halfway.
+    @Test func stoppingAnEncryptedDiskImageLeavesNothing() async throws {
+        let tree = try SourceTree()
+        defer { tree.cleanUp() }
+        let out = tree.folder.url.appending(path: "Out", directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: out, withIntermediateDirectories: false)
+        let items = [TreeStream.Item(source: tree.project.appending(path: "README.md"), path: "README.md")]
+        var request = CreateRequest(operationID: "x", archiveName: "Project", format: .dmg)
+        request.password = "secret"
+        let staged = Mutex(false)
+        let work = Task { [request] in
+            try await DiskImageCreation.run(items, request: request, named: "Project", in: out, conflict: .keepBoth) { progress in
+                guard progress == 0.3 else { return }
+                staged.withLock { $0 = Self.hasUnencryptedLeftovers }
+                withUnsafeCurrentTask { $0?.cancel() }
+            }
+        }
+        await #expect(throws: EngineError.self) { try await work.value }
+        #expect(staged.withLock { $0 })
+        #expect(!Self.hasUnencryptedLeftovers)
+        #expect(TemporaryFolder.contents(of: out).isEmpty)
+    }
+
+    private nonisolated static var hasUnencryptedLeftovers: Bool {
+        (try? FileManager.default.contentsOfDirectory(atPath: DiskImageCreation.privateParent.path))?.isEmpty == false
+    }
+
+    private static func hdiutil(_ arguments: [String], password: String) throws -> Int32 {
+        let process = Process(), input = Pipe()
+        process.executableURL = URL(filePath: "/usr/bin/hdiutil")
+        process.arguments = arguments
+        process.standardInput = input
+        process.standardOutput = FileHandle.nullDevice
+        process.standardError = FileHandle.nullDevice
+        try process.run()
+        try input.fileHandleForWriting.write(contentsOf: Data(password.utf8))
+        try input.fileHandleForWriting.close()
+        process.waitUntilExit()
+        return process.terminationStatus
     }
 
     /// #77: APFS option still produces a browsable DMG (APFS when allowed, else HFS+ fallback).

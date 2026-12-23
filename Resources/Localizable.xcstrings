@@ -19387,6 +19387,16 @@
           }
         }
       }
+    },
+    "Finder asks for the password, then shows the files; permissions and links stay. Stow can’t look inside a disk image with a password yet, and Windows and Linux rarely can.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "“访达”会要求输入密码，然后显示其中的文件，权限和链接都会保留。Stow 暂不支持查看带密码的磁盘映像，Windows 和 Linux 通常也打不开。"
+          }
+        }
+      }
     }
   },
   "version": "1.0"

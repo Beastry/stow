@@ -55,8 +55,8 @@ testing 0.1.21 (#466), and three more found while checking older issues (#468, #
 **Current remaining work:** the environment and hand-test matrix (#38), folder grants through signed
 Finder hand-offs (#212), Actions acceptance (#161), real system display and motion preferences (#104),
 the last quick-extraction cases (#372), Finder's Compress with one archive per item (#366) and
-media/video delivery (#69). DMG AES (#84), Intel/Rosetta (#144) and dedicated VoiceOver acceptance
-(#93) remain explicitly deferred. The Homebrew tap
+media/video delivery (#69). Intel/Rosetta (#144) and dedicated VoiceOver acceptance (#93) remain
+explicitly deferred. The Homebrew tap
 (`brew install --cask Beastry/tap/stow`) follows each published release. Actions extensions or a
 plugin ecosystem are a demand-driven long-term candidate (#268), not a 1.0 gate.
 
@@ -139,7 +139,7 @@ checks remain recorded in [PARITY.md](PARITY.md) and *Tests not yet conducted* b
 | ✅ Streaming listings beyond ~100k entries (#78) | First rows from streamed XPC chunks; final listing remains authoritative; cancellation stops 7zz. See StreamingListingBenchmark. |
 | Reading files dropped from other apps (e.g. WeChat) with scoped recovery | #214/#223 implement file/folder authorization and retry; #264 makes bookmark-save failure non-modal. On installed 0.1.3 the user manually dragged and double-clicked a real WeChat RAR; source/drag-copy hashes matched, and four extracted files matched archive CRCs. Signed folder grant/restart/sibling isolation/removal also passed with task fixtures. Remaining signed repaired-build, split and alternate-entry matrix: #210/#212 |
 | Error details with codes for bug reports | done (#14): every failure has a stable code (`EXT-120`, see [ERROR-CODES.md](ERROR-CODES.md)) and Copy Details |
-| Create disk images (DMG) | done (#23, #77): Pack › DMG for Macs; default HFS+ `makehybrid` then `convert` by level; optional APFS via `create -srcfolder` with HFS+ hybrid fallback; Applications → /Applications shortcut for drag-to-install. Optional Finder window chrome done (#85): `.DS_Store` icon positions, solid-color background, and best-effort app-derived volume icon, written before image creation without mounting. Picture backgrounds excluded: Carbon Alias requires the mounted volume. Deferred: AES password (#84; App Sandbox blocks MediaKit attach for `hdiutil`/`diskutil` encrypt on macOS 27) |
+| Create disk images (DMG) | done (#23, #77): Pack › DMG for Macs; default HFS+ `makehybrid` then `convert` by level; optional APFS via `create -srcfolder` with HFS+ hybrid fallback; Applications → /Applications shortcut for drag-to-install. Optional Finder window chrome done (#85): `.DS_Store` icon positions, solid-color background, and best-effort app-derived volume icon, written before image creation without mounting. Picture backgrounds excluded: Carbon Alias requires the mounted volume. AES-256 password done (#84): `hdiutil convert -encryption AES-256 -stdinpass`, which doesn’t mount anything; what isn’t encrypted yet stays in Stow’s container. Opening an encrypted image in Stow isn’t supported; Finder does |
 | TAR from the macOS `tar` | The three macOS-`tar` read fixes are done (Refs #329): pax headers with binary `SCHILY.xattr` values (macOS adds `com.apple.provenance` to files) kept 7-Zip from reading the same header's path, so names over 100 bytes were cut short; GNU sparse files (pax 0.0/0.1/1.0, the macOS default) extracted in their stored form under `GNUSparseFile.N`; sparse members in compressed tarballs crashed the engine. Fixed in `scripts/patches/7zip/tar-pax-headers.patch`, covered by `Tests/TarPaxCompatibilityTests.swift`. Holes extract as zeros (the extracted file is not sparse) |
 | Extraction compatibility corpus (#329) | Done: files stored with mode 000 or set-ID bits extract readable and without set-ID; a write-only destination (a drop box) receives extractions; a line break in a name extracts as the `_` the browser shows; an entry this Mac can't create (a path over 1,024 bytes, a file named like the folder of another entry) is left out and reported, and the rest extracts; legacy ZIP names read in their own script far more often (Western DOS/Windows names no longer read as Cyrillic or Hangul). Covered by `ExtractionCompatibilityTests` and `LegacyNameTests`. Greek and Hebrew lowercase-only names still read as Cyrillic on their own; Read Names As… covers them |
 | TAR.ZST creation | done: 7-Zip writes the TAR, Stow's linked zstd 1.5.7 compresses it (Linux audience, splits into volumes, verified by 7-Zip) |
@@ -174,7 +174,8 @@ checks remain recorded in [PARITY.md](PARITY.md) and *Tests not yet conducted* b
 
 Remaining feature and delivery gaps:
 
-- DMG AES password creation (#84), deferred because the sandbox blocks the MediaKit attach path.
+- Looking inside an encrypted disk image: 7-Zip can’t read one, and mounting isn’t allowed in the
+  sandbox. Stow says so and offers to open it in Finder.
 - Automated Finder-menu repair: sandbox restrictions leave System Settings and relaunch guidance.
 - Official homebrew/homebrew-cask submission (optional; token collision with GNU Stow).
 
