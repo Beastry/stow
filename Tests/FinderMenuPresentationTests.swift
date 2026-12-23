@@ -38,6 +38,32 @@ struct FinderMenuPresentationTests {
         #expect(FinderMenuPresentation.makeMenu(files, selector: Self.selector).items.map(\.action) == [Self.selector(.compress)])
     }
 
+    /// Finder gets an icon as picture data only, so its color has to be in the pixels (#489).
+    @Test(arguments: [true, false], [true, false]) func iconsKeepTheColorOfTheMenusText(isDark: Bool, usesSubmenu: Bool) throws {
+        var layout = FinderMenuLayout.standard
+        layout.usesSubmenu = usesSubmenu
+        let content = try #require(FinderMenu(for: ["/u/a.zip"], settings: FinderMenuSettings(menu: layout)))
+        let menu = FinderMenuPresentation.makeMenu(content, isDark: isDark, selector: Self.selector)
+        let items = menu.items + menu.items.compactMap(\.submenu).flatMap(\.items)
+        #expect(items.count == (usesSubmenu ? 5 : 4))
+        for item in items {
+            let data = try #require(item.image?.tiffRepresentation)
+            let pictures = NSBitmapImageRep.imageReps(with: data).compactMap { $0 as? NSBitmapImageRep }
+            #expect(pictures.contains { $0.pixelsWide >= 2 * Int($0.size.width) }, "\(item.title) has no Retina picture")
+            for picture in pictures {
+                var solid: [CGFloat] = []
+                for x in 0..<picture.pixelsWide {
+                    for y in 0..<picture.pixelsHigh {
+                        guard let color = picture.colorAt(x: x, y: y)?.usingColorSpace(.sRGB), color.alphaComponent > 0.6 else { continue }
+                        solid.append(color.brightnessComponent)
+                    }
+                }
+                #expect(!solid.isEmpty, "\(item.title) is blank")
+                #expect(solid.allSatisfy { isDark ? $0 > 0.95 : $0 < 0.05 }, "\(item.title) has the wrong color")
+            }
+        }
+    }
+
     /// Every action has a name, a symbol macOS has, and fits some selection.
     @Test(arguments: HandoffAction.allCases) func everyActionCanBeShown(_ action: HandoffAction) {
         #expect(NSImage(systemSymbolName: FinderMenu.symbol(for: action), accessibilityDescription: nil) != nil)

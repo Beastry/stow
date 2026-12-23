@@ -9,7 +9,7 @@ nonisolated enum FinderMenuPresentation {
 
     /// Finder shows a copy of this menu, without any object an item carries, so what an item does has
     /// to be in its selector (`FinderMenuCommand.selectorName` for a preset or a folder).
-    static func makeMenu(_ content: FinderMenu, selector: (FinderMenuCommand) -> Selector) -> NSMenu {
+    static func makeMenu(_ content: FinderMenu, isDark: Bool = menusAreDark, selector: (FinderMenuCommand) -> Selector) -> NSMenu {
         let entries = content.items.map { (title: $0.title, symbol: $0.symbol, selector: selector($0.command)) }
         let isSubmenu = content.isSubmenu
         let build: @MainActor @Sendable () -> MenuBox = {
@@ -17,20 +17,40 @@ nonisolated enum FinderMenuPresentation {
             var list = menu
             if isSubmenu {
                 let item = NSMenuItem(title: "Stow", action: nil, keyEquivalent: "")
-                item.image = NSImage(systemSymbolName: "archivebox", accessibilityDescription: nil)
+                item.image = icon("archivebox", isDark: isDark)
                 list = NSMenu(title: "Stow")
                 item.submenu = list
                 menu.addItem(item)
             }
             for entry in entries {
                 let item = NSMenuItem(title: entry.title, action: entry.selector, keyEquivalent: "")
-                item.image = NSImage(systemSymbolName: entry.symbol, accessibilityDescription: nil)
+                item.image = icon(entry.symbol, isDark: isDark)
                 list.addItem(item)
             }
             return MenuBox(menu: menu)
         }
         if Thread.isMainThread { return MainActor.assumeIsolated(build).menu }
         return DispatchQueue.main.sync { MainActor.assumeIsolated(build) }.menu
+    }
+
+    /// Whether macOS shows Finder's menus dark, asked for every menu: the extension keeps running when
+    /// that changes. It has no window whose appearance could say so.
+    static var menusAreDark: Bool { UserDefaults.standard.string(forKey: "AppleInterfaceStyle") == "Dark" }
+
+    /// A symbol in the color of the menu's text. Finder gets an item's icon as plain picture data, which
+    /// can't say that it's a template to color, so a plain symbol is black in a dark menu too (#489).
+    /// Finder can't turn it white in the selected row either: there it keeps this color.
+    private static func icon(_ name: String, isDark: Bool) -> NSImage? {
+        guard let symbol = NSImage(systemSymbolName: name, accessibilityDescription: nil) else { return nil }
+        let appearance = NSAppearance(named: isDark ? .darkAqua : .aqua)
+        return NSImage(size: symbol.size, flipped: false) { frame in
+            symbol.draw(in: frame)
+            appearance?.performAsCurrentDrawingAppearance {
+                NSColor.labelColor.setFill()
+                frame.fill(using: .sourceIn)
+            }
+            return true
+        }
     }
 }
 
