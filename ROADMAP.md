@@ -4,7 +4,7 @@ Where Stow is, what's left to reach — and pass — ArcZip Pro's feature set, a
 tested yet. Feature-by-feature status lives in [PARITY.md](PARITY.md); the design rules every item
 must follow are in [DESIGN.md](DESIGN.md).
 
-*Last updated 2026-12-22, for the 0.1.23 release. Tracking: [#39](https://github.com/Beastry/stow/issues/39); native acceptance: [#38](https://github.com/Beastry/stow/issues/38); next features: [#444](https://github.com/Beastry/stow/issues/444).*
+*Last updated 2026-12-23, after the 0.1.23 release. Tracking: [#39](https://github.com/Beastry/stow/issues/39); native acceptance: [#38](https://github.com/Beastry/stow/issues/38); next features: [#444](https://github.com/Beastry/stow/issues/444).*
 
 ---
 
@@ -14,9 +14,9 @@ must follow are in [DESIGN.md](DESIGN.md).
 the work. Everything it selected is built: 7-Zip 26.06 (#445), leave-out rules for new archives (#446),
 Verify Archive (#447), packing presets (#448), edits from other apps (#449), folders that open in the
 lists (#450), dragging the saved archive itself (#452), read-only opening of ZIPs with a damaged
-directory (#453, [assessment](Handoff/zip-recovery-2026-12-22.md)), and WAR, ITZ and LZ4 files (#454).
-One item waits for a signed build: the Finder menu people arrange themselves
-([#451](https://github.com/Beastry/stow/issues/451)), whose hand-offs only work in one.
+directory (#453, [assessment](Handoff/zip-recovery-2026-12-22.md)), WAR, ITZ and LZ4 files (#454), and
+the Finder menu people arrange themselves ([#451](https://github.com/Beastry/stow/issues/451)), checked
+in the installed 0.1.23.
 
 The earlier wave, approved on 2026-11-06 from the
 [update assessment](Handoff/arczip-update-gap-assessment-2026-11-06.md), has shipped: batch passwords
@@ -38,7 +38,7 @@ Glance, Tray, Settings, onboarding and Simplified Chinese are also built; [PARIT
 distinguishes working features from those still awaiting macOS verification. Open Recent uses real
 bookmark history, and Glance now has optional colourful window controls (off by default).
 
-**Released:** notarized **v0.1.22 (875)** is the latest published release; see
+**Released:** notarized **v0.1.23 (889)** is the latest published release; see
 [GitHub Releases](https://github.com/Beastry/stow/releases) and [RELEASING.md](RELEASING.md). Sparkle
 updates between published releases have been exercised on one Mac since 0.1.17, installed silently and
 with a language restart. That is current-machine evidence, not a clean-Mac acceptance pass.
@@ -48,8 +48,8 @@ from testing 0.1.22 and going through every open issue (#477, #487).
 
 **Current remaining work:** the environment and hand-test matrix (#38), folder grants through signed
 Finder hand-offs (#212), Actions acceptance (#161), real system display and motion preferences (#104),
-the Finder menu people arrange (#451) and media/video delivery (#69). Dedicated VoiceOver acceptance
-(#93) remains explicitly deferred. The Homebrew tap
+a look at the Finder menu's new icons in a signed build (#489) and media/video delivery (#69).
+Dedicated VoiceOver acceptance (#93) remains explicitly deferred. The Homebrew tap
 (`brew install --cask Beastry/tap/stow`) follows each published release. Actions extensions or a
 plugin ecosystem are a demand-driven long-term candidate (#268), not a 1.0 gate.
 
@@ -157,7 +157,7 @@ checks remain recorded in [PARITY.md](PARITY.md) and *Tests not yet conducted* b
 | Developer ID signing and notarization | Shipped with every release (#32): `scripts/package.sh`, `scripts/verify-app-bundle.sh` and the **Release** workflow sign inside-out, notarize, staple and verify; see [RELEASING.md](RELEASING.md). Team-signed Finder hand-off uses the App Group (`YNQ2233752.app.stow.Stow`); ad-hoc builds keep the private pasteboard fallback. Clean-Mac Gatekeeper remains manual (#38, Tests #17). |
 | Universal 2 build (arm64 + x86_64) | done (#33): Release builds `$(ARCHS_STANDARD)` for every target; CI's `universal` job builds Release and `scripts/check-universal.sh` fails unless the app, StowEngine.xpc, its 7zz and both extensions carry arm64 and x86_64. Rosetta probes of the x86_64 7zz are informational; a full x86_64 test run is a manual `workflow_dispatch` option. Real Intel hardware remains untested. |
 | Signed DMG + GitHub Releases + Sparkle appcast | Every release since v0.1.0. The **Release** workflow (#34/#35) builds the notarized DMG, signs it with Stow's EdDSA key and writes `appcast.xml`, then attaches both to a draft release. Publication makes the appcast available at `releases/latest/download/appcast.xml`; updates between published releases work (Tests #21). |
-| Homebrew cask | Shipped to own tap (#36): `packaging/homebrew/stow.rb`, `scripts/render-cask.sh` and the `Homebrew cask` workflow fill in version + DMG checksum per published release, audit, install/uninstall once, and push `Casks/stow.rb` to [Beastry/homebrew-tap](https://github.com/Beastry/homebrew-tap) (`brew install --cask Beastry/tap/stow`). Official `homebrew/homebrew-cask` remains optional (`stow` collides with the homebrew/core formula). |
+| Homebrew cask | Shipped to own tap (#36): `packaging/homebrew/stow.rb`, `scripts/render-cask.sh` and the `Homebrew cask` workflow fill in version + DMG checksum per published release, audit, push `Casks/stow.rb` to [Beastry/homebrew-tap](https://github.com/Beastry/homebrew-tap) (`brew install --cask Beastry/tap/stow`), and install/uninstall it once on a Mac. Official `homebrew/homebrew-cask` remains optional (`stow` collides with the homebrew/core formula). |
 | CI | `.github/workflows/ci.yml` tests pushes to main and PRs on GitHub's `xcode-27` runner (preview image: macOS 27, Xcode 27). Fails if 7zz is missing or any test is skipped; also builds Universal 2 Release, packages an ad-hoc DMG and checks a throwaway-key appcast. Developer ID signing/notarization run in the Release workflow; clean-Mac checks are manual. Moving off the preview image once GA remains open. |
 | Fuzzing | done (#37): `Tests/FuzzTests.swift` mutates ZIP, 7Z, TAR (.gz/.bz2/.xz), RAR 4/5 and DMG seeds (truncation, bit flips, header/trailer corruption, huge length fields, splices, zero runs) and checks that 7zz never crashes or hangs, the engine only fails cleanly and survives, and extraction stays inside its folder; plus libarchive's malformed-RAR regressions. ~15 mutants per seed on every CI run; `.github/workflows/fuzz.yml` runs hundreds weekly and on demand, keeping any failing input |
 
@@ -188,7 +188,7 @@ is still open). Explicitly deferred work is not a merge or release blocker for t
 
 | # | What | Why it hasn't been done / how to run it |
 | --- | --- | --- |
-| 1 | Signed Finder menu and external drives | The installed, signed release's Finder commands hand work to Stow and show its progress (#393, #419). External drives, the menu people arrange themselves (#451) and the rest of the hand-off matrix remain. |
+| 1 | Signed Finder menu and external drives | The installed, signed release's Finder commands hand work to Stow and show its progress (#393, #419). The menu people arrange themselves, with presets and favorite folders, passed in 0.1.23 (#451). External drives and the rest of the hand-off matrix remain. |
 | 2 | Source/destination folder grants and Finder entry points | Signed-app folder Allow, automatic retry, second file after restart, sibling isolation, wrong-file refusal, Escape and Forget/restart passed. Finder hand-off and remaining cases stay in #212. |
 | 3 | Default app changes and restore | User exercised File Types and confirmed per-type macOS dialogs. Record exact selected types, resulting associations and Switch Back; the full matrix is not yet verified. |
 | 4 | Repair Finder Menu via Settings | Correct installed extension registration verified; the complete System Settings/relaunch recovery workflow remains unverified. |
