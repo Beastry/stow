@@ -235,6 +235,31 @@ struct TrayLifecycleTests {
                                        isHidden: true) == .wait)
         }
     }
+
+    /// With saved windows to restore, macOS doesn't call an ordinary launch the default one. Stow
+    /// took it for a background launch and quit at once.
+    @Test func openingStowItselfAlwaysGetsAWindow() {
+        func event(_ eventClass: Int, _ id: Int, launchedAs: Int? = nil) -> NSAppleEventDescriptor {
+            let event = NSAppleEventDescriptor(eventClass: AEEventClass(eventClass), eventID: AEEventID(id),
+                                               targetDescriptor: nil, returnID: AEReturnID(kAutoGenerateReturnID),
+                                               transactionID: AETransactionID(kAnyTransactionID))
+            if let launchedAs {
+                event.setParam(NSAppleEventDescriptor(enumCode: OSType(launchedAs)), forKeyword: AEKeyword(keyAEPropData))
+            }
+            return event
+        }
+        let open = Int(kCoreEventClass)
+        #expect(AppLifetime.isOpenedByItself(isDefault: true, event: nil))
+        #expect(AppLifetime.isOpenedByItself(isDefault: false, event: event(open, Int(kAEOpenApplication))))
+        // Files, links, the login item, a Service, and a launch macOS says nothing about.
+        #expect(!AppLifetime.isOpenedByItself(isDefault: false, event: event(open, Int(kAEOpenDocuments))))
+        #expect(!AppLifetime.isOpenedByItself(isDefault: false, event: event(Int(kInternetEventClass), Int(kAEGetURL))))
+        #expect(!AppLifetime.isOpenedByItself(isDefault: false, event: event(open, Int(kAEOpenApplication),
+                                                                           launchedAs: Int(keyAELaunchedAsLogInItem))))
+        #expect(!AppLifetime.isOpenedByItself(isDefault: false, event: event(open, Int(kAEOpenApplication),
+                                                                           launchedAs: Int(keyAELaunchedAsServiceItem))))
+        #expect(!AppLifetime.isOpenedByItself(isDefault: false, event: nil))
+    }
     @Test func aRunningArchiveOperationSurvivesCloseAndCanBeReopened() async throws {
         let app = AppState()
         app.openArchive(named: "Working.zip")

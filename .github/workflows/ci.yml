@@ -229,17 +229,20 @@ jobs:
           cat build/package-dry-run/appcast.xml
           xmllint --noout build/package-dry-run/appcast.xml
 
-      # Informational: Rosetta is not an Intel Mac. 7-Zip's x86_64 build picks code paths from CPUID,
-      # and Rosetta doesn't run all of them, so a failure here is a warning; real Intel hardware is
-      # ROADMAP Tests #16.
+      # Informational: Rosetta is not an Intel Mac, so a failure here is a warning; real Intel hardware
+      # is ROADMAP Tests #16. Stow's own 7zz only runs inside its engine: it is signed to inherit that
+      # process's sandbox, and macOS stops it when a shell starts it, on any Mac (that was #144). A
+      # copy signed without entitlements runs the same code.
       - name: The Intel slices under Rosetta (informational)
         run: |
           if ! arch -x86_64 /usr/bin/true 2>/dev/null; then
             echo "::warning::Rosetta is not installed on this runner; the x86_64 slices were checked but not run"
             exit 0
           fi
-          sz=build/DerivedData/Build/Products/Release/Stow.app/Contents/XPCServices/StowEngine.xpc/Contents/MacOS/7zz
           work=$(mktemp -d)
+          sz="$work/7zz"
+          cp build/DerivedData/Build/Products/Release/Stow.app/Contents/XPCServices/StowEngine.xpc/Contents/MacOS/7zz "$sz"
+          codesign --force --sign - "$sz"
           head -c 300000 /dev/urandom > "$work/noise.bin"
           seq 1 20000 > "$work/text.txt"
           Vendor/7zip/7zz a -bso0 "$work/arm.7z" "$work/text.txt" "$work/noise.bin"
@@ -259,7 +262,7 @@ jobs:
           check "pack 7z AES"        a -t7z -pRosetta -mhe=on "$work/e.7z" "$work/text.txt"
           check "pack xz"            a -txz "$work/t.xz" "$work/text.txt"
           if (( ${#failed[@]} )); then
-            echo "::warning::Under Rosetta the x86_64 7zz failed: ${failed[*]}. Rosetta doesn't emulate every instruction 7-Zip's x86_64 build may pick; confirm on a real Intel Mac (ROADMAP Tests #16)."
+            echo "::warning::Under Rosetta the x86_64 7zz failed: ${failed[*]}. Confirm on a real Intel Mac (ROADMAP Tests #16)."
           fi
 
       - name: Test suite as x86_64 under Rosetta

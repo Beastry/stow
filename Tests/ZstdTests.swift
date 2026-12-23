@@ -34,6 +34,17 @@ struct ZstdTests {
         #expect(ArchiveFormat.tarZst.badge == "TZST" && ArchiveFormat.tarZst.fileExtension == "tar.zst")
     }
 
+    /// The folder made for several items is named after the archive, without any of its extensions.
+    @Test(arguments: ["tar.zst", "TZST", "tar.gz", "tgz", "tar.bz2", "tb2", "tbz", "tar.xz", "tar.lz", "tar.lzma", "tlz",
+                      "tar.Z", "taz", "tar.lz4", "zip", "7z"])
+    @MainActor func aFolderIsNamedWithoutTheExtensions(ext: String) {
+        func name(_ archive: String) -> String {
+            Extraction.folderName(for: Archive(name: archive, format: .other, files: []))
+        }
+        #expect(name("logs.2026." + ext) == "logs.2026")
+        #expect(name("." + ext) == "." + ext)
+    }
+
     @Test @MainActor func packingTarZstSaysWhatOpensIt() {
         var options = PackOptions()
         options.setAudience(.linux)

@@ -41,7 +41,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // Starts Sparkle only in Developer ID release builds (UpdatePolicy); a relaunch into an
         // update waits until nothing is running.
         AppUpdater.shared.start { [weak self] in self?.app?.isBusy ?? false }
-        let isDefault = (notification.userInfo?[NSApplication.launchIsDefaultUserInfoKey] as? NSNumber)?.boolValue ?? true
+        let openedByItself = AppLifetime.isOpenedByItself(
+            isDefault: (notification.userInfo?[NSApplication.launchIsDefaultUserInfoKey] as? NSNumber)?.boolValue ?? true,
+            event: NSAppleEventManager.shared().currentAppleEvent)
         Task { @MainActor [weak self] in
             guard let self, let app else { return }
             if NSClassFromString("XCTestCase") == nil, UserDefaults.standard.string(forKey: "StowScene") == nil {
@@ -51,7 +53,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 WorkingCopies.shared.start()
             }
             LegacyTrayAgent.shared.start(app: app)
-            ApplicationLifecycle.shared.install(app: app, backgroundLaunch: !isDefault || receivedExternalRequest)
+            ApplicationLifecycle.shared.install(app: app, backgroundLaunch: !openedByItself || receivedExternalRequest)
             DemoScene.apply(to: app)
             MemoryRun.start(app: app)
             // Finder, a hand-off or a Service already chose a window (#372). Don't add Welcome.
@@ -61,7 +63,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 SettingsRouter.shared.show(.general)
             } else if app.usesBrowserWindow || app.glance.isShown {
                 if !app.glance.isShown { app.showMainWindow() }
-            } else if isDefault {
+            } else if openedByItself {
                 if Onboarding.shouldShowAutomatically() {
                     OnboardingRouter.shared.isFirstLaunchGuide = true
                     OnboardingRouter.shared.open()

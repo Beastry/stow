@@ -462,10 +462,12 @@ struct TableClickSelection: NSViewRepresentable {
         private var boundsMonitor: (any NSObjectProtocol)?
         private var rebuildMonitor: (any NSObjectProtocol)?
         /// Which build of the list the table is (`BrowserModel.listGeneration`), and where it was
-        /// scrolled to before the next: the row at the scroll view's top, how far it's scrolled
-        /// past, and the inset for what floats over the list.
+        /// scrolled to before the next: the rows in view from the top down, each with how far it's
+        /// scrolled past, and the inset for what floats over the list.
         private(set) var generation: Int
-        private var place: (id: ArchiveEntry.ID, offset: CGFloat, inset: CGFloat)?
+        private var place: (rows: [(id: ArchiveEntry.ID, offset: CGFloat)], inset: CGFloat)?
+        /// The old table had the keyboard, so the new one takes it. Someone typing a search keeps it.
+        private var hadKeyboard = false
         /// The new table is in place but for that inset, which moves the rows when it comes.
         private var awaitsInset = false
         /// The selected row a plain press landed on, while it can still become a click.
@@ -520,7 +522,7 @@ struct TableClickSelection: NSViewRepresentable {
                 if let dragTable { ArchiveTableDragSource.uninstall(from: dragTable) }
                 trackScroll(in: table)
                 if generation != model.listGeneration {
-                    window?.makeFirstResponder(table)
+                    if hadKeyboard { window?.makeFirstResponder(table) }
                     takePlace(in: table)
                 }
                 generation = model.listGeneration
@@ -532,10 +534,12 @@ struct TableClickSelection: NSViewRepresentable {
         /// The list was built again because rows came or went: the same rows stay in view, and the
         /// keyboard stays with the files. By row, since heights out of view are only estimates.
         private func takePlace(in table: NSTableView) {
-            guard let place, let row = model.position(of: place.id), row < table.numberOfRows,
+            // The topmost of the rows that were in view may be the one that went.
+            guard let place, let kept = place.rows.first(where: { model.position(of: $0.id) != nil }),
+                  let row = model.position(of: kept.id), row < table.numberOfRows,
                   let scroll = table.enclosingScrollView else { return }
             awaitsInset = scroll.contentInsets.top != place.inset
-            scroll.contentView.scroll(to: NSPoint(x: scroll.contentView.bounds.minX, y: table.rect(ofRow: row).minY + place.offset))
+            scroll.contentView.scroll(to: NSPoint(x: scroll.contentView.bounds.minX, y: table.rect(ofRow: row).minY + kept.offset))
             scroll.reflectScrolledClipView(scroll.contentView)
         }
 
@@ -545,11 +549,14 @@ struct TableClickSelection: NSViewRepresentable {
             let entries = model.visibleEntries
             place = nil
             awaitsInset = false
-            guard let table = dragTable, table.numberOfRows == entries.count, let scroll = table.enclosingScrollView else { return }
+            guard let table = dragTable else { return }
+            // A name being edited has the keyboard inside the table.
+            hadKeyboard = (window?.firstResponder as? NSView)?.isDescendant(of: table) == true
+            guard table.numberOfRows == entries.count, let scroll = table.enclosingScrollView else { return }
             let top = scroll.contentView.bounds.minY
-            let row = table.row(at: NSPoint(x: table.bounds.midX, y: max(0, top)))
-            guard entries.indices.contains(row) else { return }
-            place = (entries[row].id, top - table.rect(ofRow: row).minY, scroll.contentInsets.top)
+            let shown = table.rows(in: table.visibleRect)
+            let rows = (shown.location..<shown.location + shown.length).filter(entries.indices.contains)
+            place = (rows.map { (entries[$0].id, top - table.rect(ofRow: $0).minY) }, scroll.contentInsets.top)
         }
 
         private func stopTrackingScroll() {

@@ -381,10 +381,7 @@ enum Extraction {
     /// "Harbor Handoff.zip" → "Harbor Handoff"; "logs.tar.gz" → "logs".
     static func folderName(for archive: Archive) -> String {
         let name = archive.name
-        for suffix in [".tar.gz", ".tgz", ".tar.xz", ".txz", ".tar.bz2", ".tbz2", ".tar.lz4"] where name.lowercased().hasSuffix(suffix) {
-            return String(name.dropLast(suffix.count))
-        }
-        let stem = (name as NSString).deletingPathExtension
+        let stem = SevenZip.tarSuffix(of: name).map { String(name.dropLast($0.count)) } ?? (name as NSString).deletingPathExtension
         return stem.isEmpty ? name : stem
     }
 

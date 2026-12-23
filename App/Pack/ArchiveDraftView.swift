@@ -122,6 +122,9 @@ struct ArchiveDraftView: View {
                     // size and place it was left at instead of opening at its default every time.
                     // Design snapshots keep the default.
                     if UserDefaults.standard.string(forKey: "StowScene") == nil { window.setFrameAutosaveName("Draft") }
+                    // As the Browser's: without a command to open it, its scene leaves the Window menu too.
+                    window.isExcludedFromWindowsMenu = false
+                    NSApp.addWindowsItem(window, title: draft.name, filename: false)
                     // Weak: the window outlives its close, and must not keep the draft (#441).
                     delegate.attach(window, draft: draft) { [weak app, weak draft] in
                         if let app, let draft, app.archiveDraft === draft { app.archiveDraft = nil }

@@ -1,4 +1,5 @@
-import Foundation
+import AppKit
+import SwiftUI
 import Testing
 @testable import Stow
 
@@ -323,5 +324,29 @@ struct ArchiveDraftTests {
 
         browsing.update(tree: DraftNode.tree(from: files.filter { !$0.path.hasPrefix("Photos") }))
         #expect(browsing.folder == "" && browsing.visible.map(\.name) == ["Notes.txt"])
+    }
+
+    /// Its scene has no command in the Window menu, which leaves the window itself out of it as well.
+    @Test func theWindowMenuListsTheDraft() async throws {
+        let draft = ArchiveDraft(options: PackOptions(), rules: { PackExclusions() })
+        let host = NSHostingController(rootView: ArchiveDraftView(draft: draft).environment(AppState()))
+        host.sceneBridgingOptions = [.toolbars, .title]
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 980, height: 620),
+                              styleMask: [.titled, .closable, .resizable], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        window.animationBehavior = .none
+        window.alphaValue = 0
+        window.ignoresMouseEvents = true
+        window.isExcludedFromWindowsMenu = true
+        window.contentViewController = host
+        window.orderFrontRegardless()
+        defer { window.close() }
+        let menu = try #require(NSApp.windowsMenu)
+        func title() -> String? { menu.items.first { $0.target === window }?.title }
+        for _ in 0..<100 where title() == nil { try await Task.sleep(for: .milliseconds(20)) }
+        #expect(title()?.hasPrefix(draft.name) == true)
+        draft.name = "Trip photos"
+        for _ in 0..<100 where title() != "Trip photos" { try await Task.sleep(for: .milliseconds(20)) }
+        #expect(title() == "Trip photos")
     }
 }

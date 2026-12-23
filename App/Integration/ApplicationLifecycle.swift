@@ -15,6 +15,19 @@ nonisolated enum AppLifetime {
         if trayEnabled { return .resident }
         return mayTerminate ? .terminate : .wait
     }
+
+    /// Whether someone opened Stow itself, and so expects a window, rather than a file, a link, a
+    /// Service or the login item. `isDefault` alone says no as well when macOS has saved windows to
+    /// restore: after a crash, or after any quit with "Close windows when quitting an application"
+    /// off. Stow then started and quit at once. `event` is the one that started Stow.
+    static func isOpenedByItself(isDefault: Bool, event: NSAppleEventDescriptor?) -> Bool {
+        if isDefault { return true }
+        guard let event else { return false }
+        return event.eventClass == AEEventClass(kCoreEventClass)
+            && event.eventID == AEEventID(kAEOpenApplication)
+            // Says "login item" or "service" when it's one of those.
+            && event.paramDescriptor(forKeyword: AEKeyword(keyAEPropData)) == nil
+    }
 }
 
 /// Reevaluate after window handovers and observed operation changes, without an idle polling timer.
