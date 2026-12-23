@@ -21,9 +21,12 @@ nonisolated extension SevenZip {
                                       ".tar.lz4", ".tlz4"]
 
     /// Decided by name, the same way for listing and extracting, so what's shown is what extracts.
-    static func isTarball(name: String) -> Bool {
+    static func isTarball(name: String) -> Bool { tarSuffix(of: name) != nil }
+
+    /// ".tar.zst" for "logs.tar.zst"; nil for a name that isn't a compressed TAR's.
+    static func tarSuffix(of name: String) -> String? {
         let lower = name.lowercased()
-        return tarSuffixes.contains { lower.hasSuffix($0) }
+        return tarSuffixes.first { lower.hasSuffix($0) }
     }
 
     /// The tar's entries; nil when the stream doesn't hold a tar after all.

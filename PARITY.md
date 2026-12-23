@@ -1,7 +1,7 @@
 # Feature parity: ArcZip → Stow
 
 **2026-11-06 follow-up:** the user approved the [ArcZip 1.1.5–1.2.2 assessment](Handoff/arczip-update-gap-assessment-2026-11-06.md).
-The [roadmap follow-up](ROADMAP.md#approved-arczip-follow-up--2026-11-06) tracks the first functional
+The [roadmap follow-up](ROADMAP.md#next-arczip-follow-up) tracks the first functional
 wave and evidence limits. Zstd-in-7Z decoding (#316) now has a dedicated minimal official-source decoder-registration
 implementation under review: exact-byte preview/extraction, encrypted/split, Delta, solid/multi-file
 and corruption/cancellation tests are separate from standalone Zstd/TAR.ZST support. See the
