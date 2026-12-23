@@ -1,0 +1,56 @@
+#!/usr/bin/env bash
+# Packs, extracts, checks and edits with every amount of free space, on small disk images (#38).
+# The app's tests can't do this: their sandbox doesn't allow hdiutil. So this builds the app's and the
+# engine's own sources into a command line tool, with the engine behind an XPC connection in the same
+# process. TAR.ZST isn't covered, since the encoder is a package. Takes about a minute.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+
+[[ -x Vendor/7zip/7zz ]] || { echo "7zz is missing: run scripts/fetch-7zip.sh first" >&2; exit 2; }
+work=$(mktemp -d "${TMPDIR:-/tmp}/stow-full-disk.XXXXXX")
+mounted=()
+pids=()
+cleanup() {
+  for pid in ${pids[@]+"${pids[@]}"}; do kill "$pid" 2> /dev/null || true; done
+  for disk in ${mounted[@]+"${mounted[@]}"}; do hdiutil detach -quiet -force "$disk" || true; done
+  rm -rf "$work"
+}
+trap cleanup EXIT
+
+flags=(-j4 -swift-version 6 -Onone -suppress-warnings -D STOW_NO_ZSTD
+       -enable-upcoming-feature NonisolatedNonsendingByDefault -enable-upcoming-feature InferIsolatedConformances)
+swiftc "${flags[@]}" -module-name EngineKit -emit-library -static -emit-module \
+  -emit-module-path "$work/EngineKit.swiftmodule" -o "$work/libEngineKit.a" \
+  Shared/*.swift Engine/EngineService.swift Engine/EngineStaging.swift \
+  scripts/stress-full-disk/{EngineHost,Temporary}.swift
+service='NSXPCConnection(serviceName: EngineContract.serviceName)'
+grep -qF "$service" App/Engine/ArchiveEngine.swift || { echo "ArchiveEngine.swift connects in another way now" >&2; exit 2; }
+{ echo "import EngineKit"; sed "s/$service/NSXPCConnection(listenerEndpoint: EngineHost.shared.endpoint)/" App/Engine/ArchiveEngine.swift; } > "$work/ArchiveEngine.swift"
+swiftc "${flags[@]}" -default-isolation MainActor -module-name FullDiskCheck -I "$work" -L "$work" -lEngineKit \
+  -o "$work/check" Shared/*.swift "$work/ArchiveEngine.swift" \
+  App/Engine/{ArchiveCreation,ArchiveSaver,ExclusivePublication,Extraction,LegacyNames,Placement,PublicationRecovery}.swift \
+  App/Model/{Archive,ArchiveComment,Checkup,DiskImage,NameEncoding,SearchIndex,Preferences}.swift \
+  scripts/stress-full-disk/{Main,Stubs,Temporary}.swift
+cp Vendor/7zip/7zz "$work/7zz"
+
+# HFS+ counts every block; APFS, which most Macs use, holds some back.
+cases=(HFS+-working HFS+-destination APFS-working APFS-destination)
+for case in "${cases[@]}"; do
+  side=${case##*-} run="$work/$case"
+  mkdir -p "$run/disk" "$run/home" "$run/tmp"
+  hdiutil create -quiet -size 32m -fs "${case%-*}" -volname "Stow $side" "$run/disk.dmg"
+  hdiutil attach -quiet -nobrowse -noautoopen -mountpoint "$run/disk" "$run/disk.dmg"
+  mounted+=("$run/disk")
+  temporary="$run/tmp"
+  if [[ $side == working ]]; then temporary="$run/disk/tmp"; mkdir "$temporary"; fi
+  STOW_CHECK_TEMPORARY="$temporary" "$work/check" "$side" "$run/disk" "$run/home" 500 > "$run/log" 2>&1 &
+  pids+=($!)
+done
+status=0
+for index in "${!cases[@]}"; do
+  result=passed
+  wait "${pids[$index]}" || { result=FAILED; status=1; }
+  echo "== ${cases[$index]} disk full: $result"
+  cat "$work/${cases[$index]}/log"
+done
+exit $status

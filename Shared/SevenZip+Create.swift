@@ -1,12 +1,24 @@
 import Foundation
 
 extension SevenZip {
+    /// 7-Zip locks a ZIP only with a password of printable ASCII, 99 characters at most, and otherwise
+    /// says "E_INVALIDARG". ZIP doesn't say how to store anything else, and apps disagree on it.
+    nonisolated static func canLockZIP(with password: String) -> Bool {
+        password.utf8.count <= 99 && password.utf8.allSatisfy { (0x20...0x7F).contains($0) }
+    }
+    nonisolated static var zipPasswordRule: String {
+        String(localized: "A ZIP password can have up to 99 letters, numbers and symbols, without accents or other scripts. Choose 7Z to keep this one.")
+    }
+
     /// Packs everything inside `input` into `output` (which must exist and be empty). `work` holds the
     /// intermediate TAR of a compressed TAR. Links are stored as links (`-snl`), never followed.
     func create(_ request: CreateRequest, from input: URL, into output: URL, work: URL,
                 progress: @escaping @Sendable (Double) -> Void) async throws(EngineError) -> CreateReport {
         if request.keepsMacMetadata, request.format == .zip {
             try MacMetadata.sequester(in: input)
+        }
+        if request.format == .zip, let password = request.password, !Self.canLockZIP(with: password) {
+            throw EngineError(.failed, Self.zipPasswordRule)
         }
         let name = Self.safeName(request.archiveName)
         let archive = output.appending(path: name + "." + request.format.fileExtension)

@@ -774,12 +774,17 @@ shown when Stow has no window, leaves the button out, since nothing else could b
   stands apart from the sea of blue utilities. Used sparingly: primary button, selection tint,
   and the drop target. No permanent all-clear badge is shown for archive metadata checks.
   Dark mode's amber is deep so that white words on an accent fill reach 4.5 : 1 (the earlier
-  `#F0954A` gave 2.3). Accent **words and symbols** use `.accentText`, which lifts the accent's
-  lightness in dark mode until it reads at 4.5 : 1 on a dark panel (amber becomes about
-  `#DF772B`); fills, rings and selection use `.tint`. macOS uses Stow's amber only when the system
-  accent is Multicolor; otherwise both follow the person's own accent.
+  `#F0954A` gave 2.3). Accent **words and symbols** use `.accentText`, which moves the accent's
+  lightness until it reads at 4.5 : 1: lighter on a dark panel (amber becomes about `#DF772B`),
+  deeper on a light one (about `#A65D1E`, #497); fills and rings use `.tint`. macOS uses Stow's
+  amber only when the system accent is Multicolor; otherwise both follow the person's own accent.
   The Quick Look extension has no asset catalog and always shows amber, so `ArchivePreview.amber`
   writes the same values out (Increase Contrast included); `QuickLookAccentTests` keeps them equal.
+- **Selection** looks the same in every view (#497): icons, columns, the draft and an installer's
+  window use `.selectionFill` and `.selectionText`, the colors the system's lists use. That is a
+  deeper accent while the window is active and a neutral grey once another window is in front.
+- **Secondary words on a solid surface inside glass** (Details, the Tray's list, the path) use
+  `.secondaryText`. `.secondary` is drawn there as if on the glass itself, 2.9 : 1 instead of 3.9 (#497).
 - Everything else is system semantic color (`.primary`, `.secondary`, `.separator`, materials).
 - Status: completed = system green, caution = system yellow, blocked = system red. Always paired with an
   icon and words — never color alone.

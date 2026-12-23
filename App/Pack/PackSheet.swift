@@ -596,8 +596,8 @@ struct PackSheet: View {
     }
 
     /// Asked right before packing, more than once: choosing a folder can take a while.
-    private func canUsePassword() -> Bool {
-        guard options.usesPassword, !password.isReady(checking: savedPasswords) else { return true }
+    private func canUsePassword(for options: PackOptions) -> Bool {
+        guard options.usesPassword, !password.isReady(for: options, checking: savedPasswords) else { return true }
         focus = .password
         return false
     }
@@ -1273,7 +1273,7 @@ struct PackSheet: View {
                 .keyboardShortcut(.defaultAction)
                 .buttonStyle(.glassProminent)
                 .controlSize(.large)
-                .disabled(isChoosing || app.packing.isRunning || !cpuLimit.isValid(available: availableCores) || (!separateArchives && report.included.isEmpty) || report.isEmptiedByRules || isReadingLeftOut || (options.usesPassword && (password.value.isEmpty || !password.isChecked)))
+                .disabled(isChoosing || app.packing.isRunning || !cpuLimit.isValid(available: availableCores) || (!separateArchives && report.included.isEmpty) || report.isEmptiedByRules || isReadingLeftOut || (options.usesPassword && !password.isUsable(for: options)))
         }
     }
 
@@ -1379,7 +1379,7 @@ struct PackSheet: View {
     }
 
     private func pack() {
-        guard cpuLimit.isValid(available: availableCores), canUsePassword() else { return }
+        guard cpuLimit.isValid(available: availableCores), canUsePassword(for: options) else { return }
         // Recheck at dispatch as well as disabling the button; never run with stale valid input.
         options.threads = cpuLimit.overrideValue(available: availableCores)
         let combinedName = archiveName
@@ -1419,7 +1419,7 @@ struct PackSheet: View {
                 plan.conflict = choice
             }
             // The saved password can have been replaced or removed while the folder was being chosen.
-            guard canUsePassword() else { return }
+            guard canUsePassword(for: options) else { return }
             plan.password = password.value
             guard !app.packing.isRunning else { return }
             handedOffCleanup = true

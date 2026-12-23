@@ -116,7 +116,7 @@ enum ArchiveFileReader {
         }
         guard !stored.isEmpty else { return [:] }
         let engine = ArchiveEngine.shared
-        let output = try await engine.extract(source.url, paths: stored, password: password, recovery: source.recovery,
+        let output = try await engine.extract(source.url, paths: stored, password: password, recovery: source.recovery, names: source.names,
                                               preservedHelperPaths: helpers) { _ in }
         defer { engine.discard(output) }
         let folder = FileManager.default.temporaryDirectory
@@ -128,7 +128,7 @@ enum ArchiveFileReader {
             throw EngineError(.failed, error.localizedDescription)
         }
         try await engine.receive(output, into: folder)
-        LegacyNames.repair(source.renamed, in: folder)
+        if output.report.hasShownNames != true { LegacyNames.repair(source.renamed, in: folder) }
 
         var found: [String: Data] = [:]
         for (path, limit) in wanted {

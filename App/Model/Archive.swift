@@ -247,9 +247,11 @@ nonisolated struct CheckupFinding: Identifiable, Hashable, Sendable {
 /// Where a real archive lives, and how its entries are named inside it.
 nonisolated struct ArchiveSource: Sendable {
     let url: URL
-    /// Names stored in an older encoding: where 7-Zip writes each (contained path) → where Stow
-    /// shows it. Extraction renames after receiving the files.
+    /// Names in an older encoding or with Windows' backslashes: where 7-Zip writes each (contained
+    /// path) → where Stow shows it. Extraction renames after receiving the files if `names` didn't do.
     var renamed: [String: String] = [:]
+    /// Those names for the engine, which puts them into its copy of a ZIP before it extracts.
+    var names: [ZipNames.Name] = []
     /// Up to 200 stored names that aren't valid UTF-8, for the encoding picker's preview.
     var legacyNames: [Data] = []
     /// How legacy names were read; nil reads each name in the encoding that suits it best.

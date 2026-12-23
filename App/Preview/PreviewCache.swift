@@ -190,7 +190,8 @@ final class PreviewCache {
                 : Array((source.storedPaths[item.entry.path] ?? []).prefix(1))
         }
         guard !paths.isEmpty else { return [:] }
-        let output = try await engine.extract(source.url, paths: paths, password: password, recovery: source.recovery) { onProgress?($0) }
+        let output = try await engine.extract(source.url, paths: paths, password: password, recovery: source.recovery,
+                                              names: source.names) { onProgress?($0) }
         defer { engine.discard(output) }
 
         let incoming = root.appending(path: ".incoming-\(UUID().uuidString)", directoryHint: .isDirectory)
@@ -201,7 +202,7 @@ final class PreviewCache {
             throw EngineError(.failed, error.localizedDescription)
         }
         try await engine.receive(output, into: incoming)
-        LegacyNames.repair(source.renamed, in: incoming)
+        if output.report.hasShownNames != true { LegacyNames.repair(source.renamed, in: incoming) }
 
         var placed: [String: URL] = [:]
         for (entry, key) in wanted {

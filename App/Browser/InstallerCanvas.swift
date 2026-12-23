@@ -574,11 +574,11 @@ private struct CanvasLabel: View {
             .lineLimit(2)
             .truncationMode(.middle)
             .multilineTextAlignment(.center)
-            .foregroundStyle(isSelected ? .white : (isLight ? .white : .black))
+            .foregroundStyle(isSelected ? AnyShapeStyle(.selectionText) : AnyShapeStyle(isLight ? Color.white : .black))
             .shadow(color: isSelected || !isLight ? .clear : .black.opacity(0.45), radius: 1, y: 0.5)
             .padding(.horizontal, textSize * 0.4)
             .padding(.vertical, 1)
-            .background(isSelected ? AnyShapeStyle(.tint) : AnyShapeStyle(.clear),
+            .background(isSelected ? AnyShapeStyle(.selectionFill) : AnyShapeStyle(.clear),
                         in: .rect(cornerRadius: textSize * 0.4, style: .continuous))
     }
 }
@@ -663,8 +663,8 @@ private struct OtherItem: View {
         }
         .padding(.horizontal, Space.s)
         .padding(.vertical, Space.xs)
-        .foregroundStyle(isSelected ? AnyShapeStyle(.white) : AnyShapeStyle(.primary))
-        .background(isSelected ? AnyShapeStyle(.tint) : AnyShapeStyle(.clear), in: .rect(cornerRadius: Radius.chip, style: .continuous))
+        .foregroundStyle(isSelected ? AnyShapeStyle(.selectionText) : AnyShapeStyle(.primary))
+        .background(isSelected ? AnyShapeStyle(.selectionFill) : AnyShapeStyle(.clear), in: .rect(cornerRadius: Radius.chip, style: .continuous))
         .contentShape(.rect)
         .onTapGesture(count: 2) { model.open(entry) }
         .simultaneousGesture(TapGesture().onEnded {

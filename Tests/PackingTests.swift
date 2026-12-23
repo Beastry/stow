@@ -906,7 +906,11 @@ struct PackPlanTests {
         }
         #expect(titles("密码").contains("Use plain letters and numbers for a ZIP password"))
         #expect(!titles("plain-ascii").contains("Use plain letters and numbers for a ZIP password"))
+        // 7-Zip refuses these passwords, so the window doesn't offer to pack with one (#38).
+        #expect(["plain-ascii", "a b\"c'$~", String(repeating: "x", count: 99)].allSatisfy(options.canUse))
+        #expect(!["密码", "café", "tab\t", String(repeating: "x", count: 100)].contains(where: options.canUse))
         options.setFormat(.sevenZip)
+        #expect(options.canUse("密码"))
         #expect(!Compatibility.report(for: [], options: options, password: "密码").notes.map(\.title)
             .contains("Use plain letters and numbers for a ZIP password"))
     }

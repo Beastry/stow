@@ -1,0 +1,204 @@
+import CryptoKit
+import Darwin
+import EngineKit
+import Foundation
+
+/// Runs Stow's own code with every amount of free space, from none to enough (#38). Each attempt must
+/// either give the right files or say that this disk is full, and leave nothing behind either way.
+///
+///     check working|destination <mounted disk> <folder on another disk> <step in KB>
+@main
+enum Main {
+    struct Problem: Error { var text: String }
+    static var disk = URL(filePath: "/"), home = URL(filePath: "/"), isWorking = true
+    static var ballast: URL { disk.appending(path: "ballast") }
+
+    static func main() async {
+        setvbuf(stdout, nil, _IOLBF, 0)
+        EngineHost.shared.start()
+        let arguments = CommandLine.arguments
+        isWorking = arguments[1] == "working"
+        (disk, home) = (URL(filePath: arguments[2]), URL(filePath: arguments[3]))
+        do {
+            let problems = try await sweep(step: Int64(arguments[4])!)
+            exit(problems == 0 ? 0 : 1)
+        } catch {
+            print("The check itself failed:", (error as? Problem)?.text ?? EngineError(error).message)
+            exit(2)
+        }
+    }
+
+    static func sweep(step: Int64) async throws -> Int {
+        let tree = try folder("tree"), extra = try folder("extra"), place = isWorking ? home.appending(path: "place") : disk.appending(path: "place")
+        try fill(tree, bytes: 230_000)
+        try fill(extra, bytes: 50_000)
+        let wanted = try hashes(tree), all = items(in: tree)
+        func request(_ format: PackFormat, password: String? = nil, _ change: (inout CreateRequest) -> Void = { _ in }) -> CreateRequest {
+            var request = CreateRequest(operationID: UUID().uuidString, archiveName: "a", format: format, level: .fastest,
+                                        password: password, verify: true, threads: 1)
+            change(&request)
+            return request
+        }
+        func pack(_ request: CreateRequest, in folder: URL) async throws -> URL {
+            try await ArchiveCreation.run(all, totalBytes: 1, attributes: false, request: request, named: "a", in: folder) { _ in }.placed[0]
+        }
+        func extract(_ archive: URL, password: String?, to folder: URL) async throws {
+            var opened = Archive(listing: try await ArchiveEngine.shared.list(archive, password: password), url: archive)
+            opened.source?.password = password
+            var options = Extraction.Options()
+            options.allFolder = .always
+            options.skipSystemFiles = false
+            let result = try await Extraction.run(opened, selection: nil, to: folder, options: options) { _ in }
+            guard result.isComplete else { throw Problem(text: "incomplete, and no error") }
+            guard try hashes(result.placed[0]) == wanted else { throw Problem(text: "other files than were packed") }
+        }
+        let zip = try await pack(request(.zip), in: folder("zip"))
+        let parts = try await pack(request(.sevenZip) { $0.volumeSize = 300_000 }, in: folder("parts"))
+        let locked = try await pack(request(.sevenZip, password: "pw"), in: folder("locked"))
+        let tarball = try await pack(request(.tarGz), in: folder("tarball"))
+
+        func packing(_ make: @escaping () -> CreateRequest) -> () async throws -> Void {
+            {
+                let made = try await pack(make(), in: place)
+                // Looked at once there's room again.
+                try? FileManager.default.removeItem(at: ballast)
+                try await extract(made, password: nil, to: folder("back"))
+            }
+        }
+        func editing(_ archive: URL, password: String?, _ operations: [EditOperation], _ sent: [TreeStream.Item]) -> () async throws -> Void {
+            {
+                let copy = place.appending(path: archive.lastPathComponent)
+                do {
+                    try await ArchiveSaver.save(archive: copy, operations: operations, items: sent, password: password)
+                } catch {
+                    guard try hashes(place) == hashes(archive.deletingLastPathComponent()) else {
+                        throw Problem(text: "the archive changed, or something is next to it, after: \(EngineError(error).message)")
+                    }
+                    throw error
+                }
+                try? FileManager.default.removeItem(at: ballast)
+                try await ArchiveEngine.shared.verify(copy, password: password)
+            }
+        }
+        let sent = [TreeStream.Item(source: extra, path: "extra")] + items(in: extra).map { .init(source: $0.source, path: "extra/" + $0.path) }
+        let operations: [(name: String, edited: URL?, run: () async throws -> Void)] = [
+            ("pack ZIP", nil, packing { request(.zip) }),
+            ("pack 7Z in parts of a size", nil, packing { request(.sevenZip) { $0.volumeSize = 400_000 } }),
+            ("pack ZIP in 5 parts", nil, packing { request(.zip) { $0.partCount = 5 } }),
+            ("pack TAR.GZ", nil, packing { request(.tarGz) }),
+            ("extract ZIP", nil, { try await extract(zip, password: nil, to: place) }),
+            ("extract 7Z in parts", nil, { try await extract(parts, password: nil, to: place) }),
+            ("extract locked 7Z", nil, { try await extract(locked, password: "pw", to: place) }),
+            ("extract TAR.GZ", nil, { try await extract(tarball, password: nil, to: place) }),
+            ("list 7Z in parts", nil, { _ = try await ArchiveEngine.shared.list(parts) }),
+            ("verify ZIP", nil, { try await ArchiveEngine.shared.verify(zip) }),
+            ("add to ZIP", zip, editing(zip, password: nil, [.add(destinationFolder: "", items: ["extra"])], sent)),
+            ("rename in locked 7Z", locked, editing(locked, password: "pw", [.rename(from: "0.bin", to: "renamed.bin")], [])),
+        ]
+
+        var problems = 0
+        for (name, edited, run) in operations where isWorking || !["list", "verify"].contains(name.prefix { $0 != " " }) {
+            var kilobytes: Int64 = 0, worked = 0, full = 0, shown = 0
+            func report(_ problem: String) {
+                problems += 1
+                shown += 1
+                if shown <= 3 { print("  \(name) with \(kilobytes) KB free: \(problem)") }
+            }
+            while worked < 2, kilobytes < 20_000 {
+                try? FileManager.default.removeItem(at: place)
+                try FileManager.default.createDirectory(at: place, withIntermediateDirectories: true)
+                if let edited { try FileManager.default.copyItem(at: edited, to: place.appending(path: edited.lastPathComponent)) }
+                leave(kilobytes * 1024)
+                do {
+                    try await run()
+                    worked += 1
+                } catch {
+                    worked = 0
+                    full += 1
+                    var wrong = (error as? Problem)?.text
+                    let failure = EngineError(error)
+                    if wrong == nil, failure.failure != (isWorking ? .workingDiskFull : .diskFull) { wrong = "\(failure.failure): \(failure.message)" }
+                    if wrong == nil, edited == nil, !contents(place).isEmpty { wrong = "left \(contents(place).prefix(3))" }
+                    if let wrong { report(wrong) }
+                }
+                try? FileManager.default.removeItem(at: ballast)
+                if let left = await leftovers() { report(left) }
+                kilobytes += step
+            }
+            if worked < 2 { problems += 1 }
+            print("\(name): failed \(full) times, then \(worked < 2 ? "never worked" : "worked")")
+        }
+        return problems
+    }
+
+    /// 7-Zip still running, or private files still there, once an operation has ended.
+    static func leftovers() async -> String? {
+        var result: String?
+        for _ in 0..<200 {
+            var children = [pid_t](repeating: 0, count: 64)
+            let count = proc_listchildpids(getpid(), &children, Int32(children.count * MemoryLayout<pid_t>.size))
+            let files = contents(FileManager.default.temporaryDirectory).filter { !$0.hasPrefix("StowEngineStaging") || $0.split(separator: "/").count > 2 }
+            result = count > 0 ? "7zz is still running" : files.isEmpty ? nil : "left \(files.prefix(3)) in the temporary folder"
+            if result == nil { break }
+            try? await Task.sleep(for: .milliseconds(25))
+        }
+        return result
+    }
+
+    static let block = [UInt8](repeating: 7, count: 1 << 20)
+
+    /// Fills the disk until `bytes` are free.
+    static func leave(_ bytes: Int64) {
+        let file = open(ballast.path, O_WRONLY | O_CREAT | O_TRUNC, 0o600)
+        defer { close(file) }
+        _ = fcntl(file, F_NOCACHE, 1)
+        // APFS refuses a large write when a small one still fits.
+        var piece: Int64 = 1 << 20
+        while piece >= 4096 {
+            var info = statfs()
+            statfs(disk.path, &info)
+            let spare = Int64(info.f_bavail) * Int64(info.f_bsize) - bytes
+            guard spare >= 4096 else { break }
+            if write(file, block, Int(min(spare, piece))) <= 0 { piece /= 2 }
+            if spare < 2 << 20 { fsync(file) }
+        }
+        fsync(file)
+    }
+
+    static func folder(_ name: String) throws -> URL {
+        let url = home.appending(path: name)
+        try? FileManager.default.removeItem(at: url)
+        try FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
+        return url
+    }
+
+    /// Files that don't compress, some of them in folders.
+    static func fill(_ folder: URL, bytes: Int) throws {
+        var random = SystemRandomNumberGenerator()
+        for index in 0..<10 {
+            let url = folder.appending(path: index < 6 ? "\(index).bin" : "文件夹 \(index % 2)/\(index).bin")
+            try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+            var data = Data(count: bytes)
+            data.withUnsafeMutableBytes { for place in $0.bindMemory(to: UInt64.self).indices { $0.bindMemory(to: UInt64.self)[place] = random.next() } }
+            try data.write(to: url)
+        }
+    }
+
+    static func contents(_ folder: URL) -> [String] {
+        (FileManager.default.enumerator(atPath: folder.path)?.allObjects as? [String] ?? []).sorted()
+    }
+
+    static func items(in folder: URL) -> [TreeStream.Item] {
+        contents(folder).map { TreeStream.Item(source: folder.appending(path: $0), path: $0) }
+    }
+
+    static func hashes(_ folder: URL) throws -> [String: String] {
+        var result: [String: String] = [:]
+        for path in contents(folder) {
+            let url = folder.appending(path: path)
+            let isFolder = try url.resourceValues(forKeys: [.isDirectoryKey]).isDirectory == true
+            result[path] = isFolder ? "folder" : SHA256.hash(data: try Data(contentsOf: url)).description
+        }
+        return result
+    }
+}

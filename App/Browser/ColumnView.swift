@@ -138,17 +138,17 @@ private struct Row: View {
             if entry.isNavigable {
                 Image(systemName: "chevron.right").accessibilityHidden(true)
                     .font(.caption2.weight(.semibold))
-                    .foregroundStyle(isSelected ? AnyShapeStyle(.white.opacity(0.8)) : contrastStyle.metadata)
+                    .foregroundStyle(isSelected ? AnyShapeStyle(SelectionText(opacity: 0.8)) : contrastStyle.metadata)
             }
         }
         .font(.body)
-        .foregroundStyle(isSelected ? AnyShapeStyle(.white) : AnyShapeStyle(.primary))
+        .foregroundStyle(isSelected ? AnyShapeStyle(.selectionText) : AnyShapeStyle(.primary))
         .opacity(entry.isHelper ? 0.55 : 1)
         .padding(.horizontal, Space.s)
         .frame(height: 22)
         .background {
             RoundedRectangle(cornerRadius: 5)
-                .fill(isSelected ? AnyShapeStyle(.tint) : isOnTheWay ? AnyShapeStyle(.primary.opacity(contrastStyle.borderOpacity)) : AnyShapeStyle(.clear))
+                .fill(isSelected ? AnyShapeStyle(.selectionFill) : isOnTheWay ? AnyShapeStyle(.primary.opacity(contrastStyle.borderOpacity)) : AnyShapeStyle(.clear))
                 .padding(.horizontal, 6)
         }
         .padding(.horizontal, 6)
@@ -241,7 +241,7 @@ struct Breadcrumbs: View {
             }
             .font(.callout)
             .fontWeight(isLast ? .semibold : .regular)
-            .foregroundStyle(isLast ? AnyShapeStyle(.primary) : AnyShapeStyle(.secondary))
+            .foregroundStyle(isLast ? AnyShapeStyle(.primary) : AnyShapeStyle(.secondaryText))
             .padding(.horizontal, 6)
             .padding(.vertical, 3)
             .contentShape(.rect)

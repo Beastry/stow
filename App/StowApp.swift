@@ -468,7 +468,13 @@ final class AppState {
         for url in urls where Handoff.isHandoff(url) {
             system.receive(url)
         }
-        let route = QuickExtraction.route(SplitArchive.onePerArchive(urls.filter(\.isFileURL)), enabled: Preferences.current.quickExtractOnOpen,
+        // A folder isn't an archive to open: it's something to pack, as on the welcome.
+        let folders = urls.filter { $0.isFileURL && Self.isFolder($0) }
+        if !folders.isEmpty {
+            NSApp.activate()
+            pack(folders)
+        }
+        let route = QuickExtraction.route(SplitArchive.onePerArchive(urls.filter { $0.isFileURL && !folders.contains($0) }), enabled: Preferences.current.quickExtractOnOpen,
                                           origin: origin, isOpen: { [workspace] in workspace.shouldBrowseInsteadOfQuickExtracting($0) })
         // No window and no activation: the result is shown in Finder, where the open came from.
         // macOS has activated Stow for the open all the same, so Finder gets its place back first.
@@ -478,6 +484,11 @@ final class AppState {
             NSApp.activate()
             openPreferred(archive)
         }
+    }
+
+    /// A folder or package on disk, or a link to one.
+    private static func isFolder(_ url: URL) -> Bool {
+        (try? url.resolvingSymlinksInPath().resourceValues(forKeys: [.isDirectoryKey]))?.isDirectory == true
     }
 
     /// Establish the destination and loading state before showing a window.

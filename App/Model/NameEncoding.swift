@@ -52,10 +52,23 @@ nonisolated struct NameEncoding: Hashable, Sendable, Identifiable {
 
     /// `nil` encoding means automatic: valid UTF-8 stays UTF-8, anything else gets the encoding
     /// that reads most like a real name — per name, so archives that mix encodings still read.
-    static func decode(_ bytes: Data, as chosen: NameEncoding?) -> String {
+    ///
+    /// `usual` is the encoding that suits the archive's names together (`bestGuess`). A short name
+    /// says little by itself: 夜班 in GBK is also two Thai letters, and 末 in GBK is a valid Ĩ in UTF-8.
+    /// So a name is read as the others are, unless another reading of it is much better.
+    static func decode(_ bytes: Data, as chosen: NameEncoding?, usual: NameEncoding? = nil) -> String {
         if let chosen, let name = chosen.decode(bytes) { return name }
-        if let name = String(data: bytes, encoding: .utf8) { return name }
-        return bestReading(of: bytes).name
+        let unicode = String(data: bytes, encoding: .utf8)
+        guard let usual, let name = usual.decode(bytes) else { return unicode ?? bestReading(of: bytes).name }
+        let score = plausibility(of: name, isExpected: true)
+        guard let unicode else {
+            let best = bestReading(of: bytes).name
+            return plausibility(of: best) - score >= 2 ? best : name
+        }
+        // The more letters happen to be valid UTF-8, the less likely it is a coincidence.
+        let unicodeScore = plausibility(of: unicode)
+        let lead = (unicodeScore - score) * Double(unicode.unicodeScalars.count { !$0.isASCII })
+        return lead >= 3 || (lead >= 2 && unicodeScore >= 2) ? unicode : name
     }
 
     static func bestReading(of bytes: Data) -> (name: String, encoding: NameEncoding) {
@@ -68,15 +81,17 @@ nonisolated struct NameEncoding: Hashable, Sendable, Identifiable {
         return best.map { ($0.name, $0.encoding) } ?? (String(decoding: bytes, as: UTF8.self), utf8)
     }
 
-    /// The single encoding that reads a set of names best (for the picker's suggestion).
+    /// The single encoding that reads a set of names best: for the picker's suggestion, and for names
+    /// too short to tell. Longer names count for more. One that can't be read counts against it, but
+    /// doesn't rule it out: a single file from elsewhere shouldn't decide for all the others.
     static func bestGuess(for names: [Data]) -> NameEncoding? {
         guard !names.isEmpty else { return nil }
         var totals: [NameEncoding: Double] = [:]
         for candidate in candidates {
             var total = 0.0
             for bytes in names {
-                guard let name = candidate.decode(bytes) else { total = -.infinity; break }
-                total += plausibility(of: name)
+                let weight = Double(bytes.count { $0 >= 0x80 })
+                total += weight * (candidate.decode(bytes).map { plausibility(of: $0) } ?? -6)
             }
             totals[candidate] = total
         }
@@ -88,7 +103,8 @@ nonisolated struct NameEncoding: Hashable, Sendable, Identifiable {
     /// Misreadings also give themselves away by how letters sit together: a Cyrillic or Greek
     /// letter inside a word of Latin letters ("CafВ" for "Café"), an accented capital after a
     /// small letter ("GrцЯe"), Hangul between Latin letters, or a Greek final sigma mid-word.
-    static func plausibility(of name: String) -> Double {
+    /// `isExpected` is for a reading the archive's other names already speak for.
+    static func plausibility(of name: String, isExpected: Bool = false) -> Double {
         let scalars = Array(name.unicodeScalars)
         var score = 0.0, counted = 0
         for (index, scalar) in scalars.enumerated() where !scalar.isASCII || scalar.value < 0x20 {
@@ -108,7 +124,7 @@ nonisolated struct NameEncoding: Hashable, Sendable, Identifiable {
             case 0xC0...0xFF where value != 0xD7 && value != 0xF7: score += 1  // accented Latin
             case 0x0100...0x017F: score += 0.5
             case 0x3000...0x303F, 0xFF01...0xFF5E: score += 1                // CJK punctuation, full width
-            case 0xFF61...0xFF9F: score -= 1                                 // half-width kana: usually a misreading
+            case 0xFF61...0xFF9F: score -= isExpected ? 0 : 1                // half-width kana: usually a misreading
             case _ where Self.typed.contains(scalar): break                   // units, currency, quotes
             default: score -= 1.5
             }

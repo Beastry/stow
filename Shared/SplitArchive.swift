@@ -44,14 +44,14 @@ nonisolated extension SplitArchive {
             for (index, size) in sizes.enumerated() {
                 let part = URL(filePath: path + "." + String(format: "%03d", index + 1))
                 let fd = Darwin.open(part.path, O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC, 0o644)
-                guard fd >= 0 else { throw EngineError(.failed, String(cString: strerror(errno))) }
+                guard fd >= 0 else { throw EngineError(errno: errno) }
                 written.append(part)
                 let output = FileHandle(fileDescriptor: fd, closeOnDealloc: true)
                 defer { try? output.close() }
                 var remaining = size
                 while remaining > 0 {
                     try Task.checkCancellation()
-                    let bytes = try input.read(upToCount: Int(min(remaining, 1024 * 1024))) ?? Data()
+                    let bytes = try input.nextChunk(Int(min(remaining, 1024 * 1024))) ?? Data()
                     guard !bytes.isEmpty else { throw EngineError(.failed, String(localized: "The archive ended early while it was being split.")) }
                     try output.write(contentsOf: bytes)
                     remaining -= Int64(bytes.count)
@@ -90,12 +90,13 @@ nonisolated extension SplitArchive {
     static func open(_ parts: [URL]) async throws(EngineError) -> FileHandle {
         let temporary = FileManager.default.temporaryDirectory.appending(path: "stow-volumes-\(UUID().uuidString)")
         let fd = Darwin.open(temporary.path, O_RDWR | O_CREAT | O_EXCL | O_CLOEXEC, 0o600)
-        guard fd >= 0 else { throw EngineError(.failed, String(cString: strerror(errno))) }
+        guard fd >= 0 else { throw EngineError(errno: errno).onWorkingDisk }
         let readFD = Darwin.open(temporary.path, O_RDONLY | O_CLOEXEC | O_NOFOLLOW)
+        let readError = errno
         unlink(temporary.path)
         guard readFD >= 0 else {
             close(fd)
-            throw EngineError(.failed, String(cString: strerror(errno)))
+            throw EngineError(errno: readError).onWorkingDisk
         }
         let reader = FileHandle(fileDescriptor: readFD, closeOnDealloc: true)
         let output = FileHandle(fileDescriptor: fd, closeOnDealloc: true)
@@ -110,7 +111,7 @@ nonisolated extension SplitArchive {
                 guard fstat(source, &info) == 0, info.st_mode & S_IFMT == S_IFREG, info.st_size > 0 else {
                     throw EngineError(.missingVolume)
                 }
-                while let bytes = try input.read(upToCount: 1024 * 1024), !bytes.isEmpty {
+                while let bytes = try input.nextChunk(1024 * 1024), !bytes.isEmpty {
                     try Task.checkCancellation()
                     try output.write(contentsOf: bytes)
                 }
@@ -129,7 +130,7 @@ nonisolated extension SplitArchive {
         guard baseName(name) != nil else { return error }
         // A check that named the damaged files read every part in order: nothing is missing.
         if error.damage != nil { return error }
-        if error.failure == .notAnArchive { return EngineError(.missingVolume) }
+        if error.failure == .notAnArchive || error.failure == .missingVolume { return EngineError(.missingVolume) }
         if error.failure == .failed {
             let text = error.message.lowercased()
             // A complete split archive may use an unavailable codec (#316). The generic

@@ -33,12 +33,12 @@ struct EditPlanTests {
     @Test func deleteAfterRenameDeletesOriginal() throws {
         let steps = try EditPlan.steps(for: [.rename(from: "folder", to: "renamed"), .delete(paths: ["renamed"])], listing: listing, format: .zip)
         #expect(steps.map { $0.arguments.first } == ["d", "t"])
-        #expect(steps[0].arguments.last == "folder")
+        #expect(steps[0].names == ["folder"])
     }
 
     @Test func consecutiveRenamesChain() throws {
         let steps = try EditPlan.steps(for: [.rename(from: "a", to: "b"), .rename(from: "b", to: "c")], listing: listing, format: .zip)
-        #expect(steps[0].arguments.suffix(2) == ["a", "c"])
+        #expect(steps[0].names == ["a", "c"])
     }
 
     @Test func fixedStepOrderAndStagingPrefixes() throws {
@@ -54,12 +54,41 @@ struct EditPlanTests {
         let operations: [EditOperation] = [.rename(from: "folder", to: "renamed"),
                                             .rename(from: "renamed/b", to: "renamed/c")]
         let steps = try EditPlan.steps(for: operations, listing: listing, format: .zip)
-        #expect(steps.filter { $0.arguments.first == "rn" }.map { Array($0.arguments.suffix(2)) }
-            == [["folder", "renamed"], ["renamed/b", "renamed/c"]])
+        // One pass gives every entry its last name, from the first pair that covers it.
+        #expect(steps.filter { $0.arguments.first == "rn" }.map(\.names) == [["folder/b", "renamed/c", "folder", "renamed"]])
         let swapped = try EditPlan.steps(for: [.rename(from: "a", to: "temp"),
                                                .rename(from: "folder", to: "a"),
                                                .rename(from: "temp", to: "folder")], listing: listing, format: .zip)
-        #expect(swapped.filter { $0.arguments.first == "rn" }.count == 3)
+        #expect(swapped.filter { $0.arguments.first == "rn" }.map(\.names) == [["a", "folder", "folder", "a"]])
+    }
+
+    /// Deleting a folder takes what's in it along, so what was moved out has to be out by then.
+    @Test func whatLeavesAFolderSurvivesDeletingIt() throws {
+        let steps = try EditPlan.steps(for: [.rename(from: "folder/b", to: "b"), .delete(paths: ["folder"])], listing: listing, format: .zip)
+        #expect(steps.map(\.names) == [["folder/b", "b", "folder", ".stow-edit-1/1"], [".stow-edit-1"], []])
+        #expect(steps.map { $0.arguments.first } == ["rn", "d", "t"])
+    }
+
+    /// The folder that leaves doesn't bring back what was deleted from it before.
+    @Test func whatWasDeletedFromAMovedFolderStaysDeleted() throws {
+        let nested = ArchiveListing(type: "tar", entries: [("f", true), ("f/g", true), ("f/g/a", false), ("f/g/b", false)].map { ListedEntry(path: $0.0, isFolder: $0.1, size: 0) })
+        let operations: [EditOperation] = [.delete(paths: ["f/g/a"]), .rename(from: "f/g", to: "h"), .delete(paths: ["f"])]
+        let steps = try EditPlan.steps(for: operations, listing: nested, format: .tar)
+        #expect(steps.map(\.names) == [["f/g/a"], ["f/g", "h", "f", ".stow-edit-1/1"], [".stow-edit-1"], []])
+        #expect(EditPlan.apply(operations, to: nested).entries.map(\.path) == ["h", "h/b"])
+    }
+
+    /// A folder the archive has no entry for is there as long as something is in it.
+    @Test func foldersWithoutEntriesAreFolders() throws {
+        let flat = ArchiveListing(type: "zip", entries: ["f/a", "f/g/b", "f/g/c", "f2/d"].map { ListedEntry(path: $0, isFolder: false, size: 1) })
+        func names(_ operations: EditOperation...) throws -> [[String]] {
+            try EditPlan.steps(for: operations, listing: flat, format: .zip).map(\.names).filter { !$0.isEmpty }
+        }
+        #expect(try names(.delete(paths: ["f"])) == [["f"]])
+        #expect(try names(.rename(from: "f", to: "h")) == [["f", "h"]])
+        #expect(try names(.rename(from: "f/g", to: "h"), .delete(paths: ["f"])) == [["f/a"], ["f/g", "h"]])
+        #expect(try names(.delete(paths: ["f/a"]), .delete(paths: ["f/g"]), .rename(from: "f2/d", to: "f")) == [["f"], ["f2/d", "f"]])
+        #expect(EditPlan.apply([.rename(from: "f/g", to: "h")], to: flat).entries.map(\.path) == ["f/a", "h/b", "h/c", "f2/d"])
     }
 
     @Test func payloadsRoundTripAndFailureValuesStayStable() throws {

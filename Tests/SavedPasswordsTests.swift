@@ -65,6 +65,12 @@ extension VaultTests {
     struct SavedPasswordsTests {
         private let saved = SavedPasswords.shared
         private var names: [String] { saved.entries.map(\.displayName) }
+        /// A locked ZIP, what the Pack window starts with once a password is asked for.
+        private static let zip: PackOptions = {
+            var options = PackOptions()
+            options.usesPassword = true
+            return options
+        }()
 
         /// Runs `body` over `store`, with the shared list read from it, and puts the test host's store back.
         private func with(_ store: SampleStore, _ body: () async throws -> Void) async throws {
@@ -216,7 +222,7 @@ extension VaultTests {
             try await with(store) {
                 var password = PackPassword()
                 password.pick(SampleStore.entry("a.zip"), from: saved)
-                let before = password.isReady(checking: saved)
+                let before = password.isReady(for: Self.zip, checking: saved)
                 #expect(before)
                 if windowFollowed {
                     ArchivePasswordVault.remove([SampleStore.entry("a.zip")])
@@ -225,13 +231,31 @@ extension VaultTests {
                     // In Keychain Access: nothing tells Stow.
                     try store.forget(SampleStore.entry("a.zip").identity)
                 }
-                let after = password.isReady(checking: saved)
+                let after = password.isReady(for: Self.zip, checking: saved)
                 #expect(!after && password.value.isEmpty && password.note == .removed(archive: "a.zip"))
                 password.text = "typed"
-                let unconfirmed = password.isReady(checking: saved)
+                let unconfirmed = password.isReady(for: Self.zip, checking: saved)
                 password.confirmation = "typed"
-                let confirmed = password.isReady(checking: saved)
+                let confirmed = password.isReady(for: Self.zip, checking: saved)
                 #expect(!unconfirmed && confirmed)
+            }
+        }
+
+        /// Replaced from another window while the folder was being chosen, by one 7-Zip can't put on a ZIP.
+        @Test func packingAZIPStopsWhenThePickWasReplacedByOneItCantUse() async throws {
+            let store = SampleStore("a.zip")
+            try await with(store) {
+                var sevenZip = Self.zip
+                sevenZip.setFormat(.sevenZip)
+                var password = PackPassword()
+                password.pick(SampleStore.entry("a.zip"), from: saved)
+                let before = password.isReady(for: Self.zip, checking: saved)
+                #expect(before && password.isUsable(for: Self.zip))
+                store.set("пример", for: "a.zip")
+                let after = password.isReady(for: Self.zip, checking: saved)
+                #expect(!after && !password.isUsable(for: Self.zip))
+                let asSevenZip = password.isReady(for: sevenZip, checking: saved)
+                #expect(asSevenZip)
             }
         }
 

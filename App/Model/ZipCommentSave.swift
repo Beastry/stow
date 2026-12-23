@@ -313,7 +313,7 @@ nonisolated enum ZipCommentSave {
             var remaining = count
             while remaining > 0 {
                 let chunk = Int(min(remaining, 1_048_576))
-                guard let data = try source.read(upToCount: chunk), data.count == chunk else { throw Failure.io }
+                guard let data = try source.nextChunk(chunk), data.count == chunk else { throw Failure.io }
                 try output.write(contentsOf: data)
                 remaining -= Int64(chunk)
             }

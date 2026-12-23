@@ -34,6 +34,9 @@ struct PackPassword: Equatable {
     /// Typed twice or seen once: either way the person knows what they'll have to type to open it.
     var isChecked: Bool { isRevealed || seen == value || confirmation == value }
 
+    /// Whether an archive made with these options can be locked with it.
+    func isUsable(for options: PackOptions) -> Bool { !value.isEmpty && isChecked && options.canUse(value) }
+
     var needsConfirmation: Bool { !isRevealed && seen != value }
 
     mutating func reveal(_ reveals: Bool) {
@@ -76,13 +79,14 @@ struct PackPassword: Equatable {
 
     /// The last look before packing, which also notices a password removed outside Stow. Never true for
     /// an empty field: the pick may have been cleared while a folder was being chosen, and packing
-    /// then would leave the archive open to anyone.
-    mutating func isReady(checking saved: SavedPasswords) -> Bool {
+    /// then would leave the archive open to anyone. It may also have been replaced by a password a ZIP
+    /// can't take.
+    mutating func isReady(for options: PackOptions, checking saved: SavedPasswords) -> Bool {
         if picked != nil {
             saved.load()
             _ = follow(saved)
         }
-        return !value.isEmpty && isChecked
+        return isUsable(for: options)
     }
 
     private mutating func use(_ password: String, of entry: ArchivePasswordEntry) {

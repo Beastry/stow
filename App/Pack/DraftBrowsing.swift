@@ -356,8 +356,8 @@ private struct DraftTile: View {
                     .multilineTextAlignment(.center)
                     .padding(.horizontal, 6)
                     .padding(.vertical, 1)
-                    .foregroundStyle(isSelected ? AnyShapeStyle(.white) : AnyShapeStyle(.primary))
-                    .background(isSelected ? AnyShapeStyle(.tint) : AnyShapeStyle(.clear), in: .rect(cornerRadius: 5))
+                    .foregroundStyle(isSelected ? AnyShapeStyle(.selectionText) : AnyShapeStyle(.primary))
+                    .background(isSelected ? AnyShapeStyle(.selectionFill) : AnyShapeStyle(.clear), in: .rect(cornerRadius: 5))
                 Text(verbatim: location.map { $0.isEmpty ? "—" : $0 } ?? node.bytes.bytes)
                     .font(.caption)
                     .monospacedDigit()
@@ -495,17 +495,17 @@ private struct DraftColumnRow: View {
             if node.file.isFolder {
                 Image(systemName: "chevron.right")
                     .font(.caption2.weight(.semibold))
-                    .foregroundStyle(isSelected ? AnyShapeStyle(.white.opacity(0.8)) : contrastStyle.metadata)
+                    .foregroundStyle(isSelected ? AnyShapeStyle(SelectionText(opacity: 0.8)) : contrastStyle.metadata)
                     .accessibilityHidden(true)
             }
         }
         .font(.body)
-        .foregroundStyle(isSelected ? AnyShapeStyle(.white) : AnyShapeStyle(.primary))
+        .foregroundStyle(isSelected ? AnyShapeStyle(.selectionText) : AnyShapeStyle(.primary))
         .padding(.horizontal, Space.s)
         .frame(height: 22)
         .background {
             RoundedRectangle(cornerRadius: 5)
-                .fill(isSelected ? AnyShapeStyle(.tint) : isOnTheWay ? AnyShapeStyle(.primary.opacity(contrastStyle.borderOpacity)) : AnyShapeStyle(.clear))
+                .fill(isSelected ? AnyShapeStyle(.selectionFill) : isOnTheWay ? AnyShapeStyle(.primary.opacity(contrastStyle.borderOpacity)) : AnyShapeStyle(.clear))
                 .overlay { RoundedRectangle(cornerRadius: 5).strokeBorder(.tint, lineWidth: 1.5).opacity(hasArrived ? 1 : 0) }
                 .padding(.horizontal, 6)
         }
