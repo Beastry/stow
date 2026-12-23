@@ -60,6 +60,18 @@ struct BrowserFocusTests {
         try await fixture.wait { fixture.model.query.isEmpty && !(fixture.window.firstResponder is NSTextView) }
     }
 
+    /// The window had a smallest width but no smallest height: it could be dragged down to its title
+    /// bar and path, and opened that small from then on.
+    @Test(arguments: [BrowserModel.ViewMode.list, .grid, .columns])
+    func theWindowKeepsRoomForItsFiles(mode: BrowserModel.ViewMode) async throws {
+        let fixture = Fixture(mode: mode)
+        defer { fixture.close() }
+        try await fixture.settle()
+        #expect(fixture.window.contentMinSize.height >= BrowserView.minHeight)
+        // It still fits the smallest screen Stow runs on, with room for the Dock.
+        #expect(fixture.window.contentMinSize.height <= 450)
+    }
+
     @Test func theListStillTakesInitialKeyboardFocus() async throws {
         let fixture = Fixture(mode: .list)
         defer { fixture.close() }

@@ -71,4 +71,33 @@ struct ArchiveWindowModeTests {
         await app.closingArchive?.value
         #expect(!app.isOpening && app.mainWindowDismissed)
     }
+
+    /// A folder handed to Stow (`open -a Stow <folder>`, a launcher) opened an archive window that
+    /// said the folder "doesn't exist". It goes to Pack, as a folder dropped on the welcome does.
+    @Test func foldersHandedToStowArePackedNotOpened() async throws {
+        let temp = try TemporaryFolder()
+        defer { temp.cleanUp() }
+        let folder = temp.url.appending(path: "Project.zip", directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        try Data("notes".utf8).write(to: folder.appending(path: "notes.txt"))
+        let alias = temp.url.appending(path: "Alias")
+        try FileManager.default.createSymbolicLink(at: alias, withDestinationURL: folder)
+        for handed in [folder, alias] {
+            let name = "WindowMode.\(UUID().uuidString)"
+            let store = try #require(UserDefaults(suiteName: name))
+            defer { store.removePersistentDomain(forName: name) }
+            let app = AppState()
+            app.presentationDefaults = store
+            app.presentsArchiveWindows = false
+            app.glance.presentsWindow = false
+            app.showMainWindow = {}
+            app.receive([handed])
+            #expect(!app.isOpening && app.additionalSessions.isEmpty, "Nothing opens as an archive")
+            for _ in 0..<200 where app.packRequest == nil { try await Task.sleep(for: .milliseconds(10)) }
+            let request = try #require(app.packRequest)
+            // A link is packed as the link it is.
+            #expect(request.files.contains { handed == alias ? $0.isLink : $0.path.hasSuffix("notes.txt") })
+            #expect(app.browser == nil && !app.isOpening)
+        }
+    }
 }

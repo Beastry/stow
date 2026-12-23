@@ -95,6 +95,8 @@ struct BrowserView: View {
             .arriving(arrival)
             // Over the files' column, where the opening card stood and the files will be.
             .arrivalCard(arrival, name: model.archive.name, phase: app.openingPhase, showsCancel: true, reduceMotion: reduceMotion)
+            // The whole column, so a notice or a bar coming or going doesn't resize the window.
+            .frame(minHeight: Self.minHeight)
             // Details is part of the window, not an option: no toggle, no close button.
             .inspector(isPresented: .constant(true)) {
                 DetailsPane(model: model)
@@ -211,6 +213,9 @@ struct BrowserView: View {
 
     /// Room for the files, their columns and the floating controls before Details gives way.
     static let minFilesWidth: CGFloat = 480
+    /// Under the title bar: the path, a notice, a few rows and the floating controls. Without it the
+    /// window could be dragged down to its title bar and path, and opened that small from then on.
+    static let minHeight: CGFloat = 360
 
     /// The title's menu: the archive as a whole.
     @ViewBuilder
