@@ -10,7 +10,7 @@ struct IntegrationView: View {
         Form {
             Section {
                 LabeledContent {
-                    Button("Repair…") { Task { await settings.repairFinderExtension() } }
+                    Button("Repair") { Task { await settings.repairFinderExtension() } }
                         .disabled(settings.isRepairing)
                         .accessibilityLabel(String(localized: "Repair Finder Menu"))
                         .accessibilityHint(settings.finderExtensionEnabled ? String(localized: "Finder menu is on") : String(localized: "Finder menu is off"))
@@ -19,7 +19,7 @@ struct IntegrationView: View {
                         VStack(alignment: .leading, spacing: 2) {
                             Text(settings.finderExtensionEnabled ? String(localized: "Finder menu is on") : String(localized: "Finder menu is off"))
                             Text("Stow’s actions when you Control-click files in Finder.")
-                                .font(.caption)
+                                .font(.subheadline) // what a form gives a row's second line
                                 .foregroundStyle(.secondary)
                         }
                     } icon: {
@@ -39,7 +39,6 @@ struct IntegrationView: View {
                 }
                 Toggle("Show on external drives", isOn: $settings.showsOnExternalDrives)
                 Button("Extension Settings…") { settings.showExtensionSettings() }
-                    .buttonStyle(.borderless)
             } header: {
                 Text("Finder").accessibilityAddTraits(.isHeader)
             }
@@ -49,11 +48,11 @@ struct IntegrationView: View {
 
             Section {
                 Toggle(isOn: Binding(get: { settings.launchesAtLogin }, set: { settings.setLaunchesAtLogin($0) })) {
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text("Open Stow at login")
+                    Text("Open Stow at login")
+                    if settings.loginItemError == nil {
                         Text(settings.loginItemSummary)
-                            .font(.caption)
-                            .foregroundStyle(settings.loginItemError == nil ? .secondary : Color.red)
+                    } else {
+                        Text(settings.loginItemSummary).foregroundStyle(.red)
                     }
                 }
                 .accessibilityLabel(String(localized: "Open Stow at login"))
@@ -61,11 +60,13 @@ struct IntegrationView: View {
                 if settings.loginItemStatus == .requiresApproval {
                     Button("Open Login Items Settings") { settings.openLoginItemsSettings() }
                 }
-                Text("Whether Stow keeps running after its windows close is set in Tray settings.")
-                Button("Tray Settings…") { SettingsRouter.shared.show(.tray) }
-
             } header: {
                 Text("Startup").accessibilityAddTraits(.isHeader)
+            } footer: {
+                VStack(alignment: .leading, spacing: Space.m) {
+                    Text("Whether Stow keeps running after its windows close is set in Tray settings.")
+                    Button("Tray Settings…") { SettingsRouter.shared.show(.tray) }
+                }
             }
 
             Section {
@@ -152,7 +153,7 @@ struct SavedItemRow<Trailing: View>: View {
                         .truncationMode(.middle)
                     if !path.isEmpty {
                         Text(path)
-                            .font(.caption)
+                            .font(.subheadline)
                             .foregroundStyle(.secondary)
                             .lineLimit(1)
                             .truncationMode(.head)

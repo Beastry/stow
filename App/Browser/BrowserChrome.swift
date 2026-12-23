@@ -299,6 +299,21 @@ struct ArchiveWindowSwitch: View {
     }
 }
 
+extension BrowserModel {
+    /// The whole archive is listed and holds nothing, as the message over the files says, so
+    /// Extract All isn't what to do next. Not while it's still being listed (the entries may be on
+    /// their way), and not in an empty folder: the rest of the archive is still there to extract.
+    var hasNothingToExtract: Bool { !isListing && archive.entries.isEmpty }
+
+    /// Changes are pending or being saved. Saving them is then the one prominent action, so a
+    /// selection's action and Extract All give up the accent in both windows (#497).
+    var leadsWithSaving: Bool { editSession.isEdited || editSession.isSaving }
+
+    /// With no action showing beside it, Extract All carries the accent in both windows, unless
+    /// saving leads or the archive is empty.
+    var leadsWithExtractAll: Bool { !leadsWithSaving && !hasNothingToExtract }
+}
+
 /// The whole archive's capsule, fixed at the bottom's trailing edge in both windows (user's call,
 /// 2026-11-07, after ArcZip's Mini): Quick Look, then Extract All. It never moves or changes: Quick
 /// Look is dimmed until something is selected (and gone only when hidden in Settings › Actions),

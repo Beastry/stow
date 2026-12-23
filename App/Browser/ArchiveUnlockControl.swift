@@ -223,7 +223,7 @@ struct ArchiveLockRow: View {
                 }
                 // Last resort, narrower than any sidebar allows: one truncating line.
                 Text(state == .locked ? action(state) ?? title(state) : title(state))
-                    .font(.caption.weight(state == .locked ? .semibold : .medium))
+                    .font(.callout.weight(state == .locked ? .semibold : .medium))
                     .foregroundStyle(state == .locked ? AnyShapeStyle(.accentText) : AnyShapeStyle(.primary))
                     .lineLimit(1)
                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -242,7 +242,7 @@ struct ArchiveLockRow: View {
         HStack(spacing: Space.xs) {
             if let title {
                 Text(title)
-                    .font(.caption.weight(.medium))
+                    .font(.callout.weight(.medium))
                     .foregroundStyle(.primary)
                     .fixedSize()
             }
@@ -256,7 +256,7 @@ struct ArchiveLockRow: View {
 
     private func actionText(_ action: String) -> some View {
         Text(action)
-            .font(.caption.weight(.semibold))
+            .font(.callout.weight(.semibold))
             .foregroundStyle(.accentText)
             .accessibilityHidden(true)
     }

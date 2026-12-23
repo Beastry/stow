@@ -52,6 +52,26 @@ struct LocalizationTests {
         }
     }
 
+    /// 解压缩 is Stow's one word for extracting; 自解压 is the name of a kind of archive.
+    @Test func extractingHasOneNameInChinese() throws {
+        let path = try chineseBundle().bundlePath
+        var texts = 0
+        for file in ["Localizable.strings", "Localizable.stringsdict"] {
+            let table = try #require(NSDictionary(contentsOfFile: path + "/" + file))
+            func check(_ value: Any, key: String) {
+                if let plural = value as? [String: Any] {
+                    for value in plural.values { check(value, key: key) }
+                } else if let text = value as? String {
+                    texts += 1
+                    let rest = text.replacing("自解压", with: "").replacing("解压缩", with: "")
+                    #expect(!rest.contains("解压"), "\(key): \(text)")
+                }
+            }
+            for case let (key as String, value) in table { check(value, key: key) }
+        }
+        #expect(texts > 1000)
+    }
+
     @MainActor @Test func englishReportPluralsStayUnchanged() {
         let report = Associations.Report(kind: .madeDefault, changed: ["ZIP"], failed: ["RAR": "", "7Z": ""])
         #expect(report.summary == "1 type now open with Stow · 2 types not changed")

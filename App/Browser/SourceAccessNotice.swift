@@ -69,7 +69,7 @@ struct SourceAccessNotice: View {
         }
         .accessibilityElement(children: .contain)
         // The Browser's notices stack with their own spacing; Glance's sit flush, so the card brings it.
-        .padding(.horizontal, placement == .browser ? Space.m : 0)
+        .padding(.horizontal, placement.sideInset)
         .padding(.bottom, placement == .glance ? Space.s : 0)
     }
 }

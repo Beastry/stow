@@ -358,6 +358,10 @@ struct ArchiveNotices: View {
         case browser
         /// Under Glance's header, inside its inset.
         case glance
+
+        /// From the window's sides to the card. The Browser's is the path capsule's, so their
+        /// edges line up; Glance's header already brings its own.
+        var sideInset: CGFloat { self == .browser ? FloatingGlass.edgeInset : 0 }
     }
 
     let findings: [CheckupFinding]
@@ -435,7 +439,7 @@ struct ArchiveNotices: View {
             .onReceive(NotificationCenter.default.publisher(for: DemoBurst.request)) { note in
                 if note.object as? String == "notices" { $isExpanded.keyboardAware.wrappedValue.toggle() }
             }
-            .padding(.horizontal, placement == .browser ? Space.m : 0)
+            .padding(.horizontal, placement.sideInset)
             .padding(.bottom, Space.s)
         }
     }
