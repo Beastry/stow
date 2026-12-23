@@ -55,17 +55,23 @@ nonisolated protocol ArchivePasswordStoring: Sendable {
     func save(_ password: String, for identity: ArchivePasswordIdentity, displayName: String) throws
     func forget(_ identity: ArchivePasswordIdentity) throws
     func wipe() throws
-    func entries() -> [ArchivePasswordEntry]
+    /// Throws when the list can't be read, which isn't the same as nothing being saved.
+    func entries() throws -> [ArchivePasswordEntry]
 }
 
 /// Opt-in Keychain-backed archive passwords (#76). Off by default — when off, behaviour matches
 /// session-only memory on `ArchiveSource`. Passwords leave the process only into the user's
 /// Keychain under this app's default access (main app only; not the XPC or Finder extension).
+///
+/// Everything that saves or removes a password goes through here, so `SavedPasswords`, and with it
+/// every open window, hears of it.
 nonisolated enum ArchivePasswordVault {
-    /// Product store. Tests replace this with `MemoryArchivePasswordStore`.
-    nonisolated(unsafe) static var store: any ArchivePasswordStoring = KeychainArchivePasswordStore()
+    /// The Keychain, except in unit tests and design scenes: those never see anyone's passwords.
+    nonisolated(unsafe) static var store: any ArchivePasswordStoring = usesStandIn ? MemoryArchivePasswordStore() : KeychainArchivePasswordStore()
 
-    static var isEnabled: Bool { SettingsKeys.flag(SettingsKeys.rememberPasswords) }
+    private static var usesStandIn: Bool {
+        NSClassFromString("XCTestCase") != nil || UserDefaults.standard.string(forKey: "StowScene") != nil
+    }
 
     /// Automatic lookup respects its own setting and still applies archive identity checks.
     static func recalled(for url: URL, in settings: UserDefaults = .standard) -> String? {
@@ -81,33 +87,51 @@ nonisolated enum ArchivePasswordVault {
 
     /// Saves after a password unlocked the archive, when the vault is on. No-op when off or when
     /// `url` isn't vaultable. Never logs the password.
-    static func remember(_ password: String, for url: URL, in settings: UserDefaults = .standard) {
+    @MainActor static func remember(_ password: String, for url: URL, in settings: UserDefaults = .standard) {
         guard SettingsKeys.flag(SettingsKeys.rememberPasswords, in: settings), !password.isEmpty, let identity = ArchivePasswordIdentity.make(url: url) else { return }
         try? store.save(password, for: identity, displayName: url.lastPathComponent)
+        // Told even if it failed: replacing starts by removing the old one.
+        SavedPasswords.shared.changed()
     }
 
     /// Drops a saved entry after a recalled password was rejected (file changed, or wrong entry).
-    static func forget(url: URL) {
+    @MainActor static func forget(url: URL) {
         guard let identity = ArchivePasswordIdentity.make(url: url) else { return }
         try? store.forget(identity)
+        SavedPasswords.shared.changed()
     }
 
-    static func forget(_ entry: ArchivePasswordEntry) {
-        try? store.forget(entry.identity)
+    /// Removes these saved passwords and returns the ones that couldn't be removed. One that's
+    /// already gone counts as removed; one that fails doesn't stop the others.
+    @MainActor @discardableResult
+    static func remove(_ entries: [ArchivePasswordEntry]) -> [ArchivePasswordEntry] {
+        defer { SavedPasswords.shared.changed() }
+        return entries.filter { entry in
+            do {
+                try store.forget(entry.identity)
+                return false
+            } catch {
+                return true
+            }
+        }
     }
 
-    static func wipe() {
+    /// Removes every saved password and returns the ones that couldn't be removed.
+    @MainActor @discardableResult
+    static func wipe() -> [ArchivePasswordEntry] {
         try? store.wipe()
+        // Whatever is still there gets a try of its own, so one stuck item doesn't keep the others.
+        return remove((try? entries()) ?? SavedPasswords.shared.entries)
     }
 
-    static func entries() -> [ArchivePasswordEntry] {
-        store.entries().sorted {
+    static func entries() throws -> [ArchivePasswordEntry] {
+        try store.entries().sorted {
             $0.displayName.localizedCaseInsensitiveCompare($1.displayName) == .orderedAscending
         }
     }
 }
 
-// MARK: - In-memory (tests)
+// MARK: - In-memory (tests and design scenes)
 
 nonisolated final class MemoryArchivePasswordStore: ArchivePasswordStoring, @unchecked Sendable {
     private struct Item {
@@ -152,7 +176,7 @@ nonisolated final class MemoryArchivePasswordStore: ArchivePasswordStoring, @unc
 /// process-scoped, Finder Sync never sees these items, and a `keychain-access-groups`
 /// entitlement breaks ad-hoc CI launches (RunningBoard error 5).
 nonisolated struct KeychainArchivePasswordStore: ArchivePasswordStoring {
-    static let service = "app.stow.Stow.archive-password"
+    var service = "app.stow.Stow.archive-password"
 
     func password(for identity: ArchivePasswordIdentity) -> String? {
         var query: [String: Any] = baseQuery(account: identity.account)
@@ -184,22 +208,25 @@ nonisolated struct KeychainArchivePasswordStore: ArchivePasswordStoring {
     func wipe() throws {
         let query: [String: Any] = [
             kSecClass as String: kSecClassGenericPassword,
-            kSecAttrService as String: Self.service
+            kSecAttrService as String: service,
+            // Without it macOS deletes one item and reports success.
+            kSecMatchLimit as String: kSecMatchLimitAll
         ]
         let status = SecItemDelete(query as CFDictionary)
         guard status == errSecSuccess || status == errSecItemNotFound else { throw KeychainError(status) }
     }
 
-    func entries() -> [ArchivePasswordEntry] {
+    func entries() throws -> [ArchivePasswordEntry] {
         let query: [String: Any] = [
             kSecClass as String: kSecClassGenericPassword,
-            kSecAttrService as String: Self.service,
+            kSecAttrService as String: service,
             kSecMatchLimit as String: kSecMatchLimitAll,
             kSecReturnAttributes as String: true
         ]
         var result: CFTypeRef?
         let status = SecItemCopyMatching(query as CFDictionary, &result)
-        guard status == errSecSuccess, let rows = result as? [[String: Any]] else { return [] }
+        if status == errSecItemNotFound { return [] }
+        guard status == errSecSuccess, let rows = result as? [[String: Any]] else { throw KeychainError(status) }
         return rows.compactMap { row in
             guard let account = row[kSecAttrAccount as String] as? String else { return nil }
             let path = row[kSecAttrComment as String] as? String ?? ""
@@ -213,7 +240,7 @@ nonisolated struct KeychainArchivePasswordStore: ArchivePasswordStoring {
     private func baseQuery(account: String) -> [String: Any] {
         [
             kSecClass as String: kSecClassGenericPassword,
-            kSecAttrService as String: Self.service,
+            kSecAttrService as String: service,
             kSecAttrAccount as String: account
         ]
     }

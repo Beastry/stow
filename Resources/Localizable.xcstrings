@@ -13579,12 +13579,122 @@
         }
       }
     },
-    "Remove all saved passwords?": {
+    "Remove the selected passwords": {
       "localizations": {
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "清除全部已保存的密码？"
+            "value": "移除所选的密码"
+          }
+        }
+      }
+    },
+    "Remove Saved Password": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "移除已保存的密码"
+          }
+        }
+      }
+    },
+    "Remove %lld Saved Passwords": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "移除 %lld 个已保存的密码"
+          }
+        }
+      }
+    },
+    "Remove the saved password for “%@”?": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "移除为“%@”保存的密码？"
+          }
+        }
+      }
+    },
+    "Remove %lld saved passwords?": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "移除 %lld 个已保存的密码？"
+          }
+        }
+      }
+    },
+    "Remove all %lld saved passwords?": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "清除全部 %lld 个已保存的密码？"
+          }
+        }
+      }
+    },
+    "The archive itself stays as it is, but you’ll have to type its password to open it. If it’s open now, it keeps the password until you close it.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "压缩包本身不会改变，但以后打开它需要输入密码。如果它现在已经打开，密码会保留到你关闭它为止。"
+          }
+        }
+      }
+    },
+    "The archives themselves stay as they are, but you’ll have to type their passwords to open them. Archives already open keep theirs until you close them.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "压缩包本身不会改变，但以后打开它们需要输入密码。已经打开的压缩包仍会保留密码，直到你关闭它们。"
+          }
+        }
+      }
+    },
+    "Stow couldn’t remove the password for “%@” from your Keychain. It’s still saved.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Stow 无法从钥匙串移除“%@”的密码。它仍然保存着。"
+          }
+        }
+      }
+    },
+    "Stow couldn’t remove %lld passwords from your Keychain. They’re still saved, and selected in the list.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Stow 无法从钥匙串移除 %lld 个密码。它们仍然保存着，并已在列表中选中。"
+          }
+        }
+      }
+    },
+    "Your saved passwords can’t be read right now. The Keychain may be locked.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "现在无法读取已保存的密码。钥匙串可能已锁定。"
+          }
+        }
+      }
+    },
+    "The saved password for “%@” was removed. Enter a password to use instead.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "为“%@”保存的密码已移除。请输入要改用的密码。"
           }
         }
       }
@@ -13595,16 +13705,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "全部清除"
-          }
-        }
-      }
-    },
-    "Stow forgets every archive password stored in your Keychain. Archives already open keep their passwords until you close them.": {
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Stow 会忘掉钥匙串里保存的所有压缩包密码。已经打开的压缩包仍会保留密码，直到你关闭它们。"
           }
         }
       }
