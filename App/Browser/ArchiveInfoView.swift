@@ -29,7 +29,7 @@ struct ArchiveInfoView: View {
                         .help(archive.name)
                     Text("\(archive.format.displayName) archive")
                         .font(.callout)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(.secondaryText)
                 }
             }
             VStack(alignment: .leading, spacing: Space.s) {
@@ -56,7 +56,7 @@ struct ArchiveInfoView: View {
                             if packed.change != nil {
                                 Text("Compared with the files before compression. When the archive reports only its total size, the format’s own overhead is included.")
                                     .font(.caption)
-                                    .foregroundStyle(.secondary)
+                                    .foregroundStyle(.secondaryText)
                                     .fixedSize(horizontal: false, vertical: true)
                             }
                         }
@@ -72,7 +72,7 @@ struct ArchiveInfoView: View {
                         }
                         Text("This archive is encrypted, so its comment can’t be changed.")
                             .font(.caption)
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(.secondaryText)
                             .fixedSize(horizontal: false, vertical: true)
                     } else if let comment = archive.comment {
                         ArchiveCommentView(text: comment)
@@ -88,7 +88,7 @@ struct ArchiveInfoView: View {
             } label: {
                 Text("More Archive Information")
                     .font(.callout.weight(.medium))
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(.secondaryText)
             }
             // The disclosure's own ring cut through the label and past Details' edge; round the
             // whole row instead, inside the panel.
@@ -150,7 +150,7 @@ struct ArchiveCommentView: View {
             HStack(alignment: .firstTextBaseline) {
                 Text(title)
                     .font(.callout)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(.secondaryText)
                     .accessibilityAddTraits(.isHeader)
                 Spacer(minLength: Space.s)
                 Button {
@@ -274,7 +274,7 @@ private struct ArchiveCommentEditor: View {
             if let reason = failure ?? blocked {
                 Text(reason)
                     .font(.caption)
-                    .foregroundStyle(failure == nil ? AnyShapeStyle(.secondary) : AnyShapeStyle(.red))
+                    .foregroundStyle(failure == nil ? AnyShapeStyle(.secondaryText) : AnyShapeStyle(.red))
                     .fixedSize(horizontal: false, vertical: true)
             }
             HStack {
@@ -305,7 +305,7 @@ private struct ArchiveCommentEditor: View {
         HStack(alignment: .firstTextBaseline) {
             Text("Comment")
                 .font(.callout)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(.secondaryText)
                 .accessibilityAddTraits(.isHeader)
             Spacer(minLength: Space.s)
             if !saved.isEmpty {
@@ -380,7 +380,7 @@ struct ArchiveNotices: View {
                         // The label already names the first finding; here is what it means.
                         if !first.detail.isEmpty {
                             Text(first.detail)
-                                .foregroundStyle(.secondary)
+                                .foregroundStyle(.secondaryText)
                                 .fixedSize(horizontal: false, vertical: true)
                                 .frame(maxWidth: .infinity, alignment: .leading)
                                 // Under the label's words, past its glyph.
@@ -409,7 +409,7 @@ struct ArchiveNotices: View {
                         .help(first.title)
                     if notices.count > 1, !isExpanded {
                         Text("+\(notices.count - 1) more")
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(.secondaryText)
                             .fixedSize()
                     }
                     Spacer(minLength: 0)
@@ -457,7 +457,7 @@ struct ArchiveFindingRows: View {
                         if !finding.detail.isEmpty {
                             Text(finding.detail)
                                 .font(.callout)
-                                .foregroundStyle(.secondary)
+                                .foregroundStyle(.secondaryText)
                                 .fixedSize(horizontal: false, vertical: true)
                         }
                     }
@@ -480,7 +480,7 @@ struct FindingGlyph: View {
             case .caution:
                 Image(systemName: severity.symbol).symbolRenderingMode(.multicolor)
             case .fine:
-                Image(systemName: "checkmark.circle").foregroundStyle(.secondary)
+                Image(systemName: "checkmark.circle").foregroundStyle(.secondaryText)
             case .info, .handled:
                 Image(systemName: severity.symbol).foregroundStyle(severity.color)
             }

@@ -45,7 +45,7 @@ struct GridMetrics {
     func frame(of index: Int) -> CGRect {
         CGRect(x: inset + CGFloat(index % columns) * (tileWidth + spacing),
                y: inset + CGFloat(index / columns) * (tileHeight + spacing),
-               width: tileWidth, height: Self.tileHeight)
+               width: tileWidth, height: tileHeight)
     }
 
     /// Tiles the rectangle touches, without visiting the ones it can't.
@@ -220,8 +220,8 @@ private struct GridTile: View {
                     .multilineTextAlignment(.center)
                     .padding(.horizontal, 6)
                     .padding(.vertical, 1)
-                    .foregroundStyle(isSelected ? AnyShapeStyle(.white) : AnyShapeStyle(.primary))
-                    .background(isSelected ? AnyShapeStyle(.tint) : AnyShapeStyle(.clear),
+                    .foregroundStyle(isSelected ? AnyShapeStyle(.selectionText) : AnyShapeStyle(.primary))
+                    .background(isSelected ? AnyShapeStyle(.selectionFill) : AnyShapeStyle(.clear),
                                 in: .rect(cornerRadius: 5))
                 detail
                     .font(.caption)
@@ -369,7 +369,7 @@ struct ContentList: View {
                 .alignment(.trailing)
 
                 TableColumn(String(localized: "Kind")) { entry in
-                    Text(model.archive.dropTarget(at: entry.path) != nil ? String(localized: "Shortcut") : entry.kindDescription)
+                    Text(model.archive.dropTarget(at: entry.path) != nil ? String(localized: "Shortcut") : entry.kindDescription.capitalizedFirst)
                         .foregroundStyle(.secondary).lineLimit(1)
                 }
                 .width(min: 64, ideal: 150, max: 220)

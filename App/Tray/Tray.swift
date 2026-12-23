@@ -2243,7 +2243,7 @@ struct TrayView: View {
         VStack(spacing: Space.m) {
             Image(systemName: tray.folderTitle == nil ? "tray.and.arrow.down" : "folder")
                 .font(.system(size: 32, weight: .light))
-                .foregroundStyle(.secondary)
+                .foregroundStyle(.secondaryText)
                 .accessibilityHidden(true)
             if tray.folderTitle == nil {
                 VStack(spacing: Space.xs) {
@@ -2252,7 +2252,7 @@ struct TrayView: View {
                         .contentTransition(.opacity)
                     Text("Collect from different folders, then pack or drag them out together.")
                         .font(.callout)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(.secondaryText)
                         .fixedSize(horizontal: false, vertical: true)
                 }
                 .multilineTextAlignment(.center)
@@ -2679,7 +2679,8 @@ struct TrayView: View {
                 .truncationMode(.middle)
             Spacer(minLength: Space.xs)
             Button("Show in Finder") { tray.revealCollected() }
-                .buttonStyle(.link)
+                .buttonStyle(.borderless)
+                .foregroundStyle(.accentText)
         }
         .font(.callout)
         .accessibilityElement(children: .combine)
@@ -2708,7 +2709,7 @@ private struct TrayRow: View {
                 .opacity(item.isAvailable ? 1 : 0.45)
             VStack(alignment: .leading, spacing: 0) {
                 Text(item.name).lineLimit(1).truncationMode(.middle)
-                    .foregroundStyle(item.isAvailable ? .primary : .secondary)
+                    .foregroundStyle(item.isAvailable ? AnyShapeStyle(.primary) : AnyShapeStyle(.secondaryText))
                 if let brief = item.availability.brief {
                     // Caution: the system's yellow triangle, always with words (DESIGN.md › Colour).
                     Label {
@@ -2719,10 +2720,10 @@ private struct TrayRow: View {
                     }
                     .labelStyle(TrayStatusLabelStyle())
                     .font(.caption)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(.secondaryText)
                 } else {
                     Text(item.isFolder ? String(localized: "Folder") : item.size.bytes)
-                        .font(.caption).foregroundStyle(.secondary).monospacedDigit()
+                        .font(.caption).foregroundStyle(.secondaryText).monospacedDigit()
                 }
             }
             Spacer(minLength: 0)

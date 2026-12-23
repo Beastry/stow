@@ -33,7 +33,9 @@ struct ActivityCapsule: View {
             ActivityLabel(phase: phase, title: title, note: note, noteHelp: noteHelp, perform: perform, dismiss: dismiss)
                 .padding(.leading, Space.l)
                 .padding(.trailing, isFailure ? Space.m : Space.l)
-                .padding(.vertical, isFailure ? Space.m : 9)
+                .padding(.vertical, isFailure ? Space.m : 0)
+                // As tall as the buttons it takes the place of and stands beside.
+                .frame(minHeight: FloatingGlass.barHeight)
                 .accessibleGlass(in: isFailure ? AnyShape(.rect(cornerRadius: Radius.panel + 4)) : AnyShape(.capsule))
                 .glassMorph("summary", in: glass)
             switch phase {
@@ -75,6 +77,9 @@ struct ActivityLabel: View {
     var perform: ((Failure.Action) -> Void)?
     /// A failure's close button, in the card's top-trailing corner.
     var dismiss: (() -> Void)?
+
+    /// The widest a failure's words get.
+    static let failureWidth: CGFloat = 340
 
     var body: some View {
         HStack(alignment: isFailure ? .firstTextBaseline : .center, spacing: Space.s) {
@@ -125,7 +130,9 @@ struct ActivityLabel: View {
                         VStack(alignment: .leading, spacing: Space.s) { failureControls(failure) }
                     }
                 }
-                .frame(maxWidth: 340, alignment: .leading)
+                // The ideal width as well: sized to fit (over the welcome), the words were measured on
+                // one line and then wrapped, and the last row ran out of the card.
+                .frame(idealWidth: Self.failureWidth, maxWidth: Self.failureWidth, alignment: .leading)
                 if let dismiss {
                     Button("Dismiss", systemImage: "xmark", action: dismiss)
                         .accessibilityLabel(String(localized: "Dismiss"))

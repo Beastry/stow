@@ -19,7 +19,7 @@ struct DetailsPane: View {
                     .accessibilityHidden(true)
             }
                 .font(.headline)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(.secondaryText)
                 .labelStyle(DetailsHeadingLabelStyle())
                 .accessibilityAddTraits(.isHeader)
                 .padding(.horizontal, Space.l)
@@ -338,11 +338,11 @@ struct ItemIdentity: View {
                 .textSelection(.enabled)
             HStack(alignment: .firstTextBaseline, spacing: Space.xs) {
                 Text(kind)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(.secondaryText)
                 if let state {
-                    Text(verbatim: "·").foregroundStyle(.secondary).accessibilityHidden(true)
+                    Text(verbatim: "·").foregroundStyle(.secondaryText).accessibilityHidden(true)
                     Text(state)
-                        .foregroundStyle(state == String(localized: "New") ? AnyShapeStyle(.accentText) : AnyShapeStyle(.secondary))
+                        .foregroundStyle(state == String(localized: "New") ? AnyShapeStyle(.accentText) : AnyShapeStyle(.secondaryText))
                 }
             }
             .accessibilityElement(children: .combine)
@@ -365,13 +365,13 @@ private struct SignatureSection: View {
             } else if model.checkingSignature == entry.path {
                 HStack(spacing: Space.s) {
                     ProgressView().controlSize(.small)
-                    Text("Checking…").font(.callout).foregroundStyle(.secondary)
+                    Text("Checking…").font(.callout).foregroundStyle(.secondaryText)
                 }
             } else {
                 Button("Verify Developer", systemImage: "checkmark.seal") { model.checkSignature(entry) }
                 Text("Checks the app’s signature and Apple notarization. Also checked before installing.")
                     .font(.caption)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(.secondaryText)
                     .fixedSize(horizontal: false, vertical: true)
             }
         }
@@ -417,7 +417,7 @@ private struct MultiDetail: View {
                 if entries.contains(where: \.isNavigable) {
                     Text("Items inside selected folders or archives are counted once.")
                         .font(.caption)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(.secondaryText)
                         .fixedSize(horizontal: false, vertical: true)
                 }
             }
@@ -468,7 +468,7 @@ struct PropertyList: View {
                     case .inline:
                         HStack(alignment: .firstTextBaseline, spacing: Space.m) {
                             Text(row.label)
-                                .foregroundStyle(.secondary)
+                                .foregroundStyle(.secondaryText)
                                 .fixedSize()
                             Spacer(minLength: 0)
                             VStack(alignment: .trailing, spacing: 1) {
@@ -479,7 +479,7 @@ struct PropertyList: View {
                     case .stacked:
                         VStack(alignment: .leading, spacing: 3) {
                             Text(row.label)
-                                .foregroundStyle(.secondary)
+                                .foregroundStyle(.secondaryText)
                             value(row, alignment: .leading)
                                 .frame(maxWidth: .infinity, alignment: .leading)
                             detail(row)
@@ -507,7 +507,7 @@ struct PropertyList: View {
         if let detail = row.detail {
             Text(detail)
                 .font(.caption)
-                .foregroundStyle(row.tone == .pending ? AnyShapeStyle(.accentText) : AnyShapeStyle(.secondary))
+                .foregroundStyle(row.tone == .pending ? AnyShapeStyle(.accentText) : AnyShapeStyle(.secondaryText))
                 .monospacedDigit()
         }
     }
@@ -522,7 +522,7 @@ struct MetadataGrid: View {
             ForEach(rows, id: \.0) { row in
                 GridRow {
                     Text(row.0)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(.secondaryText)
                         .gridColumnAlignment(.trailing)
                     Text(row.1)
                         .monospacedDigit()
@@ -542,7 +542,7 @@ struct SectionLabel: View {
         Text(text)
             .accessibilityAddTraits(.isHeader)
             .font(.subheadline.weight(.semibold))
-            .foregroundStyle(.secondary)
+            .foregroundStyle(.secondaryText)
     }
 }
 
