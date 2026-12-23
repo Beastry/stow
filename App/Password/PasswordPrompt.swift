@@ -17,6 +17,11 @@ final class PasswordPrompt {
         let purpose: Purpose
         /// The last password was rejected.
         let isRetry: Bool
+        /// The archive a saved password would belong to, when there can be one.
+        var vaultURL: URL?
+
+        /// The password saved for this archive, if Stow may use it without asking.
+        var savedPassword: String? { vaultURL.flatMap { ArchivePasswordVault.recalled(for: $0) } }
     }
 
     private(set) var question: Question?
@@ -55,6 +60,7 @@ final class PasswordPrompt {
     /// vault is on), then asks each time the engine says a password is needed or was wrong.
     /// Returns the result with the password that worked (nil if none was needed). Cancelling the
     /// question throws `.cancelled`. A successful unlock saves into the vault when it is on.
+    /// The question can also be answered by a password another window saves meanwhile (`PasswordSheet`).
     func retrying<T>(_ archiveName: String, for purpose: Question.Purpose, known: String? = nil,
                      vaultURL: URL? = nil,
                      _ operation: (String?) async throws -> T) async throws(EngineError) -> (value: T, password: String?) {
@@ -79,9 +85,11 @@ final class PasswordPrompt {
                     ArchivePasswordVault.forget(url: vaultURL)
                     fromVault = false
                 }
-                let question = Question(archiveName: archiveName, purpose: purpose, isRetry: password != nil)
+                let question = Question(archiveName: archiveName, purpose: purpose, isRetry: password != nil, vaultURL: vaultURL)
                 guard let next = await ask(question) else { throw EngineError(.cancelled) }
                 password = next
+                // Saved meanwhile in another window: forgotten like any other if it's rejected.
+                fromVault = next == question.savedPassword
             }
         }
     }

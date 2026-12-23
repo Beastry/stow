@@ -10,7 +10,8 @@ import SwiftUI
 /// packing / packed (the pack capsule), packrun (a real pack, see `runPack`).
 /// `pack` with `-StowPack <path>[:<path>…]` shows the sentence for real files; `-PackAudience mac` and the other
 /// `PackPreferences` keys work as launch arguments too; `-StowPackPassword YES` starts with “with a password”;
-/// `-StowPackPasswordReview mismatch|shown` fills in a sample password (`pack-password` shows the mismatch);
+/// `-StowPackPasswordReview mismatch|shown` fills in a sample password (`pack-password` shows the mismatch), and
+/// `removed` says the saved one that was picked is gone;
 /// `-StowPackFormat sevenZip` starts with that format, `-StowPackMore YES` opens More Options alone,
 /// `-StowPackChanged YES` changes two choices from the purpose, `-StowPackSplitEditor sentence|options`
 /// opens the part-size editor.
@@ -242,6 +243,7 @@ enum DemoScene {
             app.browser?.selection = ["Harbor Prototype.app"]
             app.browser?.run(.moveToApplications)
         case "pack":
+            if defaults.bool(forKey: "StowLongLists") { seedSavedPasswords() }
             // -StowPackFinderPreset <id> starts as if that preset was picked in Finder's menu (#451).
             let preset = defaults.string(forKey: "StowPackFinderPreset")
             if let path = defaults.string(forKey: "StowPack") {
@@ -1416,31 +1418,29 @@ enum DemoScene {
 
     private static var retained: NSWindow?
 
-    /// `-StowLongLists YES` on the `settings` scene: a long saved-password list (with
-    /// `-password.rememberInKeychain '<true/>'`) and a long folder-grant list, made up and kept in
-    /// memory only. The Keychain and the stored grants are never read or written.
+    /// `-StowLongLists YES` on the `settings` scene: a long saved-password list (`-StowPasswordReview
+    /// selected|confirm|failed` with some of them selected) and a long folder-grant list, made up and
+    /// kept in memory only. The Keychain and the stored grants are never read or written.
     private static func seedLongSettingsLists() {
-        let names = ["Harbor Rebrand Handoff.zip", "Field Recordings.7z", "Brand Kit 2026.zip", "Old Backup.rar",
-                     "Client Contracts.zip", "Lighthouse Photos.7z", "Prototype Builds.zip", "Fonts 2026.zip",
-                     "Quarterly Reports.rar", "Pier at Dawn RAW.7z", "Website Assets.zip", "Interview Audio.7z"]
-        ArchivePasswordVault.store = DemoPasswordStore(saved: names.enumerated().map { index, name in
-            let identity = ArchivePasswordIdentity(account: "demo-\(index)", path: "/Volumes/Projects/Harbor/Archives/\(name)",
-                                                   size: 1, modified: 0)
-            return ArchivePasswordEntry(identity: identity, displayName: name)
-        })
+        seedSavedPasswords()
         let folders = ["Projects/Harbor", "Projects/Harbor/Deliveries", "Projects/Lighthouse", "Shared/Brand Kit",
                        "Shared/Fonts", "Clients/Northwind/Handoff", "Clients/Contoso/Archive", "Exports/Web",
                        "Exports/Print", "Backups/2025", "Backups/2026"]
         FolderAccess.shared.showGrantsForDemo(folders.map { URL(filePath: "/Volumes/\($0)", directoryHint: .isDirectory) })
     }
 
-    private struct DemoPasswordStore: ArchivePasswordStoring {
-        let saved: [ArchivePasswordEntry]
-        func password(for identity: ArchivePasswordIdentity) -> String? { nil }
-        func save(_ password: String, for identity: ArchivePasswordIdentity, displayName: String) throws {}
-        func forget(_ identity: ArchivePasswordIdentity) throws {}
-        func wipe() throws {}
-        func entries() -> [ArchivePasswordEntry] { saved }
+    /// Also for the `pack` scene with `-StowLongLists YES`: gives the password field its menu.
+    private static func seedSavedPasswords() {
+        let names = ["Harbor Rebrand Handoff.zip", "Field Recordings.7z", "Brand Kit 2026.zip", "Old Backup.rar",
+                     "Client Contracts.zip", "Lighthouse Photos.7z", "Prototype Builds.zip", "Fonts 2026.zip",
+                     "Quarterly Reports.rar", "Pier at Dawn RAW.7z", "Website Assets.zip", "Interview Audio.7z"]
+        let store = MemoryArchivePasswordStore()
+        for (index, name) in names.enumerated() {
+            let identity = ArchivePasswordIdentity(account: "demo-\(index)", path: "/Volumes/Projects/Harbor/Archives/\(name)",
+                                                   size: 1, modified: 0)
+            try? store.save("sample", for: identity, displayName: name)
+        }
+        ArchivePasswordVault.store = store
     }
 
     /// Presses Tab (or Shift-Tab) in the key window `count` times, capturing the window after each

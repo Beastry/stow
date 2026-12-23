@@ -16,15 +16,10 @@ struct PackSheet: View {
     @State private var separateArchives = false
     @State private var cpuLimit = CPUCoreLimitInput()
     @AppStorage("PackCPUCores") private var globalCPUCores = 0
-    @State private var password = ""
+    @State private var password = PackPassword()
+    @State private var savedPasswords = SavedPasswords.shared
     /// Optional ZIP archive comment (#395). Empty omits it. Hidden for every other format.
     @State private var archiveComment = ""
-    @State private var savedPasswords: [ArchivePasswordEntry] = []
-    @State private var showsSavedPasswordFailure = false
-    @State private var confirmation = ""
-    @State private var revealsPassword = false
-    /// A password reviewed on screen or explicitly chosen from Keychain.
-    @State private var seenPassword: String?
     @FocusState private var focus: Field?
     /// The archive's name, which a preset can fill in (#448).
     @State private var nameField = PackNameField(suggested: "", source: "")
@@ -62,7 +57,7 @@ struct PackSheet: View {
     private enum SplitEditorAnchor { case sentence, options }
 
     private var report: PackReport {
-        packed.report(options: options, password: password, overrides: overrides)
+        packed.report(options: options, password: password.value, overrides: overrides)
     }
 
     /// What the archive is made from: what was chosen, less what the person's rules leave out
@@ -175,10 +170,7 @@ struct PackSheet: View {
             // Choosing "with a password" means typing one next.
             if uses { focus = .password }
         }
-        .onChange(of: password) { _, new in
-            showsSavedPasswordFailure = false
-            if revealsPassword { seenPassword = new }
-        }
+        .onChange(of: savedPasswords.revision) { followSavedPassword() }
         .onChange(of: cpuLimit) { _, input in
             if input.isValid(available: availableCores) {
                 options.threads = input.overrideValue(available: availableCores)
@@ -504,17 +496,10 @@ struct PackSheet: View {
 
     // MARK: Password
 
-    /// Typed twice or seen once: either way the person knows what they'll have to type to open it.
-    private var passwordChecked: Bool {
-        revealsPassword || seenPassword == password || confirmation == password
-    }
-
-    private var needsConfirmation: Bool { !revealsPassword && seenPassword != password }
-
     /// Only once the second entry has gone wrong — not while it's still a correct beginning.
     private var showsMismatch: Bool {
-        guard needsConfirmation, !confirmation.isEmpty, confirmation != password else { return false }
-        return !password.hasPrefix(confirmation) || focus != .confirmation
+        guard password.needsConfirmation, !password.confirmation.isEmpty, password.confirmation != password.value else { return false }
+        return !password.value.hasPrefix(password.confirmation) || focus != .confirmation
     }
 
     private var passwordField: some View {
@@ -523,25 +508,25 @@ struct PackSheet: View {
                 Image(systemName: "key.fill").accessibilityHidden(true).foregroundStyle(.secondary)
                     .frame(width: 18)
                 Group {
-                    if revealsPassword {
-                        TextField("Password", text: $password)
+                    if password.isRevealed {
+                        TextField("Password", text: $password.text)
                             .autocorrectionDisabled()
                             .font(.body.monospaced()) // l, 1 and I read apart
                     } else {
-                        SecureField("Password", text: $password)
+                        SecureField("Password", text: $password.text)
                     }
                 }
                 .textFieldStyle(.roundedBorder)
                 .controlSize(.large)
                 .focused($focus, equals: .password)
                 .revealsKeyboardFocus(focus == .password)
-                .onSubmit { if needsConfirmation { focus = .confirmation } }
+                .onSubmit { if password.needsConfirmation { focus = .confirmation } }
                 suggestButton
             }
-            if needsConfirmation {
+            if password.needsConfirmation {
                 HStack(spacing: Space.s) {
                     Color.clear.frame(width: 18, height: 1)
-                    SecureField("Re-enter Password", text: $confirmation)
+                    SecureField("Re-enter Password", text: $password.confirmation)
                         .textFieldStyle(.roundedBorder)
                         .controlSize(.large)
                         .focused($focus, equals: .confirmation)
@@ -562,13 +547,13 @@ struct PackSheet: View {
                 .transition(.opacity)
             }
             // The same option, in the same place, as the sheet that asks for a password to open one.
-            Toggle("Show password", isOn: Binding(get: { revealsPassword }, set: { setRevealsPassword($0) }))
+            Toggle("Show password", isOn: Binding(get: { password.isRevealed }, set: { setRevealsPassword($0) }))
                 .revealsKeyboardFocus()
                 .padding(.leading, 18 + Space.s)
-            if !savedPasswords.isEmpty {
+            if !savedPasswords.entries.isEmpty {
                 Menu("Use Saved Password") {
-                    ForEach(savedPasswords) { entry in
-                        let ambiguous = savedPasswords.contains { $0.id != entry.id && $0.displayName == entry.displayName }
+                    ForEach(savedPasswords.entries) { entry in
+                        let ambiguous = savedPasswords.entries.contains { $0.id != entry.id && $0.displayName == entry.displayName }
                         Button(ambiguous ? entry.identity.path : entry.displayName) { useSavedPassword(entry) }
                             .help(entry.identity.path)
                             .accessibilityHint(entry.identity.path)
@@ -577,17 +562,22 @@ struct PackSheet: View {
                 .revealsKeyboardFocus()
                 .padding(.leading, 18 + Space.s)
             }
-            if showsSavedPasswordFailure {
-                Text("Couldn’t read that password from Keychain.")
-                    .font(.callout)
-                    .padding(.leading, 18 + Space.s)
+            if let note = password.note {
+                Label {
+                    switch note {
+                    case .unreadable: Text("Couldn’t read that password from Keychain.")
+                    case .removed(let archive): Text("The saved password for “\(archive)” was removed. Enter a password to use instead.")
+                    }
+                } icon: {
+                    Image(systemName: "exclamationmark.triangle.fill").symbolRenderingMode(.multicolor)
+                }
+                .font(.callout)
+                .fixedSize(horizontal: false, vertical: true)
+                .padding(.leading, 18 + Space.s)
             }
         }
-        .onAppear {
-            savedPasswords = ArchivePasswordVault.entries()
-            showsSavedPasswordFailure = false
-        }
-        .animation(Motion.byKeyboard ? nil : Motion.resolved(Motion.status, reduceMotion: reduceMotion), value: needsConfirmation)
+        .onAppear { savedPasswords.load() }
+        .animation(Motion.byKeyboard ? nil : Motion.resolved(Motion.status, reduceMotion: reduceMotion), value: password.needsConfirmation)
         .animation(Motion.byKeyboard ? nil : Motion.resolved(Motion.status, reduceMotion: reduceMotion), value: showsMismatch)
         // Slides down from the sentence that asked for it; goes faster than it came.
         .transition(AnyTransition.asymmetric(insertion: reduceMotion ? .opacity : .opacity.combined(with: .move(edge: .top)),
@@ -595,32 +585,34 @@ struct PackSheet: View {
     }
 
     private func useSavedPassword(_ entry: ArchivePasswordEntry) {
-        guard let saved = ArchivePasswordVault.passwordForPacking(from: entry) else {
-            showsSavedPasswordFailure = true
-            return
-        }
-        showsSavedPasswordFailure = false
-        revealsPassword = false
-        password = saved
-        seenPassword = saved
-        confirmation = ""
+        password.pick(entry, from: savedPasswords)
+        if password.note != .unreadable { focus = .password }
+    }
+
+    /// Another window saved or removed a password: one picked here stays right, or is taken out and
+    /// the field asks for one.
+    private func followSavedPassword() {
+        if !password.follow(savedPasswords) { focus = .password }
+    }
+
+    /// Asked right before packing, more than once: choosing a folder can take a while.
+    private func canUsePassword() -> Bool {
+        guard options.usesPassword, !password.isReady(checking: savedPasswords) else { return true }
         focus = .password
+        return false
     }
 
     private var suggestButton: some View {
         Button("Suggest") {
-            password = Self.suggestedPassword()
-            confirmation = ""
-            // A password nobody has seen is one nobody can type; show what was made.
-            setRevealsPassword(true)
+            password.suggest(Self.suggestedPassword())
+            focus = .password
         }
         .controlSize(.large)
         .revealsKeyboardFocus()
     }
 
     private func setRevealsPassword(_ reveals: Bool) {
-        revealsPassword = reveals
-        if reveals { seenPassword = password }
+        password.reveal(reveals)
         // Swapping the secure field for a plain one would otherwise drop the caret.
         focus = .password
     }
@@ -1281,7 +1273,7 @@ struct PackSheet: View {
                 .keyboardShortcut(.defaultAction)
                 .buttonStyle(.glassProminent)
                 .controlSize(.large)
-                .disabled(isChoosing || app.packing.isRunning || !cpuLimit.isValid(available: availableCores) || (!separateArchives && report.included.isEmpty) || report.isEmptiedByRules || isReadingLeftOut || (options.usesPassword && (password.isEmpty || !passwordChecked)))
+                .disabled(isChoosing || app.packing.isRunning || !cpuLimit.isValid(available: availableCores) || (!separateArchives && report.included.isEmpty) || report.isEmptiedByRules || isReadingLeftOut || (options.usesPassword && (password.value.isEmpty || !password.isChecked)))
         }
     }
 
@@ -1317,22 +1309,24 @@ struct PackSheet: View {
             }
             overrides = configuration.overrides
             archiveComment = configuration.archiveComment
-            revealsPassword = SettingsKeys.flag(SettingsKeys.showPassword)
+            password.reveal(SettingsKeys.flag(SettingsKeys.showPassword))
             return
         }
         nameField = PackNameField(for: request)
         options = PackPreferences.options(initialFormat: request.initialFormat)
         if let id = request.preset { start(with: id) }
         // Settings › Passwords: visible by default also lets Chinese and Japanese input methods work.
-        revealsPassword = SettingsKeys.flag(SettingsKeys.showPassword)
+        password.reveal(SettingsKeys.flag(SettingsKeys.showPassword))
         // Design review: -StowPackDetails YES opens both disclosures.
         if UserDefaults.standard.bool(forKey: "StowPackDetails") { showDetails = true; showLeftOut = true; showMore = true }
         // Design review: -StowPackPassword YES starts with "with a password" (formats that allow one).
         if UserDefaults.standard.bool(forKey: "StowPackPassword"), options.format.supportsPassword { options.usesPassword = true }
-        // Design review: -StowPackPasswordReview mismatch|shown fills in a sample password in that state.
+        // Design review: -StowPackPasswordReview mismatch|shown fills in a sample password in that state;
+        // removed shows a saved one that's gone.
         switch UserDefaults.standard.string(forKey: "StowPackPasswordReview") {
-        case "mismatch": password = "harbor-sample"; confirmation = "harbor-smaple"
-        case "shown": password = "harbor-sample"; setRevealsPassword(true)
+        case "mismatch": password.text = "harbor-sample"; password.confirmation = "harbor-smaple"
+        case "shown": password.text = "harbor-sample"; setRevealsPassword(true)
+        case "removed": password.showRemovedForDemo("Harbor Rebrand Handoff.zip")
         default: break
         }
         // Design review: -StowPackMore YES opens More Options alone; -StowPackChanged YES changes two
@@ -1385,7 +1379,7 @@ struct PackSheet: View {
     }
 
     private func pack() {
-        guard cpuLimit.isValid(available: availableCores) else { return }
+        guard cpuLimit.isValid(available: availableCores), canUsePassword() else { return }
         // Recheck at dispatch as well as disabling the button; never run with stale valid input.
         options.threads = cpuLimit.overrideValue(available: availableCores)
         let combinedName = archiveName
@@ -1397,7 +1391,7 @@ struct PackSheet: View {
             return
         }
         let separate = separateArchives
-        let packed = packed, options = options, password = password, comment = archiveComment
+        let packed = packed, options = options, comment = archiveComment
         let overrides = overrides, threads = inheritedThreadLimit, naming = naming
         isChoosing = true
         Task {
@@ -1414,7 +1408,7 @@ struct PackSheet: View {
                     return
                 }
             }
-            var plan = PackPlan(request: packed, options: options, password: password, comment: comment, overrides: overrides,
+            var plan = PackPlan(request: packed, options: options, comment: comment, overrides: overrides,
                                 threads: threads, name: combinedName, naming: naming, destination: destination, access: access)
             if !separate, !ArchiveCreation.existing(named: combinedName, format: format, in: destination).isEmpty {
                 var free = 2
@@ -1424,6 +1418,9 @@ struct PackSheet: View {
                 ) else { return }
                 plan.conflict = choice
             }
+            // The saved password can have been replaced or removed while the folder was being chosen.
+            guard canUsePassword() else { return }
+            plan.password = password.value
             guard !app.packing.isRunning else { return }
             handedOffCleanup = true
             // A preset says who it's for itself; one used now and then doesn't change what the next

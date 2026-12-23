@@ -10,6 +10,9 @@ struct PasswordSheet: View {
     let answer: (String?) -> Void
     @State private var password = ""
     @State private var showsPassword = SettingsKeys.flag(SettingsKeys.showPassword)
+    @State private var savedPasswords = SavedPasswords.shared
+    /// Watched, so the footnote is right after the switch in Settings changes.
+    @AppStorage(SettingsKeys.rememberPasswords) private var remembers = false
     @FocusState private var isFocused: Bool
 
     var body: some View {
@@ -49,6 +52,13 @@ struct PasswordSheet: View {
                 .disabled(password.isEmpty)
         }
         .onAppear { isFocused = true }
+        // This archive's password was saved in another window: the question answers itself, as it
+        // wouldn't be asked now. Not once someone has started typing: their keys would end up in
+        // whatever is behind it.
+        .onChange(of: savedPasswords.revision) {
+            guard password.isEmpty, let saved = question.savedPassword else { return }
+            answer(saved)
+        }
         // Glance's in-window card joins the window's focus a moment after it appears (a sheet is
         // its own key window at once), so the field asks for the keyboard again then.
         .task {
@@ -90,11 +100,11 @@ struct PasswordSheet: View {
     private var footnote: String {
         if question.purpose == .zipEntry { return String(localized: "Stow reuses it during this extraction, then forgets it.") }
         if [.batchExtract, .batchVerify].contains(question.purpose) {
-            return ArchivePasswordVault.isEnabled
+            return remembers
                 ? String(localized: "Stow reuses it for this batch and saves it in your Keychain.")
                 : String(localized: "Stow reuses it for this batch, then forgets it.")
         }
-        if ArchivePasswordVault.isEnabled {
+        if remembers {
             return String(localized: "If this unlocks it, Stow saves the password in your Keychain for next time.")
         } else {
             return String(localized: "Stow keeps it only while this archive is open.")

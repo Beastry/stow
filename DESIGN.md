@@ -514,10 +514,16 @@ footer right under it, no boxes of our own. Plain sidebar symbols, no coloured t
   extracted and offers **Choose Folder…**.
 - **Installing** and **Finder & Permissions** show folder access the same way (#162): a folder
   symbol, the folder's name over its path (home as `~`), **Forget** on the trailing edge, and the
-  same footer sentences about subfolders and what Forget does. **Passwords** lists saved passwords
-  in the same row: a locked-document symbol, the archive's name over the folder it's in (the name
-  isn't repeated in the path), **Forget** on the trailing edge. The first-open-check toggle's footer
+  same footer sentences about subfolders and what Forget does. The first-open-check toggle's footer
   is two short paragraphs: what the check is, then when to turn it on.
+- **Passwords** lists saved passwords in the folders' row, with a locked-document symbol and the
+  archive's name over the folder it's in (the name isn't repeated in the path), but as a list that
+  selects like any other on the Mac (#324): click, Shift-click, Command-click, ⌘A. So the rows have no
+  button of their own. **Remove** under the list, the Delete key and the context menu all ask once, in
+  one alert that says how many go and that the archives themselves stay as they are; **Remove All Saved
+  Passwords** asks the same way. What can't be removed stays listed and selected, with a caution line
+  under the list saying so. Seven rows show whole; past that the list scrolls by itself, half a row
+  cut off, so Remove stays beside it however many there are. Nothing moves when rows go.
 - **Glance** starts with where archives open: **Open archives in** Last Used Window (the default),
   Full Browser or Glance, its footer saying what Last Used Window remembers and that ⌥⌘G moves an
   open archive between the two (see Browser layout › Opening an archive). Then, under Appearance,
@@ -693,7 +699,13 @@ default, so Return alone never writes an archive Java may refuse.
 **Passwords (#324).** Saving and using are separate switches in Settings › Passwords, each with its
 own footer: *Remember passwords in Keychain* (what is kept, and where) and *Unlock archives
 automatically* (a saved password opens only the archive it was saved for; Pack uses one only when
-it's chosen from *Use Saved Password*).
+it's chosen from *Use Saved Password*). Every open window shows the same saved passwords
+(`SavedPasswords`): the list in Settings, that menu and a waiting password question follow at once
+when one is saved, replaced or removed elsewhere. A saved password picked in the Pack window stays tied
+to its entry until someone types over it. If the entry is removed, the field is emptied, a caution line
+under it names the archive, and Pack waits for another password; this is checked again when Pack is
+pressed and after the folder is chosen. A question for an archive whose password another window saves
+answers itself, but only where Stow unlocks automatically and nothing has been typed yet.
 
 **Dragging the archive (#452).** The format badge is the archive, so dragging it drags the saved
 file, as a title bar's proxy icon would: in Archive Info (Details with nothing selected, or the

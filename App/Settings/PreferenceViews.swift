@@ -261,8 +261,6 @@ struct PasswordSettingsView: View {
     @AppStorage(SettingsKeys.showPassword) private var show = false
     @AppStorage(SettingsKeys.rememberPasswords) private var remember = false
     @AppStorage(SettingsKeys.automaticallyUnlockArchives) private var automaticUnlock: Bool?
-    @State private var entries: [ArchivePasswordEntry] = []
-    @State private var confirmsWipe = false
 
     var body: some View {
         Form {
@@ -287,46 +285,10 @@ struct PasswordSettingsView: View {
             } footer: {
                 Text("Opens an archive with the password saved for that archive, without asking. Off, Stow asks each time. Pack can use a saved password only when you choose it.")
             }
-            if remember || !entries.isEmpty {
-                Section {
-                    if entries.isEmpty {
-                        Text("No saved passwords yet")
-                            .foregroundStyle(.secondary)
-                    } else {
-                        // Listed like folder permissions (#162): the archive's name over its folder.
-                        ForEach(entries) { entry in
-                            SavedItemRow(name: entry.displayName, file: entry.identity.path, symbol: "lock.doc") {
-                                Button("Forget", role: .destructive) {
-                                    ArchivePasswordVault.forget(entry)
-                                    reload()
-                                }
-                            }
-                        }
-                    }
-                    if !entries.isEmpty {
-                        Button("Remove All Saved Passwords", role: .destructive) { confirmsWipe = true }
-                    }
-                } header: {
-                    Text("Saved passwords")
-                }
-            }
+            SavedPasswordsSection(remembers: remember)
         }
         .formStyle(.grouped)
-        .onAppear(perform: reload)
-        .onChange(of: remember) { reload() }
-        .alert("Remove all saved passwords?", isPresented: $confirmsWipe) {
-            Button("Cancel", role: .cancel) {}
-            Button("Remove All", role: .destructive) {
-                ArchivePasswordVault.wipe()
-                reload()
-            }
-        } message: {
-            Text("Stow forgets every archive password stored in your Keychain. Archives already open keep their passwords until you close them.")
-        }
-    }
-
-    private func reload() {
-        entries = ArchivePasswordVault.entries()
+        .onAppear { SavedPasswords.shared.load() }
     }
 }
 
