@@ -41,10 +41,12 @@ final class WorkingCopy: Identifiable {
     var trouble: Trouble?
     /// The document isn't in its folder: moved or deleted in the other app. It may come back.
     private(set) var isMissing = false
+    /// Files saved in the document's folder under other names, which nobody has decided about yet.
+    private(set) var beside: [SavedBeside] = []
 
     @ObservationIgnored var onSave: ((WorkingCopy) -> Void)?
+    @ObservationIgnored var onSaveBeside: ((WorkingCopy) -> Void)?
     @ObservationIgnored private var document: URL
-    @ObservationIgnored private var fileID: [UInt64]?
     @ObservationIgnored private var readSignature: FileSignature?
     @ObservationIgnored private var watcher: FolderWatcher?
     @ObservationIgnored private var changes = 0
@@ -69,10 +71,24 @@ final class WorkingCopy: Identifiable {
     /// The newest content there is, for Export.
     var latest: URL { waiting?.url ?? document }
     var documentURL: URL { document }
-    /// Something here isn't in the archive's changes, and nothing will put it there by itself.
+    /// The document's content isn't in the archive's changes, and nothing will put it there by itself.
     var isUnresolved: Bool { trouble != nil }
-    /// Also counts a save made a moment ago, which hasn't been read yet.
-    var needsAttention: Bool { trouble != nil || waiting != nil || hasUnreadSave }
+    /// Something here isn't in the archive, and nobody has decided about it. Asks the disk, so it also
+    /// counts what was saved a moment ago and hasn't been noticed yet.
+    var needsAttention: Bool { hasEditedDocument || !findBeside().isEmpty }
+    /// The same for the document alone.
+    var hasEditedDocument: Bool { trouble != nil || waiting != nil || hasUnreadSave }
+
+    var documentEdit: UndecidedEdit {
+        UndecidedEdit(copy: self, content: .document(waiting, waiting == nil ? FileSignature(document) : nil))
+    }
+    /// What a window offers to decide.
+    var offers: [UndecidedEdit] { (isUnresolved ? [documentEdit] : []) + besideEdits }
+    var besideEdits: [UndecidedEdit] { beside.map { UndecidedEdit(copy: self, content: .beside($0)) } }
+    /// The same before this copy's window goes, with what `needsAttention` counts.
+    var undecided: [UndecidedEdit] {
+        (hasEditedDocument ? [documentEdit] : []) + findBeside().map { UndecidedEdit(copy: self, content: .beside($0)) }
+    }
 
     var hasUnreadSave: Bool {
         guard let now = locate().flatMap(FileSignature.init) else { return false }
@@ -84,7 +100,7 @@ final class WorkingCopy: Identifiable {
     /// The document as it is now is what's in the archive's changes: only what follows is news.
     func startWatching(readAlready: Bool = true) {
         if readAlready { readSignature = FileSignature(document) }
-        fileID = FileSignature(document)?.file ?? fileID
+        if let file = FileSignature(document)?.file { update { $0.documentFile = file } }
         watcher = FolderWatcher(store.documentFolder(id)) { [weak self] in self?.noticed() }
     }
 
@@ -96,7 +112,7 @@ final class WorkingCopy: Identifiable {
     }
 
     /// Looks for a save without waiting for the folder to report it.
-    func check() { if hasUnreadSave { noticed() } }
+    func check() { if hasUnreadSave || findBeside() != beside { noticed() } }
 
     /// Reads what has been saved until now. A file still being written after a few seconds is left
     /// for later; `needsAttention` stays true.
@@ -128,18 +144,39 @@ final class WorkingCopy: Identifiable {
         if FileSignature(document) != nil { return document }
         let original = store.document(record)
         if FileSignature(original) != nil { return original }
-        guard let fileID else { return nil }
-        let files = (try? FileManager.default.contentsOfDirectory(at: store.documentFolder(id), includingPropertiesForKeys: nil)) ?? []
-        return files.first { FileSignature($0)?.file == fileID }
+        guard let file = record.documentFile else { return nil }
+        let folder = store.documentFolder(id)
+        let names = (try? FileManager.default.contentsOfDirectory(atPath: folder.path)) ?? []
+        guard let name = names.first(where: { FileSignature(folder.appending(path: $0, directoryHint: .notDirectory))?.file == file }),
+              // Some editors rename the old file to a backup before they write the new one.
+              !SavedBeside.isLeftover(name, size: 0, present: [record.documentName, document.lastPathComponent],
+                                      original: record.documentName, hasDocument: true) else { return nil }
+        return folder.appending(path: name, directoryHint: .notDirectory)
+    }
+
+    private func findBeside() -> [SavedBeside] {
+        let decided = record.decided ?? []
+        return SavedBeside.all(in: store.documentFolder(id), document: locate(), original: record.documentName)
+            .filter { !decided.contains($0.mark) }
+    }
+
+    /// Brings `beside` up to date.
+    func lookBeside() {
+        let found = findBeside()
+        guard found != beside else { return }
+        let hasNew = found.contains { !beside.contains($0) }
+        beside = found
+        if hasNew { onSaveBeside?(self) }
     }
 
     private func read() async {
+        lookBeside()
         guard let found = locate(), let before = FileSignature(found) else {
             if !isMissing { isMissing = true }
             return
         }
         document = found
-        fileID = before.file
+        update { $0.documentFile = before.file }
         if isMissing { isMissing = false }
         guard before != readSignature else { return }
         do {
@@ -199,18 +236,30 @@ final class WorkingCopy: Identifiable {
         noticed()
     }
 
-    /// Gives up what's waiting; the document stays open in the other app.
-    func giveUpWaiting() {
-        if let waiting {
-            handled = waiting.digest
-            store.remove(waiting)
-            self.waiting = nil
-        } else if let digest = try? WorkingCopyStore.digest(of: document) {
-            handled = digest
-            readSignature = FileSignature(document)
+    /// Exported or discarded: the archive doesn't get it. The file stays where it is, since the other app
+    /// may have it open. What was saved after `edit` was looked at still has to be decided.
+    func giveUp(_ edit: UndecidedEdit) {
+        switch edit.content {
+        case .beside(let item):
+            update { $0.decided = ($0.decided ?? []) + [item.mark] }
+        case .document(let version?, _):
+            guard waiting == version else { break }
+            handled = version.digest
+            store.remove(version)
+            waiting = nil
+            trouble = nil
+            settle()
+        case .document(nil, let signature):
+            guard waiting == nil else { break }
+            trouble = nil
+            let digest = try? WorkingCopyStore.digest(of: document)
+            guard FileSignature(document) == signature else { break }
+            readSignature = signature
+            if let digest { handled = digest }
+            settle()
         }
-        trouble = nil
-        settle()
+        lookBeside()
+        check()
     }
 
     /// The content dealt with last needs nothing more, also after a crash.
@@ -227,31 +276,29 @@ final class WorkingCopy: Identifiable {
 
     // MARK: - After a relaunch
 
-    /// Finds an edit an earlier run left behind: in the document, or in the last save read when the
-    /// document is gone. False when there's nothing to keep.
+    /// Finds what an earlier run left behind: an edit in the document, or in the last save read when the
+    /// document is gone, and files saved beside it. False when there's nothing to keep.
     func recover() async -> Bool {
-        if locate() == nil {
-            // Renamed by an editor in that run.
-            let files = (try? FileManager.default.contentsOfDirectory(at: store.documentFolder(id), includingPropertiesForKeys: nil,
-                                                                      options: .skipsHiddenFiles)) ?? []
-            if files.count == 1, FileSignature(files[0]) != nil { document = files[0] }
-        }
         if locate() != nil {
             store.removeVersions(of: id, keeping: nil)
             readSignature = nil
             await read()
-            if trouble == nil, waiting == nil { return hasUnreadSave }
         } else if let version = await store.newestVersion(of: id), version.digest != record.settled {
             isMissing = true
             waiting = version
         }
+        lookBeside()
         if waiting != nil { trouble = .recovered }
-        return trouble != nil
+        return needsAttention
     }
 
-    func remove() {
+    /// Deletes the copy, unless something in it still has to be decided. Once an editor has had the
+    /// document, this is the only way its folder goes.
+    func removeIfDone() -> Bool {
+        guard !needsAttention else { return false }
         stopWatching()
         store.remove(id)
+        return true
     }
 
     // MARK: - Words

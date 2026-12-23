@@ -61,30 +61,35 @@ extension BrowserModel {
 }
 
 /// An edit made in another app that isn't in the archive's changes: a question that was put off, one
-/// kept from before, or a failure. The first of them, over the unsaved-changes bar; the next takes its
+/// kept from before, a failure, or a file saved under another name. The first of them, over the unsaved-changes bar; the next takes its
 /// place once it's decided. Its button is a plain one: Save stays the prominent choice.
 struct ExternalEditsBar: View {
     let model: BrowserModel
 
     var body: some View {
-        if let copy = model.externalEdits.unresolved.first {
+        if let edit = model.externalEdits.offers.first {
+            let copy = edit.copy
             HStack(spacing: Space.s) {
-                Image(systemName: symbol(copy)).foregroundStyle(tint(copy)).accessibilityHidden(true)
+                Image(systemName: symbol(edit)).foregroundStyle(tint(edit)).accessibilityHidden(true)
                 ViewThatFits(in: .horizontal) {
                     HStack(spacing: Space.s) {
-                        Text(title(copy)).fontWeight(.medium)
-                        Text(advice(copy)).foregroundStyle(.secondary)
+                        Text(title(edit)).fontWeight(.medium)
+                        Text(advice(edit)).foregroundStyle(.secondary)
                     }
                     .fixedSize()
-                    Text(title(copy)).fontWeight(.medium).fixedSize()
+                    Text(title(edit)).fontWeight(.medium).fixedSize()
                     // Whatever goes is part of the name: at the end of one sentence, inside the other.
-                    Text(title(copy)).fontWeight(.medium).truncationMode(isFailure(copy) ? .middle : .tail)
+                    Text(title(edit)).fontWeight(.medium).truncationMode(failure(edit) == nil ? .tail : .middle)
                 }
-                .help(title(copy) + " " + advice(copy))
+                .help(title(edit) + " " + advice(edit))
                 Spacer(minLength: 0)
                 Group {
-                    ExternalEditMenu(export: { await model.exportExternalEdit(copy) }, discard: { await model.discardExternalEdit(copy) })
-                    Button(action(copy)) { model.externalEdits.resume(copy) }
+                    ExternalEditMenu(export: { await model.exportExternalEdit(edit) }, discard: { await model.discardExternalEdit(edit) })
+                    if edit.beside != nil {
+                        Button("Export…") { Task { await model.exportExternalEdit(edit) } }
+                    } else {
+                        Button(action(copy)) { model.externalEdits.resume(copy) }
+                    }
                 }
                 .fixedSize()
             }
@@ -99,29 +104,34 @@ struct ExternalEditsBar: View {
         }
     }
 
-    private func isFailure(_ copy: WorkingCopy) -> Bool { if case .failed = copy.trouble { true } else { false } }
-
-    private func symbol(_ copy: WorkingCopy) -> String {
-        isFailure(copy) ? CheckupFinding.Severity.caution.symbol : "square.and.pencil"
+    private func failure(_ edit: UndecidedEdit) -> Failure? {
+        guard edit.beside == nil, case .failed(let failure) = edit.copy.trouble else { return nil }
+        return failure
     }
 
-    private func tint(_ copy: WorkingCopy) -> AnyShapeStyle {
-        isFailure(copy) ? AnyShapeStyle(CheckupFinding.Severity.caution.color) : AnyShapeStyle(.secondary)
+    private func symbol(_ edit: UndecidedEdit) -> String {
+        failure(edit) == nil ? "square.and.pencil" : CheckupFinding.Severity.caution.symbol
     }
 
-    private func title(_ copy: WorkingCopy) -> String {
-        if case .failed(let failure) = copy.trouble { return failure.title }
-        return String(localized: "Another app changed “\(copy.name)”.")
+    private func tint(_ edit: UndecidedEdit) -> AnyShapeStyle {
+        failure(edit) == nil ? AnyShapeStyle(.secondary) : AnyShapeStyle(CheckupFinding.Severity.caution.color)
     }
 
-    private func advice(_ copy: WorkingCopy) -> String {
-        if case .failed(let failure) = copy.trouble { return failure.advice }
-        return String(localized: "The changes aren’t in the archive yet.")
+    private func title(_ edit: UndecidedEdit) -> String {
+        if let failure = failure(edit) { return failure.title }
+        return edit.beside == nil ? String(localized: "Another app changed “\(edit.name)”.")
+            : String(localized: "Another app saved “\(edit.name)”.")
+    }
+
+    private func advice(_ edit: UndecidedEdit) -> String {
+        if let failure = failure(edit) { return failure.advice }
+        return edit.beside == nil ? String(localized: "The changes aren’t in the archive yet.")
+            : String(localized: "It isn’t in the archive. Export it to keep it.")
     }
 
     /// Whatever needs a choice says so with its ellipsis; the rest goes straight in, where Undo reaches it.
     private func action(_ copy: WorkingCopy) -> String {
-        if isFailure(copy) { return Failure.Action.tryAgain.title }
+        if case .failed = copy.trouble { return Failure.Action.tryAgain.title }
         return model.externalEdits.conflict(of: copy) == nil ? String(localized: "Add Changes") : String(localized: "Review…")
     }
 }
@@ -147,33 +157,35 @@ private struct ExternalEditMenu: View {
 }
 
 extension BrowserModel {
-    func exportExternalEdit(_ copy: WorkingCopy) async {
-        if await ExternalEditFile.export(copy, on: editingWindow) { externalEdits.giveUp(copy) }
+    func exportExternalEdit(_ edit: UndecidedEdit) async {
+        if let exported = await ExternalEditFile.export(edit, on: editingWindow) { exported.copy.giveUp(exported) }
     }
 
-    func discardExternalEdit(_ copy: WorkingCopy) async {
-        if await ExternalEditFile.confirmDiscarding(copy, on: editingWindow) { externalEdits.giveUp(copy) }
+    func discardExternalEdit(_ edit: UndecidedEdit) async {
+        if await ExternalEditFile.confirmDiscarding(edit, on: editingWindow) { edit.copy.giveUp(edit) }
     }
 }
 
 /// What can be done with an edit that doesn't go into its archive.
 enum ExternalEditFile {
-    /// Asks where, and writes the newest content there. False when nothing was written.
-    static func export(_ copy: WorkingCopy, on window: NSWindow?) async -> Bool {
+    /// Asks where, and writes the newest content there. Returns what was written; nil when nothing was.
+    static func export(_ edit: UndecidedEdit, on window: NSWindow?) async -> UndecidedEdit? {
         let panel = NSSavePanel()
-        panel.nameFieldStringValue = copy.name
+        panel.nameFieldStringValue = edit.name
         panel.canCreateDirectories = true
         let response = if let window { await panel.beginSheetModal(for: window) } else { panel.runModal() }
-        guard response == .OK, let destination = panel.url else { return false }
+        guard response == .OK, let destination = panel.url else { return nil }
+        // It may have been saved again while the panel was open.
+        let edit = edit.current
         do {
-            try await write(copy.latest, to: destination)
-            return true
+            try await write(edit.url, to: destination)
+            return edit
         } catch {
-            var failure = Failure(error, .copy, name: copy.name, destination: destination.deletingLastPathComponent())
+            var failure = Failure(error, .copy, name: edit.name, destination: destination.deletingLastPathComponent())
             // The edit is still in its bar or list, where Export… is.
             failure.action = nil
             _ = await Prompts.explain(failure, in: .editing)
-            return false
+            return nil
         }
     }
 
@@ -188,16 +200,18 @@ enum ExternalEditFile {
         _ = try manager.replaceItemAt(destination, withItemAt: copy)
     }
 
-    static func confirmDiscarding(_ copy: WorkingCopy, on window: NSWindow?) async -> Bool {
-        await Prompts.present(.discardExternalEdit(copy.name), on: window).choice == 0
+    static func confirmDiscarding(_ edit: UndecidedEdit, on window: NSWindow?) async -> Bool {
+        await Prompts.present(.discardExternalEdit(edit.name, isBeside: edit.beside != nil), on: window).choice == 0
     }
 }
 
 extension Prompt {
     /// Cancel is the default: this can't be undone.
-    static func discardExternalEdit(_ name: String) -> Prompt {
-        Prompt(symbol: "trash", title: String(localized: "Discard the changes to “\(name)”?"),
-               message: String(localized: "The archive keeps the version it has. You can’t undo this."),
+    static func discardExternalEdit(_ name: String, isBeside: Bool = false) -> Prompt {
+        Prompt(symbol: "trash",
+               title: isBeside ? String(localized: "Discard “\(name)”?") : String(localized: "Discard the changes to “\(name)”?"),
+               message: isBeside ? String(localized: "It isn’t in the archive. You can’t undo this.")
+                   : String(localized: "The archive keeps the version it has. You can’t undo this."),
                choices: [Choice(title: String(localized: "Discard")),
                          Choice(title: String(localized: "Cancel"), role: .primary)])
     }
@@ -217,14 +231,14 @@ struct RecoveredEditsView: View {
         let offers = library.offers
         let shape = RoundedRectangle(cornerRadius: Radius.card, style: .continuous)
         VStack(alignment: .leading, spacing: Space.l) {
-            Text("These files were changed in another app, but the changes aren’t in their archives. Stow keeps them until you decide.")
+            Text("These files were saved in another app, but the changes aren’t in their archives. Stow keeps them until you decide.")
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
             ScrollView {
                 VStack(spacing: 0) {
-                    ForEach(offers) { copy in
-                        if copy.id != offers.first?.id { Divider().padding(.leading, Space.m) }
-                        RecoveredEditRow(copy: copy, library: library)
+                    ForEach(offers) { edit in
+                        if edit.id != offers.first?.id { Divider().padding(.leading, Space.m) }
+                        RecoveredEditRow(edit: edit, library: library)
                     }
                 }
             }
@@ -245,7 +259,7 @@ struct RecoveredEditsView: View {
 private struct RecoveredEditRow: View {
     static let height: CGFloat = 60
 
-    let copy: WorkingCopy
+    let edit: UndecidedEdit
     let library: WorkingCopies
     @Environment(AppState.self) private var app
     /// Looked up once per row, since it asks the disk; nil until then.
@@ -253,27 +267,31 @@ private struct RecoveredEditRow: View {
 
     var body: some View {
         HStack(spacing: Space.m) {
-            Image(nsImage: NSWorkspace.shared.icon(for: UTType(filenameExtension: (copy.name as NSString).pathExtension) ?? .data))
+            Image(nsImage: NSWorkspace.shared.icon(for: UTType(filenameExtension: (edit.name as NSString).pathExtension) ?? .data))
                 .resizable()
                 .frame(width: 32, height: 32)
                 .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 2) {
-                Text(copy.name).fontWeight(.medium).truncationMode(.middle)
-                Text(verbatim: "\(copy.record.archiveURL.lastPathComponent) · \(saved)")
+                Text(edit.name).fontWeight(.medium).truncationMode(.middle)
+                Text(verbatim: "\(archiveName) · \(saved)")
                     .font(.callout)
                     .foregroundStyle(.secondary)
                     .truncationMode(.middle)
             }
             .lineLimit(1)
-            .help(copy.record.entryPath)
+            .help(edit.copy.record.entryPath)
             Spacer(minLength: Space.s)
             Group {
                 ExternalEditMenu(export: export, discard: {
-                    if await ExternalEditFile.confirmDiscarding(copy, on: NSApp.keyWindow) { library.finish(copy) }
+                    if await ExternalEditFile.confirmDiscarding(edit, on: NSApp.keyWindow) { library.finish(edit) }
                 })
-                if case .some(.none) = archive {
+                if edit.beside != nil {
+                    // Its archive could do no more for it.
                     Button("Export…") { Task { await export() } }
-                        .help("Stow can’t find “\(copy.record.archiveURL.lastPathComponent)” any more. Export the file to keep it.")
+                        .help("It isn’t in the archive. Export it to keep it.")
+                } else if case .some(.none) = archive {
+                    Button("Export…") { Task { await export() } }
+                        .help("Stow can’t find “\(archiveName)” any more. Export the file to keep it.")
                 } else {
                     Button("Open Archive") { if let archive = archive ?? nil { app.openWithRecoveredEdits(archive) } }
                         .disabled(archive == nil)
@@ -284,20 +302,21 @@ private struct RecoveredEditRow: View {
         }
         .padding(.horizontal, Space.m)
         .frame(height: Self.height)
-        .task(id: copy.id) { archive = .some(WorkingCopies.resolve(copy.record)) }
+        .task(id: edit.id) { archive = .some(WorkingCopies.resolve(edit.copy.record)) }
     }
 
+    private var archiveName: String { edit.copy.record.archiveURL.lastPathComponent }
+
     private func export() async {
-        if await ExternalEditFile.export(copy, on: NSApp.keyWindow) { library.finish(copy) }
+        if let exported = await ExternalEditFile.export(edit, on: NSApp.keyWindow) { library.finish(exported) }
     }
 
     private var saved: String {
-        let date = (try? copy.latest.resourceValues(forKeys: [.contentModificationDateKey]))?.contentModificationDate ?? copy.record.started
         let formatter = DateFormatter()
         formatter.dateStyle = .medium
         formatter.timeStyle = .short
         formatter.doesRelativeDateFormatting = true
-        return formatter.string(from: date)
+        return formatter.string(from: edit.saved)
     }
 }
 

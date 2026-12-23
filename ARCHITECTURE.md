@@ -282,7 +282,7 @@ preview cache, so neither its limit, Clean Up nor the idle trim touches it:
 ```
 Application Support/Working Copies.noindex/<UUID>/
     Record.json          which archive and entry, digests, the editor. Never a password
-    Document/notes.txt   the file the other app has open
+    Document/notes.txt   the file the other app has open, and whatever editors save beside it
     Versions/<UUID>/…    each save as it was read; never written again
 ```
 
@@ -290,8 +290,10 @@ Application Support/Working Copies.noindex/<UUID>/
   Save packs them. It's always quarantined: the sandbox marks what Stow writes in its container, as it does
   previews, and where it doesn't, the archive's own mark is carried over. Save never packs the mark.
 - They can hold decrypted files, so a copy goes as soon as nothing needs it: when its archive's window closes
-  (a closed Glance counts, though it keeps the archive) and the editor isn't running, when the editor quits after that, or at the next launch. One with changes that
-  aren't in the archive stays until someone decides.
+  (a closed Glance counts, though it keeps the archive) and the editor isn't running, when the editor quits
+  after that, or at the next launch. One that holds something undecided, a change that isn't in the archive or
+  a file saved beside the document, stays until someone decides. `WorkingCopy.removeIfDone` is the only way out
+  for a folder an editor has had, and it looks at the disk first.
 - All of them together may take 2 GB. Above that, a new edit is refused; a save into one that's already open
   never is. Each file keeps up to 20 saves to undo. Past that, or above the limit, a new save takes the
   place of the last one instead of adding a step.
@@ -299,9 +301,23 @@ Application Support/Working Copies.noindex/<UUID>/
 **Noticing a save** (`WorkingCopy`, `FolderWatcher`). Stow watches the folder, because editors often write a
 new file and swap it in. After half a second of quiet it copies the document, checks that the file didn't
 change meanwhile, and compares SHA-256 digests. Bytes it has already dealt with are ignored, so nothing is
-staged twice, and Stow never writes to the document itself. A renamed document is followed; one that's gone is
-waited for. Stow also looks when it becomes active and before Save, closing and quitting, so a save made a
-moment earlier counts.
+staged twice, and Stow never writes to the document itself. A renamed document is followed, also after a
+relaunch (the record has its file number); one that's gone is waited for. Stow also looks when it becomes
+active and before Save, closing and quitting, so a save made a moment earlier counts.
+
+**Files saved beside it** (`SavedBeside`). Save As… and Duplicate often offer the document's own folder, and a
+change of format can write a second file, or a package such as `.rtfd`, and leave the original or remove it.
+Such a file isn't the entry any more, so Stow never puts it into the archive by itself. It's offered in the
+bar and in Recovered Edits with Export… and Discard, and to add it to the archive, export it and drag it in.
+A decision counts for the file as it was then: saved again, it's offered again. What editors leave for
+themselves isn't offered and goes with the copy:
+
+- never offered: `.DS_Store`, `._name`, Office's `~$name` up to 1 KB, `.~lock.name#`, `.name.swp` and its kin,
+  `.name.un~`, links, and folders without files;
+- not offered while the file they belong to is there, since without it they may be all that's left: `name~`,
+  `name.~1~`, `#name#`, safe-save files `name.sb-xxxxxxxx-xxxxxx`, `.dat.nosync…` and `~WRL0001.tmp`.
+
+The rules are narrow on purpose: any other file is offered rather than deleted.
 
 **Staging** (`ExternalEdits`). A save is one `replace` in the root `EditSession`, named “Edit “notes.txt””
 for Undo. Repeated saves of a file count as one change but undo one by one. The change points at the copy in
@@ -320,15 +336,18 @@ script's usual app is Terminal, which would run it. *Other…* takes any app.
 
 **Nothing is lost.** A save that can't be read or staged, a full disk for one, stays in that bar with Try
 Again, Export… and Discard. A failed Save keeps the staged changes as before. Closing or quitting with such an
-edit asks: keep it for later, discard it, or cancel. Install and Relaunch and the language restart go through
-the same check.
+edit, or with a file saved beside the document, asks: keep it for later, discard it, or cancel. Exporting or
+discarding counts only for the save that was on show; one that arrived meanwhile still waits. Install and
+Relaunch and the language restart go through the same check.
 
 | When | What happens to the copy |
 | --- | --- |
 | Save, Save a Copy, Don't Save, Reload | What's staged is settled; its versions are deleted, the document stays linked |
-| The archive closes, editor still running | Watched without a window (`WorkingCopies`). A later save waits in Recovered Edits |
+| The archive closes, editor still running | Watched without a window (`WorkingCopies`). A later save, or a new file beside the document, waits in Recovered Edits |
+| The editor quits after that | Deleted, unless something in it is undecided |
+| A file beside the document is exported or discarded | Remembered as decided; it goes with the copy |
 | The archive opens again | Its copies are linked again, and waiting edits show in the bar |
-| Stow quits or crashes | The next launch compares each document with the digest in its record. Equal: deleted. Different: offered in Recovered Edits |
+| Stow quits or crashes | The next launch compares each document with the digest in its record. Equal: deleted. Different: offered in Recovered Edits, as are undecided files beside it |
 
 A record says when its document needs nothing more (`settled`), and that is written only once the archive
 holds the content or someone gave it up. Edits that were staged but not saved when Stow crashed therefore

@@ -2,7 +2,7 @@ import AppKit
 import Observation
 
 /// Every working copy that has no archive window: its archive was closed while the editor was still
-/// running, or an earlier Stow left it behind (#449). One with an edit that never reached its archive is
+/// running, or an earlier Stow left it behind (#449). One with something that never reached its archive is
 /// offered in Recovered Edits, and again when the archive opens. The rest go as soon as their editor quits.
 @Observable
 final class WorkingCopies {
@@ -32,7 +32,7 @@ final class WorkingCopies {
 
     private(set) var kept: [WorkingCopy] = []
     /// Edits already brought up once; after that they wait in the File menu.
-    @ObservationIgnored private var announced: Set<UUID> = []
+    @ObservationIgnored private var announced: Set<String> = []
     @ObservationIgnored private var observers: [(NotificationCenter, any NSObjectProtocol)] = []
 
     init(store: WorkingCopyStore = WorkingCopyStore(), quiet: Duration = .milliseconds(500),
@@ -47,17 +47,15 @@ final class WorkingCopies {
     isolated deinit { for (center, observer) in observers { center.removeObserver(observer) } }
 
     /// What Recovered Edits lists.
-    var offers: [WorkingCopy] { kept.filter(\.isUnresolved) }
+    var offers: [UndecidedEdit] { kept.flatMap(\.offers) }
 
     // MARK: - Without a window
 
     /// Takes over a copy whose archive has closed, or deletes it when nothing can come of it any more.
     func keep(_ copy: WorkingCopy) {
-        guard copy.needsAttention || copy.record.editor.map(isRunning) == true else {
-            copy.remove()
-            return
-        }
+        if !isEdited(copy), copy.removeIfDone() { return }
         kept.append(copy)
+        copy.lookBeside()
         watch(copy)
         if copy.waiting != nil, copy.trouble == nil { copy.trouble = .recovered }
         // A save made just before closing, which nobody has read yet. It may turn out to be nothing.
@@ -70,7 +68,11 @@ final class WorkingCopies {
             copy.trouble = .recovered
             self?.announce()
         }
+        copy.onSaveBeside = { [weak self] _ in self?.announce() }
     }
+
+    /// Whether its editor is still running.
+    private func isEdited(_ copy: WorkingCopy) -> Bool { copy.record.editor.map(isRunning) == true }
 
     /// Copies of the archive at `url`, which now has a window.
     func take(for url: URL) -> [WorkingCopy] {
@@ -85,22 +87,21 @@ final class WorkingCopies {
     }
 
     /// Given up or exported from Recovered Edits.
-    func finish(_ copy: WorkingCopy) {
-        copy.giveUpWaiting()
-        guard copy.record.editor.map(isRunning) != true else { return }
-        remove(copy)
+    func finish(_ edit: UndecidedEdit) {
+        edit.copy.giveUp(edit)
+        removeIfDone(edit.copy)
     }
 
-    private func remove(_ copy: WorkingCopy) {
-        copy.remove()
+    private func removeIfDone(_ copy: WorkingCopy) {
+        guard !isEdited(copy), kept.contains(where: { $0 === copy }), copy.removeIfDone() else { return }
         kept.removeAll { $0 === copy }
     }
 
     /// An editor has quit: what it left unchanged isn't needed.
     func sweep() async {
-        for copy in kept where copy.record.editor.map(isRunning) != true {
+        for copy in kept where !isEdited(copy) {
             await copy.catchUp()
-            if !copy.needsAttention, kept.contains(where: { $0 === copy }) { remove(copy) }
+            removeIfDone(copy)
         }
     }
 
@@ -111,10 +112,7 @@ final class WorkingCopies {
         for record in store.leftovers() where !kept.contains(where: { $0.id == record.id }) {
             let copy = WorkingCopy(record, store: store, quiet: quiet)
             let hasEdits = await copy.recover()
-            guard hasEdits || record.editor.map(isRunning) == true else {
-                copy.remove()
-                continue
-            }
+            if !hasEdits, !isEdited(copy), copy.removeIfDone() { continue }
             kept.append(copy)
             watch(copy)
             copy.startWatching(readAlready: false)
@@ -142,7 +140,7 @@ final class WorkingCopies {
     /// editor they were made in, nor for a Finder action that needs no window.
     private func announce() {
         guard NSApp.isActive, let window = NSApp.keyWindow, ApplicationLifecycle.countsAsWorkWindow(window) else { return }
-        let new = offers.filter { !announced.contains($0.id) && !isOpen($0.record.archiveURL) }
+        let new = offers.filter { !announced.contains($0.id) && !isOpen($0.copy.record.archiveURL) }
         guard !new.isEmpty else { return }
         announced.formUnion(new.map(\.id))
         present()

@@ -44,8 +44,8 @@ import SwiftUI
 /// Empty and error states: open-failed, open-damaged, open-unreadable, finder-failed, extract-damaged, extract-full, extract-full-working, extract-denied, extract-retry,
 /// pack-failed, pack-failed-dmg, empty-archive, empty-folder, search-empty, tray-empty.
 /// Editing states: editing, editing-saving (Save part-way), editing-refused (an edit Stow can't make), external, readonly,
-/// external-edit, external-edit-failed, external-edit-conflict, external-edit-close (a file saved in another app that
-/// waits: its bar, and the questions about it, #449), recovered-edits (what was kept from before),
+/// external-edit, external-edit-beside, external-edit-failed, external-edit-conflict, external-edit-close (a file saved in
+/// another app that waits: its bar, one saved under a new name, and the questions about it, #449), recovered-edits (what was kept from before),
 /// rename-archive (File › Rename Archive…), save-changes (closing with unsaved edits).
 /// Tray states: tray-collect (naming the folder for Collect into a Folder), tray-failed (a failure told inside the Tray), tray-saving (Save To copying a temporary result),
 /// tray-unavailable (rows whose files are missing, on a disk that isn't connected, or out of reach, #393), tray-unavailable-pack
@@ -135,12 +135,13 @@ enum DemoScene {
                 let prompt: Prompt = scene == "rename-archive" ? .renameArchive(model.archive.name) : .saveChanges(model.archive.name)
                 _ = await Prompts.present(prompt, on: model.editingWindow)
             }
-        case "external-edit", "external-edit-failed", "external-edit-conflict", "external-edit-close":
+        case "external-edit", "external-edit-beside", "external-edit-failed", "external-edit-conflict", "external-edit-close":
             // A file saved in another app that waits for someone (#449): its bar over the editing scene's,
             // and the questions asked for it.
             BrowseDemo.editing(in: app)
             guard let model = app.browser else { break }
-            let copy = BrowseDemo.externalEdit(of: "Photos/Field Notes.txt", in: model.archive.name, failed: scene == "external-edit-failed")
+            let copy = BrowseDemo.externalEdit(of: "Photos/Field Notes.txt", in: model.archive.name, failed: scene == "external-edit-failed",
+                                               savedAs: scene == "external-edit-beside" ? "Field Notes.rtf" : nil)
             model.externalEdits.addForDemo(copy)
             guard scene == "external-edit-conflict" || scene == "external-edit-close" else { break }
             Task {
@@ -154,6 +155,7 @@ enum DemoScene {
             WorkingCopies.shared.offerForDemo([
                 BrowseDemo.externalEdit(of: "Photos/Field Notes.txt", in: SampleArchive.make().name, failed: false),
                 BrowseDemo.externalEdit(of: "Report/Budget 2026.csv", in: "Quarterly Report.7z", failed: false),
+                BrowseDemo.externalEdit(of: "Report/Summary.txt", in: "Quarterly Report.7z", failed: false, savedAs: "Summary.rtf"),
             ])
             Task { WorkingCopies.shared.present() }
         case "external":

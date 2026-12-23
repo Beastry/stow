@@ -640,7 +640,7 @@ struct ExternalEditTests {
         bench.editorRuns = false
         let next = bench.relaunched()
         await next.restore()
-        #expect(Set(next.offers.map(\.id)) == [staged.id, unread.id])
+        #expect(Set(next.offers.map(\.copy.id)) == [staged.id, unread.id])
         #expect(!FileManager.default.fileExists(atPath: bench.library.store.folder(untouched.id).path))
         let again = try await bench.open(in: next)
         #expect(again.externalEdits.unresolved.count == 2)
@@ -779,6 +779,284 @@ struct ExternalEditTests {
         app.browser = model
         #expect(model.externalEdits.copies.map(\.id) == [copy.id] && bench.library.kept.isEmpty)
         app.browser = nil
+    }
+
+    // MARK: - Files saved beside the document
+
+    /// What Save As… and a change of format leave: a second file, or a package, which is a folder.
+    enum Beside: String, CaseIterable, Sendable {
+        case file = "notes.rtf", package = "notes.rtfd"
+
+        func write(_ text: String, besides document: URL) throws -> URL {
+            let url = document.deletingLastPathComponent().appending(path: rawValue)
+            guard self == .package else { try ExternalEditTests.write(text, to: url); return url }
+            try FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
+            try ExternalEditTests.write(text, to: url.appending(path: "TXT.rtf"))
+            return url
+        }
+
+        func text(at url: URL) -> String? {
+            try? String(contentsOf: self == .package ? url.appending(path: "TXT.rtf") : url, encoding: .utf8)
+        }
+    }
+
+    @Test(arguments: Beside.allCases) func aFileSavedBesideTheDocumentOutlivesTheArchivesWindow(_ kind: Beside) async throws {
+        let bench = try Bench()
+        defer { bench.cleanUp() }
+        let model = try await bench.open()
+        let copy = try await bench.edit("notes.txt", in: model)
+        let beside = try kind.write("beside", besides: copy.documentURL)
+        bench.editorRuns = false
+        #expect(model.asksBeforeClosing)
+        bench.answers = [Prompt.KeepChoice.keep]
+        #expect(await model.externalEdits.reviewBeforeClosing())
+        #expect(bench.asked.count == 1)
+        model.externalEdits.close()
+        await bench.library.sweep()
+        #expect(kind.text(at: beside) == "beside")
+        #expect(bench.library.offers.count == 1)
+    }
+
+    @Test(arguments: Beside.allCases) func aFileSavedBesideTheDocumentOutlivesItsEditor(_ kind: Beside) async throws {
+        let bench = try Bench()
+        defer { bench.cleanUp() }
+        let model = try await bench.open()
+        let copy = try await bench.edit("notes.txt", in: model)
+        model.externalEdits.close()
+        let beside = try kind.write("beside", besides: copy.documentURL)
+        bench.editorRuns = false
+        await bench.library.sweep()
+        #expect(kind.text(at: beside) == "beside")
+        #expect(bench.library.offers.count == 1)
+    }
+
+    @Test(arguments: Beside.allCases) func aFileSavedBesideTheDocumentOutlivesACrash(_ kind: Beside) async throws {
+        let bench = try Bench()
+        defer { bench.cleanUp() }
+        let model = try await bench.open()
+        let copy = try await bench.edit("notes.txt", in: model)
+        copy.stopWatching()
+        let beside = try kind.write("beside", besides: copy.documentURL)
+        bench.editorRuns = false
+        let next = bench.relaunched()
+        await next.restore()
+        #expect(kind.text(at: beside) == "beside")
+        #expect(next.offers.count == 1)
+    }
+
+    /// A format change can take the original away: then the new file is all there is.
+    @Test(arguments: Beside.allCases) func aFileThatTookTheDocumentsPlaceIsKept(_ kind: Beside) async throws {
+        let bench = try Bench()
+        defer { bench.cleanUp() }
+        let model = try await bench.open()
+        let copy = try await bench.edit("notes.txt", in: model)
+        let beside = try kind.write("beside", besides: copy.documentURL)
+        try FileManager.default.removeItem(at: copy.documentURL)
+        bench.editorRuns = false
+        #expect(model.asksBeforeClosing)
+        model.externalEdits.close()
+        await bench.library.sweep()
+        #expect(kind.text(at: beside) == "beside")
+        let next = bench.relaunched()
+        await next.restore()
+        #expect(kind.text(at: beside) == "beside")
+        // Rich text is never offered as the plain document's new content.
+        #expect(next.offers.map(\.beside?.name) == [kind.rawValue])
+    }
+
+    /// Deciding about the document says nothing about what's beside it, nor about a newer save.
+    @Test(arguments: Beside.allCases) func givingUpTheDocumentKeepsTheRest(_ kind: Beside) async throws {
+        let bench = try Bench()
+        defer { bench.cleanUp() }
+        let model = try await bench.open()
+        let copy = try await bench.edit("notes.txt", in: model)
+        model.externalEdits.close()
+        try Self.write("two", to: copy.documentURL)
+        try await Self.until { copy.isUnresolved }
+        let beside = try kind.write("beside", besides: copy.documentURL)
+        bench.editorRuns = false
+        bench.library.finish(copy.documentEdit)
+        #expect(!copy.isUnresolved)
+        #expect(kind.text(at: beside) == "beside")
+        // Decided too, there's nothing left to keep the copy for.
+        bench.library.finish(try #require(bench.library.offers.first))
+        #expect(bench.library.kept.isEmpty)
+        #expect(!FileManager.default.fileExists(atPath: bench.library.store.folder(copy.id).path))
+    }
+
+    @Test func givingUpOneSaveKeepsANewerOne() async throws {
+        let bench = try Bench()
+        defer { bench.cleanUp() }
+        let model = try await bench.open()
+        let copy = try await bench.edit("notes.txt", in: model)
+        model.externalEdits.close()
+        try Self.write("two", to: copy.documentURL)
+        try await Self.until { copy.isUnresolved }
+        copy.stopWatching()
+        try Self.write("three", to: copy.documentURL)
+        bench.editorRuns = false
+        bench.library.finish(copy.documentEdit)
+        #expect((try? String(contentsOf: copy.documentURL, encoding: .utf8)) == "three")
+        try await Self.until { copy.isUnresolved }
+        #expect(try String(contentsOf: copy.latest, encoding: .utf8) == "three")
+    }
+
+    /// A question answered about one save says nothing about the next, which came while it was on screen.
+    @Test func anAnswerCountsOnlyForWhatWasAsked() async throws {
+        let bench = try Bench()
+        defer { bench.cleanUp() }
+        let model = try await bench.open()
+        let copy = try await bench.edit("notes.txt", in: model)
+        model.editSession.delete(["notes.txt"])
+        bench.answers = [Answer.cancel]
+        try Self.write("two", to: copy.documentURL)
+        try await Self.until { copy.isUnresolved }
+        let asked = copy.documentEdit
+        try Self.write("three", to: copy.documentURL)
+        try await Self.until { copy.waiting != nil && copy.documentEdit.content != asked.content }
+        copy.giveUp(asked)
+        #expect(copy.isUnresolved)
+        #expect(try String(contentsOf: copy.latest, encoding: .utf8) == "three")
+        copy.giveUp(copy.documentEdit)
+        #expect(!copy.needsAttention)
+    }
+
+    /// While the archive is open: offered in its bar, never staged, and again after another save.
+    @Test(arguments: Beside.allCases) func aFileSavedBesideTheDocumentIsOfferedAndNeverStaged(_ kind: Beside) async throws {
+        let bench = try Bench()
+        defer { bench.cleanUp() }
+        let model = try await bench.open()
+        let copy = try await bench.edit("notes.txt", in: model)
+        _ = try kind.write("beside", besides: copy.documentURL)
+        try await Self.until { model.externalEdits.offers.count == 1 }
+        let edit = try #require(model.externalEdits.offers.first)
+        #expect(edit.name == kind.rawValue && !copy.isUnresolved)
+        #expect(!model.editSession.isEdited && bench.asked.isEmpty)
+        // What Export writes, also over something that's there.
+        let exported = bench.folder.appending(path: "Exported " + kind.rawValue)
+        try Self.write("older", to: exported)
+        try await ExternalEditFile.write(edit.url, to: exported)
+        #expect(kind.text(at: exported) == "beside")
+
+        copy.giveUp(edit)
+        #expect(model.externalEdits.offers.isEmpty && !model.asksBeforeClosing)
+        _ = try kind.write("beside, later", besides: copy.documentURL)
+        try await Self.until { model.externalEdits.offers.count == 1 }
+        // The document itself still goes into the archive as before.
+        try Self.write("two", to: copy.documentURL)
+        try await Self.until { bench.staged("notes.txt", in: model) == "two" }
+        bench.answers = [Prompt.KeepChoice.discard]
+        #expect(await model.externalEdits.reviewBeforeClosing())
+        #expect(bench.asked.count == 1)
+        bench.editorRuns = false
+        model.editSession.discardChanges()
+        model.externalEdits.close()
+        #expect(bench.library.store.leftovers().isEmpty)
+    }
+
+    /// Kept at closing, it's in the bar when the archive opens again, and a decision survives a relaunch.
+    @Test func aFileSavedBesideTheDocumentComesBackWithTheArchive() async throws {
+        let bench = try Bench()
+        defer { bench.cleanUp() }
+        let model = try await bench.open()
+        let copy = try await bench.edit("notes.txt", in: model)
+        _ = try Beside.file.write("beside", besides: copy.documentURL)
+        model.externalEdits.close()
+        let again = try await bench.open()
+        #expect(bench.library.kept.isEmpty)
+        let edit = try #require(again.externalEdits.offers.first)
+        #expect(edit.beside?.name == Beside.file.rawValue && again.externalEdits.unresolved.isEmpty)
+        #expect(bench.library.store.usedBytes >= Int64("one".utf8.count + "beside".utf8.count))
+        edit.copy.giveUp(edit)
+        copy.stopWatching()
+        // Its editor still runs, so the copy stays, with nothing to offer.
+        let next = bench.relaunched()
+        await next.restore()
+        #expect(next.kept.count == 1 && next.offers.isEmpty)
+        bench.editorRuns = false
+        await next.sweep()
+        #expect(next.kept.isEmpty)
+    }
+
+    /// An edit that was undone was decided, whatever else is in its folder.
+    @Test func anUndoneEditStaysDecidedBesideAnotherFile() async throws {
+        let bench = try Bench()
+        defer { bench.cleanUp() }
+        let model = try await bench.open()
+        let copy = try await bench.edit("notes.txt", in: model)
+        try Self.write("two", to: copy.documentURL)
+        try await Self.until { model.editSession.isEdited }
+        Self.undo(model)
+        _ = try Beside.file.write("beside", besides: copy.documentURL)
+        model.externalEdits.close()
+        copy.stopWatching()
+        bench.editorRuns = false
+        let next = bench.relaunched()
+        await next.restore()
+        #expect(next.offers.map(\.beside?.name) == [Beside.file.rawValue])
+    }
+
+    /// Renamed by the editor before a crash, it's still the document, and its edit still goes into the entry.
+    @Test func aRenamedDocumentIsFollowedAcrossARelaunch() async throws {
+        let bench = try Bench()
+        defer { bench.cleanUp() }
+        let model = try await bench.open()
+        let copy = try await bench.edit("notes.txt", in: model)
+        copy.stopWatching()
+        let renamed = copy.documentURL.deletingLastPathComponent().appending(path: "renamed.txt")
+        try FileManager.default.moveItem(at: copy.documentURL, to: renamed)
+        try Self.write("two", to: renamed)
+        bench.editorRuns = false
+        let next = bench.relaunched()
+        await next.restore()
+        #expect(next.offers.count == 1 && next.offers.first?.beside == nil)
+        #expect(next.kept.first?.isUnresolved == true)
+    }
+
+    /// An editor's own files go with the copy and are never offered.
+    @Test func editorsLeftoversGoWithTheCopy() async throws {
+        let bench = try Bench()
+        defer { bench.cleanUp() }
+        let model = try await bench.open()
+        let copy = try await bench.edit("notes.txt", in: model)
+        let folder = copy.documentURL.deletingLastPathComponent()
+        let names = ["~$notes.txt", ".~lock.notes.txt#", ".notes.txt.swp", ".notes.txt.un~", "notes.txt~", "notes.txt.~2~", "#notes.txt#",
+                     ".DS_Store", "notes.txt.sb-1a2b3c4d-AbC123", ".dat.nosync1a2b.AbC123", "~WRL0001.tmp"]
+        for name in names { try Self.write("x", to: folder.appending(path: name)) }
+        try FileManager.default.createSymbolicLink(atPath: folder.appending(path: ".#notes.txt").path, withDestinationPath: "me@mac.1")
+        try FileManager.default.createDirectory(at: folder.appending(path: "Empty"), withIntermediateDirectories: true)
+        #expect(!copy.needsAttention)
+        model.externalEdits.close()
+        await bench.library.sweep()
+        #expect(bench.library.kept.count == 1 && bench.library.offers.isEmpty)
+        bench.editorRuns = false
+        await bench.library.sweep()
+        #expect(!FileManager.default.fileExists(atPath: bench.library.store.folder(copy.id).path))
+    }
+
+    @Test(arguments: [
+        // Close to an editor's own names, but not one: offered.
+        "notes 2.txt", "notes.txt.bak", "Backup of notes.txt", ".hidden.txt", ".other.txt.swp", "other.txt~", "#other.txt#", "~notes.txt",
+        "notes.sb-1.txt", "other.txt.sb-1a2b3c4d-AbC123", "A1B2C300", "~WRL.tmp", "4913",
+    ]) func aFileThatMightBeSomebodysIsOffered(_ name: String) {
+        #expect(!SavedBeside.isLeftover(name, size: 100, present: ["notes.txt", name], original: "notes.txt", hasDocument: true))
+    }
+
+    @Test func leftoversAreJudgedWithCare() {
+        func isLeftover(_ name: String, size: Int64? = 100, present: Set<String> = ["notes.txt"], hasDocument: Bool = true) -> Bool {
+            SavedBeside.isLeftover(name, size: size, present: present.union([name]), original: "notes.txt", hasDocument: hasDocument)
+        }
+        // Office's lock files hold a name; a document called like one is larger.
+        #expect(isLeftover("~$notes.docx", size: 162) && !isLeftover("~$notes.docx", size: 20_000))
+        // Without the document, a backup or a half-written save may be all that's left. A lock never is.
+        #expect(!isLeftover("notes.txt~", present: [], hasDocument: false))
+        #expect(!isLeftover("notes.txt.sb-1a2b3c4d-AbC123", present: [], hasDocument: false))
+        #expect(!isLeftover("~WRD0001.tmp", present: [], hasDocument: false))
+        #expect(isLeftover(".notes.txt.swp", present: [], hasDocument: false) && isLeftover(".DS_Store", present: [], hasDocument: false))
+        // The same for a file saved beside the document, and for a package's half-written save.
+        #expect(isLeftover("notes.rtf~", present: ["notes.txt", "notes.rtf"]))
+        #expect(isLeftover("notes.rtfd.sb-1a2b3c4d-AbC123", size: nil, present: ["notes.txt", "notes.rtfd"]))
+        #expect(!isLeftover("notes.rtfd.sb-1a2b3c4d-AbC123", size: nil))
     }
 
     // MARK: - Editors

@@ -31,6 +31,10 @@ nonisolated struct WorkingCopyRecord: Codable, Equatable, Sendable, Identifiable
     var settled: String
     var started = Date.now
     var editor: Editor?
+    /// Which file in the folder is the document (`FileSignature.file`), after an editor renamed it.
+    var documentFile: UInt64?
+    /// Files saved beside the document that were exported or given up, by `SavedBeside.mark`.
+    var decided: [String]?
 
     var archiveURL: URL { URL(filePath: archivePath, directoryHint: .notDirectory) }
 }
@@ -46,7 +50,8 @@ nonisolated struct WorkingCopyVersion: Equatable, Sendable {
 nonisolated struct FileSignature: Equatable, Sendable {
     private let device: Int32, inode: UInt64, size: Int64
     private let modified: [Int], changed: [Int]
-    var file: [UInt64] { [UInt64(bitPattern: Int64(device)), inode] }
+    /// Which file it is, whatever it's called; stays the same across a restart.
+    var file: UInt64 { inode }
 
     /// Nil when there's no regular file there.
     init?(_ url: URL) {

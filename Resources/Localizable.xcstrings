@@ -18886,12 +18886,32 @@
         }
       }
     },
+    "Another app saved “%@”.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "其他 App 存储了“%@”。"
+          }
+        }
+      }
+    },
     "Another app changed “%@”.": {
       "localizations": {
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
             "value": "其他 App 更改了“%@”。"
+          }
+        }
+      }
+    },
+    "It isn’t in the archive. Export it to keep it.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "它不在压缩包中。若要保留，请将它导出。"
           }
         }
       }
@@ -18926,12 +18946,32 @@
         }
       }
     },
+    "Discard “%@”?": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "要丢弃“%@”吗？"
+          }
+        }
+      }
+    },
     "Discard the changes to “%@”?": {
       "localizations": {
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
             "value": "要丢弃对“%@”的更改吗？"
+          }
+        }
+      }
+    },
+    "It isn’t in the archive. You can’t undo this.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "它不在压缩包中。此操作无法撤销。"
           }
         }
       }
@@ -18966,12 +19006,12 @@
         }
       }
     },
-    "These files were changed in another app, but the changes aren’t in their archives. Stow keeps them until you decide.": {
+    "These files were saved in another app, but the changes aren’t in their archives. Stow keeps them until you decide.": {
       "localizations": {
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "这些文件已在其他 App 中更改，但更改尚未加入各自的压缩包。在你做出决定之前，Stow 会一直保留它们。"
+            "value": "这些文件已在其他 App 中存储，但更改尚未加入各自的压缩包。在你做出决定之前，Stow 会一直保留它们。"
           }
         }
       }
@@ -19136,6 +19176,16 @@
         }
       }
     },
+    "Keep “%@”?": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "要保留“%@”吗？"
+          }
+        }
+      }
+    },
     "Keep the changes to “%@”?": {
       "localizations": {
         "zh-Hans": {
@@ -19152,6 +19202,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "要保留对 %lld 个文件的更改吗？"
+          }
+        }
+      }
+    },
+    "It was saved in another app but isn’t in “%@”. Stow can keep it and offer it again when you open the archive.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "它已在其他 App 中存储，但不在“%@”中。Stow 可以保留它，并在你打开此压缩包时再次提供。"
           }
         }
       }

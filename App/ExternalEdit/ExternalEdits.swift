@@ -48,8 +48,10 @@ final class ExternalEdits {
         applying?.cancel()
     }
 
-    /// The edits that wait for someone, for the bar under the files.
+    /// Edits that wait for someone to put them into the archive.
     var unresolved: [WorkingCopy] { copies.filter(\.isUnresolved) }
+    /// What the bar under the files offers, one after the other: those edits, then files saved beside them.
+    var offers: [UndecidedEdit] { unresolved.map(\.documentEdit) + copies.flatMap(\.besideEdits) }
     /// Whether closing or quitting has something to settle first, a save made a moment ago included.
     var needsReview: Bool { copies.contains(where: \.needsAttention) }
 
@@ -198,6 +200,7 @@ final class ExternalEdits {
 
     private func add(_ copy: WorkingCopy, readAlready: Bool = true) {
         copy.onSave = { [weak self] _ in self?.apply() }
+        copy.onSaveBeside = nil
         copies.append(copy)
         copy.startWatching(readAlready: readAlready)
     }
@@ -320,9 +323,6 @@ final class ExternalEdits {
         }
     }
 
-    /// Exported to a file of the user's choice, or given up: the archive doesn't get it.
-    func giveUp(_ copy: WorkingCopy) { copy.giveUpWaiting() }
-
     /// Reads and stages what was saved until now, asking where it has to.
     func catchUp() async {
         for copy in copies { await copy.catchUp() }
@@ -333,11 +333,11 @@ final class ExternalEdits {
     func reviewBeforeClosing() async -> Bool {
         guard needsReview else { return true }
         await catchUp()
-        let open = copies.filter(\.needsAttention)
+        let open = copies.flatMap(\.undecided)
         guard !open.isEmpty, let edits else { return true }
-        switch await ask(.keepExternalEdits(open.map(\.name), archive: edits.name)) {
+        switch await ask(.keepExternalEdits(open.map(\.name), archive: edits.name, isBeside: open.allSatisfy { $0.beside != nil })) {
         case Prompt.KeepChoice.discard:
-            open.forEach(giveUp)
+            open.forEach { $0.copy.giveUp($0) }
             return true
         case Prompt.KeepChoice.cancel: return false
         // With no window to ask on, keeping them is the safe answer.
@@ -352,8 +352,9 @@ final class ExternalEdits {
         applying?.cancel()
         for copy in copies {
             copy.onSave = nil
+            copy.onSaveBeside = nil
             // Undone, saved or not saved: whichever it was, that was decided.
-            if !copy.needsAttention { copy.settle() }
+            if !copy.hasEditedDocument { copy.settle() }
             library.keep(copy)
         }
         copies = []
@@ -421,12 +422,17 @@ extension Prompt {
                                 Choice(title: String(localized: "Keep Both"), role: .primary)])
     }
 
-    /// Closing or quitting with edits from another app that never reached the archive.
-    static func keepExternalEdits(_ names: [String], archive: String) -> Prompt {
-        Prompt(symbol: "square.and.pencil",
-               title: names.count == 1 ? String(localized: "Keep the changes to “\(names[0])”?")
+    /// Closing or quitting with edits from another app that never reached the archive. `isBeside`: all of
+    /// them are files of their own, not versions of ones in the archive.
+    static func keepExternalEdits(_ names: [String], archive: String, isBeside: Bool = false) -> Prompt {
+        let isOneBeside = isBeside && names.count == 1
+        return Prompt(symbol: "square.and.pencil",
+               title: isOneBeside ? String(localized: "Keep “\(names[0])”?")
+                   : names.count == 1 ? String(localized: "Keep the changes to “\(names[0])”?")
                    : String(localized: "Keep the changes to \(names.count) files?"),
-               message: String(localized: "They were saved in another app but aren’t in “\(archive)” yet. Stow can keep them and offer them again when you open the archive."),
+               message: isOneBeside
+                   ? String(localized: "It was saved in another app but isn’t in “\(archive)”. Stow can keep it and offer it again when you open the archive.")
+                   : String(localized: "They were saved in another app but aren’t in “\(archive)” yet. Stow can keep them and offer them again when you open the archive."),
                choices: [Choice(title: String(localized: "Discard"), shortcut: KeyboardShortcut("d", modifiers: .command)),
                          Choice(title: String(localized: "Cancel"), role: .cancel),
                          Choice(title: String(localized: "Keep"), role: .primary)])

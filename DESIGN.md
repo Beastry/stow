@@ -721,9 +721,11 @@ place and the unsaved-changes bar counts it, with no message, no sheet and no ch
 - What nobody has decided waits in a 44 pt bar over the unsaved-changes one, one file at a time: the file, what's
   the matter, a ⋯ menu with *Export…* and *Discard*, and one plain button (*Review…*, *Add Changes* or *Try
   Again*). Save stays the only prominent button there.
+- A file the other app saved under a new name (Save As…, another format) waits in the same bar, after the edits,
+  and its button is *Export…*. Stow never adds it to the archive by itself.
 - Closing asks once: *Discard* · Cancel · **Keep**. Kept edits, and those a crash left, come up in the
   *Recovered Edits* window, only while someone is at one of Stow's windows, and once. Its rows have the bar's
-  ⋯ and one button: *Open Archive*, or *Export…* when the archive is gone. After that *File ›
+  ⋯ and one button: *Open Archive*, or *Export…* when the archive is gone or the file is a new one. After that *File ›
   Recovered Edits…* has them, and the item is there only while there are some.
 
 **Reporting a problem (#455).** *Report…* sits beside Copy Details on every failure, small and
