@@ -148,6 +148,7 @@ Progress and result appear in an Actions-style capsule (Stop, Show in Finder).
 | ArcZip | Stow | Notes |
 | --- | --- | --- |
 | Add, delete, replace, rename items; save; undo/redo | ✅ native ZIP edits/Save/Undo/Redo | Four single-step edits, text undo isolation, full/Glance switching, failed-save retry and exact bytes/CRC/empty folders; #149 completes the #124 repair. Wider editable-format acceptance remains scoped separately |
+| Edit a file in another app and get its saves back | 🧪 (#449) | ZIP and 7Z, encrypted included. A save becomes one undoable change; conflicts ask; copies survive closing and a crash. Simulated editors are tested; real ones pending |
 | Original untouched until save; rollback on failure | ✅ native staged ZIP preservation and Save | Fault injection remains automated; native staged/external-change/cancel paths preserved original hashes |
 | Detect archive changed on disk → reload or save a copy | ✅ native watcher / Reload / Save a Copy | New-path sandbox failure fixed and natively verified in #141; source hash and saved contents checked |
 | Rename the archive itself (incl. SMB/NAS) | 🧪 File › Rename Archive…; sibling staging for other volumes | pending SMB hand-test |

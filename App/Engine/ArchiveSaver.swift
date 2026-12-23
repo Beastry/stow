@@ -29,6 +29,13 @@ nonisolated struct FileIdentity: Equatable, @unchecked Sendable {
             edgeHash = Data(hash.finalize())
         } catch { throw EngineError(error) }
     }
+
+    /// The same facts in a form that can be written down. The resource identifier isn't among them:
+    /// it doesn't outlive a restart.
+    var mark: String {
+        let date = modified.map { String($0.timeIntervalSinceReferenceDate) } ?? "-"
+        return "\(size)|\(date)|" + edgeHash.map { String(format: "%02x", $0) }.joined()
+    }
 }
 
 enum ArchiveSaver {

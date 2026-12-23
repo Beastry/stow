@@ -18927,6 +18927,466 @@
           }
         }
       }
+    },
+    "Edit in Another App": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "在其他 App 中编辑"
+          }
+        }
+      }
+    },
+    "%@ (default)": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@（默认）"
+          }
+        }
+      }
+    },
+    "Files can be edited in another app from ZIP and 7Z archives.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "只有 ZIP 和 7Z 压缩包中的文件可以在其他 App 中编辑。"
+          }
+        }
+      }
+    },
+    "What you save in the other app shows up here as an unsaved change.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "你在其他 App 中存储的内容会作为未存储的更改显示在这里。"
+          }
+        }
+      }
+    },
+    "Choose an app to edit “%@”.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "选取用来编辑“%@”的 App。"
+          }
+        }
+      }
+    },
+    "Export…": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "导出…"
+          }
+        }
+      }
+    },
+    "Export or discard the edited file": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "导出或丢弃编辑过的文件"
+          }
+        }
+      }
+    },
+    "Another app saved “%@”.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "其他 App 存储了“%@”。"
+          }
+        }
+      }
+    },
+    "Another app changed “%@”.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "其他 App 更改了“%@”。"
+          }
+        }
+      }
+    },
+    "It isn’t in the archive. Export it to keep it.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "它不在压缩包中。若要保留，请将它导出。"
+          }
+        }
+      }
+    },
+    "The changes aren’t in the archive yet.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "这些更改尚未加入压缩包。"
+          }
+        }
+      }
+    },
+    "Add Changes": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "加入更改"
+          }
+        }
+      }
+    },
+    "Review…": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "查看…"
+          }
+        }
+      }
+    },
+    "Discard “%@”?": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "要丢弃“%@”吗？"
+          }
+        }
+      }
+    },
+    "Discard the changes to “%@”?": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "要丢弃对“%@”的更改吗？"
+          }
+        }
+      }
+    },
+    "It isn’t in the archive. You can’t undo this.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "它不在压缩包中。此操作无法撤销。"
+          }
+        }
+      }
+    },
+    "The archive keeps the version it has. You can’t undo this.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "压缩包会保留现有版本。此操作无法撤销。"
+          }
+        }
+      }
+    },
+    "Recovered Edits": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "找回的编辑"
+          }
+        }
+      }
+    },
+    "Recovered Edits…": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "找回的编辑…"
+          }
+        }
+      }
+    },
+    "These files were saved in another app, but the changes aren’t in their archives. Stow keeps them until you decide.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "这些文件已在其他 App 中存储，但更改尚未加入各自的压缩包。在你做出决定之前，Stow 会一直保留它们。"
+          }
+        }
+      }
+    },
+    "Open Archive": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "打开压缩包"
+          }
+        }
+      }
+    },
+    "Stow can’t find “%@” any more. Export the file to keep it.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Stow 找不到“%@”了。若要保留此文件，请将它导出。"
+          }
+        }
+      }
+    },
+    "Open the archive, where you can add these changes": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "打开压缩包，然后加入这些更改"
+          }
+        }
+      }
+    },
+    "It’s larger than the %@ Stow keeps for files open in other apps. Extract it, edit it, then use Replace….": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "它超过了 Stow 为在其他 App 中打开的文件保留的 %@ 空间。请先解压并编辑它，然后使用“替换…”。"
+          }
+        }
+      }
+    },
+    "Files open in other apps already take up the %@ Stow keeps for them. Save your changes and close an archive, then try again.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "在其他 App 中打开的文件已占满 Stow 为其保留的 %@ 空间。请存储更改并关闭一个压缩包，然后重试。"
+          }
+        }
+      }
+    },
+    "“%@” has changed in Stow too.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "“%@”在 Stow 中也有更改。"
+          }
+        }
+      }
+    },
+    "It was replaced after you opened it in the other app.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "你在其他 App 中打开它之后，它已被替换。"
+          }
+        }
+      }
+    },
+    "“%@” is now called “%@”.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "“%1$@”现在叫作“%2$@”。"
+          }
+        }
+      }
+    },
+    "It was renamed or moved after you opened it in the other app.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "你在其他 App 中打开它之后，它已被重新命名或移动。"
+          }
+        }
+      }
+    },
+    "“%@” is no longer in “%@”.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "“%1$@”已不在“%2$@”中。"
+          }
+        }
+      }
+    },
+    "Add Back puts the version you just saved in the other app into the archive.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "“重新加入”会把你刚才在其他 App 中存储的版本放进压缩包。"
+          }
+        }
+      }
+    },
+    "“%@” changed on disk while you were editing “%@”.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "你编辑“%2$@”时，“%1$@”已在磁盘上更改。"
+          }
+        }
+      }
+    },
+    "The archive may hold a newer version of this file.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "压缩包中可能有此文件的较新版本。"
+          }
+        }
+      }
+    },
+    "Add Back": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "重新加入"
+          }
+        }
+      }
+    },
+    "Keep Both adds your version as “%@”.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "“保留两者”会将你的版本添加为“%@”。"
+          }
+        }
+      }
+    },
+    "Edited": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "编辑后"
+          }
+        }
+      }
+    },
+    "Keep “%@”?": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "要保留“%@”吗？"
+          }
+        }
+      }
+    },
+    "Keep the changes to “%@”?": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "要保留对“%@”的更改吗？"
+          }
+        }
+      }
+    },
+    "Keep the changes to %lld files?": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "要保留对 %lld 个文件的更改吗？"
+          }
+        }
+      }
+    },
+    "It was saved in another app but isn’t in “%@”. Stow can keep it and offer it again when you open the archive.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "它已在其他 App 中存储，但不在“%@”中。Stow 可以保留它，并在你打开此压缩包时再次提供。"
+          }
+        }
+      }
+    },
+    "They were saved in another app but aren’t in “%@” yet. Stow can keep them and offer them again when you open the archive.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "这些更改已在其他 App 中存储，但尚未加入“%@”。Stow 可以保留它们，并在你打开此压缩包时再次提供。"
+          }
+        }
+      }
+    },
+    "The changes to “%@” couldn’t be added": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "无法加入对“%@”的更改"
+          }
+        }
+      }
+    },
+    "The edited file is kept. Try again, or export it.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "编辑过的文件已保留。请重试，或将它导出。"
+          }
+        }
+      }
+    },
+    "Stow found no app that edits files like this one. Control-click the file, then choose Edit in Another App › Other….": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Stow 没有找到能编辑此类文件的 App。请按住 Control 键点按该文件，然后选取“在其他 App 中编辑”›“其他…”。"
+          }
+        }
+      }
+    },
+    "Edit “%@”": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "编辑“%@”"
+          }
+        }
+      }
+    },
+    "Add “%@”": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "添加“%@”"
+          }
+        }
+      }
     }
   },
   "version": "1.0"

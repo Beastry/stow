@@ -191,6 +191,7 @@ struct GlanceView: View {
             .archiveSurfaceDrop(model: model)
             .safeAreaInset(edge: .bottom, spacing: 0) {
                 VStack(spacing: 0) {
+                    ExternalEditsBar(model: model)
                     if model.editSession.showsExternalChange { ExternalChangeBar(model: model) }
                     else if model.editSession.isEdited { UnsavedChangesBar(model: model) }
                 }

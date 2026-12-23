@@ -715,6 +715,7 @@ struct EntryMenu: View {
         let real = model.archive.source != nil
         if real, !entry.isFolder, entry.kind != .archive {
             Button("Open", systemImage: "arrow.up.forward.app") { model.openWithDefaultApp([entry]) }
+            if entry.kind != .app, entry.kind != .installer { EditInAppMenu(model: model, entry: entry) }
         }
         if real, entry.isPackage || entry.kind == .archive || Self.zippedDocuments.contains((entry.name as NSString).pathExtension.lowercased()) {
             Button(entry.kind == .archive ? String(localized: "Open Inside") : String(localized: "Show Package Contents"), systemImage: "shippingbox") {

@@ -85,6 +85,7 @@ struct BrowserView: View {
             .archiveSurfaceDrop(model: model)
             .safeAreaInset(edge: .bottom, spacing: 0) {
                 VStack(spacing: 0) {
+                    ExternalEditsBar(model: model)
                     if model.editSession.showsExternalChange { ExternalChangeBar(model: model) }
                     // Save is in the title bar; the bar says what's pending and offers Revert.
                     else if model.editSession.isEdited { UnsavedChangesBar(model: model, showsSave: false) }
