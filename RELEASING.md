@@ -3,8 +3,9 @@
 How a signed, notarized `Stow-<version>.dmg` and its Sparkle `appcast.xml` are built (#32, #34,
 #35). The **Release** workflow stops at a **draft** GitHub release; a person publishes it (the human
 gate). Publishing triggers the Homebrew cask workflow (`.github/workflows/homebrew-cask.yml`), which
-renders, audits, and installs the cask, then commits `Casks/stow.rb` to
-[Beastry/homebrew-tap](https://github.com/Beastry/homebrew-tap) when `HOMEBREW_TAP_TOKEN` is set.
+renders and audits the cask, commits `Casks/stow.rb` to
+[Beastry/homebrew-tap](https://github.com/Beastry/homebrew-tap) when `HOMEBREW_TAP_TOKEN` is set, and
+then tests the install on a Mac.
 
 | Piece | What it does |
 | --- | --- |
@@ -137,8 +138,9 @@ Install from the tap: `brew install --cask Beastry/tap/stow`.
    and the tag push that publishing makes skips the build (a short check job, then nothing).
 4. Download the DMG on a clean Mac, open it, drag Stow to Applications and launch: Gatekeeper must
    not warn (ROADMAP tests #17). Then publish the draft by hand. Publishing starts the **Homebrew
-   cask** workflow: it audits/installs the cask and (with `HOMEBREW_TAP_TOKEN`) pushes
-   `Casks/stow.rb` to `Beastry/homebrew-tap`. Drafts never trigger that push.
+   cask** workflow: it audits the cask, pushes `Casks/stow.rb` to `Beastry/homebrew-tap` (with
+   `HOMEBREW_TAP_TOKEN`), then installs it once on a Mac, which can wait a while for one (#492).
+   Drafts never trigger that push.
 
 Before publishing, measure memory on a Release build of the release commit (#441):
 `xcodebuild -project Stow.xcodeproj -scheme Stow -configuration Release -derivedDataPath build build`,

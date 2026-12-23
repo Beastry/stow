@@ -1,8 +1,10 @@
 # Homebrew cask (#36). Renders packaging/homebrew/stow.rb with the version and DMG checksum of a
-# release, audits it, installs and uninstalls it once, uploads the cask as an artifact, and — on
-# release:published / workflow_dispatch — commits Casks/stow.rb to Beastry/homebrew-tap when
-# HOMEBREW_TAP_TOKEN is set. Draft releases never run this workflow (only published).
-# On pull requests it checks the template with a stand-in DMG (style + offline audit only).
+# release, audits it, uploads the cask as an artifact, and — on release:published /
+# workflow_dispatch — commits Casks/stow.rb to Beastry/homebrew-tap when HOMEBREW_TAP_TOKEN is set.
+# Draft releases never run this workflow (only published).
+# That part runs on Linux, because GitHub often has no Mac free and a release shouldn't wait for one
+# (#492). A second job then installs and uninstalls the cask once on a Mac.
+# Pull requests do the same with the latest published release, without the commit.
 name: Homebrew cask
 
 on:
@@ -22,23 +24,32 @@ on:
 permissions:
   contents: read
 
+env:
+  HOMEBREW_NO_AUTO_UPDATE: "1"
+  HOMEBREW_NO_INSTALL_CLEANUP: "1"
+  HOMEBREW_NO_ANALYTICS: "1"
+  # brew audit/install call the GitHub API; unauthenticated requests hit the 60/hour limit.
+  HOMEBREW_GITHUB_API_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+  GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
   cask:
-    runs-on: macos-latest
+    runs-on: ubuntu-latest
     timeout-minutes: 20
-    env:
-      HOMEBREW_NO_AUTO_UPDATE: "1"
-      HOMEBREW_NO_INSTALL_CLEANUP: "1"
-      HOMEBREW_NO_ANALYTICS: "1"
-      # brew audit/install call the GitHub API; unauthenticated requests hit the 60/hour limit.
-      HOMEBREW_GITHUB_API_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-      GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
     steps:
       - uses: actions/checkout@v7
+
+      # GitHub's Linux image has Homebrew, but not on the PATH.
+      - name: Find Homebrew
+        run: |
+          set -euo pipefail
+          brew=/home/linuxbrew/.linuxbrew/bin
+          [[ -x $brew/brew ]] || { echo "::error::This machine has no Homebrew at $brew."; exit 1; }
+          echo "$brew" >> "$GITHUB_PATH"
 
       - name: Render the cask
         id: render
@@ -49,24 +60,15 @@ jobs:
         run: |
           set -euo pipefail
           case "$EVENT" in
-            release) version=${RELEASE_TAG#v}; scripts/render-cask.sh "$version" --repo "$GITHUB_REPOSITORY" ;;
-            workflow_dispatch) version=${INPUT_VERSION#v}; scripts/render-cask.sh "$version" --repo "$GITHUB_REPOSITORY" ;;
-            *)
-              # No release exists yet (signing and the release DMG are #32/#34): a stand-in disk
-              # image proves the template renders; nothing is downloaded or installed.
-              version=0.1.0
-              mkdir -p build
-              mkdir -p build/dmg-src/Stow.app/Contents
-              hdiutil create -quiet -srcfolder build/dmg-src -volname Stow -format UDZO -ov build/Stow-$version.dmg
-              scripts/render-cask.sh "$version" --dmg build/Stow-$version.dmg
-              ;;
+            release) version=${RELEASE_TAG#v} ;;
+            workflow_dispatch) version=${INPUT_VERSION#v} ;;
+            *) version=$(gh release view --repo "$GITHUB_REPOSITORY" --json tagName --jq .tagName); version=${version#v} ;;
           esac
+          scripts/render-cask.sh "$version" --repo "$GITHUB_REPOSITORY"
           echo "version=$version" >> "$GITHUB_OUTPUT"
           cat build/homebrew/stow.rb
 
       - name: Audit in a scratch tap
-        env:
-          EVENT: ${{ github.event_name }}
         run: |
           set -euo pipefail
           brew tap-new --no-git stow-ci/local
@@ -76,21 +78,7 @@ jobs:
           # Homebrew 6 requires explicit trust before loading this generated cask for audit.
           brew trust --cask stow-ci/local/stow
           brew style --cask stow-ci/local/stow
-          if [[ "$EVENT" == pull_request ]]; then
-            brew audit --cask stow-ci/local/stow
-          else
-            brew audit --cask --online stow-ci/local/stow
-          fi
-
-      - name: Install and uninstall once
-        if: ${{ github.event_name != 'pull_request' }}
-        run: |
-          set -euo pipefail
-          brew install --cask stow-ci/local/stow
-          test -d /Applications/Stow.app
-          codesign --verify --deep --strict /Applications/Stow.app
-          brew uninstall --cask --zap stow-ci/local/stow
-          test ! -e /Applications/Stow.app
+          brew audit --cask --online stow-ci/local/stow
 
       - name: Summary
         if: always()
@@ -110,7 +98,6 @@ jobs:
           } >> "$GITHUB_STEP_SUMMARY"
 
       - uses: actions/upload-artifact@v6
-        if: always()
         with:
           name: homebrew-cask
           path: build/homebrew/stow.rb
@@ -150,3 +137,27 @@ jobs:
           git push origin HEAD:main
           echo "pushed=true" >> "$GITHUB_OUTPUT"
           echo "Pushed Casks/stow.rb (${VERSION}) to ${TAP_REPO}"
+
+  install:
+    needs: cask
+    runs-on: macos-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/download-artifact@v7
+        with:
+          name: homebrew-cask
+          path: cask
+
+      - name: Install and uninstall once
+        run: |
+          set -euo pipefail
+          brew tap-new --no-git stow-ci/local
+          tap=$(brew --repository stow-ci/local)
+          mkdir -p "$tap/Casks"
+          cp cask/stow.rb "$tap/Casks/stow.rb"
+          brew trust --cask stow-ci/local/stow
+          brew install --cask stow-ci/local/stow
+          test -d /Applications/Stow.app
+          codesign --verify --deep --strict /Applications/Stow.app
+          brew uninstall --cask --zap stow-ci/local/stow
+          test ! -e /Applications/Stow.app
