@@ -57,7 +57,10 @@ struct PackReportTests {
         options.split = .mb100
         options.usesPassword = true
         options.setCustomFormat(.dmg)
-        #expect(options.split == .none && !options.usesPassword)
+        #expect(options.split == .none && options.usesPassword)
+        options.setCustomFormat(.tarGz)
+        #expect(!options.usesPassword)
+        options.setCustomFormat(.dmg)
         options.diskImageApplicationsLink = true
         options.setCustomFormat(.zip)
         #expect(!options.diskImageApplicationsLink)
