@@ -4,25 +4,19 @@ Where Stow is, what's left to reach — and pass — ArcZip Pro's feature set, a
 tested yet. Feature-by-feature status lives in [PARITY.md](PARITY.md); the design rules every item
 must follow are in [DESIGN.md](DESIGN.md).
 
-*Last updated 2026-12-21, after the 0.1.21 release. Tracking: [#39](https://github.com/Beastry/stow/issues/39); native acceptance: [#38](https://github.com/Beastry/stow/issues/38); next features: [#444](https://github.com/Beastry/stow/issues/444).*
+*Last updated 2026-12-22, for the 0.1.23 release. Tracking: [#39](https://github.com/Beastry/stow/issues/39); native acceptance: [#38](https://github.com/Beastry/stow/issues/38); next features: [#444](https://github.com/Beastry/stow/issues/444).*
 
 ---
 
 ## Next: ArcZip follow-up
 
 [#444](https://github.com/Beastry/stow/issues/444) compares Stow with ArcZip 1.2.6–1.3.0 and orders
-the work. Its P1 items are done: 7-Zip 26.06 (#445), leave-out rules for new archives (#446) and
-Verify Archive (#447). So are two P2 items: WAR, ITZ and LZ4 files (#454), and opening ZIPs with a damaged
-directory read-only (#453, [assessment](Handoff/zip-recovery-2026-12-22.md)). The others are open and have
-no dates:
-
-| Issue | What |
-| --- | --- |
-| [#448](https://github.com/Beastry/stow/issues/448) | Named packing presets with naming and destination rules (built; native acceptance pending) |
-| [#449](https://github.com/Beastry/stow/issues/449) | Edits made in other apps staged back into the archive, with recoverable working copies (built; native acceptance with real editors pending) |
-| [#450](https://github.com/Beastry/stow/issues/450) | Folders that expand in the Browser's and Glance's lists |
-| [#451](https://github.com/Beastry/stow/issues/451) | Finder menu actions people choose, for files and for one or several archives. The menu editor, Verify Archive, Add to Tray, packing presets and favorite folders are built; native acceptance in a signed build remains |
-| [#452](https://github.com/Beastry/stow/issues/452) | Dragging the saved archive itself out of the Browser and Glance |
+the work. Everything it selected is built: 7-Zip 26.06 (#445), leave-out rules for new archives (#446),
+Verify Archive (#447), packing presets (#448), edits from other apps (#449), folders that open in the
+lists (#450), dragging the saved archive itself (#452), read-only opening of ZIPs with a damaged
+directory (#453, [assessment](Handoff/zip-recovery-2026-12-22.md)), and WAR, ITZ and LZ4 files (#454).
+One item waits for a signed build: the Finder menu people arrange themselves
+([#451](https://github.com/Beastry/stow/issues/451)), whose hand-offs only work in one.
 
 The earlier wave, approved on 2026-11-06 from the
 [update assessment](Handoff/arczip-update-gap-assessment-2026-11-06.md), has shipped: batch passwords
@@ -44,19 +38,18 @@ Glance, Tray, Settings, onboarding and Simplified Chinese are also built; [PARIT
 distinguishes working features from those still awaiting macOS verification. Open Recent uses real
 bookmark history, and Glance now has optional colourful window controls (off by default).
 
-**Released:** notarized **v0.1.21 (868)** is the latest published release; see
+**Released:** notarized **v0.1.22 (875)** is the latest published release; see
 [GitHub Releases](https://github.com/Beastry/stow/releases) and [RELEASING.md](RELEASING.md). Sparkle
 updates between published releases have been exercised on one Mac since 0.1.17, installed silently and
 with a language restart. That is current-machine evidence, not a clean-Mac acceptance pass.
 
-**Merged after that release:** lower memory once windows close (#456, #467), three fixes from
-testing 0.1.21 (#466), and three more found while checking older issues (#468, #469, #470).
+**In 0.1.23:** the features listed above under *Next*, disk images with a password (#84), and fixes
+from testing 0.1.22 and going through every open issue (#477, #487).
 
 **Current remaining work:** the environment and hand-test matrix (#38), folder grants through signed
 Finder hand-offs (#212), Actions acceptance (#161), real system display and motion preferences (#104),
-the last quick-extraction cases (#372), Finder's Compress with one archive per item (#366) and
-media/video delivery (#69). Intel/Rosetta (#144) and dedicated VoiceOver acceptance (#93) remain
-explicitly deferred. The Homebrew tap
+the Finder menu people arrange (#451) and media/video delivery (#69). Dedicated VoiceOver acceptance
+(#93) remains explicitly deferred. The Homebrew tap
 (`brew install --cask Beastry/tap/stow`) follows each published release. Actions extensions or a
 plugin ecosystem are a demand-driven long-term candidate (#268), not a 1.0 gate.
 
@@ -210,7 +203,7 @@ is still open). Explicitly deferred work is not a merge or release blocker for t
 | 13 | SMB/NAS and real iCloud | No suitable environment/evidence for the full open/extract/pack/rename matrix. |
 | 14 | Wider archive corpus | Real WeChat single RAR passed; split RAR5 samples were prepared and CLI-checked, not accepted through the signed UI. Generated legacy-encoding, mode, name and destination cases pass (#329); SFX and archives made on other platforms by their own tools remain. |
 | 15 | Keyboard and display preferences | Basic keyboard/undo and bounded native walkthroughs passed; full keyboard-navigation-on focus, Pack keyboard and real Reduce Motion/Transparency/Increase Contrast checks remain. VoiceOver/#93 are deferred, not passed. |
-| 16 | Physical Intel and macOS 26 | Universal 2 CI passes; x86_64 7zz exits 132 under Rosetta (#144). Physical Intel/macOS 26 remain unverified; Intel/Rosetta investigation is deferred. |
+| 16 | Physical Intel and macOS 26 | Universal 2 CI passes; the packaged x86_64 7zz lists, tests and packs under Rosetta in CI (#144). Physical Intel/macOS 26 remain unverified. |
 | 17 | Signed release / Gatekeeper / App Group | Published releases pass notarized-bundle verification and run on one Mac. The App Group is used by the signed build since #432. Clean-Mac/account behavior remains #38/#212. |
 | 18 | Fuzzing | Bounded deterministic malformed-archive CI is implemented and passing. Extended multi-hour / coverage-guided campaigns are separate unfinished scope. |
 | 19 | Website browser/device matrix | Safari/Firefox and real-phone acceptance remain beyond prior desktop-engine/mobile-emulation evidence. |
