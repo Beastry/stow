@@ -26,6 +26,7 @@ nonisolated extension SevenZip {
         var encrypted = false
         var link: String?
         var utf8Flag = false
+        var hostOS: String?
     }
 
     private static func parseFast(_ bytes: UnsafeBufferPointer<UInt8>) -> (listing: ArchiveListing, legacy: [Int])? {
@@ -202,6 +203,8 @@ nonisolated extension SevenZip {
                 current.encrypted = SevenZip.matches(value, "+")
             } else if SevenZip.matches(key, "Symbolic Link") {
                 current.link = value.isEmpty ? nil : SevenZip.string(value)
+            } else if SevenZip.matches(key, "Host OS") {
+                current.hostOS = SevenZip.string(value)
             } else if SevenZip.matches(key, "Characteristics") {
                 current.utf8Flag = SevenZip.string(value).contains("UTF8")
             }
@@ -251,7 +254,8 @@ nonisolated extension SevenZip {
             size: fields.size ?? 0,
             packedSize: fields.packedSize,
             modified: fields.modified,
-            isEncrypted: fields.encrypted
+            isEncrypted: fields.encrypted,
+            hasBackslashes: hasBackslashes(path, hostOS: fields.hostOS)
         )
     }
 }

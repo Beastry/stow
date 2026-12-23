@@ -78,6 +78,10 @@ struct FullDiskTests {
             #expect(EngineError(engine.onWorkingDisk.nsError).failure == .workingDiskFull)
         }
         #expect(EngineError(CocoaError(.fileWriteNoPermission)).failure == .failed)
+        // A file that couldn't even be created (#38): what it was for matters less than the full disk.
+        for code in [ENOSPC, EDQUOT] { #expect(EngineError(errno: code, "Couldn’t create it.").failure == .diskFull) }
+        #expect(EngineError(errno: EACCES, "Couldn’t create it.") == EngineError(.failed, "Couldn’t create it."))
+        #expect(EngineError(errno: EACCES).message == String(cString: strerror(EACCES)))
         #expect(EngineError(.failed).onWorkingDisk.failure == .failed)
     }
 

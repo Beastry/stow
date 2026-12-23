@@ -87,7 +87,7 @@ nonisolated enum Zstd {
             if cancelled() { throw EngineError(.cancelled) }
             let chunk: Data
             do {
-                chunk = try input.read(upToCount: inSize) ?? Data()
+                chunk = try input.nextChunk(inSize) ?? Data()
             } catch {
                 throw EngineError(error)
             }

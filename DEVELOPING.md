@@ -25,6 +25,10 @@ the sandboxed engine, verifies, reopens and extracts the numbered 7Z parts, chec
 refusal and payload/source integrity, and rejects failed, skipped or missing tests. Logs and
 result bundles are retained in the printed `build/packing-stress.*` directory.
 
+Full-disk stress (#38): `scripts/stress-full-disk.sh` packs, extracts, checks and edits with every
+amount of free space on small disk images it makes and detaches, in a minute or two. For longer runs of
+`ArchiveStressTests`, set `TEST_RUNNER_STOW_STRESS_ROUNDS` and `TEST_RUNNER_STOW_STRESS_SEED`.
+
 Memory (#441): `scripts/measure-memory.sh [Stow.app]` measures a Release build (default
 `build/Build/Products/Release/Stow.app`, from `xcodebuild … -configuration Release`) over one fixed
 session: launch, the Tray with files in it, the Browser in every view and folder, Glance, Extract

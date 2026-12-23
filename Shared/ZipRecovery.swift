@@ -150,7 +150,7 @@ nonisolated extension SevenZip {
             // An extraction leaves the same files out by name. Prove now that it can.
             let list = try NameList(recovery.leftOut)
             defer { list.remove() }
-            let rest = try await read(["l", "-slt", "-sccUTF-8"] + NameList.literally + [list.excluding, input.path], input: input, password: nil)
+            let rest = try await read(["l", "-slt", "-sccUTF-8"] + NameList.literally + list.excluding + [input.path], input: input, password: nil)
             guard Self.parseSections(rest.output, item: FoundEntry.init)?.items.map(\.offset) == kept.map(\.offset) else { return nil }
         }
         return (recovery, keeps)
@@ -184,14 +184,23 @@ nonisolated extension SevenZip {
     }
 
     /// Names handed to 7-Zip in a file: there can be more than fit on a command line. Quoted, since it
-    /// trims the lines.
+    /// trims the lines and takes a name that is itself in quotes out of them. A name with a line break
+    /// (a Mac's "Icon\r") can't be a line, so that one goes on the command line.
     struct NameList {
         /// Goes with it, once: `*` and `?` are literal, and the file is UTF-8.
         static let literally = ["-spd", "-scsUTF-8"]
 
         private let file: URL
+        private let broken: [String]
 
         init(_ names: [String]) throws(EngineError) {
+            let isBroken = { (name: String) in name.utf8.contains { $0 == 10 || $0 == 13 } }
+            let listed = Set(names)
+            // There's room for only so many there; a folder's name covers what's in it.
+            broken = names.filter { name in
+                isBroken(name) && !name.indices.contains { name[$0] == "/" && (listed.contains(String(name[..<$0])) || listed.contains(String(name[...$0]))) }
+            }
+            let names = names.filter { !isBroken($0) }
             file = FileManager.default.temporaryDirectory.appending(path: "stow-\(UUID().uuidString).txt")
             do {
                 try names.map { "\"\($0)\"\n" }.joined().write(to: file, atomically: true, encoding: .utf8)
@@ -200,7 +209,10 @@ nonisolated extension SevenZip {
             }
         }
 
-        var excluding: String { "-x@" + file.path }
+        var excluding: [String] { ["-x@" + file.path] + broken.map { "-x!" + $0 } }
+        var including: [String] { ["-i@" + file.path] + broken.map { "-i!" + $0 } }
+        /// For commands that take their names in order, such as `rn`. Those names have no line breaks.
+        var arguments: [String] { ["@" + file.path] }
 
         func remove() { try? FileManager.default.removeItem(at: file) }
     }

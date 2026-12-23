@@ -301,7 +301,7 @@ enum Extraction {
         if restoreMetadata, !paths.isEmpty { paths += appleDoubles(for: paths, in: archive.appleDoublePaths) }
         let engine = ArchiveEngine.shared
         let output = try await engine.extract(
-            source.url, paths: paths, password: source.password, recovery: source.recovery,
+            source.url, paths: paths, password: source.password, recovery: source.recovery, names: source.names,
             excludeMacHelperFiles: skipSystemFiles,
             preservedHelperPaths: preservedHelpers, restoreMacMetadata: restoreMetadata,
             onProgress: onProgress)
@@ -319,7 +319,7 @@ enum Extraction {
             try await engine.receive(output, into: root)
             if Task.isCancelled { throw EngineError(.cancelled) }
             // Names 7-Zip decoded with the wrong code page get the names shown in the browser.
-            LegacyNames.repair(source.renamed, in: root)
+            if output.report.hasShownNames != true { LegacyNames.repair(source.renamed, in: root) }
             // A disk image's window dressing (background art, volume icon, the Applications alias)
             // only means something in Finder's window for that image.
             // Someone who chose one of them on purpose gets it.

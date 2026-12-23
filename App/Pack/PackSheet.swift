@@ -1281,7 +1281,7 @@ struct PackSheet: View {
                 .keyboardShortcut(.defaultAction)
                 .buttonStyle(.glassProminent)
                 .controlSize(.large)
-                .disabled(isChoosing || app.packing.isRunning || !cpuLimit.isValid(available: availableCores) || (!separateArchives && report.included.isEmpty) || report.isEmptiedByRules || isReadingLeftOut || (options.usesPassword && (password.isEmpty || !passwordChecked)))
+                .disabled(isChoosing || app.packing.isRunning || !cpuLimit.isValid(available: availableCores) || (!separateArchives && report.included.isEmpty) || report.isEmptiedByRules || isReadingLeftOut || (options.usesPassword && (password.isEmpty || !passwordChecked || !options.canUse(password))))
         }
     }
 

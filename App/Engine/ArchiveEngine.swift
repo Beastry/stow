@@ -59,8 +59,10 @@ final class ArchiveEngine {
     }
 
     /// Extracts (and audits) inside the engine. Cancelling the task stops 7-Zip. `recovery` is the
-    /// listing's, for a damaged ZIP that was opened with one.
+    /// listing's, for a damaged ZIP that was opened with one. `names` are `ArchiveSource.names`; whether
+    /// the files got them is in the report (`LegacyNames.repair`).
     func extract(_ archive: URL, paths: [String], password: String? = nil, recovery: ZipRecovery? = nil,
+                 names: [ZipNames.Name] = [],
                  excludeMacHelperFiles: Bool = true,
                  preservedHelperPaths: [String] = [], restoreMacMetadata: Bool = false, onProgress: @escaping @Sendable (Double) -> Void) async throws(EngineError) -> Output {
         calls += 1
@@ -70,7 +72,7 @@ final class ArchiveEngine {
                                                  excludeMacHelperFiles: excludeMacHelperFiles,
                                                  preservedHelperPaths: preservedHelperPaths,
                                                  restoreMacMetadata: restoreMacMetadata,
-                                                 leavingOut: recovery?.leftOut))
+                                                 leavingOut: recovery?.leftOut, names: names.isEmpty ? nil : names))
         let handle = try await Self.open(archive)
         defer { try? handle.close() }
         progress.register(id, onProgress)
@@ -86,6 +88,8 @@ final class ArchiveEngine {
                     proxy.extract(file.handle, named: name, request: request) { data, error in
                         Self.resume(once, data, error)
                     }
+                    // The request must precede cancel even when already cancelled at entry.
+                    if Task.isCancelled { proxy.cancel(operation: id) }
                 }
             } onCancel: {
                 connection.proxy?.cancel(operation: id)
@@ -129,6 +133,8 @@ final class ArchiveEngine {
                     proxy.create(from: reading.handle, request: payload) { data, error in
                         Self.resume(once, data, error)
                     }
+                    // The request must precede cancel even when already cancelled at entry.
+                    if Task.isCancelled { proxy.cancel(operation: id) }
                 }
             } onCancel: {
                 sending.cancel()
@@ -188,6 +194,8 @@ final class ArchiveEngine {
                     proxy.edit(file.handle, named: name, tree: reading.handle, request: payload) { data, error in
                         Self.resume(once, data, error)
                     }
+                    // The request must precede cancel even when already cancelled at entry.
+                    if Task.isCancelled { proxy.cancel(operation: id) }
                 }
             } onCancel: {
                 sending.cancel()
@@ -237,6 +245,8 @@ final class ArchiveEngine {
                         if let error { once.resume(throwing: EngineError(error)) }
                         else { once.resume(returning: true) }
                     }
+                    // The request must precede cancel even when already cancelled at entry.
+                    if Task.isCancelled { proxy.cancel(operation: id) }
                 }
             } onCancel: { connection.proxy?.cancel(operation: id) }
             if Task.isCancelled { throw EngineError(.cancelled) }

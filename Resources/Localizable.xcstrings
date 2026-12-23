@@ -1,6 +1,16 @@
 {
   "sourceLanguage": "en",
   "strings": {
+    "A ZIP password can have up to 99 letters, numbers and symbols, without accents or other scripts. Choose 7Z to keep this one.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ZIP 密码最多 99 个字符，只能使用不带重音的英文字母、数字和符号。要保留此密码，请选择 7Z。"
+          }
+        }
+      }
+    },
     "Collapse %@": {
       "localizations": {
         "zh-Hans": {
@@ -61,12 +71,32 @@
         }
       }
     },
+    "Its parts are split in a way Stow can’t join, such as .z01 or .part2.rar. Stow joins parts that end in .001, .002 and so on.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "此归档的分卷方式 Stow 无法合并，例如 .z01 或 .part2.rar。Stow 可以合并以 .001、.002 等结尾的分卷。"
+          }
+        }
+      }
+    },
     "Move the app in Finder": {
       "localizations": {
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
             "value": "在访达中移动 App"
+          }
+        }
+      }
+    },
+    "Stow can’t add files with this archive’s password. In a ZIP it can use up to 99 letters, numbers and symbols, without accents or other scripts.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Stow 无法用此归档的密码添加文件。加密 ZIP 时，密码最多 99 个字符，只能使用不带重音的英文字母、数字和符号。"
           }
         }
       }
@@ -3962,16 +3992,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "应用程序"
-          }
-        }
-      }
-    },
-    "Apps disagree on accented and non-Latin characters in ZIP passwords. Choose 7Z to keep this one.": {
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "不同 App 对 ZIP 密码中的重音字符和非拉丁字符处理不一。要保留此密码，请选择 7Z。"
           }
         }
       }

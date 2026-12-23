@@ -149,7 +149,7 @@ nonisolated enum TreeStream {
             var remaining = size
             while remaining > 0 {
                 if Task.isCancelled { throw EngineError(.cancelled) }
-                let chunk = try file.read(upToCount: Int(min(Int64(chunkSize), remaining))) ?? Data()
+                let chunk = try file.nextChunk(Int(min(Int64(chunkSize), remaining))) ?? Data()
                 guard !chunk.isEmpty else {
                     throw EngineError(.failed, String(localized: "“\(name)” changed while it was being packed."))
                 }
