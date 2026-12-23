@@ -203,6 +203,21 @@ struct ListDisclosureTests {
         #expect(folders.folder == "Docs" && folders.selection == ["Docs/Drafts", "Docs/plan.txt"])
     }
 
+    /// A selected folder shows its contents in the next column at once, without another click.
+    @Test func columnsOpenTheFolderThatWasSelected() {
+        for view in [BrowserModel.ViewMode.grid, .list] {
+            let model = browser()
+            model.viewMode = view
+            model.select(["Docs"])
+            model.viewMode = .columns
+            #expect(model.folder == "Docs" && model.selection == ["Docs"])
+        }
+        let model = browser()
+        model.select(["read me.txt"])
+        model.viewMode = .columns
+        #expect(model.folder == "" && model.selection == ["read me.txt"])
+    }
+
     /// One window's archive, so Glance has the same folders open; its own view still decides
     /// whether it shows rows at all.
     @Test func glanceSharesTheOpenFoldersButKeepsItsOwnView() {

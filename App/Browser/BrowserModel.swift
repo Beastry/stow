@@ -1131,6 +1131,7 @@ final class BrowserModel {
 
     /// Another view of the same place. Rows inside a folder open in the list have no place of
     /// their own in icons, so the selection moves to the folder; Columns can show them, so it does.
+    /// A selected folder's contents stand in the next column there, as they do after a click on it.
     private func presentationChanged() {
         refresh()
         if !isInGlance, viewMode == .columns, !isSearching {
@@ -1139,6 +1140,11 @@ final class BrowserModel {
             if inside.count == selection.count, parents.count == 1, let parent = parents.first {
                 if inside.count == 1, let entry = inside.first.flatMap(archive.entry(at:)) { columnSelect(entry) }
                 else { folder = parent }
+                return
+            }
+            if selection.count == 1, let entry = selection.first.flatMap(archive.entry(at:)),
+               entry.isNavigable, positions[entry.id] != nil {
+                columnSelect(entry)
                 return
             }
         }
