@@ -146,6 +146,9 @@ access, since that would hold up Finder's menu.
   name, without the objects it carried. So the identifier is in the selector (`FinderMenuCommand.selectorName`,
   in hex), and the extension adds that method when it's asked for (`resolveInstanceMethod`). Nothing is
   remembered from when the menu was made.
+- **Icons.** An item's icon reaches Finder as TIFF data, which can't say that it's a template image, so
+  Finder shows its pixels as they are. The extension draws each symbol in the menu text's color, black
+  or white, and asks macOS for light or dark again for every menu (#489).
 - **What a preset does.** The Pack window opens with it (`PackRequest.preset`), so the name, the folder and
   a password are seen before anything's written. If it was deleted in the meantime, the window opens
   without one and says so.
