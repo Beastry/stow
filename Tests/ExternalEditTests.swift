@@ -310,10 +310,22 @@ struct ExternalEditTests {
             let attributes = try FileManager.default.attributesOfItem(atPath: folder.path)
             #expect((attributes[.posixPermissions] as? NSNumber)?.intValue == 0o700)
         }
-        #expect(try bench.library.store.root.resourceValues(forKeys: [.isExcludedFromBackupKey]).isExcludedFromBackup == true)
+        // Out of backups, as far as this Mac can mark a folder so: a virtual machine may not.
+        var control = bench.folder.appending(path: "Control", directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: control, withIntermediateDirectories: true)
+        var excluded = URLResourceValues()
+        excluded.isExcludedFromBackup = true
+        try? control.setResourceValues(excluded)
+        #expect(Self.isMarkedAsExcludedFromBackup(bench.library.store.root) == Self.isMarkedAsExcludedFromBackup(control))
         #expect(Quarantine.isQuarantined(copy.documentURL))
         #expect(WorkingCopyStore.defaultRoot.path.contains("Application Support"))
         #expect(!WorkingCopyStore.defaultRoot.path.contains("Previews"))
+    }
+
+    /// Time Machine's mark on the folder itself. Asking for the resource value goes through the backup
+    /// service, which answered no on CI for a folder that had just been marked.
+    private static func isMarkedAsExcludedFromBackup(_ url: URL) -> Bool {
+        getxattr(url.path, "com.apple.metadata:com_apple_backup_excludeItem", nil, 0, 0, 0) > 0
     }
 
     @Test func aFileOverTheLimitIsRefusedAndLeavesNothing() async throws {
