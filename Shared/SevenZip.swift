@@ -148,14 +148,17 @@ nonisolated struct SevenZip: Sendable {
         var refusedLinks: [RemovedLink] = []
         /// Entries this Mac can't create (see `unwritableOutputs`); 7-Zip went on with the rest.
         var unwritable: [String] = []
+        /// The files have the names asked for with `names`, not 7-Zip's reading of them.
+        var hasShownNames = false
     }
 
     /// Extracts with full paths into `directory`. `paths` empty means everything. 7-Zip refuses
     /// contained parent-relative links; verified ones are restored without enabling its unsafe-link
     /// extraction switch. `leavingOut` is set for a recovered ZIP (`ZipRecovery.leftOut`): the damage
     /// it was opened with is accepted, a problem with any file that isn't left out isn't.
+    /// `names` are the ones Stow shows, for a ZIP whose own say something else to 7-Zip (`ZipNames`).
     func extract(_ archive: ArchiveInput, into directory: URL, paths: [String] = [], leavingOut: [String]? = nil,
-                 password: String? = nil,
+                 names: [ZipNames.Name] = [], password: String? = nil,
                  progress: @escaping @Sendable (Double) -> Void) async throws(EngineError) -> Extracted {
         if Self.isTarball(name: archive.name) {
             return try await extractTarball(archive, into: directory, paths: paths, progress: progress)
@@ -167,34 +170,32 @@ nonisolated struct SevenZip: Sendable {
             try await Self.extractLZ4(input.path, into: directory, paths: paths, progress: progress)
             return Extracted()
         }
+        var paths = paths, hasShownNames = false
+        if !names.isEmpty, leavingOut == nil, input.isPrivate, try ZipNames.write(names, toArchiveAt: input.path) {
+            hasShownNames = true
+            let listed = Dictionary(grouping: names, by: \.stored).mapValues { $0.map(\.listed) }
+            paths = paths.flatMap { listed[$0] ?? [$0] }
+        }
         let restoration = ContainedLinkRestoration(in: directory)
         // `-sns-`: on macOS 7-Zip would write HFS+/APFS extended attributes as extra files named
         // "file:com.apple.quarantine", which breaks the seal of every signed app in a disk image.
         var arguments = ["x", "-y", "-aou", "-sns-", "-bso0", "-bsp1", "-sccUTF-8", "-o" + directory.path]
-        var listFile: URL?
+        // A list file instead of arguments: selections can exceed ARG_MAX. 7-Zip refuses the switch
+        // that makes `*` and `?` literal when it is given twice.
+        var lists: [NameList] = []
+        defer { lists.forEach { $0.remove() } }
+        if !paths.isEmpty || leavingOut?.isEmpty == false { arguments += NameList.literally }
+        arguments.append(input.path)
         if !paths.isEmpty {
-            // A list file instead of arguments: selections can exceed ARG_MAX. `-spd` makes `*` and
-            // `?` in names literal.
-            let file = FileManager.default.temporaryDirectory.appending(path: "stow-\(UUID().uuidString).txt")
-            do {
-                try paths.joined(separator: "\n").write(to: file, atomically: true, encoding: .utf8)
-            } catch {
-                throw EngineError(error)
-            }
-            listFile = file
-            arguments += ["-spd", "-scsUTF-8", input.path, "@" + file.path]
-        } else {
-            arguments.append(input.path)
+            let list = try NameList(paths)
+            arguments += list.including
+            lists.append(list)
         }
-        defer { if let listFile { try? FileManager.default.removeItem(at: listFile) } }
-        var excluded: NameList?
         if let leavingOut, !leavingOut.isEmpty {
             let list = try NameList(leavingOut)
-            // 7-Zip refuses a switch it is given twice.
-            arguments += paths.isEmpty ? NameList.literally + [list.excluding] : [list.excluding]
-            excluded = list
+            arguments += list.excluding
+            lists.append(list)
         }
-        defer { excluded?.remove() }
 
         let parser = ProgressParser()
         let result = try await read(arguments, input: input, password: password, onOutput: { chunk in
@@ -205,9 +206,11 @@ nonisolated struct SevenZip: Sendable {
         // 7-Zip exits 2 when it refused a link; that alone is containment working, not a failure.
         if leavingOut == nil { try Self.check(result, leaving: refused, unwritable) } else { try Self.check(recovering: result) }
         Self.removeEmptyFolders(leading: unwritable, in: directory)
-        guard !refused.isEmpty, let restoration else { return Extracted(refusedLinks: refused, unwritable: unwritable) }
+        guard !refused.isEmpty, let restoration else {
+            return Extracted(refusedLinks: refused, unwritable: unwritable, hasShownNames: hasShownNames)
+        }
         let verified = try await verifiedRefusedLinks(refused, input: input, password: password, recovering: leavingOut != nil)
-        return Extracted(refusedLinks: restoration.finish(refused, verified: verified), unwritable: unwritable)
+        return Extracted(refusedLinks: restoration.finish(refused, verified: verified), unwritable: unwritable, hasShownNames: hasShownNames)
     }
 
     /// Never trust a diagnostic to replace a file. Confirm a unique clean listed symlink and
@@ -374,8 +377,15 @@ nonisolated struct SevenZip: Sendable {
             size: fields["Size"].flatMap { Int64($0) } ?? 0,
             packedSize: fields["Packed Size"].flatMap { Int64($0) },
             modified: fields["Modified"].flatMap(parseDate),
-            isEncrypted: fields["Encrypted"] == "+"
+            isEncrypted: fields["Encrypted"] == "+",
+            hasBackslashes: hasBackslashes(path, hostOS: fields["Host OS"])
         )
+    }
+
+    /// Whether an entry's name uses "\\" between folders: only names written on DOS or Windows do.
+    static func hasBackslashes(_ path: String, hostOS: String?) -> Bool? {
+        guard let hostOS, ["FAT", "VFAT", "NTFS", "HPFS"].contains(hostOS), path.utf8.contains(UInt8(ascii: "\\")) else { return nil }
+        return true
     }
 
     /// "2026-10-20 00:13:47" or "2026-10-20 00:13:47.2028110", local time.
@@ -474,7 +484,7 @@ nonisolated struct SevenZip: Sendable {
     }
 
     /// The archive itself is cut off or broken, not only a file in it.
-    static let structuralErrors = ["Unexpected end of archive", "Headers Error", "Missing volume"]
+    static let structuralErrors = ["Unexpected end of archive", "Headers Error"]
 
     static func check(_ result: RunResult) throws(EngineError) {
         guard result.status != 0 else { return }
@@ -483,6 +493,10 @@ nonisolated struct SevenZip: Sendable {
         // Before damage: a wrong password on encrypted 7z contents reads
         // "Data Error in encrypted file. Wrong password? : …".
         if all.contains("Wrong password") { throw EngineError(.wrongPassword) }
+        // Numbered parts are joined before 7-Zip sees them (`SplitArchive`), so these are other kinds.
+        if all.contains("Missing volume") {
+            throw EngineError(.missingVolume, String(localized: "Its parts are split in a way Stow can’t join, such as .z01 or .part2.rar. Stow joins parts that end in .001, .002 and so on."))
+        }
         if let structural = structuralErrors.first(where: all.contains) {
             throw EngineError(.failed, structural)
         }
@@ -680,11 +694,9 @@ nonisolated struct SevenZip: Sendable {
                 do {
                     try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true,
                                                             attributes: [.posixPermissions: 0o700])
-                    guard FileManager.default.createFile(atPath: link.path, contents: nil,
-                                                         attributes: [.posixPermissions: 0o600]) else {
-                        throw EngineError(.failed)
-                    }
-                    let output = try FileHandle(forWritingTo: link)
+                    let fd = Darwin.open(link.path, O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC, 0o600)
+                    guard fd >= 0 else { throw EngineError(errno: errno) }
+                    let output = FileHandle(fileDescriptor: fd, closeOnDealloc: true)
                     defer { try? output.close() }
                     var offset: off_t = 0
                     var buffer = [UInt8](repeating: 0, count: 1_048_576)
@@ -712,6 +724,9 @@ nonisolated struct SevenZip: Sendable {
             }
         }
 
+        /// A copy only this operation uses, which may be changed.
+        var isPrivate: Bool { folder != nil }
+
         func cleanUp() {
             if let folder { try? FileManager.default.removeItem(at: folder) }
         }
@@ -728,9 +743,16 @@ nonisolated final class ChildProcess: Sendable {
     func exitStatus() async -> Int32 {
         await withCheckedContinuation { continuation in
             DispatchQueue.global().async {
-                var status: Int32 = 0
-                while waitpid(self.pid, &status, 0) == -1, errno == EINTR {}
-                self.running.withLock { $0 = false }
+                // Wait without collecting it first. Once a child is collected, the system may give its
+                // number to another process, and a cancellation arriving then would stop that one.
+                var info = siginfo_t()
+                while waitid(P_PID, id_t(self.pid), &info, WEXITED | WNOWAIT) == -1, errno == EINTR {}
+                let status = self.running.withLock { running in
+                    var status: Int32 = 0
+                    while waitpid(self.pid, &status, 0) == -1, errno == EINTR {}
+                    running = false
+                    return status
+                }
                 // Normal exit → its code; killed by a signal → -1.
                 continuation.resume(returning: status & 0x7f == 0 ? (status >> 8) & 0xff : -1)
             }

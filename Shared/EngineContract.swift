@@ -94,6 +94,10 @@ nonisolated struct ListedEntry: Codable, Hashable, Sendable {
     /// without the UTF-8 flag whose names aren't ASCII). `path` is then 7-Zip's lossy reading of
     /// them — still the name to ask for when extracting — and Stow decodes these bytes for display.
     var rawPath: Data?
+    /// The ZIP entry was made on DOS or Windows and its name has a backslash, which separates folders
+    /// there. Some tools write it although ZIP asks for "/". Decode the name before replacing them:
+    /// in Shift JIS and Big5 the same byte can be the second half of a character.
+    var hasBackslashes: Bool? = nil
 }
 
 nonisolated struct ArchiveListing: Codable, Sendable {
@@ -128,6 +132,8 @@ nonisolated struct ExtractRequest: Codable, Sendable {
     var restoreMacMetadata = false
     /// For an archive listed with `ArchiveListing.recovery`: its `leftOut`. Nil keeps damage a failure.
     var leavingOut: [String]? = nil
+    /// The names of a ZIP's entries that Stow reads differently from 7-Zip. See `ZipNames`.
+    var names: [ZipNames.Name]? = nil
 }
 
 /// A symbolic link that would have pointed outside the destination. It is not created.
@@ -150,6 +156,8 @@ nonisolated struct ExtractReport: Codable, Sendable {
     var integrity: IntegrityReport?
     /// These files came out of a damaged ZIP that may have held more: never a complete extraction.
     var isRecovered: Bool? = nil
+    /// The files already have the names in `ExtractRequest.names`; otherwise they have 7-Zip's.
+    var hasShownNames: Bool? = nil
 }
 
 /// What `create` can write. Compressed TARs are a TAR compressed as a second step. DMG is made by
@@ -305,6 +313,11 @@ nonisolated struct EngineError: LocalizedError, Sendable, Equatable {
         } else {
             self.init(Self.isOutOfSpace(error) ? .diskFull : .failed, error.localizedDescription)
         }
+    }
+
+    /// A system call's error code. A full disk is told apart; `message` is for everything else.
+    init(errno code: Int32, _ message: String? = nil) {
+        if code == ENOSPC || code == EDQUOT { self.init(.diskFull) } else { self.init(.failed, message ?? String(cString: strerror(code))) }
     }
 
     /// Whether `error`, or one it was made from, says the disk (or the user's share of it) is full.

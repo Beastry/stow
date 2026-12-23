@@ -13,9 +13,16 @@ struct ZipFixture {
         /// MS-DOS date and time fields; nil writes 2026-10-20 12:00.
         var dosDate: UInt16?
         var dosTime: UInt16?
+        /// The system the entry says it was made on: 3 is Unix, 0 is FAT (DOS and Windows).
+        var host: UInt16 = 3
 
         static func legacy(_ name: String, encoding: String.Encoding, _ text: String) -> Entry {
             Entry(name: name, data: Data(text.utf8), mode: 0o100644, rawName: name.data(using: encoding))
+        }
+
+        /// As some Windows tools write it: backslashes between folders, no Unix permissions.
+        static func windows(_ name: String, encoding: String.Encoding? = nil, _ text: String) -> Entry {
+            Entry(name: name, data: Data(text.utf8), mode: 0, rawName: encoding.flatMap { name.data(using: $0) }, host: 0)
         }
 
         static func file(_ name: String, _ text: String) -> Entry {
@@ -59,7 +66,7 @@ struct ZipFixture {
             body.append(name); body.append(entry.data)
 
             directory.append(le: UInt32(0x0201_4b50))
-            directory.append(le: UInt16(3 << 8 | 20)) // made by Unix, so the mode is honoured
+            directory.append(le: entry.host << 8 | 20) // made by Unix, so the mode is honoured
             directory.append(le: UInt16(10)); directory.append(le: flags); directory.append(le: UInt16(0))
             directory.append(le: time); directory.append(le: date)
             directory.append(le: crc); directory.append(le: UInt32(entry.data.count)); directory.append(le: UInt32(entry.data.count))

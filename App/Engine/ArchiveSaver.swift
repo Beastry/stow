@@ -104,7 +104,7 @@ enum ArchiveSaver {
             close(fd)
             fd = open(temporary.path, O_RDONLY | O_CLOEXEC)
         }
-        guard fd >= 0 else { throw EngineError(.failed, String(localized: "Couldn’t create the replacement file.")) }
+        guard fd >= 0 else { throw EngineError(errno: errno, String(localized: "Couldn’t create the replacement file.")) }
         let handle = FileHandle(fileDescriptor: fd, closeOnDealloc: true)
         defer { try? handle.close() }
         let id = UUID().uuidString
@@ -151,6 +151,7 @@ enum ArchiveSaver {
                 _ = try manager.replaceItemAt(url, withItemAt: temporary, backupItemName: nil, options: [])
             } catch {
                 try checkIdentity()
+                if EngineError(error).failure == .diskFull { throw EngineError(.diskFull) }
                 throw EngineError(.failed, String(localized: "Couldn’t replace the archive. The original was kept."))
             }
         } else {
@@ -160,6 +161,7 @@ enum ArchiveSaver {
             do {
                 try manager.moveItem(at: temporary, to: destination)
             } catch {
+                if EngineError(error).failure == .diskFull { throw EngineError(.diskFull) }
                 throw EngineError(.failed, String(localized: "Couldn’t save a copy of the archive."))
             }
         }
@@ -236,7 +238,7 @@ enum ArchiveSaver {
         let parent = url.deletingLastPathComponent()
         let probe = parent.appending(path: ".stow-access-\(UUID().uuidString)")
         guard mkdir(probe.path, 0o700) == 0 else {
-            throw EngineError(.failed, String(localized: "Stow can’t write a temporary file next to the archive. Save a copy instead."))
+            throw EngineError(errno: errno, String(localized: "Stow can’t write a temporary file next to the archive. Save a copy instead."))
         }
         rmdir(probe.path)
         let temporary = parent.appending(path: ".\(url.lastPathComponent).stow-saving-\(UUID().uuidString)")

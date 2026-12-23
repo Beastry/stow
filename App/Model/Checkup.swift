@@ -322,7 +322,9 @@ nonisolated extension Archive {
         var scan = Checkup.ListingScan(archiveSize: listing.physicalSize ?? Int64(values?.fileSize ?? 0))
         var storedPaths: [String: [String]] = [:]
         var renamed: [String: String] = [:]
-        var legacyNames: [Data] = []
+        var names: [ZipNames.Name] = []
+        let legacyNames = Array(listing.entries.lazy.compactMap(\.rawPath).filter { String(data: $0, encoding: .utf8) == nil }.prefix(200))
+        let usualEncoding = nameEncoding == nil ? NameEncoding.bestGuess(for: legacyNames) : nil
         var files: [String: ArchiveEntry] = [:]
         var helpers: [String: ArchiveEntry] = [:]
         var explicitFolders: [String: Date] = [:]
@@ -338,11 +340,12 @@ nonisolated extension Archive {
             }, aliasDropTargets: aliasDropTargets)
             : DiskImageLayout.Layout()
 
-        for item in listing.entries {
+        for var item in listing.entries {
             var shown = item.path
-            if let raw = item.rawPath {
-                shown = NameEncoding.decode(raw, as: nameEncoding)
-                if String(data: raw, encoding: .utf8) == nil, legacyNames.count < 200 { legacyNames.append(raw) }
+            if let raw = item.rawPath { shown = NameEncoding.decode(raw, as: nameEncoding, usual: usualEncoding) }
+            if item.hasBackslashes == true, shown.contains("\\") {
+                shown = shown.replacing("\\", with: "/")
+                if shown.hasSuffix("/"), item.size == 0 { item.isFolder = true }
             }
             if item.isFolder, PathContainment.isRoot(shown) { continue }
             let path = PathContainment.containedPath(for: shown)
@@ -350,17 +353,21 @@ nonisolated extension Archive {
             if layout.isPresentationFile(path), !item.isFolder, !item.isSymlink, presentationFiles.count < 256 {
                 presentationFiles[path] = item.size
             }
-            if item.rawPath != nil {
+            if item.rawPath != nil || item.hasBackslashes == true {
                 let written = PathContainment.containedPath(for: item.path)
                 if written != path { renamed[written] = path }
+                if !shown.utf8.elementsEqual(item.path.utf8) {
+                    names.append(ZipNames.Name(stored: item.path, raw: item.rawPath ?? Data(item.path.utf8),
+                                               path: item.isFolder && !shown.hasSuffix("/") ? shown + "/" : shown))
+                }
             }
-            if MacHelperFiles.matches(item.path) {
+            if MacHelperFiles.matches(shown) {
                 if !item.isFolder {
                     scan.helperFiles += 1
                     helpers[path] = ArchiveEntry(path: path, isFolder: false, size: item.size,
                                                  packedSize: item.packedSize,
                                                  modified: item.modified ?? fallbackDate, isHelper: true)
-                    if (item.path as NSString).lastPathComponent.hasPrefix("._") {
+                    if (shown as NSString).lastPathComponent.hasPrefix("._") {
                         appleDoublePaths.insert(item.path)
                     }
                 }
@@ -415,7 +422,7 @@ nonisolated extension Archive {
                   containerPackedSize: (SevenZip.isTarball(name: displayName) || listing.entries.contains { !$0.isFolder && $0.packedSize == nil })
                       ? listing.physicalSize ?? (try? url.resourceValues(forKeys: [.fileSizeKey])).flatMap { $0.fileSize.map(Int64.init) }
                       : nil)
-        source = ArchiveSource(url: url, renamed: renamed, legacyNames: legacyNames,
+        source = ArchiveSource(url: url, renamed: renamed, names: names, legacyNames: legacyNames,
                                nameEncoding: nameEncoding,
                                listing: listing,
                                storedPaths: storedPaths)

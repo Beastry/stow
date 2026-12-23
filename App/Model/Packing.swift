@@ -533,6 +533,10 @@ nonisolated struct PackOptions: Equatable, Sendable {
     /// An explicit advanced choice survives purpose changes; recommendations are not restrictions.
     var hasCustomFormat = false
     var usesPassword = false
+    /// Not every password can lock a ZIP.
+    func canUse(_ password: String) -> Bool {
+        !usesPassword || format != .zip || SevenZip.canLockZIP(with: password)
+    }
     var split: SplitSize = .none
     /// ZIP and 7Z (#322): this many nearly equal parts, cut once the archive is made. Set, it
     /// replaces `split`; a per-job choice, never a remembered default.
@@ -956,11 +960,6 @@ nonisolated enum Compatibility {
         return false
     }
 
-    /// ZIP's AES passwords are bytes; apps disagree on how to encode anything beyond ASCII.
-    static func passwordIsPortable(_ password: String) -> Bool {
-        password.unicodeScalars.allSatisfy { $0.isASCII && $0.value >= 0x20 }
-    }
-
     private static func notes(for options: PackOptions, password: String) -> [PackReport.Note] {
         var notes: [PackReport.Note] = []
         if !options.audience.formats.contains(options.format) {
@@ -1055,11 +1054,11 @@ nonisolated enum Compatibility {
             ))
         }
         if options.usesPassword {
-            if options.format == .zip, !passwordIsPortable(password) {
+            if !options.canUse(password) {
                 notes.append(.init(
                     tone: .caution,
                     title: String(localized: "Use plain letters and numbers for a ZIP password"),
-                    detail: String(localized: "Apps disagree on accented and non-Latin characters in ZIP passwords. Choose 7Z to keep this one.")
+                    detail: SevenZip.zipPasswordRule
                 ))
             }
             if options.format == .sevenZip {

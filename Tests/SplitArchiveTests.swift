@@ -30,6 +30,16 @@ struct SplitArchiveTests {
         expectEngineFailure(.missingVolume) { try SplitArchive.parts(for: first) }
     }
 
+    /// #38: parts Stow can't join, such as .z01 and .part2.rar, aren't a reason to try again.
+    @Test func otherKindsOfPartsAreNamed() throws {
+        let result = SevenZip.RunResult(status: 2, output: "", errors: "ERROR: a.zip\nMissing volume : a.z01\n")
+        let error = try #require(expectEngineFailure(.missingVolume) { try SevenZip.check(result) })
+        #expect(error.message.contains(".z01") && error.message.contains(".001"))
+        #expect(Failure(error, .open, name: "a.zip").kind == .missingParts)
+        // Numbered parts keep the advice that helps with those.
+        #expect(SplitArchive.recover(error, name: "a.zip.001") == EngineError(.missingVolume))
+    }
+
     /// #465: every part of one archive chosen together is that archive, once.
     @Test func partsChosenTogetherAreOneArchive() {
         func one(_ paths: String...) -> [String] {

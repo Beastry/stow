@@ -106,6 +106,102 @@ struct LegacyNameTests {
         #expect(NameEncoding.decode(bytes, as: nil) == name)
     }
 
+    /// What extracting all of `zip` leaves: path → contents.
+    private func extracted(_ zip: URL, selecting path: String? = nil, in folder: URL) async throws -> [String: String] {
+        let archive = Archive(listing: try await ArchiveEngine.shared.list(zip), url: zip)
+        let selection = try path.map { [try #require(archive.entry(at: $0))] }
+        let destination = folder.appending(path: UUID().uuidString, directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: destination, withIntermediateDirectories: true)
+        var options = Extraction.Options()
+        options.allFolder = .always
+        let result = try await Extraction.run(archive, selection: selection, to: destination, options: options) { _ in }
+        #expect(result.isComplete)
+        let root = selection == nil ? result.placed[0] : destination
+        return Dictionary(uniqueKeysWithValues: TemporaryFolder.contents(of: root).compactMap { path in
+            (try? String(contentsOf: root.appending(path: path), encoding: .utf8)).map { (path, $0) }
+        })
+    }
+
+    /// #38: read as UTF-8, some bytes of these names are characters macOS refuses, which failed the
+    /// whole extraction, and others make two names the same but for capitals.
+    @Test func gbkNamesThatUTF8ReadingBreaksComeOutRight() async throws {
+        let folder = try TemporaryFolder()
+        defer { folder.cleanUp() }
+        let zip = folder.url.appending(path: "reports.zip")
+        let files = ["财务报表2026.txt": "1", "业务报告/一月.txt": "2", "末.txt": "3", "抹.txt": "4", "一班/名单.txt": "5", "夜班/名单.txt": "6", "plain.txt": "7"]
+        try ZipFixture(entries: files.sorted { $0.key < $1.key }.map { .legacy($0.key, encoding: gbk.encoding, $0.value) }).write(to: zip)
+        #expect(try await extracted(zip, in: folder.url) == files)
+        #expect(try await extracted(zip, selecting: "业务报告", in: folder.url) == ["业务报告/一月.txt": "2"])
+        #expect(try await extracted(zip, selecting: "抹.txt", in: folder.url) == ["抹.txt": "4"])
+        let archive = Archive(listing: try await ArchiveEngine.shared.list(zip), url: zip)
+        let cache = PreviewCache()
+        let preview = try await cache.file(for: try #require(archive.entry(at: "财务报表2026.txt")), in: archive)
+        #expect(preview.lastPathComponent == "财务报表2026.txt")
+        #expect(try String(contentsOf: preview, encoding: .utf8) == "1")
+    }
+
+    /// #38: too short to tell alone, these read as Thai, as Cyrillic and as a Latin letter.
+    @Test func shortNamesAreReadLikeTheArchivesOthers() throws {
+        func bytes(_ name: String, _ encoding: NameEncoding) throws -> Data { try #require(name.data(using: encoding.encoding)) }
+        func usual(_ names: [String], _ encoding: NameEncoding) throws -> NameEncoding? { NameEncoding.bestGuess(for: try names.map { try bytes($0, encoding) }) }
+        let chinese = try usual(["会议记录.txt", "夜班.txt", "末.txt"], gbk), japanese = try usual(["日本語のファイル.txt", "ﾊﾝｶｸ.txt"], sjis)
+        #expect(chinese?.id == "gbk" && japanese?.id == "sjis")
+        for name in ["夜班.txt", "末.txt", "会议记录.txt"] { #expect(NameEncoding.decode(try bytes(name, gbk), as: nil, usual: chinese) == name) }
+        #expect(NameEncoding.decode(try bytes("ﾊﾝｶｸ.txt", sjis), as: nil, usual: japanese) == "ﾊﾝｶｸ.txt")
+        // Names from elsewhere are still told apart, UTF-8 or not.
+        #expect(NameEncoding.decode(try bytes("日本語のファイル.txt", sjis), as: nil, usual: chinese) == "日本語のファイル.txt")
+        #expect(NameEncoding.decode(try bytes("项目资料.txt", gbk), as: nil, usual: japanese) == "项目资料.txt")
+        for name in ["说明.txt", "Café.txt", "Фото.jpg"] { #expect(NameEncoding.decode(Data(name.utf8), as: nil, usual: chinese) == name) }
+        // One name that can't be GBK doesn't decide for the rest.
+        #expect(NameEncoding.bestGuess(for: [try bytes("会议记录.txt", gbk), try bytes("项目资料.txt", gbk), Data([0xFF, 0x2E])])?.id == "gbk")
+    }
+
+    /// #38: ZIP asks for "/", but some Windows tools write "\\". A Mac's "\\" is part of the name.
+    @Test func backslashesFromWindowsAreFolders() async throws {
+        let folder = try TemporaryFolder()
+        defer { folder.cleanUp() }
+        let zip = folder.url.appending(path: "windows.zip")
+        try ZipFixture(entries: [
+            .windows("Report\\2026\\plan.txt", "plan"), .windows("Report\\empty\\", ""), .windows("Bericht\\Übersicht.txt", "utf8"),
+            .windows("ソ\\表.txt", encoding: sjis.encoding, "sjis"), .windows("日本語\\メモ.txt", encoding: sjis.encoding, "memo"),
+            .windows("..\\..\\outside.txt", "outside"), .file("mac\\name.txt", "mac"),
+        ]).write(to: zip)
+        let listing = try await ArchiveEngine.shared.list(zip)
+        #expect(EditableFormat(listing: listing, fileName: "windows.zip") == nil)
+        let archive = Archive(listing: listing, url: zip)
+        #expect(archive.entry(at: "Report/empty")?.isFolder == true)
+        #expect(archive.checkup.contains { $0.severity == .handled })
+        let files = ["Report/2026/plan.txt": "plan", "Bericht/Übersicht.txt": "utf8", "ソ/表.txt": "sjis", "日本語/メモ.txt": "memo",
+                     "outside.txt": "outside", "mac\\name.txt": "mac"]
+        #expect(try await extracted(zip, in: folder.url) == files)
+        #expect(try await extracted(zip, selecting: "Report", in: folder.url) == ["Report/2026/plan.txt": "plan"])
+        #expect(try await extracted(zip, selecting: "ソ/表.txt", in: folder.url) == ["表.txt": "sjis"])
+    }
+
+    /// The list of files is only changed when all of it is understood.
+    @Test func namesAreWrittenIntoPlainZIPsOnly() throws {
+        let folder = try TemporaryFolder()
+        defer { folder.cleanUp() }
+        let zip = folder.url.appending(path: "a.zip")
+        let name = ZipNames.Name(stored: "?", raw: try #require("说明.txt".data(using: gbk.encoding)), path: "说明.txt")
+        let other = ZipNames.Name(stored: "x", raw: Data([0xFF]), path: "x")
+        var fixture = ZipFixture(entries: [.file("a.txt", "a"), .legacy("说明.txt", encoding: gbk.encoding, "b")])
+        func write(_ names: [ZipNames.Name]) throws -> (Bool, isUnchanged: Bool) {
+            try fixture.write(to: zip)
+            let before = try Data(contentsOf: zip)
+            return (try ZipNames.write(names, toArchiveAt: zip.path), try Data(contentsOf: zip) == before)
+        }
+        #expect(try write([name]) == (true, false))
+        #expect(try Data(contentsOf: zip).range(of: Data("说明.txt".utf8)) != nil)
+        #expect(try write([name, other]) == (false, true))
+        fixture.prefix = Data(repeating: 1, count: 100)
+        #expect(try write([name]) == (true, false))
+        fixture.suffix = Data("more".utf8)
+        #expect(try write([name]) == (false, true))
+        try Data("PK".utf8).write(to: zip)
+        #expect(try !ZipNames.write([name], toArchiveAt: zip.path))
+    }
+
     @Test func readsAnArchiveWithoutTheUTF8FlagAndExtractsUnderTheShownNames() async throws {
         let folder = try TemporaryFolder()
         defer { folder.cleanUp() }
@@ -129,6 +225,10 @@ struct LegacyNameTests {
                 == ["English.txt", "说明.txt", "项目资料", "项目资料/会议记录.txt"])
         let minutes = try String(contentsOf: destination.appending(path: "legacy/项目资料/会议记录.txt"), encoding: .utf8)
         #expect(minutes == "minutes")
+
+        // Data after the archive keeps its list of files from being changed: the files are renamed instead.
+        try ZipFixture(entries: [.legacy("项目资料/会议记录.txt", encoding: gbk.encoding, "minutes")], suffix: Data("more".utf8)).write(to: zip)
+        #expect(try await extracted(zip, in: folder.url) == ["项目资料/会议记录.txt": "minutes"])
 
         // Read another way: names change, extraction still finds the files.
         let big5 = Archive(listing: listing, url: zip, nameEncoding: NameEncoding.named("cp437"))

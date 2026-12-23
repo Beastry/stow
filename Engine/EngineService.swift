@@ -100,20 +100,24 @@ final class EngineService: NSObject, EngineXPCProtocol, Sendable {
                     outputs.withLock { $0[id] = output }
                     let extracted = try await Self.sevenZip().extract(
                         .descriptor(archive.handle, name: name), into: output, paths: request.paths,
-                        leavingOut: request.leavingOut, password: request.password
+                        leavingOut: request.leavingOut, names: request.names ?? [], password: request.password
                     ) { fraction in
                         client.progress(id, fraction)
                     }
                     try Task.checkCancellation()
                     PathContainment.renameLineBreaks(in: output)
-                    let metadata = request.restoreMacMetadata ? AppleDouble.collect(in: output, preserving: request.preservedHelperPaths ?? []) : [:]
-                    if request.excludeMacHelperFiles {
-                        MacHelperFiles.remove(in: output, preserving: request.preservedHelperPaths ?? [])
+                    var helpers = request.preservedHelperPaths ?? []
+                    if extracted.hasShownNames, !helpers.isEmpty {
+                        let shown = Dictionary((request.names ?? []).map { ($0.stored, $0.listed) }) { first, _ in first }
+                        helpers = helpers.map { shown[$0] ?? $0 }
                     }
+                    let metadata = request.restoreMacMetadata ? AppleDouble.collect(in: output, preserving: helpers) : [:]
+                    if request.excludeMacHelperFiles { MacHelperFiles.remove(in: output, preserving: helpers) }
                     let audit = try PathContainment.audit(staging: output)
                     let report = ExtractReport(removedLinks: extracted.refusedLinks + audit.removedLinks,
                                                removedItems: audit.removedItems, unwritableItems: extracted.unwritable,
-                                               macMetadata: metadata, isRecovered: request.leavingOut != nil)
+                                               macMetadata: metadata, isRecovered: request.leavingOut != nil,
+                                               hasShownNames: extracted.hasShownNames)
                     reply(try JSONEncoder.engine.encode(report), nil)
                 } catch {
                     self.discard(operation: id)
@@ -220,6 +224,11 @@ final class EngineService: NSObject, EngineXPCProtocol, Sendable {
                     }
                     let sourceEntries = try Self.stagedEntries(in: input)
                     let steps = try EditPlan.steps(for: request.operations, listing: listing, format: request.format, sources: sourceEntries)
+                    if request.format == .zip, request.encryptNewItems, let password = request.password,
+                       !SevenZip.canLockZIP(with: password), steps.contains(where: { !$0.sources.isEmpty }) {
+                        throw EngineError(.failed, String(localized: "Stow can’t add files with this archive’s password. In a ZIP it can use up to 99 letters, numbers and symbols, without accents or other scripts."))
+                    }
+                    let inputRoot = PathContainment.resolvedPath(input.path)
                     for source in steps.flatMap(\.sources) {
                         let from = input.appending(path: source.item)
                         let to = staged.appending(path: source.path)
@@ -230,7 +239,7 @@ final class EngineService: NSObject, EngineXPCProtocol, Sendable {
                             }
                         }
                         let resolved = PathContainment.resolvedPath(from.path)
-                        guard PathContainment.isInside(resolved, root: input.path) else {
+                        guard PathContainment.isInside(resolved, root: inputRoot) else {
                             throw EngineError(.failed, String(localized: "A staged item points outside the staging tree."))
                         }
                         try manager.createDirectory(at: to.deletingLastPathComponent(), withIntermediateDirectories: true)
@@ -255,6 +264,9 @@ final class EngineService: NSObject, EngineXPCProtocol, Sendable {
                             arguments.insert(contentsOf: request.format == .zip ? ["-p", "-mem=AES256"] :
                                 (encryptedHeaders ? ["-p", "-mhe=on"] : ["-p"]), at: 1)
                         }
+                        let list = step.names.isEmpty ? nil : try SevenZip.NameList(step.names)
+                        defer { list?.remove() }
+                        arguments += list?.arguments ?? []
                         let parser = ProgressParser()
                         // Adding to a 7z with encrypted headers reads the password twice: once to open the archive, once
                         // for the new items' `-p`. Answer both; an unread second line is harmless.
@@ -302,10 +314,11 @@ final class EngineService: NSObject, EngineXPCProtocol, Sendable {
     /// Copies into the engine's container; cancellation is checked between bounded reads.
     @concurrent
     private static func copy(_ source: SendableHandle, to url: URL) async throws {
-        guard FileManager.default.createFile(atPath: url.path, contents: nil) else { throw EngineError(.failed) }
-        let destination = try FileHandle(forWritingTo: url)
+        let fd = Darwin.open(url.path, O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC, 0o600)
+        guard fd >= 0 else { throw EngineError(errno: errno) }
+        let destination = FileHandle(fileDescriptor: fd, closeOnDealloc: true)
         defer { try? destination.close() }
-        while let bytes = try source.handle.read(upToCount: 64 * 1024), !bytes.isEmpty {
+        while let bytes = try source.handle.nextChunk(64 * 1024), !bytes.isEmpty {
             try Task.checkCancellation()
             try destination.write(contentsOf: bytes)
         }
@@ -349,7 +362,7 @@ final class EngineService: NSObject, EngineXPCProtocol, Sendable {
         let source = try FileHandle(forReadingFrom: work)
         defer { try? source.close() }
         var sent: Int64 = 0
-        while let bytes = try source.read(upToCount: 64 * 1024), !bytes.isEmpty {
+        while let bytes = try source.nextChunk(64 * 1024), !bytes.isEmpty {
             try Task.checkCancellation()
             try destination.handle.write(contentsOf: bytes)
             sent += Int64(bytes.count)
