@@ -176,6 +176,48 @@ nonisolated enum Checkup {
         return findings
     }
 
+    /// What opening a damaged ZIP says: that it's damaged, what was checked, and every file that was
+    /// found and left out. It never says how many are missing, since that can't be known (#453).
+    static func findings(for recovery: ZipRecovery) -> [CheckupFinding] {
+        var detail = String(localized: "Its list of files is missing or wrong, so Stow looked for the files themselves.") + " "
+            + String(localized: "It shows the \(recovery.verified) files whose contents match their checksums.") + " "
+            + String(localized: "Others may be gone without a trace, and names can’t be checked.")
+        if recovery.unreadBytes > 0 {
+            detail += " " + String(localized: "The last \(recovery.unreadBytes.bytes) couldn’t be read.")
+        }
+        detail += " " + String(localized: "The archive is read-only and wasn’t changed. If you can, download it again or ask for another copy.")
+        var findings = [CheckupFinding(severity: .caution, title: String(localized: "Damaged ZIP: files may be missing"), detail: detail)]
+        if !recovery.damaged.isEmpty {
+            findings.append(CheckupFinding(
+                severity: .caution,
+                title: String(localized: "\(recovery.damaged.count) damaged files left out"),
+                detail: String(localized: "The contents don’t match what was packed: \(named(recovery.damaged)).")
+            ))
+        }
+        if !recovery.undecided.isEmpty {
+            findings.append(CheckupFinding(
+                severity: .caution,
+                title: String(localized: "\(recovery.undecided.count) files couldn’t be checked"),
+                detail: String(localized: "Left out, because Stow can’t tell whether the contents are intact: \(named(recovery.undecided)).")
+            ))
+        }
+        if recovery.lostAttributes {
+            findings.append(CheckupFinding(
+                severity: .caution,
+                title: String(localized: "Links and permissions are lost"),
+                detail: String(localized: "Only the damaged list had them. A link comes back as a small text file, and scripts and programs may need permission to run again.")
+            ))
+        }
+        return findings
+    }
+
+    /// The first few names, and how many more there are.
+    private static func named(_ names: [String]) -> String {
+        let shown = names.prefix(10).map { "“\($0)”" }
+        let rest = names.count - shown.count
+        return (rest > 0 ? shown + [String(localized: "\(rest) more files")] : shown).formatted(.list(type: .and))
+    }
+
     /// A disk image's checksums, checked in the background after it opens.
     static func diskImageFinding(damaged message: String?) -> CheckupFinding {
         guard let message else {
@@ -363,12 +405,13 @@ nonisolated extension Archive {
         scan.caseCollisions = Dictionary(grouping: files.keys) { $0.lowercased() }
             .values.filter { $0.count > 1 }.map { $0.sorted() }.sorted { $0[0] < $1[0] }
 
+        let recovery = listing.recovery.map { Checkup.findings(for: $0) } ?? []
         self.init(name: displayName,
                   format: format,
                   isEncrypted: scan.encryptedFiles > 0,
                   files: entries,
                   helpers: Array(helpers.values),
-                  checkup: Checkup.findings(for: scan),
+                  checkup: recovery + Checkup.findings(for: scan).filter { recovery.isEmpty || $0.severity != .fine },
                   containerPackedSize: (SevenZip.isTarball(name: displayName) || listing.entries.contains { !$0.isFolder && $0.packedSize == nil })
                       ? listing.physicalSize ?? (try? url.resourceValues(forKeys: [.fileSizeKey])).flatMap { $0.fileSize.map(Int64.init) }
                       : nil)

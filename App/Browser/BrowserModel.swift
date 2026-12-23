@@ -785,6 +785,7 @@ final class BrowserModel {
         }
         let plain = ArchiveComment.plain(draft)
         if plain == (archive.comment ?? "") { return nil }
+        if archive.source?.recovery != nil { return editSession.readOnlyReason }
         if archive.isEncrypted {
             return String(localized: "This archive is encrypted, so its comment can’t be changed.")
         }
@@ -2015,7 +2016,7 @@ final class BrowserModel {
                 result = extracted
             }
             var finished = Finished(placed: result.placed, findings: result.findings)
-            if !result.isComplete { finished.title = String(localized: "Some items were not extracted.") }
+            if !result.isComplete { finished.title = result.incompleteTitle }
             else if result.placed.isEmpty { finished.title = String(localized: "Nothing new — everything was already there") }
             if selection == nil && result.isComplete {
                 finished.aftercare = (Preferences.current.afterExtractAll, Preferences.Key.afterExtractAll, String(localized: "Everything was extracted."))

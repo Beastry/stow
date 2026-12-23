@@ -82,7 +82,8 @@ transitions; `-StowBurstCrop x,y,w,h` crops, in points). `scripts/motion-bursts.
 captures each one light and dark, plain and with each override.
 
 Test fixtures are rebuilt with `scripts/make-fixtures.sh` (disk images) and
-`scripts/make-browse-fixtures.sh [--big]` (browsing, 100k entries).
+`scripts/make-browse-fixtures.sh [--big]` (browsing, 100k entries), and `scripts/make-damaged-zips.py`
+(the intact ZIPs that `ZipRecoveryTests` damages).
 Use `scripts/make-fixtures.sh --compatibility-only` for the self-generated realistic installer:
 8 KiB Finder store leaves, a multi-resolution root TIFF, a regular Applications bookmark and a
 named ICNS companion. The private real-image corpus runner and coverage are described in

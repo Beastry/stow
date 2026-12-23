@@ -32,8 +32,17 @@ enum Extraction {
         var unplacedZIPEntries: [String] = []
 
         /// Skipped conflicts or safety-filtered payloads are incomplete extraction. In particular,
-        /// a successful engine return is not permission to dispose of the only original (#313).
-        var isComplete: Bool {
+        /// a successful engine return is not permission to dispose of the only original (#313). A
+        /// damaged ZIP may have held files that left no trace, so it never counts as complete (#453).
+        var isComplete: Bool { report.isRecovered != true && hasEverythingAsked }
+
+        /// The result's words when it isn't complete.
+        var incompleteTitle: String {
+            hasEverythingAsked ? String(localized: "Extracted from a damaged archive")
+                : String(localized: "Some items were not extracted.")
+        }
+
+        private var hasEverythingAsked: Bool {
             passwordSkipped.isEmpty && unplacedZIPEntries.isEmpty && placement.skipped == 0 && report.removedItems.isEmpty
                 && report.removedLinks.isEmpty && report.unwritableItems.isEmpty
         }
@@ -292,7 +301,8 @@ enum Extraction {
         if restoreMetadata, !paths.isEmpty { paths += appleDoubles(for: paths, in: archive.appleDoublePaths) }
         let engine = ArchiveEngine.shared
         let output = try await engine.extract(
-            source.url, paths: paths, password: source.password, excludeMacHelperFiles: skipSystemFiles,
+            source.url, paths: paths, password: source.password, recovery: source.recovery,
+            excludeMacHelperFiles: skipSystemFiles,
             preservedHelperPaths: preservedHelpers, restoreMacMetadata: restoreMetadata,
             onProgress: onProgress)
         defer { engine.discard(output) }

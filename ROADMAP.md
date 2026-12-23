@@ -12,7 +12,8 @@ must follow are in [DESIGN.md](DESIGN.md).
 
 [#444](https://github.com/Beastry/stow/issues/444) compares Stow with ArcZip 1.2.6–1.3.0 and orders
 the work. Its P1 items are done: 7-Zip 26.06 (#445), leave-out rules for new archives (#446) and
-Verify Archive (#447). So is one P2 item, WAR, ITZ and LZ4 files (#454). The others are open and have
+Verify Archive (#447). So are two P2 items: WAR, ITZ and LZ4 files (#454), and opening ZIPs with a damaged
+directory read-only (#453, [assessment](Handoff/zip-recovery-2026-12-22.md)). The others are open and have
 no dates:
 
 | Issue | What |
@@ -22,7 +23,6 @@ no dates:
 | [#450](https://github.com/Beastry/stow/issues/450) | Folders that expand in the Browser's and Glance's lists |
 | [#451](https://github.com/Beastry/stow/issues/451) | Finder menu actions people choose, for files and for one or several archives. The menu editor, Verify Archive and Add to Tray are built; packing presets (after #448) and favourite destinations remain |
 | [#452](https://github.com/Beastry/stow/issues/452) | Dragging the saved archive itself out of the Browser and Glance |
-| [#453](https://github.com/Beastry/stow/issues/453) | Read-only recovery of ZIPs with a damaged directory (assessment first) |
 
 The earlier wave, approved on 2026-11-06 from the
 [update assessment](Handoff/arczip-update-gap-assessment-2026-11-06.md), has shipped: batch passwords

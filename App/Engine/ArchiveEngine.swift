@@ -18,13 +18,18 @@ final class ArchiveEngine {
         try await list(archive, password: password, onChunk: { _ in })
     }
 
-    func list(_ archive: URL, password: String? = nil,
+    /// `recovering` also opens a ZIP whose list of files is damaged, read-only and with only the files
+    /// that were proven (`ArchiveListing.recovery`). Only opening an archive to browse it asks for that;
+    /// everything that acts on a whole archive keeps failing on a damaged one.
+    func list(_ archive: URL, password: String? = nil, recovering: Bool = false,
               onChunk: @escaping @Sendable ([ListedEntry]) -> Void) async throws(EngineError) -> ArchiveListing {
         if Task.isCancelled { throw EngineError(.cancelled) }
         calls += 1
         defer { calls -= 1 }
         let id = UUID().uuidString
-        let request = try encode(ListRequest(operationID: id, password: password))
+        // One part of a split archive is never the whole of it, however intact its files are.
+        let recovering = recovering && SplitArchive.baseName(archive.lastPathComponent) == nil
+        let request = try encode(ListRequest(operationID: id, password: password, recovering: recovering))
         let handle = try await Self.open(archive)
         defer { try? handle.close() }
         progress.registerList(id, onChunk)
@@ -53,8 +58,10 @@ final class ArchiveEngine {
         let report: ExtractReport
     }
 
-    /// Extracts (and audits) inside the engine. Cancelling the task stops 7-Zip.
-    func extract(_ archive: URL, paths: [String], password: String? = nil, excludeMacHelperFiles: Bool = true,
+    /// Extracts (and audits) inside the engine. Cancelling the task stops 7-Zip. `recovery` is the
+    /// listing's, for a damaged ZIP that was opened with one.
+    func extract(_ archive: URL, paths: [String], password: String? = nil, recovery: ZipRecovery? = nil,
+                 excludeMacHelperFiles: Bool = true,
                  preservedHelperPaths: [String] = [], restoreMacMetadata: Bool = false, onProgress: @escaping @Sendable (Double) -> Void) async throws(EngineError) -> Output {
         calls += 1
         defer { calls -= 1 }
@@ -62,7 +69,8 @@ final class ArchiveEngine {
         let request = try encode(ExtractRequest(operationID: id, paths: paths, password: password,
                                                  excludeMacHelperFiles: excludeMacHelperFiles,
                                                  preservedHelperPaths: preservedHelperPaths,
-                                                 restoreMacMetadata: restoreMacMetadata))
+                                                 restoreMacMetadata: restoreMacMetadata,
+                                                 leavingOut: recovery?.leftOut))
         let handle = try await Self.open(archive)
         defer { try? handle.close() }
         progress.register(id, onProgress)

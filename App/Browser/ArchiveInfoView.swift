@@ -242,6 +242,7 @@ private struct ArchiveCommentEditor: View {
     private var isDirty: Bool { ArchiveComment.plain(draft) != saved }
     /// Other work has the file, so this Save would either clash with it or rewrite a stale copy.
     private var blocked: String? {
+        if model.archive.source?.recovery != nil { return model.editSession.readOnlyReason }
         if model.editSession.isSaving || model.editSession.isEdited {
             return String(localized: "Save or discard the other changes to this archive before changing its comment.")
         }

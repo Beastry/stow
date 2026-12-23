@@ -5736,6 +5736,228 @@
         }
       }
     },
+    "It shows the %lld files whose contents match their checksums.": {
+      "localizations": {
+        "en": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "It shows the %lld file whose contents match its checksum."
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "It shows the %lld files whose contents match their checksums."
+                }
+              }
+            }
+          }
+        },
+        "zh-Hans": {
+          "variations": {
+            "plural": {
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "其中显示了内容与校验和一致的 %lld 个文件。"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "%lld damaged files left out": {
+      "localizations": {
+        "en": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld damaged file left out"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld damaged files left out"
+                }
+              }
+            }
+          }
+        },
+        "zh-Hans": {
+          "variations": {
+            "plural": {
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "已略过 %lld 个损坏的文件"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "%lld files couldn’t be checked": {
+      "localizations": {
+        "en": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld file couldn’t be checked"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld files couldn’t be checked"
+                }
+              }
+            }
+          }
+        },
+        "zh-Hans": {
+          "variations": {
+            "plural": {
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld 个文件无法核对"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "Extracted from a damaged archive": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已从损坏的压缩包中解压"
+          }
+        }
+      }
+    },
+    "This ZIP is damaged, so it’s read-only. Extract the files, or pack them into a new archive.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "此 ZIP 已损坏，因此只能读取。请解压其中的文件，或将它们打包成新的压缩包。"
+          }
+        }
+      }
+    },
+    "The archive is damaged, so “%@” may be incomplete. Download it again before installing it.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "压缩包已损坏，因此“%@”可能不完整。请重新下载后再安装。"
+          }
+        }
+      }
+    },
+    "Damaged ZIP: files may be missing": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ZIP 已损坏，可能缺少文件"
+          }
+        }
+      }
+    },
+    "Its list of files is missing or wrong, so Stow looked for the files themselves.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "它的文件列表缺失或有误，因此 Stow 直接查找了文件本身。"
+          }
+        }
+      }
+    },
+    "Others may be gone without a trace, and names can’t be checked.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "其他文件可能已丢失且没有留下痕迹，文件名也无法核对。"
+          }
+        }
+      }
+    },
+    "The last %@ couldn’t be read.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "末尾的 %@ 无法读取。"
+          }
+        }
+      }
+    },
+    "The archive is read-only and wasn’t changed. If you can, download it again or ask for another copy.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "压缩包只能读取，且未被更改。如果可以，请重新下载或索取另一份副本。"
+          }
+        }
+      }
+    },
+    "The contents don’t match what was packed: %@.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "内容与打包时不一致：%@。"
+          }
+        }
+      }
+    },
+    "Left out, because Stow can’t tell whether the contents are intact: %@.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已略过，因为 Stow 无法判断内容是否完好：%@。"
+          }
+        }
+      }
+    },
+    "Links and permissions are lost": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "链接和权限已丢失"
+          }
+        }
+      }
+    },
+    "Only the damaged list had them. A link comes back as a small text file, and scripts and programs may need permission to run again.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "只有损坏的文件列表中记录了这些信息。链接会变成小文本文件，脚本和程序可能需要重新获得执行权限才能运行。"
+          }
+        }
+      }
+    },
     "%lld files are damaged": {
       "localizations": {
         "en": {
