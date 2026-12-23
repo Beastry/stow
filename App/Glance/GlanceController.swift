@@ -354,6 +354,7 @@ final class GlanceController: NSObject, NSWindowDelegate {
         pendingName = nil
         model?.quickLook.close()
         window?.orderOut(nil)
+        app?.glanceDidClose()
     }
 
     func releaseHiddenWindow() {

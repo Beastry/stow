@@ -406,7 +406,7 @@ and retain the archive level and Browser view preference.
 | Window controls, floating bottom leading | **Close** · **Pin on Top** · **Open in Full Window** in one glass capsule of icon buttons, like the navigation capsule's. Pinned: the pin fills in the accent with a ring round it |
 | Archive capsule, floating bottom trailing | **Quick Look** (eye, icon only) · **Extract All**, in one glass capsule that never moves or changes (user's call, 2026-11-07, after ArcZip's Mini, whose Preview · Extract All capsule stays put and dims Preview with nothing selected). Quick Look is dimmed until items of this archive are selected; its help tag names them. Extract All carries the accent until a selection's action shows, or while changes are pending or saving (the bar's Save is then the one); it stays semibold either way, so only the fill fades and the capsule keeps its width. Without room for its words, Extract All keeps its icon alone. File › Extract All is ⇧⌘E (#249) |
 | Selection's action, just before the capsule | The front action alone — **⚡ Extract**, or Install App for an app — easing out of the capsule; no stack edges and no ⋯ (no room beside the capsule at 440 pt): a row's right-click menu and File › Actions list every action. Supersedes #248's one extraction button at a time: with Extract's bolt, Extract and Extract All no longer read as the same button. With nothing selected, an archive that's one app shows Install App here. A step's progress takes this place |
-| Under the files | The full window's unsaved-changes and changed-on-disk bars |
+| Under the files | The full window's unsaved-changes and changed-on-disk bars, and the one for a file edited in another app |
 
 **Colourful window controls** (Settings › Glance) fill the same three buttons, in the same
 capsule, with the traffic lights' colours: red Close, yellow Pin on Top and green Open in Full
@@ -709,6 +709,21 @@ belongs to the window and the archive, and Browser and Glance show the same.
 **Quick Look folders (#369).** Every row has a disclosure column, so files and folders at one depth
 line up; a folder that can open shows Finder's chevron, turned down when open, at once. Past the
 display budget the last line says “Plus 1,204 more not listed here. Open in Stow to see everything.”
+
+**Editing in another app (#449).** *Edit in Another App ▸* sits under *Open* in a file's menu, laid out as
+Finder's Open With: the usual editor first, the others by name, then *Other…*. The Edit menu has the plain
+command, for the usual editor. Nothing in Stow changes until the other app saves; then the entry updates in
+place and the unsaved-changes bar counts it, with no message, no sheet and no change of selection.
+
+- A save that would replace something it wasn't made from asks on the archive's window, laid out as the prompt
+  for adding files: Cancel · Replace · **Keep Both**, with both versions' sizes and dates. With the entry gone
+  it's Cancel · **Add Back**. It never brings Stow in front of the editor.
+- What nobody has decided waits in a 44 pt bar over the unsaved-changes one, one file at a time: the file, what's
+  the matter, a ⋯ menu with *Export…* and *Discard*, and one plain button (*Review…*, *Add Changes* or *Try
+  Again*). Save stays the only prominent button there.
+- Closing asks once: *Discard* · Cancel · **Keep**. Kept edits, and those a crash left, come up in the
+  *Recovered Edits* window, only while someone is at one of Stow's windows, and once. After that *File ›
+  Recovered Edits…* has them, and the item is there only while there are some.
 
 **Reporting a problem (#455).** *Report…* sits beside Copy Details on every failure, small and
 borderless, before the code; a failed row has *Report a Problem…* in its context menu, and so has

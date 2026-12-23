@@ -46,6 +46,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 app.tray.restoreAfterRelaunch()
                 // Problems kept from before are forgotten once they're old (#455).
                 ProblemLog.shared.prune()
+                WorkingCopies.shared.start()
             }
             LegacyTrayAgent.shared.start(app: app)
             ApplicationLifecycle.shared.install(app: app, backgroundLaunch: !isDefault || receivedExternalRequest)
@@ -88,6 +89,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         if AppRestart.isRequested || AppUpdater.shared.isRelaunchingIntoUpdate {
             app?.tray.saveForRelaunch()
         }
+        // Everything was asked: what's decided needn't come back at the next launch (#449).
+        for session in app?.archiveSessions ?? [] { session.browser?.externalEdits.close() }
         AppRestart.relaunchIfRequested()
     }
 
@@ -112,7 +115,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             guard draft.allowDiscardOrSave(quitting: true) else { return .terminateCancel }
             app.discardArchiveDraft()
         }
-        let dirty = app?.archiveSessions.filter { $0.browser?.levels.contains(where: { $0.edits.isEdited }) == true } ?? []
+        let dirty = app?.archiveSessions.filter { $0.browser?.asksBeforeClosing == true } ?? []
         guard !dirty.isEmpty else { return .terminateNow }
         guard !checkingTermination else { return .terminateLater }
         checkingTermination = true

@@ -49,6 +49,11 @@ struct BrowseCommands: Commands {
             Button("Verify Archive") { app.passwords.performCommand { app.verifyOpenArchive() } }
                 .disabled(app.passwords.question != nil)
                 .disabled(browser?.canVerifySavedArchive != true)
+            // Only while something waits there: edits from other apps that never reached their archive.
+            if !WorkingCopies.shared.offers.isEmpty {
+                Button("Recovered Edits…") { app.passwords.performCommand { WorkingCopies.shared.present() } }
+                    .disabled(app.passwords.question != nil)
+            }
             if browser?.editSession.format == nil, browser != nil {
                 Button("Extract and Repack as ZIP or 7Z…") { app.passwords.performCommand { if let browser { app.extractAndRepack(browser) } } }
                     .disabled(app.passwords.question != nil)
@@ -117,6 +122,11 @@ struct BrowseCommands: Commands {
             Button("Replace…") { app.passwords.performCommand { if let browser, let entry = browser.selectedEntries.first { browser.chooseReplacement(entry) } } }
                 .disabled(app.passwords.question != nil)
                 .disabled(browser?.selection.count != 1 || browser?.selectedEntries.first?.isFolder != false || browser?.editSession.isSaving == true)
+            // In the usual app for the file; an item's own menu has the others (#449).
+            Button("Edit in Another App") { app.passwords.performCommand { if let browser, let entry = browser.selectedEntries.first { browser.editExternally(entry) } } }
+                .disabled(app.passwords.question != nil)
+                .disabled(browser?.selection.count != 1 || browser?.selectedEntries.first.map { browser?.canEditExternally($0) == true } != true)
+                .help(browser?.externalEditHelp ?? "")
         }
         CommandGroup(after: .textEditing) {
             // Search is in the full window's title bar (#215). ⌘F focuses it, expanding it

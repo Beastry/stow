@@ -47,7 +47,7 @@ extension AppState {
         // extraction requests. Protect pending edits and active work on the same source.
         if case .running = session.browser?.activity?.phase { return true }
         return session.isOpening || session.glance.isShown || session.browserWindowIsOpen
-            || session.browser?.levels.contains(where: { $0.edits.isEdited }) == true || session.browser?.isTransferring == true
+            || session.browser?.asksBeforeClosing == true || session.browser?.isTransferring == true
     }
 
     func sessionForOpening(_ url: URL) -> AppState {

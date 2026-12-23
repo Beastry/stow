@@ -172,6 +172,8 @@ final class BrowserModel {
     // History belongs to the archive browser, not a disposable full/Glance view delegate.
     let editingUndoManager = EditingUndoManager()
     let dragOut = DragOutController()
+    /// Files of this archive that are being edited in other apps (#449).
+    let externalEdits: ExternalEdits
     var passwords: PasswordHook = .none
     private(set) var isUnlocking = false
     private(set) var previewRevision = 0
@@ -257,7 +259,9 @@ final class BrowserModel {
     private(set) var listedCount = 0
 
     init(archive: Archive, previews: PreviewService = PreviewService(), isListing: Bool = false,
-         installerCanvas start: InstallerCanvasStart = .load, settings: UserDefaults = .standard) {
+         installerCanvas start: InstallerCanvasStart = .load, settings: UserDefaults = .standard,
+         workingCopies: WorkingCopies = .shared) {
+        externalEdits = ExternalEdits(library: workingCopies)
         viewMode = SettingsKeys.browserView(in: settings)
         glanceViewMode = SettingsKeys.glanceView(in: settings)
         self.isListing = isListing
@@ -280,6 +284,10 @@ final class BrowserModel {
         editingUndoManager.groupsByEvent = false
         editingUndoManager.isLocked = { [weak self] in self?.levels.contains { $0.edits.isSaving } == true }
         connectEdits(root)
+        externalEdits.hasWindow = { [weak self] in
+            self?.editingWindow.map { $0.isVisible || $0.isMiniaturized || NSApp.isHidden } ?? false
+        }
+        externalEdits.ask = { [weak self] prompt in await self?.askOnWindow(prompt) }
         if archive.source != nil {
             nestedLoader = { [weak self] entry, archive in
                 guard let self else { throw EngineError(.cancelled) }
@@ -412,19 +420,25 @@ final class BrowserModel {
     private func connectEdits(_ target: Level) {
         // Streaming replaces Level/EditSession before SwiftUI can reattach the window.
         target.edits.undoManager = editingUndoManager
+        let isRoot = target.entryPath == nil
+        if isRoot { externalEdits.connect(target.edits) }
         var previousOperations = target.edits.operations
+        var previousAmendments = target.edits.amendments
         for (shown, stored) in target.archive.source?.storedPaths ?? [:] {
             for path in stored { target.edits.displayedPaths[path] = shown }
         }
         target.edits.onURLChange = { [weak self, weak target] url in
             guard let self, let target else { return }
             self.adoptArchiveURL(url, on: target)
+            if isRoot { self.externalEdits.archiveMoved(to: url) }
         }
         target.edits.onChange = { [weak self, weak target] in
             guard let self, let target else { return }
             let old = target.archive
             let nextOperations = target.edits.operations
-            let preservesBytes = nextOperations == previousOperations && !target.edits.isSaving && !target.edits.changedOnDisk
+            let preservesBytes = nextOperations == previousOperations && target.edits.amendments == previousAmendments
+                && !target.edits.isSaving && !target.edits.changedOnDisk
+            previousAmendments = target.edits.amendments
             let common = zip(previousOperations, nextOperations).prefix { pair in pair.0 == pair.1 }.count
             let reversedRenames = previousOperations.dropFirst(common).reversed().compactMap { operation -> EditOperation? in
                 if case let .rename(from, to) = operation { return .rename(from: to, to: from) }
@@ -432,6 +446,7 @@ final class BrowserModel {
             }
             let moves = target.edits.isSaving ? [] : reversedRenames + Array(nextOperations.dropFirst(common))
             previousOperations = nextOperations
+            if isRoot { self.externalEdits.entriesMoved(moves) }
             if self.level === target {
                 self.folder = EditSession.map(path: self.folder, through: moves)
                 self.selection = Set(self.selection.map { EditSession.map(path: $0, through: moves) })
@@ -685,6 +700,8 @@ final class BrowserModel {
             guard renamingPath == nil else { return false }
         }
         let target = level
+        // A save made in another app a moment ago belongs in this one.
+        if target === levels.first { await externalEdits.catchUp() }
         if target.edits.canSave,
            !(await confirmJARSave(for: target, title: String(localized: "Save"), present: present)) { return false }
         if target.savedArchive.isEncrypted, target.password == nil {
@@ -898,7 +915,13 @@ final class BrowserModel {
         if level === target { editingWindow?.title = url.lastPathComponent }
     }
 
+    /// Whether closing or quitting has something to ask first.
+    var asksBeforeClosing: Bool { externalEdits.needsReview || levels.contains { $0.edits.isEdited } }
+
     func confirmDiscardingEdits() async -> Bool {
+        guard !levels.contains(where: { $0.edits.isSaving }) else { return false }
+        // Saves from other apps first: they may still join the changes asked about next.
+        guard await externalEdits.reviewBeforeClosing() else { return false }
         guard let editedIndex = levels.firstIndex(where: { $0.edits.isEdited }) else { return true }
         guard !levels[editedIndex].edits.isSaving else { return false }
         let originalLevels = levels, originalFolder = folder, originalSelection = selection
@@ -1673,6 +1696,71 @@ final class BrowserModel {
                 report(error, step: .quickLook, count: files.count)
             }
         }
+    }
+
+    // MARK: - Editing in another app
+
+    /// Whether the entry can be edited in another app: a file of an open ZIP or 7Z that Stow can change
+    /// itself. Archives inside archives and everything read-only keep the ordinary Open.
+    func canEditExternally(_ entry: ArchiveEntry) -> Bool {
+        guard levels.count == 1, !isListing, archive.source != nil, nestedHits[entry.id] == nil,
+              !entry.isFolder, ![.archive, .app, .installer].contains(entry.kind),
+              ExternalEdits.accepts(editSession.format), !editSession.isSaving, !editSession.isLink(entry.path) else { return false }
+        return editSession.refusal(for: [entry.path]) == nil
+    }
+
+    /// Opens a working copy in `app`, or in the usual one. What's saved there becomes an unsaved change
+    /// here; the archive is written only by Save.
+    func editExternally(_ entry: ArchiveEntry, in app: URL? = nil) {
+        guard canEditExternally(entry) else { return }
+        if case .running = activity?.phase { return }
+        lastRun = { [weak self] in self?.editExternally(entry, in: app) }
+        activityTask?.cancel()
+        activityTask = Task { [weak self] in
+            guard let self else { return }
+            let isLarge = entry.size > 24 << 20
+            if isLarge { activity = Activity(step: .quickLook, itemCount: 1, phase: .running(0), name: entry.name) }
+            do {
+                try await externalEdits.edit(entry, in: app) { id, store in
+                    try await self.extractForEditing(entry, near: store.folder(id))
+                }
+                if isLarge { withAnimation(Motion.current(Motion.exit)) { activity = nil } }
+            } catch {
+                report(error, step: .quickLook, count: 1, name: entry.name)
+            }
+        }
+    }
+
+    /// The entry as it is now, unsaved changes included, with its own permissions and Mac details.
+    private func extractForEditing(_ entry: ArchiveEntry, near folder: URL) async throws -> (file: URL, discard: () -> Void) {
+        let root = levels[0]
+        if let staged = root.edits.source(for: entry.path) { return (staged, {}) }
+        let archive = root.savedArchive
+        guard let saved = archive.entry(at: root.edits.originalPath(for: entry.path)) else { throw EngineError(.failed) }
+        let (staged, password) = try await passwords.retrying(archive.name, for: .unlock, known: root.password ?? archive.source?.password,
+                                                              vaultURL: archive.source?.url) { password in
+            var input = archive
+            input.source?.password = password
+            return try await Extraction.stage(input, selection: [saved], near: folder, skipSystemFiles: false) { fraction in
+                Task { @MainActor in self.advance(to: fraction) }
+            }
+        }
+        if let password { rememberPassword(password, in: root) }
+        guard FileManager.default.fileExists(atPath: staged.url(for: saved).path) else {
+            staged.discard()
+            throw EngineError(.failed, String(localized: "“\(entry.name)” couldn’t be read from the archive."))
+        }
+        return (staged.url(for: saved), staged.discard)
+    }
+
+    /// A question about a save from another app waits on this archive's window, after any sheet that's
+    /// up. Nil without a window to see it on.
+    private func askOnWindow(_ prompt: Prompt) async -> Int? {
+        while !isClosed, let window = editingWindow, window.isVisible {
+            guard window.attachedSheet != nil else { return await Prompts.present(prompt, on: window).choice }
+            do { try await Task.sleep(for: .milliseconds(100)) } catch { return nil }
+        }
+        return nil
     }
 
     /// Opens an archive inside this one in place; the path bar shows the chain.

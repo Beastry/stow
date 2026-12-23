@@ -26,12 +26,19 @@ final class EditSession {
     var onChange: (() -> Void)?
     /// Notified after the archive URL changes (rename or Save a Copy) so AppState can refresh scopes.
     var onURLChange: ((URL) -> Void)?
+    /// How the staged changes stopped being staged.
+    enum Settlement { case saved, discarded, reloaded }
+    /// Called just before they go; what it returns runs once the session has its new base (#449).
+    @ObservationIgnored var onSettle: ((Settlement) -> () -> Void)?
+    /// Counts staged files swapped for newer ones, which leaves the operations as they were.
+    private(set) var amendments = 0
     var message: String?
     var showsReadOnly = false
     private(set) var isSaving = false
     private(set) var progress = 0.0
     private let rawPaths: [String]
-    @ObservationIgnored private var cachedPending: ArchiveListing?
+    @ObservationIgnored private var cachedPending: ArchiveListing? { didSet { cachedLinks = nil } }
+    @ObservationIgnored private var cachedLinks: Set<String>?
     @ObservationIgnored private var watcher = ArchiveWatcher()
     private var scoped: [URL] = []
     private var transferDirectories: [URL] = []
@@ -102,6 +109,13 @@ final class EditSession {
         let listing = EditPlan.apply(operations, to: base, sources: sourceEntries)
         cachedPending = listing
         return listing
+    }
+
+    /// Whether the entry is a symbolic link, which has no content of its own to edit.
+    func isLink(_ path: String) -> Bool {
+        let listing = pending
+        if cachedLinks == nil { cachedLinks = Set(listing.entries.filter(\.isSymlink).map(\.path)) }
+        return cachedLinks?.contains(path) == true
     }
 
     /// Recognizes the conventional JAR signature metadata, which a WAR has too, without asserting it is valid.
@@ -373,28 +387,107 @@ final class EditSession {
     /// Transfers ownership of the prepared scopes only after the complete plan validates.
     private func commit(_ operation: EditOperation, sources: [String: StagedSource], action: String,
                         select: (() -> Void)? = nil, undoSelection: (() -> Void)? = nil) -> Bool {
-        guard !Task.isCancelled, let format else { return false }
-        var dates: [String: Date] = [:]
-        let entries = sources.values.flatMap(\.files).map { file in
-            let modified = try? file.source?.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate
-            dates[file.path] = modified
-            return ListedEntry(path: file.path, isFolder: file.isFolder, isSymlink: file.isLink, size: file.size, modified: modified)
-        }
+        guard !Task.isCancelled, format != nil else { return false }
         do {
-            _ = try EditPlan.steps(for: operations + [operation], listing: base, format: format,
-                                   sources: sourceEntries + entries)
+            try stage(operations + [operation], sources: sources, action: action, select: select, undoSelection: undoSelection)
+            return true
         } catch {
             message = error.message
             return false
         }
+    }
+
+    private func stage(_ next: [EditOperation], sources: [String: StagedSource], action: String,
+                       select: (() -> Void)? = nil, undoSelection: (() -> Void)? = nil) throws(EngineError) {
+        guard let format else { throw EngineError(.failed, readOnlyReason) }
+        let (entries, dates) = Self.listed(sources.values.flatMap(\.files))
+        _ = try EditPlan.steps(for: next, listing: base, format: format, sources: sourceEntries + entries)
         for (name, source) in sources {
             staged[name] = source.url
             sourceFiles[name] = source.files
             if source.scoped { scoped.append(source.url) }
         }
         sourceDates.merge(dates) { _, new in new }
-        restore(operations + [operation], action: action, select: select, undoSelection: undoSelection)
-        return true
+        restore(next, action: action, select: select, undoSelection: undoSelection)
+    }
+
+    private static func listed(_ files: [PackFile]) -> (entries: [ListedEntry], dates: [String: Date]) {
+        var dates: [String: Date] = [:]
+        let entries = files.map { file in
+            let modified = try? file.source?.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate
+            dates[file.path] = modified
+            return ListedEntry(path: file.path, isFolder: file.isFolder, isSymlink: file.isLink, size: file.size, modified: modified)
+        }
+        return (entries, dates)
+    }
+
+    // MARK: - Saves from other apps (#449)
+
+    /// Stages a file saved in another app as the entry's content: one Undo step, without a message of
+    /// its own when it can't. The file must stay as it is for as long as Undo can reach it. An earlier
+    /// save out of `own` that nothing else has built on makes way, so a file counts as one change
+    /// however often it's saved; Undo still goes back to it.
+    func stageSave(_ url: URL, of path: String, superseding own: Set<URL>) throws(EngineError) {
+        let (item, source) = try prepareSave(url)
+        var next = operations
+        let last = next.lastIndex {
+            if case let .replace(target, item) = $0 { target == path && staged[item].map(own.contains) == true } else { false }
+        }
+        if let last, !next[(last + 1)...].contains(where: { $0.concerns(path) }) { next.remove(at: last) }
+        next.append(.replace(path: path, item: item))
+        try stage(next, sources: [item: source],
+                  action: String(localized: "Edit “\(ArchiveEntry.name(of: path))”"))
+    }
+
+    /// Stages it as a new entry in `folder`, or in what's left of that. Returns the entry's path.
+    func stageBeside(_ url: URL, in folder: String) throws(EngineError) -> String {
+        let (item, source) = try prepareSave(url)
+        let folder = Self.nearestExistingParent(folder, in: pending)
+        let name = nameBeside(url, in: folder)
+        try stage(operations + [.importItems(destinationFolder: folder, items: [.init(name: name, source: item)], replacing: [])],
+                  sources: [item: source], action: String(localized: "Add “\(name)”"))
+        return folder.isEmpty ? name : folder + "/" + name
+    }
+
+    /// The name `stageBeside` gives the entry: the file's own, numbered when it's taken.
+    func nameBeside(_ url: URL, in folder: String) -> String {
+        let taken = Set(importRoots(in: Self.nearestExistingParent(folder, in: pending)).keys)
+        let original = url.lastPathComponent
+        var name = original, attempt = 1
+        while taken.contains(Self.nameKey(name)) {
+            attempt += 1
+            name = Compatibility.numbered(original, attempt)
+        }
+        return name
+    }
+
+    /// Puts `url` in the place of a staged file without an Undo step of its own: Undo then goes back
+    /// to what was there before `old`.
+    func amendStaged(_ old: URL, with url: URL) throws(EngineError) {
+        let (name, source) = try prepareSave(url)
+        guard let item = staged.first(where: { $0.value == old })?.key else {
+            throw EngineError(.failed, String(localized: "An edit refers to an entry that no longer exists."))
+        }
+        let files = source.files.map { file in
+            var file = file
+            file.path = item + file.path.dropFirst(name.count)
+            return file
+        }
+        staged[item] = url
+        sourceFiles[item] = files
+        sourceDates.merge(Self.listed(files).dates) { _, new in new }
+        cachedPending = nil
+        amendments += 1
+        onChange?()
+    }
+
+    private func prepareSave(_ url: URL) throws(EngineError) -> (item: String, source: StagedSource) {
+        guard format != nil, !isListing, !isSaving else { throw EngineError(.cancelled) }
+        let item = UUID().uuidString
+        guard let files = PackRequest.collectForEditing(url, named: item) else {
+            throw EngineError(.failed, String(localized: "“\(url.lastPathComponent)” couldn’t be read. Choose the file again."))
+        }
+        return (item, StagedSource(url: url, files: files, scoped: false))
     }
 
     func delete(_ paths: [String]) {
@@ -437,6 +530,8 @@ final class EditSession {
 
     func discardChanges() {
         guard !isSaving else { return }
+        let settled = onSettle?(.discarded)
+        defer { settled?() }
         cachedPending = nil
         operations = []
         undoManager?.removeAllActions(withTarget: self)
@@ -462,6 +557,7 @@ final class EditSession {
     }
 
     private func clearAfterSuccessfulWrite(listing: ArchiveListing, at url: URL) {
+        let settled = onSettle?(.saved)
         base = listing
         self.url = url
         name = url.lastPathComponent
@@ -475,6 +571,7 @@ final class EditSession {
         for scopedURL in scoped { scopedURL.stopAccessingSecurityScopedResource() }
         scoped = []
         startWatching(url)
+        settled?()
         onChange?()
         onURLChange?(url)
     }
@@ -530,6 +627,7 @@ final class EditSession {
         guard !isSaving, let url else { return false }
         do {
             let listing = try await ArchiveEngine.shared.list(url, password: password)
+            let settled = onSettle?(.reloaded)
             base = listing
             identity = try? FileIdentity(of: url)
             changedOnDisk = false
@@ -542,6 +640,8 @@ final class EditSession {
             scoped = []
             startWatching(url)
             onChange?()
+            // After `onChange`, which moves renamed entries back.
+            settled?()
             return true
         } catch {
             message = EngineError(error).message
@@ -675,5 +775,20 @@ final class EditSession {
     nonisolated enum CloseDecision { case save, discard, cancel }
     nonisolated static func canClose(_ decision: CloseDecision, saved: Bool) -> Bool {
         switch decision { case .save: saved; case .discard: true; case .cancel: false }
+    }
+}
+
+private extension EditOperation {
+    /// Whether it changes what's at `path`, or where that is.
+    func concerns(_ path: String) -> Bool {
+        func touches(_ other: String) -> Bool { EditSession.contains(path, in: other) || EditSession.contains(other, in: path) }
+        return switch self {
+        case let .importItems(folder, items, replacing):
+            replacing.contains(where: touches) || items.contains { touches(folder.isEmpty ? $0.name : folder + "/" + $0.name) }
+        case let .add(folder, items): items.contains { touches(folder.isEmpty ? $0 : folder + "/" + $0) }
+        case let .replace(target, _): touches(target)
+        case let .delete(paths): paths.contains(where: touches)
+        case let .rename(from, to): touches(from) || touches(to)
+        }
     }
 }

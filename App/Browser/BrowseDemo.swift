@@ -31,6 +31,18 @@ enum BrowseDemo {
         model.selection = ["Photos/Field Notes.txt"]
     }
 
+    /// A file edited in another app whose save isn't in the archive yet (#449), with real content behind it.
+    static func externalEdit(of path: String, in archive: String, failed: Bool) -> WorkingCopy {
+        let store = WorkingCopies.shared.store
+        let record = WorkingCopyRecord(archivePath: "/tmp/" + archive, entryPath: path, documentName: ArchiveEntry.name(of: path),
+                                       permissions: 0o644, archived: "", settled: "")
+        try? store.makeFolder(record.id)
+        try? Data(fieldNotes.utf8).write(to: store.document(record))
+        let copy = WorkingCopy(record, store: store)
+        copy.trouble = failed ? .failed(WorkingCopy.failure(CocoaError(.fileWriteOutOfSpace), name: copy.name)) : .undecided
+        return copy
+    }
+
     /// Two real files to add, so the staged items have a size, a date, a kind and a preview like a
     /// real drop: the photographer's notes, and a contact sheet of the sample's own photos.
     private static func sampleFilesToAdd() -> [URL] {

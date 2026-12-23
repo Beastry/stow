@@ -18,7 +18,7 @@ no dates:
 | Issue | What |
 | --- | --- |
 | [#448](https://github.com/Beastry/stow/issues/448) | Named packing presets with naming and destination rules (built; native acceptance pending) |
-| [#449](https://github.com/Beastry/stow/issues/449) | Edits made in other apps staged back into the archive, with recoverable working copies |
+| [#449](https://github.com/Beastry/stow/issues/449) | Edits made in other apps staged back into the archive, with recoverable working copies (built; native acceptance with real editors pending) |
 | [#450](https://github.com/Beastry/stow/issues/450) | Folders that expand in the Browser's and Glance's lists |
 | [#451](https://github.com/Beastry/stow/issues/451) | Finder menu actions people choose, for files and for one or several archives. The menu editor, Verify Archive and Add to Tray are built; packing presets (after #448) and favourite destinations remain |
 | [#452](https://github.com/Beastry/stow/issues/452) | Dragging the saved archive itself out of the Browser and Glance |

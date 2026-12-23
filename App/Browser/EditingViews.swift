@@ -494,6 +494,7 @@ final class EditingWindowDelegate: NSObject, NSWindowDelegate {
         if window.isKeyWindow || model.editingWindow?.isKeyWindow != true {
             model.editingWindow = window
         }
+        if window.isVisible { model.externalEdits.reopen() }
         for level in model.levels { level.edits.undoManager = model.editingUndoManager }
         window.isDocumentEdited = model.levels.contains { $0.edits.isEdited }
         if window.delegate !== self {
@@ -543,7 +544,7 @@ final class EditingWindowDelegate: NSObject, NSWindowDelegate {
         MainActor.assumeIsolated { DelegateBox(delegate: original) }.delegate
     }
     func windowShouldClose(_ sender: NSWindow) -> Bool {
-        if approving || model?.levels.contains(where: { $0.edits.isEdited }) != true { return original?.windowShouldClose?(sender) ?? true }
+        if approving || model?.asksBeforeClosing != true { return original?.windowShouldClose?(sender) ?? true }
         guard !asking else { return false }
         asking = true
         Task { [weak self] in

@@ -28,7 +28,12 @@ final class AppState {
     var openingURL: URL?
     var presentsArchiveWindows = true
     var browser: BrowserModel? {
-        didSet { browser?.isInGlance = glance.isShown }
+        didSet {
+            browser?.isInGlance = glance.isShown
+            guard oldValue !== browser else { return }
+            oldValue?.externalEdits.close()
+            browser?.externalEdits.reopen()
+        }
     }
     /// A native window close leaves Stow running without presenting a replacement window.
     private(set) var mainWindowDismissed = false
@@ -236,6 +241,8 @@ final class AppState {
                     browser = model
                 }
                 browser?.verifyDiskImage()
+                // Edits made in other apps that were kept for this archive (#449).
+                browser?.externalEdits.adopt()
                 if let recovered, let error = recovered.persistenceError, let browser,
                    warnedSourceFolders.insert(recovered.url.standardizedFileURL.path).inserted {
                     browser.sourceAccessNotice = Self.unsavedSourceAccess(error)
@@ -611,6 +618,19 @@ final class AppState {
         }
     }
 
+    /// Glance keeps its archive when it closes. Files still open in other apps go on without it, until
+    /// one of its windows is back (`EditingWindowDelegate`), unless its own changes still use them (#449).
+    func glanceDidClose() {
+        guard let model = browser, !model.externalEdits.copies.isEmpty else { return }
+        Task {
+            // The full window may be taking over.
+            try? await Task.sleep(for: .seconds(1))
+            guard browser === model, !model.externalEdits.hasWindow(),
+                  !model.levels.contains(where: { $0.edits.isEdited || $0.edits.isSaving }) else { return }
+            model.externalEdits.close()
+        }
+    }
+
     func prepareToShowMainWindow() {
         mainWindowDismissed = false
         // Closing a window must not make an accepted operation unreachable on reopen.
@@ -788,6 +808,15 @@ struct StowApp: App {
         .restorationBehavior(.disabled)
         .handlesExternalEvents(matching: [])
         .commandsRemoved()
+        Window("Recovered Edits", id: RecoveredEditsView.window) {
+            RecoveredEditsView().releasedWhenClosed(RecoveredEditsView.window).environment(app)
+        }
+        .windowResizability(.contentSize)
+        .handlesExternalEvents(matching: [])
+        .defaultLaunchBehavior(.suppressed)
+        .restorationBehavior(.disabled)
+        .handlesExternalEvents(matching: [])
+        .commandsRemoved()
         Window("Create Archive", id: "creation") {
             CreationWindow().environment(app)
         }
@@ -832,6 +861,16 @@ struct StowApp: App {
         }
         ProblemReporter.shared.present = {
             ApplicationLifecycle.shared.presentWindow(ProblemReportView.window) { open(id: ProblemReportView.window) }
+        }
+        WorkingCopies.shared.present = {
+            ApplicationLifecycle.shared.presentWindow(RecoveredEditsView.window) { open(id: RecoveredEditsView.window) }
+        }
+        WorkingCopies.shared.isOpen = { [weak app] url in
+            guard let session = app?.archiveSession(for: url) else { return false }
+            return session.isOpening || session.browser?.externalEdits.isClosed == false
+        }
+        WorkingCopies.shared.reconnect = { [weak app] in
+            for session in app?.archiveSessions ?? [] where !session.isOpening { session.browser?.externalEdits.adopt() }
         }
         delegate.app = app
     }
