@@ -2678,8 +2678,9 @@ struct TrayView: View {
                 .lineLimit(1)
                 .truncationMode(.middle)
             Spacer(minLength: Space.xs)
-            // A button like the saving row's Cancel: words alone, blue or amber, sink into the glass.
+            // A button: words alone, blue or amber, sink into the glass. Small, so the title fits beside it.
             Button("Show in Finder") { tray.revealCollected() }
+                .controlSize(.small)
                 .fixedSize()
         }
         .font(.callout)
