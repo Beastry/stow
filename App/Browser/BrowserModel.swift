@@ -1113,7 +1113,14 @@ final class BrowserModel {
         }
         add(folder)
         helperItemCount = helpers
-        visibleEntries = isSearching ? searchResults : rows
+        if isSearching { rows = searchResults }
+        // However the rows changed (an edit, another folder, a search), a long list is built again.
+        if showsList, max(rows.count, visibleEntries.count) > Self.rebuiltListSize,
+           !rows.lazy.map(\.id).elementsEqual(visibleEntries.lazy.map(\.id)) {
+            NotificationCenter.default.post(name: Self.rowsWillChange, object: self)
+            listGeneration += 1
+        }
+        visibleEntries = rows
         positions = Dictionary(visibleEntries.enumerated().map { ($1.id, $0) }, uniquingKeysWith: { first, _ in first })
         // A layout can arrive after browsing began, or a person can return from List/Search
         // with a helper selected. Hidden selections must not survive that handoff.
@@ -1142,9 +1149,9 @@ final class BrowserModel {
 
     /// The files show as a list, where a folder can open under its own row (#450). Search results
     /// are matches from everywhere, not a tree, and the other views show one folder at a time.
-    var opensFoldersInPlace: Bool {
-        !isSearching && !showsInstallerCanvas && (isInGlance ? glanceViewMode == .list : viewMode == .list)
-    }
+    var opensFoldersInPlace: Bool { !isSearching && showsList }
+
+    private var showsList: Bool { !showsInstallerCanvas && (isInGlance ? glanceViewMode == .list : viewMode == .list) }
 
     /// A folder with something to show under it. An empty one, or one with only hidden helper
     /// items, has nothing to open; packages and inner archives open as places of their own.
@@ -1157,8 +1164,7 @@ final class BrowserModel {
     /// number: one folder opening among 100,000 rows took 6 s, and building that list takes 0.1 s.
     /// `TableClickSelection` keeps the scroll position and the keyboard where they were.
     private(set) var listGeneration = 0
-    /// Posted by a model before folders open or close under their rows, while the list still
-    /// shows them as they were.
+    /// Posted by a model before its long list is built again, while the rows are still as they were.
     nonisolated static let rowsWillChange = Notification.Name("StowListRowsWillChange")
     /// Past this many rows, building the list is quicker than updating it.
     static let rebuiltListSize = 10_000
@@ -1177,11 +1183,8 @@ final class BrowserModel {
         guard opensFoldersInPlace else { return }
         let paths = entries.filter { isOpenInPlace($0) != isOpen && (!isOpen || canOpenInPlace($0)) }.map(\.path)
         guard !paths.isEmpty else { return }
-        let count = visibleEntries.count
-        NotificationCenter.default.post(name: Self.rowsWillChange, object: self)
         if isOpen { level.expanded.formUnion(paths) } else { level.expanded.subtract(paths) }
         refresh()
-        if max(count, visibleEntries.count) > Self.rebuiltListSize { listGeneration += 1 }
         keepSelectionOnShow()
     }
 

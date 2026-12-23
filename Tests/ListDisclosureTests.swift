@@ -429,6 +429,36 @@ struct ListDisclosureTests {
         #expect(abs(place() - before) < 2, "the row moved by \(place() - before)")
     }
 
+    /// Editing a long list makes the table again too. The files in view stay where they are, though the
+    /// topmost went, and only a table that had the keyboard takes it: someone may be typing a search.
+    @Test(arguments: [false, true])
+    func editingALongListKeepsItsPlace(tableHasKeyboard: Bool) async throws {
+        let entries = (0..<12_000).map { ListedEntry(path: "Item \($0).txt", isFolder: false, size: 1) }
+        let model = browser(Archive(listing: ArchiveListing(type: "zip", entries: entries),
+                                    url: URL(filePath: "/tmp/ListDisclosure-\(UUID().uuidString).zip")))
+        let hosted = Hosted(model, inGlance: false)
+        defer { hosted.close() }
+        let old = try await hosted.table()
+        try await hosted.settle()
+        old.scroll(NSPoint(x: 0, y: old.rect(ofRow: 6_000).minY))
+        try await hosted.settle()
+        hosted.window.makeFirstResponder(tableHasKeyboard ? old : nil)
+        let shown = old.rows(in: old.visibleRect)
+        let gone = model.visibleEntries[shown.location].path, kept = model.visibleEntries[shown.location + 1]
+        func place(in table: NSTableView) throws -> CGFloat {
+            table.rect(ofRow: try #require(model.position(of: kept.id))).minY - table.enclosingScrollView!.contentView.bounds.minY
+        }
+        let before = try place(in: old), generation = model.listGeneration
+        model.editSession.delete([gone])
+        #expect(model.listGeneration == generation + 1, "made again once, not for every step of an edit")
+        let table = try await hosted.table()
+        try await hosted.settle()
+        #expect(table !== old && table.numberOfRows == 11_999)
+        let after = try place(in: table)
+        #expect(abs(after - before) < 2, "the row moved by \(after - before)")
+        #expect((hosted.window.firstResponder === table) == tableHasKeyboard)
+    }
+
     @Test(arguments: [false, true])
     func theArrowKeysReachTheTable(inGlance: Bool) async throws {
         let model = browser()
