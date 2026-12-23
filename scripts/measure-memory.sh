@@ -6,7 +6,8 @@
 #   scripts/measure-memory.sh [Stow.app] [--budget tray,windows,settings] [--out folder] [--memgraph]
 #                             [--stacks] [--steps tray,browser,glance,extract,new-archive,pack,settings,onboarding]
 #
-# Budgets, in MB after a close (default 40,95,140): while only the Tray has been shown; once an
+# Budgets, in MB after a close (default 45,95,140): while only Welcome and the Tray have been shown
+# (the first window of all costs about 12 MB for good, whichever it is); once an
 # archive window (Browser, Glance, new archive, Pack) has been open; once Settings has. What a
 # window leaves behind once it has gone is mostly malloc fragmentation, runtime metadata and
 # graphics memory still charged to Stow (`Owned physical footprint (unmapped)`); Settings leaves the most.
@@ -26,7 +27,7 @@ set -euo pipefail
 cd "${0:a:h}/.."
 
 app=build/Build/Products/Release/Stow.app
-budgets=(40 95 140)
+budgets=(45 95 140)
 out=
 memgraph=0
 stacks=0
@@ -111,7 +112,7 @@ summary=$out/summary.txt
 {
   print "Stow memory run, $(date '+%Y-%m-%d %H:%M')"
   print "App: $app ($(defaults read "$app/Contents/Info" CFBundleShortVersionString) ($(defaults read "$app/Contents/Info" CFBundleVersion)))"
-  print "Budget after each close: ${budgets[1]} MB with only the Tray shown, ${budgets[2]} MB once an archive window has been open, ${budgets[3]} MB once Settings has"
+  print "Budget after each close: ${budgets[1]} MB with only Welcome and the Tray shown, ${budgets[2]} MB once an archive window has been open, ${budgets[3]} MB once Settings has"
   print
   printf '%-20s %10s %10s %12s\n' step "Stow MB" "peak MB" "engine MB"
 } > "$summary"

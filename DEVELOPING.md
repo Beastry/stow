@@ -31,8 +31,10 @@ session: launch, the Tray with files in it, the Browser in every view and folder
 All, a new archive, packing, every Settings page and Welcome to Stow. Stow drives the session
 itself (`MemoryRun`, started by `-StowMemoryRun`). The script records `footprint` and
 `vmmap --summary` with each window open and six seconds after it closes, writes `summary.txt` and
-fails when a closed step is over its budget: 40 MB while only the Tray has been shown, 95 MB once an
-archive window has been open and 140 MB once Settings has (`--budget 40,95,140`). Runs of one build
+fails when a closed step is over its budget: 45 MB while only Welcome and the Tray have been shown, 95 MB
+once an archive window has been open and 140 MB once Settings has (`--budget 45,95,140`). The first of
+them was 40 MB until 0.1.23 fixed the launch that left Welcome out of the session: the first window of
+all costs about 12 MB for good, in 0.1.22 as well. Runs of one build
 differ by up to about 9 MB after Settings, so compare several. What a closed window leaves is mostly
 malloc fragmentation, Swift and SwiftUI metadata, and graphics memory still charged to Stow; Settings
 leaves the most. It runs a copy
