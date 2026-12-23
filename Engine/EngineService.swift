@@ -53,7 +53,8 @@ final class EngineService: NSObject, EngineXPCProtocol, Sendable {
                 }
                 do {
                     let listing = try await Self.sevenZip().list(.descriptor(archive.handle, name: name),
-                                                                 password: decoded.password) {
+                                                                 password: decoded.password,
+                                                                 recovering: decoded.recovering == true) {
                         client.listChunk(id, $0)
                     }
                     if Task.isCancelled { throw EngineError(.cancelled) }
@@ -99,7 +100,7 @@ final class EngineService: NSObject, EngineXPCProtocol, Sendable {
                     outputs.withLock { $0[id] = output }
                     let extracted = try await Self.sevenZip().extract(
                         .descriptor(archive.handle, name: name), into: output, paths: request.paths,
-                        password: request.password
+                        leavingOut: request.leavingOut, password: request.password
                     ) { fraction in
                         client.progress(id, fraction)
                     }
@@ -112,7 +113,7 @@ final class EngineService: NSObject, EngineXPCProtocol, Sendable {
                     let audit = try PathContainment.audit(staging: output)
                     let report = ExtractReport(removedLinks: extracted.refusedLinks + audit.removedLinks,
                                                removedItems: audit.removedItems, unwritableItems: extracted.unwritable,
-                                               macMetadata: metadata)
+                                               macMetadata: metadata, isRecovered: request.leavingOut != nil)
                     reply(try JSONEncoder.engine.encode(report), nil)
                 } catch {
                     self.discard(operation: id)

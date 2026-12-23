@@ -4,6 +4,8 @@ nonisolated enum EditableFormat: String, Codable, CaseIterable, Sendable {
     case zip, sevenZip, tar
 
     init?(listing: ArchiveListing, fileName: String) {
+        // Saving a recovered ZIP would replace the original by the part of it that could be read.
+        guard listing.recovery == nil else { return nil }
         // Updating an embedded ZIP may discard or rewrite unrelated surrounding bytes.
         guard listing.type.lowercased() != "zip" ||
                 ((listing.startOffset ?? 0) == 0 && (listing.tailSize ?? 0) == 0) else { return nil }

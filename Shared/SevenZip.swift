@@ -35,8 +35,10 @@ nonisolated struct SevenZip: Sendable {
     }
 
     /// `streamed` (the default) parses 7-Zip's output while it lists (#22); false parses it after,
-    /// the way Stow did before, for the benchmark in PerformanceTests.
-    func list(_ archive: ArchiveInput, password: String? = nil, streamed: Bool = true,
+    /// the way Stow did before, for the benchmark in PerformanceTests. `recovering` lists what can be
+    /// proven of a ZIP whose list of files is damaged (`ZipRecovery`); entries handed over on the way
+    /// are provisional then, as they are for any listing that hasn't finished.
+    func list(_ archive: ArchiveInput, password: String? = nil, streamed: Bool = true, recovering: Bool = false,
               onEntries: (@Sendable ([ListedEntry]) -> Void)? = nil) async throws(EngineError) -> ArchiveListing {
         if Task.isCancelled { throw EngineError(.cancelled) }
         let input = try Prepared(archive)
@@ -72,16 +74,23 @@ nonisolated struct SevenZip: Sendable {
                 cancelled.withLock { $0 = true }
             }
         } catch { throw EngineError(error) }
-        try Self.check(result)
+        var recovered: (recovery: ZipRecovery, keeps: [Bool])?
+        do {
+            try Self.check(result)
+        } catch {
+            guard recovering, error.failure == .failed else { throw error }
+            recovered = try await recoverZIP(result, input: input)
+            if recovered == nil { throw error }
+        }
         let fast = streamed ? stream.finish() : Self.parseListingFast(result.output)
         guard var listing = fast?.listing ?? Self.parseListing(result.output) else {
             throw EngineError(.notAnArchive)
         }
-        if listing.type == "zip" {
+        if listing.type == "zip", recovered == nil {
             listing.comment = ZipComment.read(atPath: input.path, tailSize: listing.tailSize ?? 0)
         }
         if let tarball = try await tarballListing(listing, input: input, onEntries: onEntries) { return tarball }
-        if let onEntries {
+        if let onEntries, recovered == nil {
             let remaining = streamed && fast != nil ? stream.takeEntries() : listing.entries
             if !remaining.isEmpty { onEntries(remaining) }
         }
@@ -95,12 +104,18 @@ nonisolated struct SevenZip: Sendable {
             latin1.locale = "en_US.ISO8859-1"
             let raw = try await latin1.read(["l", "-slt", "-sccUTF-8", input.path], input: input,
                                             password: password)
-            if raw.status == 0, let rawListing = Self.parseListing(raw.output),
+            if raw.status == 0 || recovered != nil, let rawListing = Self.parseListing(raw.output),
                rawListing.entries.count == listing.entries.count {
                 for index in legacy {
                     listing.entries[index].rawPath = rawListing.entries[index].path.data(using: .isoLatin1)
                 }
             }
+        }
+        if let recovered {
+            guard recovered.keeps.count == listing.entries.count else { throw EngineError(.failed) }
+            listing.entries = zip(listing.entries, recovered.keeps).filter(\.1).map(\.0)
+            listing.tailSize = nil // Not foreign data: `ZipRecovery.unreadBytes`.
+            listing.recovery = recovered.recovery
         }
         return listing
     }
@@ -137,8 +152,10 @@ nonisolated struct SevenZip: Sendable {
 
     /// Extracts with full paths into `directory`. `paths` empty means everything. 7-Zip refuses
     /// contained parent-relative links; verified ones are restored without enabling its unsafe-link
-    /// extraction switch.
-    func extract(_ archive: ArchiveInput, into directory: URL, paths: [String] = [], password: String? = nil,
+    /// extraction switch. `leavingOut` is set for a recovered ZIP (`ZipRecovery.leftOut`): the damage
+    /// it was opened with is accepted, a problem with any file that isn't left out isn't.
+    func extract(_ archive: ArchiveInput, into directory: URL, paths: [String] = [], leavingOut: [String]? = nil,
+                 password: String? = nil,
                  progress: @escaping @Sendable (Double) -> Void) async throws(EngineError) -> Extracted {
         if Self.isTarball(name: archive.name) {
             return try await extractTarball(archive, into: directory, paths: paths, progress: progress)
@@ -170,6 +187,14 @@ nonisolated struct SevenZip: Sendable {
             arguments.append(input.path)
         }
         defer { if let listFile { try? FileManager.default.removeItem(at: listFile) } }
+        var excluded: NameList?
+        if let leavingOut, !leavingOut.isEmpty {
+            let list = try NameList(leavingOut)
+            // 7-Zip refuses a switch it is given twice.
+            arguments += paths.isEmpty ? NameList.literally + [list.excluding] : [list.excluding]
+            excluded = list
+        }
+        defer { excluded?.remove() }
 
         let parser = ProgressParser()
         let result = try await read(arguments, input: input, password: password, onOutput: { chunk in
@@ -178,17 +203,17 @@ nonisolated struct SevenZip: Sendable {
         let refused = Self.refusedLinks(in: result.errors)
         let unwritable = Self.unwritableOutputs(in: result.errors, under: directory)
         // 7-Zip exits 2 when it refused a link; that alone is containment working, not a failure.
-        try Self.check(result, leaving: refused, unwritable)
+        if leavingOut == nil { try Self.check(result, leaving: refused, unwritable) } else { try Self.check(recovering: result) }
         Self.removeEmptyFolders(leading: unwritable, in: directory)
         guard !refused.isEmpty, let restoration else { return Extracted(refusedLinks: refused, unwritable: unwritable) }
-        let verified = try await verifiedRefusedLinks(refused, input: input, password: password)
+        let verified = try await verifiedRefusedLinks(refused, input: input, password: password, recovering: leavingOut != nil)
         return Extracted(refusedLinks: restoration.finish(refused, verified: verified), unwritable: unwritable)
     }
 
     /// Never trust a diagnostic to replace a file. Confirm a unique clean listed symlink and
     /// compare its actual bounded bytes; HFS+ listings do not include symbolic-link targets.
-    private func verifiedRefusedLinks(_ refused: [RemovedLink], input: Prepared,
-                                      password: String?) async throws(EngineError) -> Set<RemovedLink> {
+    private func verifiedRefusedLinks(_ refused: [RemovedLink], input: Prepared, password: String?,
+                                      recovering: Bool = false) async throws(EngineError) -> Set<RemovedLink> {
         guard refused.count <= 2_048 else { return [] }
         let result: RunResult
         do {
@@ -197,7 +222,7 @@ nonisolated struct SevenZip: Sendable {
             if error.failure == .cancelled { throw error }
             return []
         }
-        guard result.status == 0, let listing = Self.parseListing(result.output) else { return [] }
+        guard result.status == 0 || recovering, let listing = Self.parseListing(result.output) else { return [] }
         let entries = Dictionary(grouping: listing.entries) {
             ContainedLinkRestoration.collisionKey(PathContainment.containedPath(for: $0.path))
         }
@@ -214,7 +239,8 @@ nonisolated struct SevenZip: Sendable {
                 // An include switch keeps a leading '-' or '@' in the entry name literal.
                 let bytes = try await read(["x", "-so", "-bd", "-sns-", "-spd", input.path, "-i!" + entry.path],
                                            input: input, password: password, outputLimit: 4_096)
-                if bytes.status == 0, Self.refusedLinkBytesMatch(link, entry: entry, bytes: bytes.output) {
+                if recovering { try Self.check(recovering: bytes) }
+                if bytes.status == 0 || recovering, Self.refusedLinkBytesMatch(link, entry: entry, bytes: bytes.output) {
                     verified.insert(link)
                 }
             } catch {
@@ -405,7 +431,7 @@ nonisolated struct SevenZip: Sendable {
         }
     }
 
-    private static func isUnwritable(_ line: Substring) -> Bool {
+    static func isUnwritable(_ line: Substring) -> Bool {
         let prefix = "ERROR: Cannot open output file : errno="
         guard line.hasPrefix(prefix), let digits = line.dropFirst(prefix.count).split(separator: " ").first,
               let code = Int32(digits) else { return false }

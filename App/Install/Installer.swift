@@ -50,6 +50,10 @@ enum Installer {
 
     static func installApp(_ entry: ArchiveEntry, from archive: Archive, into folder: URL, removeQuarantine: Bool,
                            ask: Ask, onProgress: @escaping @Sendable (Double) -> Void) async throws -> AppOutcome {
+        // Files may be missing from it, and its links and permissions with them.
+        guard archive.source?.recovery == nil else {
+            throw EngineError(.failed, String(localized: "The archive is damaged, so “\(entry.name)” may be incomplete. Download it again before installing it."))
+        }
         let staged = try await Extraction.stage(archive, selection: [entry], near: folder, onProgress: onProgress)
         defer { staged.discard() }
         let bundle = staged.url(for: entry)

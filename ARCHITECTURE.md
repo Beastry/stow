@@ -19,6 +19,12 @@ a Zstd-in-7Z decoder registration, and TAR pax reading fixes for archives made b
   verification retry with explicit ZIP scanning bounded by the prepared file size (`-tzip:s<size>b`).
   Recognized damaged archives and password errors are not retried. Checkup retains prefix/tail
   warnings; ZIPs with surrounding data are read-only so Save cannot discard unrelated bytes (#207).
+- **Damaged ZIPs** (#453): opening a ZIP to browse accepts 7-Zip's own rebuilt list when the central
+  directory or end record is damaged (`SevenZip.recoverZIP`). `7zz t` then reads everything; only files that
+  match their checksums are listed, the rest are named in Checkup, and `ArchiveListing.recovery` makes the
+  archive read-only and every extraction from it incomplete. Everything else that reads archives still
+  reports the damage. The boundary and its reasons are in
+  [the assessment](Handoff/zip-recovery-2026-12-22.md).
 - **LZ4** (#454): 7-Zip doesn't know the format, so the engine reads it itself (`Shared/LZ4.swift`):
   Stow parses the frame and checks its xxHash checksums, and macOS's decoder (`COMPRESSION_LZ4_RAW`)
   unpacks the blocks. A file counts as LZ4 by its first bytes, whatever its name, before 7-Zip is asked.

@@ -190,7 +190,7 @@ final class PreviewCache {
                 : Array((source.storedPaths[item.entry.path] ?? []).prefix(1))
         }
         guard !paths.isEmpty else { return [:] }
-        let output = try await engine.extract(source.url, paths: paths, password: password) { onProgress?($0) }
+        let output = try await engine.extract(source.url, paths: paths, password: password, recovery: source.recovery) { onProgress?($0) }
         defer { engine.discard(output) }
 
         let incoming = root.appending(path: ".incoming-\(UUID().uuidString)", directoryHint: .isDirectory)
