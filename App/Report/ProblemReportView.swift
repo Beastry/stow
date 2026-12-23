@@ -55,7 +55,8 @@ struct ProblemReportView: View {
                     reporter.selection = nil
                     reporter.log.clear()
                 }
-                .buttonStyle(.link)
+                .buttonStyle(.borderless)
+                .foregroundStyle(.accentText)
                 .help("Forget these problems")
             }
             .font(.caption)

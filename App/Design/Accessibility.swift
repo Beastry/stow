@@ -124,22 +124,22 @@ struct ContrastStyle: Equatable {
     }
 }
 
-/// The accent as words and symbols. In dark mode the accent is deep enough for white words on an
-/// accent fill (#104), which leaves it too dim for words on a dark panel; this raises its lightness,
-/// keeping hue and saturation, until it reads at 4.5 : 1 against one (7 : 1 under Increase
-/// Contrast). An accent that already reads, such as a Mac's own blue, is left as it is. Fills,
-/// rings and selection keep `.tint`.
+/// The accent as words and symbols. The accent is a fill: in light mode it's too bright for small
+/// words on a light panel (3.1 : 1), and in dark mode it's deep enough for white words on it (#104),
+/// which leaves it too dim for words on a dark panel. This moves its lightness, keeping hue and
+/// saturation, until it reads at 4.5 : 1 against the panel (7 : 1 under Increase Contrast). An accent
+/// that already reads is left as it is. Fills, rings and selection keep `.tint`.
 struct AccentText: ShapeStyle {
     nonisolated func resolve(in environment: EnvironmentValues) -> Color {
-        guard environment.colorScheme == .dark else { return .accentColor }
         let accent = Color.accentColor.resolve(in: environment)
         // `ContrastStyle.resolve` is main-actor; a shape style resolves off it, so read the same two.
         let increased = environment.colorSchemeContrast == .increased
             || UserDefaults.standard.bool(forKey: "StowIncreaseContrast")
         let target: Double = increased ? 7 : 4.5
-        let lifted = Self.lifted(RGB(red: Double(accent.red), green: Double(accent.green), blue: Double(accent.blue)),
-                                 toContrast: target)
-        return Color(.sRGB, red: lifted.red, green: lifted.green, blue: lifted.blue, opacity: Double(accent.opacity))
+        let color = RGB(red: Double(accent.red), green: Double(accent.green), blue: Double(accent.blue))
+        let words = environment.colorScheme == .dark ? Self.lifted(color, toContrast: target)
+            : Self.deepened(color, toContrast: target)
+        return Color(.sRGB, red: words.red, green: words.green, blue: words.blue, opacity: Double(accent.opacity))
     }
 
     nonisolated struct RGB: Equatable, Sendable {
@@ -148,6 +148,10 @@ struct AccentText: ShapeStyle {
 
     /// The darkest panel accent words sit on: Details or a glass capsule over a dark window.
     nonisolated static let darkPanel = RGB(red: 0x2C / 255, green: 0x2C / 255, blue: 0x2C / 255)
+
+    /// The least white panel accent words usually sit on in light mode: a settings card, a notice, or
+    /// a Pack token's own light tint.
+    nonisolated static let lightPanel = RGB(red: 0xF5 / 255, green: 0xF5 / 255, blue: 0xF5 / 255)
 
     /// WCAG relative luminance of a gamma-encoded sRGB colour.
     nonisolated static func luminance(_ c: RGB) -> Double {
@@ -161,10 +165,18 @@ struct AccentText: ShapeStyle {
     }
 
     nonisolated static func lifted(_ color: RGB, toContrast target: Double, against panel: RGB = darkPanel) -> RGB {
-        var (hue, saturation, lightness) = hsl(color)
-        var result = color
-        while contrast(result, panel) < target, lightness < 1 {
-            lightness = min(1, lightness + 0.005)
+        moved(color, by: 0.005, toContrast: target, against: panel)
+    }
+
+    nonisolated static func deepened(_ color: RGB, toContrast target: Double, against panel: RGB = lightPanel) -> RGB {
+        moved(color, by: -0.005, toContrast: target, against: panel)
+    }
+
+    nonisolated private static func moved(_ color: RGB, by step: Double, toContrast target: Double, against panel: RGB) -> RGB {
+        let (hue, saturation, start) = hsl(color)
+        var (result, lightness) = (color, start)
+        while contrast(result, panel) < target, step > 0 ? lightness < 1 : lightness > 0 {
+            lightness = min(1, max(0, lightness + step))
             result = rgb(hue: hue, saturation: saturation, lightness: lightness)
         }
         return result
@@ -196,6 +208,28 @@ struct AccentText: ShapeStyle {
         }
         return RGB(red: r + m, green: g + m, blue: b + m)
     }
+}
+
+/// Secondary words on a solid surface inside a glass or inspector column (Details, the Tray's list,
+/// the path). `.secondary` is drawn there as if on the glass itself, fainter than the same words over
+/// the files: #999 (2.9 : 1) for #808080 (3.9 : 1). This is the system's secondary label colour as the
+/// window's own appearance has it.
+struct SecondaryText: ShapeStyle {
+    nonisolated func resolve(in environment: EnvironmentValues) -> Color {
+        let dark = environment.colorScheme == .dark
+        let name: NSAppearance.Name = environment.colorSchemeContrast == .increased
+            ? (dark ? .accessibilityHighContrastDarkAqua : .accessibilityHighContrastAqua) : (dark ? .darkAqua : .aqua)
+        var color = NSColor.secondaryLabelColor
+        NSAppearance(named: name)?.performAsCurrentDrawingAppearance {
+            color = NSColor.secondaryLabelColor.usingColorSpace(.sRGB) ?? color
+        }
+        return Color(nsColor: color)
+    }
+}
+
+extension ShapeStyle where Self == SecondaryText {
+    /// Secondary words on a solid surface; see `SecondaryText`.
+    static var secondaryText: SecondaryText { SecondaryText() }
 }
 
 extension ShapeStyle where Self == AccentText {

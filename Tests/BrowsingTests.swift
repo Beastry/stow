@@ -401,6 +401,16 @@ struct NavigationTests {
         let span = metrics.frame(of: 0).union(metrics.frame(of: 5))
         #expect(metrics.indices(in: span, count: 20) == [0, 1, 4, 5])
     }
+
+    /// Glance's tiles are shorter than the Browser's; a tile's frame has to end where the tile does,
+    /// or a drag in the gap under a row takes the row above it too.
+    @Test func compactGridMetricsKeepTheGapBetweenRowsFree() {
+        let metrics = GridMetrics(width: 420, density: .compact)
+        let first = metrics.frame(of: 0)
+        #expect(first.height == metrics.tileHeight)
+        let gap = CGRect(x: first.minX, y: first.maxY + 1, width: first.width, height: metrics.spacing - 2)
+        #expect(metrics.indices(in: gap, count: 12).isEmpty)
+    }
 }
 
 @Suite("Nested archives and drag-out", .enabled(if: SevenZip.bundled() != nil, "7zz isn't bundled — run scripts/fetch-7zip.sh"))

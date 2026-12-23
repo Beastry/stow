@@ -3,7 +3,7 @@ import SwiftUI
 import Testing
 @testable import Stow
 
-/// White words on the accent and accent words on a dark panel both have to read (#104).
+/// White words on the accent, and accent words on a dark or light panel, have to read (#104).
 @Suite("Accent contrast")
 struct AccentContrastTests {
     private typealias RGB = AccentText.RGB
@@ -48,8 +48,30 @@ struct AccentContrastTests {
         #expect(AccentText.contrast(lifted, AccentText.darkPanel) >= 7)
     }
 
+    @Test func lightAmberDeepensToReadOnALightPanel() throws {
+        let amber = try assetAccent(.aqua)
+        #expect(AccentText.contrast(amber, AccentText.lightPanel) < 4.5)
+        let words = AccentText.deepened(amber, toContrast: 4.5)
+        #expect(AccentText.contrast(words, AccentText.lightPanel) >= 4.5)
+        // Still amber, not brown-black: only as deep as it has to be.
+        #expect(words.red > words.green && words.green > words.blue)
+        #expect(AccentText.contrast(words, AccentText.lightPanel) < 4.7)
+    }
+
+    /// The words people see, resolved as a view resolves them in each appearance.
+    @Test(arguments: [ColorScheme.light, .dark])
+    func accentWordsReadInBothAppearances(_ scheme: ColorScheme) {
+        var environment = EnvironmentValues()
+        environment.colorScheme = scheme
+        let words = AccentText().resolve(in: environment).resolve(in: environment)
+        let color = RGB(red: Double(words.red), green: Double(words.green), blue: Double(words.blue))
+        #expect(AccentText.contrast(color, scheme == .dark ? AccentText.darkPanel : AccentText.lightPanel) >= 4.49)
+    }
+
     @Test func anAccentThatAlreadyReadsIsLeftAlone() {
         let green = rgb(0x30D158)
         #expect(AccentText.lifted(green, toContrast: 4.5) == green)
+        let forest = rgb(0x1E6B2E)
+        #expect(AccentText.deepened(forest, toContrast: 4.5) == forest)
     }
 }
