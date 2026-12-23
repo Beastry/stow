@@ -35,7 +35,11 @@ final class ExternalEdits {
         self.library = library
         activation = NotificationCenter.default.addObserver(forName: NSApplication.didBecomeActiveNotification, object: nil,
                                                             queue: .main) { [weak self] _ in
-            MainActor.assumeIsolated { self?.copies.forEach { $0.check() } }
+            MainActor.assumeIsolated {
+                // An editor may have been installed meanwhile.
+                EditorApps.forget()
+                self?.copies.forEach { $0.check() }
+            }
         }
     }
 
@@ -259,7 +263,7 @@ final class ExternalEdits {
             stage(copy)
         default:
             if edits.changedOnDisk { copy.acceptsDiskChange = true }
-            keepBoth(copy)
+            keepBoth(copy, named: Self.nameKept(conflict, for: copy))
         }
     }
 
@@ -283,10 +287,15 @@ final class ExternalEdits {
         }
     }
 
-    private func keepBoth(_ copy: WorkingCopy) {
+    /// A renamed entry leaves its old name to the version that was opened under it.
+    private static func nameKept(_ conflict: Conflict, for copy: WorkingCopy) -> String {
+        if case .renamed(let old) = conflict { old } else { copy.name }
+    }
+
+    private func keepBoth(_ copy: WorkingCopy, named name: String) {
         guard let edits, let version = copy.waiting else { return }
         do {
-            let path = try edits.stageBeside(version.url, in: ArchiveEntry.parent(of: copy.path))
+            let path = try edits.stageBeside(version.url, named: name, in: ArchiveEntry.parent(of: copy.path))
             // From here on the editor's file belongs to the new entry, not to the one it started from.
             copy.sources = [:]
             copy.steps = []
@@ -362,7 +371,7 @@ final class ExternalEdits {
     private func prompt(_ conflict: Conflict, for copy: WorkingCopy) -> Prompt? {
         guard let edits, let version = copy.waiting else { return nil }
         let folder = ArchiveEntry.parent(of: copy.path)
-        let kept = edits.nameBeside(version.url, in: folder)
+        let kept = edits.nameBeside(Self.nameKept(conflict, for: copy), in: folder)
         let entry = edits.pending.entries.first { $0.path == copy.path }
         return .externalConflict(conflict, name: copy.name, keptAs: kept, archive: edits.name,
                                  existing: entry.map { ($0.size, $0.modified) }, incoming: version.url)

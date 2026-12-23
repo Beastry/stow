@@ -77,20 +77,13 @@ struct ExternalEditsBar: View {
                     }
                     .fixedSize()
                     Text(title(copy)).fontWeight(.medium).fixedSize()
-                    Text(title(copy)).truncationMode(.middle)
+                    // Whatever goes is part of the name: at the end of one sentence, inside the other.
+                    Text(title(copy)).fontWeight(.medium).truncationMode(isFailure(copy) ? .middle : .tail)
                 }
                 .help(title(copy) + " " + advice(copy))
                 Spacer(minLength: 0)
                 Group {
-                    Menu {
-                        Button("Export…") { Task { await model.exportExternalEdit(copy) } }
-                        Button("Discard") { Task { await model.discardExternalEdit(copy) } }
-                    } label: {
-                        Label("More", systemImage: "ellipsis")
-                    }
-                    .labelStyle(.iconOnly)
-                    .menuIndicator(.hidden)
-                    .help("Export or discard the edited file")
+                    ExternalEditMenu(export: { await model.exportExternalEdit(copy) }, discard: { await model.discardExternalEdit(copy) })
                     Button(action(copy)) { model.externalEdits.resume(copy) }
                 }
                 .fixedSize()
@@ -118,7 +111,7 @@ struct ExternalEditsBar: View {
 
     private func title(_ copy: WorkingCopy) -> String {
         if case .failed(let failure) = copy.trouble { return failure.title }
-        return String(localized: "“\(copy.name)” was changed in another app.")
+        return String(localized: "Another app changed “\(copy.name)”.")
     }
 
     private func advice(_ copy: WorkingCopy) -> String {
@@ -130,6 +123,26 @@ struct ExternalEditsBar: View {
     private func action(_ copy: WorkingCopy) -> String {
         if isFailure(copy) { return Failure.Action.tryAgain.title }
         return model.externalEdits.conflict(of: copy) == nil ? String(localized: "Add Changes") : String(localized: "Review…")
+    }
+}
+
+/// ⋯ beside an edit's one button: what else can become of it.
+private struct ExternalEditMenu: View {
+    let export: () async -> Void
+    let discard: () async -> Void
+
+    var body: some View {
+        Menu {
+            Button("Export…") { Task { await export() } }
+            Button("Discard") { Task { await discard() } }
+        } label: {
+            // As tall as the words on the button beside it.
+            Text(verbatim: " ").overlay { Image(systemName: "ellipsis") }.frame(width: 14)
+        }
+        .menuStyle(.button)
+        .menuIndicator(.hidden)
+        .accessibilityLabel("More")
+        .help("Export or discard the edited file")
     }
 }
 
@@ -223,7 +236,7 @@ struct RecoveredEditsView: View {
             }
         }
         .padding(Space.xl)
-        .frame(width: 560)
+        .frame(width: 520)
         .fixedSize(horizontal: true, vertical: true)
         .onChange(of: offers.isEmpty) { _, isEmpty in if isEmpty { dismissWindow(id: Self.window) } }
     }
@@ -235,8 +248,8 @@ private struct RecoveredEditRow: View {
     let copy: WorkingCopy
     let library: WorkingCopies
     @Environment(AppState.self) private var app
-    /// Looked up once per row: it asks the disk.
-    @State private var archive: URL?
+    /// Looked up once per row, since it asks the disk; nil until then.
+    @State private var archive: URL??
 
     var body: some View {
         HStack(spacing: Space.m) {
@@ -255,22 +268,27 @@ private struct RecoveredEditRow: View {
             .help(copy.record.entryPath)
             Spacer(minLength: Space.s)
             Group {
-                Button("Discard") {
-                    Task { if await ExternalEditFile.confirmDiscarding(copy, on: NSApp.keyWindow) { library.finish(copy) } }
+                ExternalEditMenu(export: export, discard: {
+                    if await ExternalEditFile.confirmDiscarding(copy, on: NSApp.keyWindow) { library.finish(copy) }
+                })
+                if case .some(.none) = archive {
+                    Button("Export…") { Task { await export() } }
+                        .help("Stow can’t find “\(copy.record.archiveURL.lastPathComponent)” any more. Export the file to keep it.")
+                } else {
+                    Button("Open Archive") { if let archive = archive ?? nil { app.openWithRecoveredEdits(archive) } }
+                        .disabled(archive == nil)
+                        .help("Open the archive, where you can add these changes")
                 }
-                Button("Export…") {
-                    Task { if await ExternalEditFile.export(copy, on: NSApp.keyWindow) { library.finish(copy) } }
-                }
-                Button("Open Archive") { if let archive { app.openWithRecoveredEdits(archive) } }
-                    .disabled(archive == nil)
-                    .help(archive == nil ? String(localized: "Stow can’t find “\(copy.record.archiveURL.lastPathComponent)” any more. Export the file to keep it.")
-                          : String(localized: "Open the archive, where you can add these changes"))
             }
             .fixedSize()
         }
         .padding(.horizontal, Space.m)
         .frame(height: Self.height)
-        .task(id: copy.id) { archive = WorkingCopies.resolve(copy.record) }
+        .task(id: copy.id) { archive = .some(WorkingCopies.resolve(copy.record)) }
+    }
+
+    private func export() async {
+        if await ExternalEditFile.export(copy, on: NSApp.keyWindow) { library.finish(copy) }
     }
 
     private var saved: String {

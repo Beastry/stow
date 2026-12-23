@@ -722,7 +722,8 @@ place and the unsaved-changes bar counts it, with no message, no sheet and no ch
   the matter, a ⋯ menu with *Export…* and *Discard*, and one plain button (*Review…*, *Add Changes* or *Try
   Again*). Save stays the only prominent button there.
 - Closing asks once: *Discard* · Cancel · **Keep**. Kept edits, and those a crash left, come up in the
-  *Recovered Edits* window, only while someone is at one of Stow's windows, and once. After that *File ›
+  *Recovered Edits* window, only while someone is at one of Stow's windows, and once. Its rows have the bar's
+  ⋯ and one button: *Open Archive*, or *Export…* when the archive is gone. After that *File ›
   Recovered Edits…* has them, and the item is there only while there are some.
 
 **Reporting a problem (#455).** *Report…* sits beside Copy Details on every failure, small and

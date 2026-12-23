@@ -440,19 +440,18 @@ final class EditSession {
     }
 
     /// Stages it as a new entry in `folder`, or in what's left of that. Returns the entry's path.
-    func stageBeside(_ url: URL, in folder: String) throws(EngineError) -> String {
+    func stageBeside(_ url: URL, named original: String, in folder: String) throws(EngineError) -> String {
         let (item, source) = try prepareSave(url)
         let folder = Self.nearestExistingParent(folder, in: pending)
-        let name = nameBeside(url, in: folder)
+        let name = nameBeside(original, in: folder)
         try stage(operations + [.importItems(destinationFolder: folder, items: [.init(name: name, source: item)], replacing: [])],
                   sources: [item: source], action: String(localized: "Add “\(name)”"))
         return folder.isEmpty ? name : folder + "/" + name
     }
 
-    /// The name `stageBeside` gives the entry: the file's own, numbered when it's taken.
-    func nameBeside(_ url: URL, in folder: String) -> String {
+    /// The name `stageBeside` gives the entry: `original`, numbered when it's taken.
+    func nameBeside(_ original: String, in folder: String) -> String {
         let taken = Set(importRoots(in: Self.nearestExistingParent(folder, in: pending)).keys)
-        let original = url.lastPathComponent
         var name = original, attempt = 1
         while taken.contains(Self.nameKey(name)) {
             attempt += 1

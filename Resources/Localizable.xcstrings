@@ -18664,12 +18664,12 @@
         }
       }
     },
-    "“%@” was changed in another app.": {
+    "Another app changed “%@”.": {
       "localizations": {
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "“%@”已在其他 App 中更改。"
+            "value": "其他 App 更改了“%@”。"
           }
         }
       }
@@ -18954,22 +18954,12 @@
         }
       }
     },
-    "Try again, or export the edited file.": {
+    "The edited file is kept. Try again, or export it.": {
       "localizations": {
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "请重试，或导出编辑过的文件。"
-          }
-        }
-      }
-    },
-    "The edited file is kept.": {
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "编辑过的文件已保留。"
+            "value": "编辑过的文件已保留。请重试，或将它导出。"
           }
         }
       }

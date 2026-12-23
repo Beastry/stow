@@ -430,6 +430,8 @@ struct ExternalEditTests {
         bench.answers = [Answer.addBack]
         try Self.write("plan 4", to: copy.documentURL)
         try await Self.until { copy.steps.count == 1 && copy.waiting == nil && bench.asked.count == 2 }
+        // Under the name it had last, also when its folder went with it.
+        #expect(ArchiveEntry.name(of: copy.path) == "final.txt")
         #expect(await model.editSession.save(password: nil))
         #expect(try await bench.bytes(copy.path) == "plan 4")
     }

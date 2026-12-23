@@ -259,10 +259,9 @@ final class WorkingCopy: Identifiable {
     static func failure(_ error: any Error, name: String) -> Failure {
         var failure = Failure(error, .copy, name: name)
         failure.title = String(localized: "The changes to “\(name)” couldn’t be added")
-        let next = failure.code.reason == .diskFull
+        failure.advice = failure.code.reason == .diskFull
             ? String(localized: "There isn’t enough space on the disk. Free up some space, then try again.")
-            : String(localized: "Try again, or export the edited file.")
-        failure.advice = String(localized: "The edited file is kept.") + " " + next
+            : String(localized: "The edited file is kept. Try again, or export it.")
         failure.action = .tryAgain
         return failure
     }
