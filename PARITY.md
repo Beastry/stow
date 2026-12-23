@@ -29,9 +29,9 @@ split reopening, installation recovery, Save Copy, window identity and search co
 additional native acceptance evidence. The [Undo follow-up (#149)](https://github.com/skyswordw/stow/pull/149)
 repairs #113 beyond the partial #124 merge: native command routing, retained-window activation,
 and hidden-view ownership are covered in the [undo handoff](Handoff/113-staged-rename-undo.md).
-Full Browser AX failure-state recursion (#93) remains open. Direct x86_64 7-Zip execution under Rosetta
-also fails (#144). Implementation checkmarks do not override these failures or the report's
-hardware, signing, drag and hover limits.
+Full Browser AX failure-state recursion (#93) remains open. The packaged x86_64 7-Zip runs under
+Rosetta; the failure recorded in #144 came from the check itself. Implementation checkmarks do not
+override these findings or the report's hardware, signing, drag and hover limits.
 
 The [Pro trial comparison](Handoff/arczip-pro-trial-native-audit.md) adds actual search,
 rename/undo/redo/save, Windows-purpose ZIP creation, encrypted 7Z interoperability and Open File
@@ -99,7 +99,7 @@ Legend: ✅ verified within the stated scope · ❌ confirmed native failure · 
 | Encrypted entries: preview after unlock | ✅ | The Browser and Glance expose a lock/password action. Explicit unlock verifies encrypted file data; Space Quick Look and Open can ask and retry directly. Hover never prompts. Previews refresh after a password changes; passwords are shared with extraction and nested levels, with optional Keychain storage |
 | Extract to temp & open with default app | ✅ | Open / double-click / ⌘↓. Files land read-only in a per-window cache (512 MB, least recently used first, keyed by archive identity + entry path + date), removed on close and quit, swept at launch |
 | Drag out to Finder | ✅ | `NSFilePromiseProvider` per item; extracted only when dropped, through the usual staging and no-clobber placement, progress in Actions |
-| Drag the archive file itself out of its window | 🧪 (#452) | The format badge in Archive Info and Glance's header carries the saved file's URL, copy only; pending edits stay out and the drag says so. Not for samples, inner archives or split parts. Real drops into Finder and chat apps still to be checked by hand |
+| Drag the archive file itself out of its window | ✅ into Finder · 🧪 Glance and chat apps (#452) | The format badge in Archive Info and Glance's header carries the saved file's URL, copy only; pending edits stay out and the drag says so. Not for samples, inner archives or split parts. A drop into Finder left an identical copy |
 
 ## 3. Extraction
 
@@ -148,7 +148,7 @@ Progress and result appear in an Actions-style capsule (Stop, Show in Finder).
 | ArcZip | Stow | Notes |
 | --- | --- | --- |
 | Add, delete, replace, rename items; save; undo/redo | ✅ native ZIP edits/Save/Undo/Redo | Four single-step edits, text undo isolation, full/Glance switching, failed-save retry and exact bytes/CRC/empty folders; #149 completes the #124 repair. Wider editable-format acceptance remains scoped separately |
-| Edit a file in another app and get its saves back | 🧪 (#449) | ZIP and 7Z, encrypted included. A save becomes one undoable change; conflicts ask; copies survive closing and a crash. Simulated editors are tested; real ones pending |
+| Edit a file in another app and get its saves back | ✅ with TextEdit (#449) | ZIP and 7Z, encrypted included. A save becomes one undoable change; conflicts ask; copies survive closing and a crash. Checked natively with TextEdit, including a crash and a quit; editors that save packages are covered by tests only |
 | Original untouched until save; rollback on failure | ✅ native staged ZIP preservation and Save | Fault injection remains automated; native staged/external-change/cancel paths preserved original hashes |
 | Detect archive changed on disk → reload or save a copy | ✅ native watcher / Reload / Save a Copy | New-path sandbox failure fixed and natively verified in #141; source hash and saved contents checked |
 | Rename the archive itself (incl. SMB/NAS) | 🧪 File › Rename Archive…; sibling staging for other volumes | pending SMB hand-test |
