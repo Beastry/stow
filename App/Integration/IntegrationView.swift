@@ -45,6 +45,7 @@ struct IntegrationView: View {
             }
 
             FinderMenuEditor(settings: settings)
+            FavoriteFoldersSection(settings: settings)
 
             Section {
                 Toggle(isOn: Binding(get: { settings.launchesAtLogin }, set: { settings.setLaunchesAtLogin($0) })) {

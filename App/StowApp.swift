@@ -355,7 +355,8 @@ final class AppState {
 
     /// Shows the Pack sentence for files and folders from anywhere (drops, the Tray, New Archive).
     /// `cleanupTemporaryGroups` are app-owned Tray folders removed only after a successful pack (#179).
-    func pack(_ urls: [URL], cleanupTemporaryGroups: [URL] = []) {
+    /// `preset`: the one to start with, picked in Finder's menu (#451).
+    func pack(_ urls: [URL], preset: PackPreset.ID? = nil, cleanupTemporaryGroups: [URL] = []) {
         guard !urls.isEmpty else { return }
         let exclusions = PackExclusions.load()
         pendingCommands += 1
@@ -365,6 +366,7 @@ final class AppState {
             let owned = cleanupTemporaryGroups.filter { TrayTemporaryGroups.isOwned($0) }
             guard var request = try? await PackRequest.gather(urls, exclusions: exclusions, groups: owned),
                   !request.files.isEmpty else { return }
+            request.preset = preset
             if owned.count == 1, let folder = owned.first,
                urls.map({ $0.resolvingSymlinksInPath().standardizedFileURL }) == [folder.resolvingSymlinksInPath().standardizedFileURL] {
                 request.cleanupDirectory = folder

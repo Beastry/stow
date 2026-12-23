@@ -291,6 +291,12 @@ enum PackDestination {
                            startingAt: directory)
     }
 
+    /// A favorite folder for Finder's menu (#451). Choosing it here is what lets Stow remember it.
+    static func chooseFavorite() async -> URL? {
+        await chooseFolder(prompt: String(localized: "Add"),
+                           message: String(localized: "Choose a folder to extract into from Finder’s menu."), startingAt: nil)
+    }
+
     private static func chooseFolder(prompt: String, message: String, startingAt directory: URL?) async -> URL? {
         let panel = NSOpenPanel()
         panel.canChooseFiles = false

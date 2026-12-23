@@ -31,7 +31,7 @@ struct HandoffTests {
     /// #417: the extension activates Stow only for actions that show a window or a panel.
     @Test func actionsThatNeedNoWindowLeaveFinderInFront() {
         let staysBehind = HandoffAction.allCases.filter { !$0.bringsStowForward }
-        #expect(staysBehind == [.extractHere, .quickCompress, .addToTray])
+        #expect(staysBehind == [.extractHere, .extractToFolder, .quickCompress, .addToTray])
     }
 
     @Test func tokensWorkOnce() throws {
@@ -102,6 +102,7 @@ struct HandoffTests {
     @Test(arguments: [
         (HandoffAction.extractHere, ["/x/notes.pdf"]),
         (.extractTo, ["/x/a.zip", "/x/notes.pdf"]),
+        (.extractToFolder, ["/x/notes.pdf"]),
         (.verify, ["/x/a.zip.002"]),
         (.open, ["/x/a.zip", "/x/b.zip"]),
     ])
@@ -117,6 +118,24 @@ struct HandoffTests {
             let url = try handoff.send(HandoffRequest(action: action, paths: ["/x/a.zip", "/x/notes.pdf"]))
             #expect(try handoff.receive(url).action == action)
         }
+    }
+
+    @Test func aPresetGoesWithItsIdentifier() throws {
+        let handoff = Handoff(mailbox: MemoryMailbox())
+        let url = try handoff.send(HandoffRequest(action: .compressWithPreset, ref: "A1", paths: ["/x/a.zip", "/x/notes.pdf"]))
+        #expect(!url.absoluteString.contains("A1"))
+        let request = try handoff.receive(url)
+        #expect(request.action == .compressWithPreset && request.ref == "A1")
+    }
+
+    @Test(arguments: [
+        (HandoffAction.compressWithPreset, nil), (.compressWithPreset, ""), (.compress, "A1"), (.extractToFolder, nil), (.extractTo, "F1"),
+        (.compressWithPreset, String(repeating: "x", count: FinderMenuCommand.maximumRefBytes + 1)),
+    ] as [(HandoffAction, String?)])
+    func anIdentifierThatDoesNotFitTheActionIsRefused(_ action: HandoffAction, _ ref: String?) throws {
+        let handoff = Handoff(mailbox: MemoryMailbox())
+        let url = try handoff.send(HandoffRequest(action: action, ref: ref, paths: ["/x/a.zip"]))
+        #expect(throws: HandoffError.invalidRequest) { try handoff.receive(url) }
     }
 
     /// What Stow 0.1.22's extension posts, byte for byte: the update keeps taking it.

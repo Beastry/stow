@@ -217,12 +217,15 @@ enum DemoScene {
             app.browser?.selection = ["Harbor Prototype.app"]
             app.browser?.run(.moveToApplications)
         case "pack":
+            // -StowPackFinderPreset <id> starts as if that preset was picked in Finder's menu (#451).
+            let preset = defaults.string(forKey: "StowPackFinderPreset")
             if let path = defaults.string(forKey: "StowPack") {
-                app.pack(path.split(separator: ":").map { URL(filePath: String($0)) })
+                app.pack(path.split(separator: ":").map { URL(filePath: String($0)) }, preset: preset)
             } else {
                 // -StowPackFormat sevenZip|dmg|tarGz|… starts with that format (and its purpose).
                 var request = PackRequest(files: SampleArchive.packCandidates)
                 request.initialFormat = defaults.string(forKey: "StowPackFormat").flatMap(PackFormat.init(rawValue:))
+                request.preset = preset
                 app.packRequest = request
             }
         case "pack-zst":

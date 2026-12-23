@@ -34,12 +34,13 @@ nonisolated final class FinderSync: FIFinderSync {
         return FinderMenuPresentation.makeMenu(menu, selector: Self.selector(for:))
     }
 
-    private static func selector(for action: HandoffAction) -> Selector {
-        switch action {
+    private static func selector(for command: FinderMenuCommand) -> Selector {
+        if let name = command.selectorName { return NSSelectorFromString(name) }
+        return switch command.action {
         case .extractHere: #selector(extractHere(_:))
-        case .extractTo: #selector(extractTo(_:))
+        case .extractTo, .extractToFolder: #selector(extractTo(_:))
         case .open: #selector(openInStow(_:))
-        case .compress: #selector(compress(_:))
+        case .compress, .compressWithPreset: #selector(compress(_:))
         case .quickCompress: #selector(quickCompress(_:))
         case .verify: #selector(verify(_:))
         case .addToTray: #selector(addToTray(_:))
@@ -54,11 +55,18 @@ nonisolated final class FinderSync: FIFinderSync {
     @objc func verify(_ sender: AnyObject?) { send(.verify) }
     @objc func addToTray(_ sender: AnyObject?) { send(.addToTray) }
 
-    private func send(_ action: HandoffAction) {
+    /// An item for one of several presets or folders, whose selector says which (`FinderMenuCommand.selectorName`).
+    override class func resolveInstanceMethod(_ selector: Selector!) -> Bool {
+        FinderMenuCommand.addMethod(for: selector, to: self) { receiver, command in
+            (receiver as? FinderSync)?.send(command.action, ref: command.ref)
+        } || super.resolveInstanceMethod(selector)
+    }
+
+    private func send(_ action: HandoffAction, ref: String? = nil) {
         guard let selection = FIFinderSyncController.default().selectedItemURLs(), !selection.isEmpty else { return }
         do {
             let paths = FinderMenu.paths(for: action, selected: selection.map(\.path))
-            let url = try Handoff().send(HandoffRequest(action: action, paths: paths))
+            let url = try Handoff().send(HandoffRequest(action: action, ref: ref, paths: paths))
             let configuration = NSWorkspace.OpenConfiguration()
             configuration.activates = action.bringsStowForward
             NSWorkspace.shared.open([url], withApplicationAt: Self.containingApp, configuration: configuration) { _, error in
