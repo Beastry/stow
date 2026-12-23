@@ -3,7 +3,7 @@
 # workflow_dispatch — commits Casks/stow.rb to Beastry/homebrew-tap when HOMEBREW_TAP_TOKEN is set.
 # Draft releases never run this workflow (only published).
 # That part runs on Linux, because GitHub often has no Mac free and a release shouldn't wait for one
-# (#492). A second job then installs and uninstalls the cask once on a Mac.
+# (#492). A second job then audits all of it and installs and uninstalls the cask once on a Mac.
 # Pull requests do the same with the latest published release, without the commit.
 name: Homebrew cask
 
@@ -78,7 +78,8 @@ jobs:
           # Homebrew 6 requires explicit trust before loading this generated cask for audit.
           brew trust --cask stow-ci/local/stow
           brew style --cask stow-ci/local/stow
-          brew audit --cask --online stow-ci/local/stow
+          # These two open the disk image, which only a Mac can; the other job runs the whole audit.
+          brew audit --cask --online --except=artifact_case,min_os stow-ci/local/stow
 
       - name: Summary
         if: always()
@@ -148,7 +149,7 @@ jobs:
           name: homebrew-cask
           path: cask
 
-      - name: Install and uninstall once
+      - name: Audit in a scratch tap
         run: |
           set -euo pipefail
           brew tap-new --no-git stow-ci/local
@@ -156,6 +157,11 @@ jobs:
           mkdir -p "$tap/Casks"
           cp cask/stow.rb "$tap/Casks/stow.rb"
           brew trust --cask stow-ci/local/stow
+          brew audit --cask --online stow-ci/local/stow
+
+      - name: Install and uninstall once
+        run: |
+          set -euo pipefail
           brew install --cask stow-ci/local/stow
           test -d /Applications/Stow.app
           codesign --verify --deep --strict /Applications/Stow.app

@@ -12,9 +12,10 @@ from a published release and pushes the rendered file to
    the version). On Linux it renders the cask with the DMG's SHA-256, runs `brew style` and
    `brew audit --online` in a scratch tap, uploads `stow.rb` as an artifact, and commits
    `Casks/stow.rb` to `Beastry/homebrew-tap` (needs `HOMEBREW_TAP_TOKEN`; see
-   [RELEASING.md](../../RELEASING.md)). A second job then installs and uninstalls the cask once on a
-   Mac. GitHub often has none free, so the tap doesn't wait for it (#492): if that job was cancelled
-   without starting, run it again; if it failed, the tap already offers the version, so look at once.
+   [RELEASING.md](../../RELEASING.md)). A second job then runs the audits that open the disk image,
+   and installs and uninstalls the cask once, on a Mac. GitHub often has none free, so the tap doesn't
+   wait for it (#492): if that job was cancelled without starting, run it again; if it failed, the tap
+   already offers the version, so look at once.
 3. Users install with:
 
    ```sh
