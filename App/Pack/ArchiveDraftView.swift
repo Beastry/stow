@@ -68,6 +68,8 @@ struct ArchiveDraftView: View {
                     .accessibilityHidden(true)
             }
             .overlay(alignment: .bottom) { floatingControls }
+            // The whole column, so a notice coming or going doesn't resize the window.
+            .frame(minHeight: BrowserView.minHeight)
             // The whole files column takes drops, the path and the floating glass included; the
             // list's table takes its own (see `list`).
             .dropDestination(for: URL.self) { urls, _ in
