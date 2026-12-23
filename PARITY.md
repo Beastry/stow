@@ -71,7 +71,7 @@ Legend: ✅ verified within the stated scope · ❌ confirmed native failure · 
 | ArcZip | Stow | Notes / how Stow goes further |
 | --- | --- | --- |
 | 30+ formats: zip zipx 7z rar cbr tar tgz tbz tbz2 txz gz bz2 xz lzma lz dmg iso cab cpio arj lha lzh xar rpm msi pkg jar apk spk exe(SFX) swf .001 | ✅ via 7zz; 37 types registered (Shared/ArchiveTypes.swift), disk images & installers as Alternate. WAR (1.2.8) and ITZ (1.3.0) are other names for containers 7zz reads, by content; single-file LZ4 (1.3.0) has Stow's own reader (#454) | ➕ add zstd/.tar.zst, .tar.lz4, .deb, .cbz/.cb7, .epub/.docx “Show Package Contents” |
-| Icon, list, **column** views | ✅ icons, list, columns (⌘1 ⌘2 ⌘3) | Column view shows folders only; a selected file previews in Details beside it (#160) |
+| Icon, list, **column** views | ✅ icons, list, columns (⌘1 ⌘2 ⌘3) | Column view shows folders only; a selected file previews in Details beside it (#160). In the list, here and in Glance, folders open under their own rows with a chevron or → and ← (#450) |
 | Folder navigation, back/forward history, Up One Level, path bar | ✅ | ⌘[ ⌘] ⌘↑ ⌘↓; going back selects where you came from; the path bar spans nested archives |
 | Marquee selection, arrow-key navigation, Shift-extend, scroll-into-view | ✅ | Grid: arrows by row/column, ⇧ extends, ⌘/⇧ click, marquee (⇧/⌘ adds), type-to-select, Return opens, Space Quick Look. No animation on keyboard moves |
 | Archive search by name **or path**, background full-file index with progress | ✅ | Terms match anywhere in the path (“docs/ handoff”), case/accent/width-insensitive, name matches first. Index builds in the background in chunks; the search field reads “Indexing… 12,000 of 40,000” and results grow while you keep browsing. ✅ search across nested archives: one level in, read once into the preview cache, matches listed as “Inner.7z/path”, Show opens the inner archive with the match selected; password-protected inner archives are skipped |
@@ -99,6 +99,7 @@ Legend: ✅ verified within the stated scope · ❌ confirmed native failure · 
 | Encrypted entries: preview after unlock | ✅ | The Browser and Glance expose a lock/password action. Explicit unlock verifies encrypted file data; Space Quick Look and Open can ask and retry directly. Hover never prompts. Previews refresh after a password changes; passwords are shared with extraction and nested levels, with optional Keychain storage |
 | Extract to temp & open with default app | ✅ | Open / double-click / ⌘↓. Files land read-only in a per-window cache (512 MB, least recently used first, keyed by archive identity + entry path + date), removed on close and quit, swept at launch |
 | Drag out to Finder | ✅ | `NSFilePromiseProvider` per item; extracted only when dropped, through the usual staging and no-clobber placement, progress in Actions |
+| Drag the archive file itself out of its window | 🧪 (#452) | The format badge in Archive Info and Glance's header carries the saved file's URL, copy only; pending edits stay out and the drag says so. Not for samples, inner archives or split parts. Real drops into Finder and chat apps still to be checked by hand |
 
 ## 3. Extraction
 

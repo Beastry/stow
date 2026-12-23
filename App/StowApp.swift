@@ -27,7 +27,9 @@ final class AppState {
     @ObservationIgnored private var focusObservers: [NSObjectProtocol] = []
     var openingURL: URL?
     var presentsArchiveWindows = true
-    var browser: BrowserModel?
+    var browser: BrowserModel? {
+        didSet { browser?.isInGlance = glance.isShown }
+    }
     /// A native window close leaves Stow running without presenting a replacement window.
     private(set) var mainWindowDismissed = false
     var archiveDraft: ArchiveDraft?

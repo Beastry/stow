@@ -402,9 +402,10 @@ private struct ArchiveDropDelegate: DropDelegate {
 
 extension BrowserModel {
     /// Whether the drag in progress would add anything here. This archive's own items dragged
-    /// back in would not, so they get no highlight and slide back.
+    /// back in would not, nor would the archive itself, so they get no highlight and slide back.
     func acceptsDrop() -> Bool {
-        ArchiveTransfer.activeSource.map { $0 !== self } ?? true
+        if let archive = SavedArchiveDrag.current?.offer.url, archive == levels.first?.archive.source?.url { return false }
+        return ArchiveTransfer.activeSource.map { $0 !== self } ?? true
     }
 
     /// Whether an AppKit drag would add anything here (see `acceptsDrop()`).

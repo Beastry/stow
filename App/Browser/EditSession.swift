@@ -127,7 +127,7 @@ final class EditSession {
             return String(localized: "This ZIP is damaged, so it’s read-only. Extract the files, or pack them into a new archive.")
         }
         let lower = name.lowercased()
-        if lower.range(of: #"\.(\d{3,}|z\d+|r\d+)$|(^|\.)part\d+\."#, options: .regularExpression) != nil {
+        if SavedArchiveDrag.isSplitPart(name) {
             return String(localized: "Split archives are read-only.")
         }
         if lower.contains(".tar.") || ["tgz", "tbz", "tbz2", "txz"].contains((lower as NSString).pathExtension) {
@@ -402,7 +402,8 @@ final class EditSession {
 
     func delete(_ paths: [String]) {
         guard requireEditable(), !paths.isEmpty else { return }
-        let roots = paths.filter { path in !paths.contains { $0 != path && Self.contains(path, in: $0) } }
+        let selected = Set(paths)
+        let roots = paths.filter { !ArchiveEntry.isInside(selected, $0) }
         if let reason = refusal(for: roots) { message = reason; return }
         let action = roots.count == 1 ? String(localized: "Delete “\((roots[0] as NSString).lastPathComponent)”") : String(localized: "Delete \(roots.count) Items")
         accept(.delete(paths: roots), action: action)

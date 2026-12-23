@@ -333,6 +333,7 @@ struct ContentList: View {
                         RowIcon(entry: entry, model: model)
                             .accessibilityHidden(true)
                             .frame(width: 18, height: 18)
+                            .rowDisclosure(for: entry, in: model)
                         VStack(alignment: .leading, spacing: 0) {
                             EditingName(model: model, entry: entry).lineLimit(1)
                             if model.isSearching {
@@ -351,6 +352,7 @@ struct ContentList: View {
                         model.select([entry.id])
                         model.open(entry)
                     }
+                    .disclosureAccessibility(for: entry, in: model)
                     .hoverPreview(for: entry, model: hover, browser: model)
                 }
                 // The name takes whatever room the others leave; their maximums keep it that way.
@@ -385,6 +387,7 @@ struct ContentList: View {
                     TableRow(entry).itemProvider { NSItemProvider() }
                 }
             }
+            .id(model.listGeneration)
             .contextMenu(forSelectionType: ArchiveEntry.ID.self) { ids in
                 if let id = ids.first, let entry = model.archive.entry(at: id) {
                     EntryMenu(model: model, entry: entry)
@@ -404,6 +407,7 @@ struct ContentList: View {
                 isSearchFocused.wrappedValue = false
                 isFocused = true
             }
+            .disclosureKeys(model)
             .quickLookKeys(model)
             .onChange(of: model.selection) { model.selectionDidChange() }
             .onChange(of: model.demoHover, initial: true) { if let id = model.demoHover { hover.present(id) } }
@@ -425,7 +429,7 @@ extension View {
     /// A plain click on one row of a multi-selection selects just that row, as in the grid (#169).
     /// Applied to a `Table` of `model.visibleEntries`.
     func collapsesSelectionOnClick(_ model: BrowserModel, onFocus: (() -> Void)? = nil) -> some View {
-        background(TableClickSelection(model: model, onFocus: onFocus))
+        background(TableClickSelection(model: model, generation: model.listGeneration, onFocus: onFocus))
     }
 }
 
@@ -436,6 +440,8 @@ extension View {
 /// steps keep the row without it.
 struct TableClickSelection: NSViewRepresentable {
     let model: BrowserModel
+    /// `BrowserModel.listGeneration`, so a list built again updates this view too.
+    var generation = 0
     var onFocus: (() -> Void)?
 
     func makeNSView(context: Context) -> Watcher { Watcher(model: model, onFocus: onFocus) }
@@ -443,6 +449,8 @@ struct TableClickSelection: NSViewRepresentable {
         watcher.model = model
         watcher.onFocus = onFocus
         watcher.installDragSource()
+        // The new table comes with the layout that follows.
+        if watcher.generation != generation { watcher.needsLayout = true }
     }
 
     final class Watcher: NSView {
@@ -452,13 +460,29 @@ struct TableClickSelection: NSViewRepresentable {
         /// The table whose rows drag out and take drops (see `ArchiveTableDragSource`).
         private weak var dragTable: NSTableView?
         private var boundsMonitor: (any NSObjectProtocol)?
+        private var rebuildMonitor: (any NSObjectProtocol)?
+        /// Which build of the list the table is (`BrowserModel.listGeneration`), and where it was
+        /// scrolled to before the next: the row at the scroll view's top, how far it's scrolled
+        /// past, and the inset for what floats over the list.
+        private(set) var generation: Int
+        private var place: (id: ArchiveEntry.ID, offset: CGFloat, inset: CGFloat)?
+        /// The new table is in place but for that inset, which moves the rows when it comes.
+        private var awaitsInset = false
         /// The selected row a plain press landed on, while it can still become a click.
         private var press: (row: Int, point: NSPoint)?
 
         init(model: BrowserModel, onFocus: (() -> Void)? = nil) {
             self.model = model
             self.onFocus = onFocus
+            generation = model.listGeneration
             super.init(frame: .zero)
+            rebuildMonitor = NotificationCenter.default.addObserver(forName: BrowserModel.rowsWillChange, object: nil, queue: nil) { [weak self] note in
+                let sender = note.object.map { ObjectIdentifier($0 as AnyObject) }
+                MainActor.assumeIsolated {
+                    guard let self, sender == ObjectIdentifier(self.model) else { return }
+                    self.notePlace()
+                }
+            }
         }
 
         required init?(coder: NSCoder) { fatalError() }
@@ -495,9 +519,37 @@ struct TableClickSelection: NSViewRepresentable {
             if dragTable !== table {
                 if let dragTable { ArchiveTableDragSource.uninstall(from: dragTable) }
                 trackScroll(in: table)
+                if generation != model.listGeneration {
+                    window?.makeFirstResponder(table)
+                    takePlace(in: table)
+                }
+                generation = model.listGeneration
             }
             dragTable = table
             ArchiveTableDragSource.install(on: table, model: model)
+        }
+
+        /// The list was built again because rows came or went: the same rows stay in view, and the
+        /// keyboard stays with the files. By row, since heights out of view are only estimates.
+        private func takePlace(in table: NSTableView) {
+            guard let place, let row = model.position(of: place.id), row < table.numberOfRows,
+                  let scroll = table.enclosingScrollView else { return }
+            awaitsInset = scroll.contentInsets.top != place.inset
+            scroll.contentView.scroll(to: NSPoint(x: scroll.contentView.bounds.minX, y: table.rect(ofRow: row).minY + place.offset))
+            scroll.reflectScrolledClipView(scroll.contentView)
+        }
+
+        private func notePlace() {
+            // Rows changed again before the new table came: the place from the first time stands.
+            guard generation == model.listGeneration else { return }
+            let entries = model.visibleEntries
+            place = nil
+            awaitsInset = false
+            guard let table = dragTable, table.numberOfRows == entries.count, let scroll = table.enclosingScrollView else { return }
+            let top = scroll.contentView.bounds.minY
+            let row = table.row(at: NSPoint(x: table.bounds.midX, y: max(0, top)))
+            guard entries.indices.contains(row) else { return }
+            place = (entries[row].id, top - table.rect(ofRow: row).minY, scroll.contentInsets.top)
         }
 
         private func stopTrackingScroll() {
@@ -512,7 +564,9 @@ struct TableClickSelection: NSViewRepresentable {
             boundsMonitor = NotificationCenter.default.addObserver(forName: NSView.boundsDidChangeNotification,
                                                                    object: clip, queue: .main) { [weak self, weak table] _ in
                 MainActor.assumeIsolated {
-                    guard let self, let table, self.model.isSearching else { return }
+                    guard let self, let table else { return }
+                    if self.awaitsInset, table.enclosingScrollView?.contentInsets.top == self.place?.inset { self.takePlace(in: table) }
+                    guard self.model.isSearching else { return }
                     let row = table.rows(in: table.visibleRect).location
                     if self.model.visibleEntries.indices.contains(row) {
                         self.model.recordSearchScrollAnchor(self.model.visibleEntries[row].id)
@@ -525,6 +579,7 @@ struct TableClickSelection: NSViewRepresentable {
             if let monitor { NSEvent.removeMonitor(monitor) }
             if let dragTable { ArchiveTableDragSource.uninstall(from: dragTable) }
             if let boundsMonitor { NotificationCenter.default.removeObserver(boundsMonitor) }
+            if let rebuildMonitor { NotificationCenter.default.removeObserver(rebuildMonitor) }
         }
 
         func handle(_ event: NSEvent) {
@@ -544,8 +599,10 @@ struct TableClickSelection: NSViewRepresentable {
                 guard moved <= 4, press.row < entries.count else { return }
                 let id = entries[press.row].id
                 // Once the table is done with this mouse-up.
+                let disclosed = RowDisclosure.clicks
                 DispatchQueue.main.async { [model] in
-                    guard model.renamingPath == nil, model.selection.count > 1, model.selection.contains(id) else { return }
+                    // Opening or closing a folder in place isn't a click on its row.
+                    guard RowDisclosure.clicks == disclosed, model.renamingPath == nil, model.selection.count > 1, model.selection.contains(id) else { return }
                     model.select([id])
                 }
                 return
@@ -642,7 +699,8 @@ struct EntryMenu: View {
     }
 
     @ViewBuilder private var actions: some View {
-        Button("Add Files…") { model.chooseAddFiles() }
+        // From a row inside a folder that's open in place, into that folder.
+        Button("Add Files…") { model.chooseAddFiles(into: model.depth(of: entry) > 0 ? entry.parent : nil) }
             .disabled(model.editSession.format == nil || model.editSession.isSaving)
             .help(model.editSession.format == nil ? model.editSession.readOnlyReason : String(localized: "Add Files…"))
         Button("Rename") { model.beginRename(entry) }

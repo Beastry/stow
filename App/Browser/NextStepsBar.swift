@@ -26,7 +26,7 @@ struct NextStepsBar: View {
 
     @ViewBuilder
     private var content: some View {
-        let entries = model.selectedEntries
+        let entries = model.actionEntries
         if let activity = model.activity {
             ActivityCapsule(phase: activity.phase,
                             title: activity.phase == .done ? activity.doneTitle
@@ -655,7 +655,7 @@ extension BrowserModel {
 
     /// What a selection's actions apply to, for their help tags ("notes.txt", "3 items").
     var selectionScope: String {
-        let entries = selectedEntries
+        let entries = actionEntries
         return entries.count == 1 ? entries[0].name : String(localized: "\(entries.count) items")
     }
 

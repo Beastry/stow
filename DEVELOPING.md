@@ -65,7 +65,8 @@ Scenes: `editing`, `readonly`, `welcome`, `grid`, `list`, `fonts`, `search`, `se
 `details-app-signed`, `details-long`; `-StowNoticesOpen YES` opens the notice card in any scene, `-StowArchiveInfoOpen YES` the title menu's Archive Info popover; `details-*` scenes take `-StowComment <text>` for an archive comment, `\n` for a new line), `source-access`, `source-access-file` (both take `-StowSourcePath <file>` or
 `-StowSourceName <name>`), `source-access-unsaved`, `browser-opening` and `glance-opening` (an archive still opening), `problem-report` and `problem-report-empty` (Report a Problem, with and without recorded failures), `finder-progress`, `finder-progress-start` (nothing measured yet), `finder-progress-several` and `finder-progress-compress` (the panel for what runs behind Finder; the `-desk` capture has a stand-in desktop under its glass). Browsing scenes take `-StowOpen <path>`
 (`-StowOpenPreferred YES` routes it as Finder does, into the window Settings › Glance picks) plus the flags listed in
-`App/Browser/BrowseDemo.swift`.
+`App/Browser/BrowseDemo.swift`. `-StowOpenFolders "Photos|Screens/Dark"` opens folders in the list under their
+rows, in those and in the `list` and `glance` scenes.
 `open -StowOpen <path> -StowRun extractAll|install|fonts|installer` runs a real step
 (`-StowInstallFolder`/`-StowExtractFolder` point it at scratch folders; with several archives `-StowCollectInFolder YES` also collects them in a new folder; `-StowScene batch-run -StowBatch "<path>|<path>"` runs File › Extract Archives… on those files, and `batch-collect` shows the panel's checkbox for review); with a locked screen,
 `-StowSnapshotMode view` draws the view tree instead of the composited window.
@@ -142,7 +143,7 @@ Settings keys (UserDefaults; the resettable list and defaults are in `SettingsKe
 | `Engine` | `StowEngine.xpc`: sandboxed service that drives `7zz` |
 | `Shared` | Compiled into both: XPC contract, 7-Zip driver and parser, path containment |
 | `App/Design` | Tokens (space, radius, motion), flow layout, thumbnails |
-| `App/Browser` | Main window: title menu and Checkup, floating navigation and search, grid/list/columns, Details and Archive Info, floating archive controls and the Actions stack, hover preview |
+| `App/Browser` | Main window: title menu and Checkup, floating navigation and search, grid/list/columns, folders open in the list (`RowDisclosure`), Details and Archive Info, floating archive controls and the Actions stack, hover preview |
 | `App/Pack` | The Pack sentence and its compatibility report |
 | `App/Tray` | Floating drop shelf |
 | `App/Integration` | Finder/Services actions, folder grants, File Types, login item, Dock, repair |

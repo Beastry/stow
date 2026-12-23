@@ -21,6 +21,46 @@
         }
       }
     },
+    "Expand": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "展开"
+          }
+        }
+      }
+    },
+    "Collapse": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "折叠"
+          }
+        }
+      }
+    },
+    "Expanded": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已展开"
+          }
+        }
+      }
+    },
+    "Collapsed": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已折叠"
+          }
+        }
+      }
+    },
     "Move the app in Finder": {
       "localizations": {
         "zh-Hans": {
@@ -12923,6 +12963,66 @@
           "stringUnit": {
             "state": "translated",
             "value": "磁盘上的压缩包已更改。"
+          }
+        }
+      }
+    },
+    "Drag a copy of this archive to Finder or another app": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "将此压缩包的副本拖到访达或其他 App"
+          }
+        }
+      }
+    },
+    "Drag a copy of the last saved archive to Finder or another app. Your unsaved changes aren’t in it.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "将上次存储的压缩包副本拖到访达或其他 App。其中不含未存储的更改。"
+          }
+        }
+      }
+    },
+    "Without your unsaved changes": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "不含未存储的更改"
+          }
+        }
+      }
+    },
+    "“%@” isn’t where it was when Stow opened it, so it can’t be dragged from here.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "“%@”已不在 Stow 打开它时的位置，因此无法从这里拖出。"
+          }
+        }
+      }
+    },
+    "“%@” changed on disk after Stow opened it. Open it again to drag it.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "“%@”在 Stow 打开后已在磁盘上更改。请重新打开它再拖移。"
+          }
+        }
+      }
+    },
+    "“%@” is one part of a split archive. Drag all its parts together from Finder.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "“%@”是分卷压缩包的其中一卷。请在访达中将所有分卷一起拖移。"
           }
         }
       }
