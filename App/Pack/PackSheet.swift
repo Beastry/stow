@@ -826,6 +826,7 @@ struct PackSheet: View {
                 ? String(localized: "File names are hidden until the password is entered.")
                 : String(localized: "File names stay visible; only the contents need the password.")
         }
+        if options.format == .dmg { return String(localized: "File names are hidden until the password is entered.") }
         return String(localized: "File names stay visible without the password.")
     }
 

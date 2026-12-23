@@ -172,8 +172,8 @@ nonisolated enum PackFormat: String, Codable, CaseIterable, Identifiable, Sendab
         }
     }
 
-    /// ZIP and 7Z. DMG AES packing is deferred (#77): MediaKit attach is blocked in the App Sandbox.
-    var supportsPassword: Bool { self == .zip || self == .sevenZip }
+    /// ZIP and 7Z by the engine, a DMG as a whole by `hdiutil convert` (#84).
+    var supportsPassword: Bool { self == .zip || self == .sevenZip || self == .dmg }
     var isCompressed: Bool { self != .tar }
     /// A disk image is always one file.
     var supportsSplit: Bool { self != .dmg }
@@ -219,7 +219,7 @@ nonisolated struct CreateRequest: Codable, Sendable {
     var archiveName: String
     var format: PackFormat
     var level: CompressionLevel = .balanced
-    /// ZIP: AES-256. 7Z: AES-256 (file-list encryption controlled by `encryptFilenames`). DMG ignores this.
+    /// ZIP: AES-256. 7Z: AES-256 (file-list encryption controlled by `encryptFilenames`). DMG: AES-256 for the whole image.
     var password: String?
     /// Bytes per volume; nil for one file.
     var volumeSize: Int64?

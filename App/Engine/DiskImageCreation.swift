@@ -15,13 +15,13 @@ import Synchronization
 ///    doesn't allow — so unencrypted packing stays on the hybrid path.
 /// 5. Optional APFS (#77): tries `hdiutil create -fs APFS -srcfolder`. When that fails (typical in
 ///    the App Sandbox), falls back to the HFS+ hybrid path so packing still succeeds.
-/// 6. `hdiutil verify` checks it when asked.
-/// 7. It moves into place with the same no-clobber rename as every archive.
-///
-/// AES password packing is deferred: on macOS 27 both `hdiutil create -encryption` ("Device not
-/// configured") and `diskutil image create from --encrypt` (MediaKit / EPERM) fail inside the App
-/// Sandbox. Shipping a password control that always fails would be worse than leaving it off until
-/// there is a sandbox-safe path.
+/// 6. With a password (#84), `convert` also encrypts the whole image with AES-256. `create -encryption`
+///    and `diskutil image create --encrypt` mount a scratch image, which the App Sandbox doesn't allow;
+///    `convert` doesn't mount anything. hdiutil reads the password from a pipe, never from its
+///    arguments. What isn't encrypted yet stays in a private folder in Stow's container, so the
+///    destination, perhaps a USB stick or a server, only ever gets the encrypted image.
+/// 7. `hdiutil verify` checks it when asked.
+/// 8. It moves into place with the same no-clobber rename as every archive.
 enum DiskImageCreation {
     static let hdiutil = URL(filePath: "/usr/bin/hdiutil")
 
@@ -71,44 +71,59 @@ enum DiskImageCreation {
             throw EngineError(error)
         }
         defer { try? FileManager.default.removeItem(at: staging) }
-        let volume = staging.appending(path: "Volume", directoryHint: .isDirectory)
-        let raw = staging.appending(path: "raw.dmg")
+        let password = request.password.flatMap { $0.isEmpty ? nil : $0 }
+        let work = password == nil ? staging : try privateFolder()
+        defer { if password != nil { try? FileManager.default.removeItem(at: work) } }
+        let volume = work.appending(path: "Volume", directoryHint: .isDirectory)
+        let raw = work.appending(path: "raw.dmg")
         let image = staging.appending(path: "image.dmg")
         let volumeName = volumeName(for: request.archiveName)
         let wantAPFS = request.diskImageFilesystem == .apfs
 
         onProgress(0.02)
-        try await stage(items, in: volume, applicationsLink: request.diskImageApplicationsLink,
-                        preserveRoot: portableNames)
+        do {
+            try await stage(items, in: volume, applicationsLink: request.diskImageApplicationsLink,
+                            preserveRoot: portableNames)
+        } catch {
+            throw password == nil ? error : error.onWorkingDisk
+        }
         if Task.isCancelled { throw EngineError(.cancelled) }
         if request.diskImageFinderChrome { try DiskImageChrome.apply(to: volume) }
         onProgress(0.3)
 
         // APFS → hdiutil create -srcfolder, with hybrid fallback.
         // Unencrypted HFS+ stays on makehybrid (#23).
+        // With a password, both are only the image that gets encrypted.
+        let created = password == nil ? image : raw
         var usedCreate = false
         if wantAPFS {
             do {
-                try await createAPFS(volume, named: volumeName, into: image, level: request.level)
+                try await createAPFS(volume, named: volumeName, into: created, level: request.level)
                 usedCreate = true
             } catch let error as EngineError {
                 if error.failure == .cancelled { throw error }
-                try? FileManager.default.removeItem(at: image)
+                try? FileManager.default.removeItem(at: created)
                 // Fall back to HFS+ hybrid so Pack still succeeds.
             }
         }
         if !usedCreate {
-            try await run(hdiutil, ["makehybrid", "-quiet", "-hfs", "-hfs-volume-name", volumeName,
-                           "-default-volume-name", volumeName, "-o", raw.path, volume.path])
+            do {
+                try await run(hdiutil, ["makehybrid", "-quiet", "-hfs", "-hfs-volume-name", volumeName,
+                               "-default-volume-name", volumeName, "-o", raw.path, volume.path])
+            } catch {
+                throw password == nil ? error : error.fullDisk.onWorkingDisk
+            }
             onProgress(0.6)
-            try await convert(raw, into: image, level: request.level)
+        }
+        if password != nil || !usedCreate {
+            try await convert(raw, into: image, level: request.level, password: password)
         }
         onProgress(0.75)
 
         var verified = false
         if request.verify {
             onProgress(0.85)
-            try await verify(image)
+            try await verify(image, password: password)
             verified = true
         }
         let size = (try? image.resourceValues(forKeys: [.fileSizeKey]).fileSize).map(Int64.init) ?? 0
@@ -164,20 +179,43 @@ enum DiskImageCreation {
         try await run(hdiutil, arguments)
     }
 
-    private static func convert(_ raw: URL, into image: URL, level: CompressionLevel) async throws(EngineError) {
-        var arguments = ["convert", "-quiet"]
-        arguments += imageFormat(for: level)
-        arguments += [raw.path, "-o", image.path]
-        try await run(hdiutil, arguments)
+    private static func convert(_ raw: URL, into image: URL, level: CompressionLevel,
+                                password: String?) async throws(EngineError) {
+        try await run(hdiutil, convertArguments(raw, into: image, level: level, encrypts: password != nil), input: password)
     }
 
-    private static func verify(_ image: URL) async throws(EngineError) {
-        try await run(hdiutil, ["verify", "-quiet", image.path])
+    /// Every process on the Mac can read these, so they say only that there is a password.
+    static func convertArguments(_ raw: URL, into image: URL, level: CompressionLevel, encrypts: Bool) -> [String] {
+        ["convert", "-quiet"] + imageFormat(for: level) + (encrypts ? ["-encryption", "AES-256", "-stdinpass"] : [])
+            + [raw.path, "-o", image.path]
     }
 
-    /// Runs hdiutil. Cancelling the task stops it.
-    private static func run(_ executable: URL, _ arguments: [String]) async throws(EngineError) {
-        let process = RunningTool(executable, arguments)
+    private static func verify(_ image: URL, password: String?) async throws(EngineError) {
+        try await run(hdiutil, ["verify", "-quiet"] + (password == nil ? [] : ["-stdinpass"]) + [image.path], input: password)
+    }
+
+    // MARK: - Files that aren't encrypted yet
+
+    nonisolated static let privateParent = FileManager.default.temporaryDirectory
+        .appending(path: "Disk Images", directoryHint: .isDirectory)
+
+    private static func privateFolder() throws(EngineError) -> URL {
+        let folder = privateParent.appending(path: UUID().uuidString, directoryHint: .isDirectory)
+        do {
+            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true,
+                                                    attributes: [.posixPermissions: 0o700])
+        } catch {
+            throw EngineError(error).onWorkingDisk
+        }
+        return folder
+    }
+
+    /// At launch: a crash or a power cut while packing leaves the files it was about to encrypt.
+    nonisolated static func removeLeftovers() { try? FileManager.default.removeItem(at: privateParent) }
+
+    /// Runs hdiutil, which reads `input` from its standard input. Cancelling the task stops it.
+    private static func run(_ executable: URL, _ arguments: [String], input: String? = nil) async throws(EngineError) {
+        let process = RunningTool(executable, arguments, input: input)
         let status: Int32
         do {
             status = try await withTaskCancellationHandler {
@@ -199,18 +237,31 @@ enum DiskImageCreation {
     }
 }
 
+private extension EngineError {
+    /// hdiutil says in words that a disk is full.
+    var fullDisk: EngineError {
+        failure == .failed && message.localizedCaseInsensitiveContains("no space left") ? EngineError(.diskFull) : self
+    }
+}
+
 /// One run of a command-line tool, safe to stop from a cancellation handler.
 private nonisolated final class RunningTool: @unchecked Sendable {
     private let process = Process()
     private let errorPipe = Pipe()
     private let collected = Mutex(Data())
+    private let input: (pipe: Pipe, data: Data)?
 
-    init(_ executable: URL, _ arguments: [String]) {
+    init(_ executable: URL, _ arguments: [String], input text: String?) {
+        input = text.map { (Pipe(), Data($0.utf8)) }
         process.executableURL = executable
         process.arguments = arguments
         process.standardOutput = FileHandle.nullDevice
         process.standardError = errorPipe
-        process.standardInput = FileHandle.nullDevice
+        process.standardInput = input?.pipe ?? FileHandle.nullDevice
+        if let input {
+            // The tool may stop before it has read it: an error then, not a signal that ends Stow.
+            _ = fcntl(input.pipe.fileHandleForWriting.fileDescriptor, F_SETNOSIGPIPE, 1)
+        }
         errorPipe.fileHandleForReading.readabilityHandler = { [weak self] handle in
             let chunk = handle.availableData
             if chunk.isEmpty {
@@ -226,6 +277,11 @@ private nonisolated final class RunningTool: @unchecked Sendable {
             process.terminationHandler = { continuation.resume(returning: $0.terminationStatus) }
             do {
                 try process.run()
+                if let input {
+                    // A password always fits in the pipe, so this doesn't wait for the tool.
+                    try? input.pipe.fileHandleForWriting.write(contentsOf: input.data)
+                    try? input.pipe.fileHandleForWriting.close()
+                }
             } catch {
                 process.terminationHandler = nil
                 continuation.resume(throwing: error)

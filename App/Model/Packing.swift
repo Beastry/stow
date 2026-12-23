@@ -986,7 +986,9 @@ nonisolated enum Compatibility {
             notes.append(.init(
                 tone: .info,
                 title: String(localized: "Opens like a disk on any Mac"),
-                detail: String(localized: "Double-clicking it shows the files in Finder; permissions and links stay. Windows and Linux need an extra app to open it.")
+                detail: options.usesPassword
+                    ? String(localized: "Finder asks for the password, then shows the files; permissions and links stay. Stow can’t look inside a disk image with a password yet, and Windows and Linux rarely can.")
+                    : String(localized: "Double-clicking it shows the files in Finder; permissions and links stay. Windows and Linux need an extra app to open it.")
             ))
             if options.diskImageFilesystem == .apfs {
                 notes.append(.init(
@@ -1074,6 +1076,12 @@ nonisolated enum Compatibility {
                         detail: String(localized: "Anyone can see the list of files. Turn on Encrypt File Names to hide them.")
                     ))
                 }
+            } else if options.format == .dmg {
+                notes.append(.init(
+                    tone: .fine,
+                    title: String(localized: "Contents and file names are encrypted"),
+                    detail: String(localized: "Without the password, nobody can see what’s inside.")
+                ))
             } else {
                 notes.append(.init(
                     tone: .fine,
