@@ -705,8 +705,10 @@ final class BrowserModel {
         if target.edits.canSave,
            !(await confirmJARSave(for: target, title: String(localized: "Save"), present: present)) { return false }
         if target.savedArchive.isEncrypted, target.password == nil {
-            guard let password = await passwords.ask(archive.name, .extract, false) else { return false }
-            target.password = password
+            let question = PasswordHook.Question(archiveName: archive.name, purpose: .extract, isRetry: false,
+                                                 vaultURL: target.savedArchive.source?.url)
+            guard let answer = await passwords.answer(question) else { return false }
+            target.password = answer.password
         }
         let oldFolder = folder, oldSelection = selection, oldHistory = history
         guard await target.edits.save(password: target.password) else { return false }
@@ -845,8 +847,10 @@ final class BrowserModel {
         guard target.edits.canSaveCopy,
               await confirmJARSave(for: target, title: String(localized: "Save a Copy"), present: present) else { return false }
         if target.savedArchive.isEncrypted, target.password == nil {
-            guard let password = await passwords.ask(archive.name, .extract, false) else { return false }
-            target.password = password
+            let question = PasswordHook.Question(archiveName: archive.name, purpose: .extract, isRetry: false,
+                                                 vaultURL: target.savedArchive.source?.url)
+            guard let answer = await passwords.answer(question) else { return false }
+            target.password = answer.password
         }
         let panel = NSSavePanel()
         panel.canCreateDirectories = true

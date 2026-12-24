@@ -254,7 +254,7 @@ struct VerifyOpenArchiveTests {
         defer { model.cancelTransfers() }
         var purposes: [PasswordHook.Purpose] = []
         var hook = PasswordHook { _, _ in nil }
-        hook.ask = { _, purpose, _ in purposes.append(purpose); return "swordfish" }
+        hook.ask = { purposes.append($0.purpose); return "swordfish" }
         _ = try await check(model, passwords: hook)
         #expect(purposes == [.verify] && model.level.password == "swordfish")
         // Known now: no second question.

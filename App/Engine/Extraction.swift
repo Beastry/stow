@@ -142,16 +142,19 @@ enum Extraction {
                 if Task.isCancelled { throw EngineError(.cancelled) }
                 var available = [nil] as [String?]
                 available += remembered.map(Optional.some)
-                var rejectedManual = false
+                var refused: Set<String> = []
+                var hasTyped = false
                 while true {
                     let password: String?
                     if available.isEmpty {
                         while passwords.isAsking { try await Task.sleep(for: .milliseconds(40)) }
                         if Task.isCancelled { throw EngineError(.cancelled) }
-                        password = await passwords.ask(entry.path, .zipEntry, rejectedManual)
+                        let answer = await passwords.answer(.init(archiveName: entry.path, purpose: .zipEntry, isRetry: hasTyped,
+                                                                  vaultURL: archive.source?.url, refused: refused))
                         if Task.isCancelled { throw EngineError(.cancelled) }
-                        guard password != nil else { skipped.append(entry.path); break }
-                        rejectedManual = true
+                        guard let answer else { skipped.append(entry.path); break }
+                        password = answer.password
+                        if !answer.isSaved { hasTyped = true }
                     } else {
                         password = available.removeFirst()
                     }
@@ -196,6 +199,8 @@ enum Extraction {
                         }
                         break
                     } catch let error as EngineError where error.needsPassword {
+                        // Not forgotten if it's the saved one: it may well open the ZIP's other items.
+                        if let password { refused.insert(password) }
                         continue
                     }
                 }

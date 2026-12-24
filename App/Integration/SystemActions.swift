@@ -161,11 +161,11 @@ final class SystemActions {
                 owner.showMainWindow()
             })
         } ?? .none
-        passwords.ask = { [ask = passwords.ask, comesForward = Prompts.comesForward] name, purpose, isRetry in
+        passwords.ask = { [ask = passwords.ask, comesForward = Prompts.comesForward] question in
             BackgroundJobs.current?.pause()
             defer { BackgroundJobs.current?.resume() }
             if comesForward { await ApplicationLifecycle.shared.comeForward() }
-            return await ask(name, purpose, isRetry)
+            return await ask(question)
         }
         for (index, url) in archives.enumerated() {
             // Stop ends the request: what's already out stays, and the rest isn't started.
