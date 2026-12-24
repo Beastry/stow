@@ -56,6 +56,7 @@ enum Main {
         let parts = try await pack(request(.sevenZip) { $0.volumeSize = 300_000 }, in: folder("parts"))
         let locked = try await pack(request(.sevenZip, password: "pw"), in: folder("locked"))
         let tarball = try await pack(request(.tarGz), in: folder("tarball"))
+        let linked = try linkedSet(of: tree, in: folder("linked"))
 
         func packing(_ make: @escaping () -> CreateRequest) -> () async throws -> Void {
             {
@@ -89,9 +90,12 @@ enum Main {
             ("pack TAR.ZST", nil, packing { request(.tarZst) }),
             ("extract ZIP", nil, { try await extract(zip, password: nil, to: place) }),
             ("extract 7Z in parts", nil, { try await extract(parts, password: nil, to: place) }),
+            ("extract .z01 set", nil, { try await extract(linked, password: nil, to: place) }),
             ("extract locked 7Z", nil, { try await extract(locked, password: "pw", to: place) }),
             ("extract TAR.GZ", nil, { try await extract(tarball, password: nil, to: place) }),
             ("list 7Z in parts", nil, { _ = try await ArchiveEngine.shared.list(parts) }),
+            ("list .z01 set", nil, { _ = try await ArchiveEngine.shared.list(linked) }),
+            ("verify .z01 set", nil, { try await ArchiveEngine.shared.verify(linked) }),
             ("verify ZIP", nil, { try await ArchiveEngine.shared.verify(zip) }),
             ("add to ZIP", zip, editing(zip, password: nil, [.add(destinationFolder: "", items: ["extra"])], sent)),
             ("change a ZIP's comment", zip, {
@@ -188,6 +192,18 @@ enum Main {
     }
 
     /// Files that don't compress, some of them in folders.
+    /// Stow doesn't make these: macOS's own zip does.
+    static func linkedSet(of tree: URL, in folder: URL) throws -> URL {
+        let archive = folder.appending(path: "a.zip"), zip = Process()
+        zip.executableURL = URL(filePath: "/usr/bin/zip")
+        zip.currentDirectoryURL = tree
+        zip.arguments = ["-q", "-X", "-r", "-s", "64k", archive.path, "."]
+        try zip.run()
+        zip.waitUntilExit()
+        guard zip.terminationStatus == 0, contents(folder).contains("a.z02") else { throw Problem(text: "zip made no set") }
+        return archive
+    }
+
     static func fill(_ folder: URL, bytes: Int) throws {
         var random = SystemRandomNumberGenerator()
         for index in 0..<10 {

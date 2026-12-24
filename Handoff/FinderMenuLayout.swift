@@ -22,12 +22,13 @@ nonisolated enum FinderSelection: String, CaseIterable, Identifiable, Sendable {
     }
 
     /// The selection with one path per archive, or nil when something in it isn't an archive. A
-    /// split archive is read through its first part, so other parts on their own are plain files.
+    /// split archive is read through its first part, so other parts on their own are plain files. So
+    /// are ".z64" and ".r12" without their set, which plenty of other files are called.
     static func archives(in paths: [String]) -> [String]? {
         var hasParts = false
         for path in paths {
             let name = (path as NSString).lastPathComponent
-            if SplitArchive.baseName(name) != nil {
+            if SplitArchive.baseName(name) != nil || LinkedPart(name).map({ $0.number > 0 }) == true {
                 hasParts = true
             } else if ArchiveTypes.type(forFileName: name) == nil {
                 return nil

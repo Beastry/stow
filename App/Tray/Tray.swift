@@ -428,7 +428,7 @@ final class TrayController {
 
     /// Whether the Tray's content is showing; the view animates it in and out with
     /// `Motion.presence` (DESIGN.md › Motion), while the window itself just orders in and out.
-    private(set) var isPresented = false
+    var isPresented = false
     /// The edge the Tray comes from and goes back to: the menu bar, or the screen's right edge.
     private(set) var edge: UnitPoint = .top
 
@@ -2290,6 +2290,17 @@ struct TrayView: View {
                 }
                 .padding(Space.xs)
             }
+            .keepsTabOrderWhileScrolling()
+            // The arrow keys and Tab reach rows below the fold too. Keyboard-speed, so no animation.
+            .onChange(of: focusedRow) { _, row in
+                guard let row, Motion.byKeyboard else { return }
+                proxy.scrollTo(row)
+            }
+            // Return on a folder, and Back out of it, replace the row that had the keyboard.
+            .onChange(of: tray.folderTitle) {
+                guard Motion.byKeyboard else { return }
+                DispatchQueue.main.async { focusedRow = tray.visibleItems.first?.id }
+            }
             // What a drop added may be below the fold: bring the last of it into view.
             .onChange(of: tray.arrived) { _, arrived in
                 guard let last = tray.visibleItems.last(where: { arrived.contains($0.id) }) else { return }
@@ -2735,6 +2746,8 @@ private struct TrayRow: View {
                     .labelStyle(.iconOnly)
                     .buttonStyle(.borderless)
                     .foregroundStyle(contrastStyle.metadata)
+                    // A borderless button draws no ring of its own.
+                    .focusRing(in: Circle(), outset: 2)
                     .help("Remove from the Tray — the file stays where it is")
             } else if item.isFolder, item.isAvailable {
                 Image(systemName: "chevron.right").accessibilityHidden(true).font(.caption).foregroundStyle(contrastStyle.metadata)

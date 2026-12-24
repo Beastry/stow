@@ -269,6 +269,8 @@ nonisolated struct ArchiveSource: Sendable {
     var password: String?
     /// Set for a damaged ZIP opened with what could be proven of it: read-only, never complete.
     var recovery: ZipRecovery? { listing?.recovery }
+    /// How many files a set of parts is spread over; nil for an archive in one file, joined ones included.
+    var volumes: Int? { listing?.volumes }
 
     /// A legacy name as the archive shows it when its names are read as `encoding`, or automatically.
     func reading(of name: Data, as encoding: NameEncoding?) -> String {

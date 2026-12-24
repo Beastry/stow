@@ -308,6 +308,16 @@ struct ArchiveDraftView: View {
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
+        // The first files take the keyboard from whichever button had it before there were any
+        // (#161), though not from a name being typed.
+        .onChange(of: isEmpty) { _, isEmpty in
+            guard !isEmpty else { return }
+            DispatchQueue.main.async {
+                let window = NSApp.keyWindow
+                guard !isSearchFocused, !(window?.firstResponder is NSText) else { return }
+                $listFocused.takeAgain(unlessTypingIn: window)
+            }
+        }
         .overlay {
             let shape = RoundedRectangle(cornerRadius: Radius.windowPanel, style: .continuous)
             shape.fill(.tint.opacity(0.06))
@@ -533,7 +543,15 @@ private struct DraftTitle: View {
                     // A title-bar field draws its text dimmed by default; this is the window's title.
                     .foregroundStyle(.primary)
                     .focused($nameFocused)
-                    .onSubmit { nameFocused = false }
+                    .onSubmit {
+                        nameFocused = false
+                        // After Return a field selects its text and keeps the keyboard. Given up, the
+                        // files take it (`filesTakeKeyboard`).
+                        let window = NSApp.currentEvent?.window
+                        DispatchQueue.main.async {
+                            if window?.firstResponder is NSText { window?.makeFirstResponder(nil) }
+                        }
+                    }
             }
             .padding(.horizontal, 4)
             .padding(.vertical, 1)

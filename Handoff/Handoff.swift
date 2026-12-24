@@ -354,7 +354,11 @@ nonisolated struct FinderMenu: Equatable, Sendable {
     /// What Stow is handed: everything selected, or one path for each archive it should read. An
     /// older Stow opens the first path it's given, which might be a later part.
     static func paths(for action: HandoffAction, selected paths: [String]) -> [String] {
-        action.applies(to: .files) ? paths : FinderSelection.archives(in: paths) ?? paths
+        guard !action.applies(to: .files), let archives = FinderSelection.archives(in: paths) else { return paths }
+        // ".part1.rar" and ".part2.rar" can be two whole archives. Stow can look into them, this can't.
+        return archives + paths.filter { path in
+            LinkedPart((path as NSString).lastPathComponent)?.kind == .numberedRAR && !archives.contains(path)
+        }
     }
 
     /// Other volumes mount under /Volumes; the startup disk's data volume is firmlinked into "/".

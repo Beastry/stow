@@ -136,7 +136,7 @@ Most archive tools answer one question: where should this be extracted? Stow ans
 
 - **Finder menu and Services**: Extract Here, Extract To…, Compress with Stow…. Choose and order the menu’s actions in Settings.
 - **Editing** 🧪: add, rename, replace and delete inside ZIP, 7Z and TAR archives.
-- **Encrypted and split archives**: open them, and create ZIP and 7Z with a password or in volumes, and disk images with a password.
+- **Encrypted and split archives**: open them, RAR and `.z01` sets included, and create ZIP and 7Z with a password or in volumes, and disk images with a password.
 
 ## Formats
 
@@ -145,7 +145,7 @@ Most archive tools answer one question: where should this be extracted? Stow ans
 | ZIP | `.zip` `.zipx` `.jar` `.war` `.apk` `.itz` | Open, edit, create (encryption, split volumes) |
 | 7Z | `.7z` | Open, edit, create (encrypted file names) |
 | TAR family | `.tar` `.tgz` `.tbz2` `.txz` `.tar.zst` | Open, edit, create (keeps permissions) |
-| RAR 4 and 5 | `.rar` `.cbr` `.partN.rar` | Open and extract |
+| RAR 4 and 5 | `.rar` `.cbr` `.partN.rar` `.r00` | Open and extract, also in parts |
 | Compressed files | `.gz` `.bz2` `.xz` `.lzma` `.lz` `.zst` `.lz4` `.tar.lz4` | Open and extract |
 | Disk images | `.dmg` `.iso` | Open and extract without mounting; create DMG (AES-256 password) |
 | Packages | `.pkg` `.xar` `.cab` `.msi` `.rpm` `.deb` `.cpio` `.arj` `.lzh` | Open and extract |

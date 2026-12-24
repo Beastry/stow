@@ -42,6 +42,7 @@ struct DetailsPane: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
             .scrollEdgeEffectStyle(.soft, for: .top)
+            .keepsTabOrderWhileScrolling()
         }
         // Its own ideal width, so a long location or a wide picture wraps or scales inside Details
         // instead of asking the column for more room.

@@ -141,7 +141,7 @@ final class EditSession {
             return String(localized: "This ZIP is damaged, so it’s read-only. Extract the files, or pack them into a new archive.")
         }
         let lower = name.lowercased()
-        if SavedArchiveDrag.isSplitPart(name) {
+        if base.volumes != nil || SavedArchiveDrag.isSplitPart(name) {
             return String(localized: "Split archives are read-only.")
         }
         if lower.contains(".tar.") || ["tgz", "tbz", "tbz2", "txz"].contains((lower as NSString).pathExtension) {

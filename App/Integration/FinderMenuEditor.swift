@@ -83,6 +83,8 @@ struct FinderMenuEditor: View {
             change { $0.move(focused, by: press.key == .upArrow ? -1 : 1, for: selection) }
             return .handled
         }
+        // Without a selected row nothing showed that Tab had reached the list.
+        .focusRing(in: .rect(cornerRadius: Radius.chip), outset: 0, isShown: focused == nil)
         .onChange(of: selection) { focused = nil }
     }
 

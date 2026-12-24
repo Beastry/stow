@@ -159,6 +159,7 @@ enum ArchiveAftercare {
     /// a neighboring archive or a later replacement cannot become part of the cleanup set.
     struct Source {
         let archive: URL
+        let volumes: Int?
         let files: [File]
 
         struct File: Equatable {
@@ -180,35 +181,34 @@ enum ArchiveAftercare {
             }
         }
 
-        static func capture(_ archive: URL) -> Source? {
-            guard let urls = members(of: archive) else { return nil }
+        /// `volumes` is `ArchiveListing.volumes`: how many parts 7-Zip read a linked set from.
+        static func capture(_ archive: URL, volumes: Int? = nil) -> Source? {
+            guard let urls = members(of: archive, volumes: volumes) else { return nil }
             let files = urls.compactMap(File.capture)
             guard files.count == urls.count, !files.isEmpty else { return nil }
-            return Source(archive: archive, files: files)
+            return Source(archive: archive, volumes: volumes, files: files)
         }
 
         var isUnchanged: Bool {
-            guard Self.members(of: archive) == files.map(\.url) else { return false }
+            guard Self.members(of: archive, volumes: volumes) == files.map(\.url) else { return false }
             return files.allSatisfy { File.capture($0.url) == $0 }
         }
 
-        private static func members(of archive: URL) -> [URL]? {
+        private static func members(of archive: URL, volumes: Int?) -> [URL]? {
             if SplitArchive.baseName(archive.lastPathComponent) != nil {
                 return try? SplitArchive.parts(for: archive)
             }
-            // Other multipart families do not yet have an authoritative membership model.
-            // Retain them instead of deleting only the first part or guessing with a wildcard.
-            let name = archive.lastPathComponent.lowercased()
-            let ext = archive.pathExtension.lowercased()
-            if name.range(of: #"\.part[0-9]+\.rar$"#, options: .regularExpression) != nil
-                || ext.range(of: #"^([rz][0-9]+|[0-9]{3,})$"#, options: .regularExpression) != nil { return nil }
-            if ext == "rar" || ext == "zip" {
-                let folder = archive.deletingLastPathComponent()
-                guard let names = try? FileManager.default.contentsOfDirectory(atPath: folder.path) else { return nil }
-                let stem = archive.deletingPathExtension().lastPathComponent.lowercased()
-                let first = stem + (ext == "rar" ? ".r00" : ".z01")
-                if names.contains(where: { $0.lowercased() == first }) { return nil }
+            // What 7-Zip read, never a part that merely follows by name: a leftover of a longer set.
+            let set: LinkedSet?
+            do { set = try LinkedSet.containing(archive) } catch { return nil }
+            if let set {
+                if set.others.isEmpty { return [set.main.url] }
+                guard let volumes, volumes <= set.urls.count else { return nil }
+                return Array(set.urls.prefix(volumes))
             }
+            // Named like a part, but nothing beside it or in it says of what: it stays.
+            if let part = LinkedPart(archive.lastPathComponent), part.number > 0, !LinkedSet.isWhole(archive) { return nil }
+            if archive.pathExtension.range(of: #"^[0-9]{3,}$"#, options: .regularExpression) != nil { return nil }
             return [archive]
         }
     }

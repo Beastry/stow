@@ -121,6 +121,8 @@ struct WelcomeView: View {
     @State private var isPromiseTargeted = false
     /// With keyboard navigation on, the window starts on Create Archive, its primary action.
     @FocusState private var focus: Action?
+    @State private var windowID: ObjectIdentifier?
+    @State private var tookInitialFocus = false
     private enum Action: Hashable { case open, create }
 
     private static let dropZoneSize = CGSize(width: 560, height: 380)
@@ -154,6 +156,14 @@ struct WelcomeView: View {
             return true
         }
         .defaultFocus($focus, .create)
+        // The default alone loses to the Settings gear, the window's first control (#161).
+        .background { WindowReader { windowID = ObjectIdentifier($0) } }
+        .onReceive(NotificationCenter.default.publisher(for: NSWindow.didBecomeKeyNotification)) { note in
+            guard !tookInitialFocus, let window = note.object as? NSWindow, ObjectIdentifier(window) == windowID else { return }
+            tookInitialFocus = true
+            guard NSApp.isFullKeyboardAccessEnabled else { return }
+            DispatchQueue.main.async { focus = .create }
+        }
         .onAppear { app.recents.refresh() }
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
             app.recents.refresh()
@@ -258,7 +268,7 @@ struct WelcomeView: View {
 
     private func handleDrop(_ urls: [URL]) -> Bool {
         guard !urls.isEmpty else { return false }
-        let archives = SplitArchive.onePerArchive(urls)
+        let archives = SplitArchive.archives(from: urls)
         let isArchives = archives.allSatisfy { ArchiveFormat.infer(fromName: $0.lastPathComponent) != nil || SplitArchive.isFirstPart($0) }
         if archives.count == 1, isArchives {
             app.openPreferred(archives[0])

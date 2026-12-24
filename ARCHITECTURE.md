@@ -11,8 +11,16 @@ a Zstd-in-7Z decoder registration, and TAR pax reading fixes for archives made b
 (binary attribute values, GNU sparse files, sparse members read from standard input).
 
 - **Contract** (`Shared/EngineContract.swift`): versioned; requests and replies are JSON. No paths
-  cross the boundary — Stow sends the archive as an open, read-only `FileHandle` (7zz reads it as
-  fd 3), so the engine needs no access to people's files at all.
+  cross the boundary — Stow sends the archive as an open, read-only `FileHandle`, so the engine needs
+  no access to people's files at all. 7zz reads a private copy the engine makes from it (#112).
+- **Split archives:** numbered parts (`.001`) are one file cut up, so Stow joins them (`SplitArchive`)
+  and sends the result. The parts of a RAR or `.z01` set each have headers of their own, and 7-Zip
+  finds them by name beside the first (#502). `LinkedSet` works out which files belong together from
+  what they say, not only from their names; Stow sends them one by one (`addPart`), and the engine
+  gives 7zz a private folder with a link to each descriptor (`SevenZip.Prepared`). Nothing is copied,
+  so a set needs no free space of its own. If macOS refuses such a link, as some versions did in #112, the
+  parts are copied and 7zz runs again. A RAR's last part says it's the last and a ZIP's says how many
+  there are, so a missing part has a name.
 - **Listing:** `7zz l -slt`, parsed into `ArchiveListing`, mapped into `Archive` with names shown
   where they would actually be written, plus listing-time Checkup findings.
 - **Embedded ZIP compatibility:** after an unrecognized-input failure, listing, extraction and
@@ -121,7 +129,7 @@ three selections, in order, each on or off, and whether they sit in one Stow sub
 | Selection | What counts |
 | --- | --- |
 | `files` | Anything else: files, folders, or archives together with files |
-| `archive` | One archive by name, or selected parts of one split archive, its first part included |
+| `archive` | One archive by name, or selected parts of one split archive, its first part included (`.001`, `.part1.rar`, `.rar`, `.r00`, `.zip` or `.z01`) |
 | `archives` | Several archives |
 
 Only names are looked at. The extension never opens an archive, reads a password or asks for folder

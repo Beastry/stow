@@ -169,6 +169,7 @@ private struct SeparatePackActivity: View {
             .fixedSize(horizontal: false, vertical: true)
             .scrollBounceBehavior(.basedOnSize)
             .scrollEdgeEffectStyle(.soft, for: .vertical)
+            .keepsTabOrderWhileScrolling()
             .transition(.opacity)
         } else {
             ForEach(collapsedRows) { row in SeparatePackRow(row: row, queue: queue) }

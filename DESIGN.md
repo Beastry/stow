@@ -252,6 +252,20 @@ install, with the same confirmations and checks, on that app only. Hiding Instal
 in Settings removes it; File › Actions still lists it. Glance shows Install App just before its
 Quick Look · Extract All capsule.
 
+**One step at a time (#161).** While a step runs, its capsule stands where Actions was, and only
+Stop ends it part-way. Another extraction, Pack, an install or an archive inside this one waits:
+its row-menu item is dimmed, and a double-click beeps. Opening a file and dragging one out go on
+beside the running step without a capsule of their own. Try Again repeats exactly what failed.
+
+**Who has the keyboard (#215, #161).** The files do, in the window, Glance and New Archive, from
+the moment the window opens, so the arrow keys, ⌘A and typing a name work in every view. Search, a name being
+edited or a password field takes it only while it's in use: when any of them is done or gone, by
+Return, Esc or Tab, the files have it back. Tab out of a rename keeps the name, as Return does.
+With macOS's keyboard navigation on, the start window begins on Create Archive, Tab goes through a
+whole scrolling list before the buttons around it, and whatever it reaches scrolls into view. A list
+in Settings draws the ring while no row is selected to show that it has the keyboard; the files,
+which have it by default, don't.
+
 **A disk image's own window (#344).** An image whose author laid out its Finder window opens on
 that window in Icons, at the volume's top: the author's artwork, the apps' own icons and the
 "drag here" shortcut where the author placed them, on one rounded card with the panel radius and
@@ -678,6 +692,12 @@ the footer with Clear Results stay in view.
 **A split archive's parts count as one (#465).** Chosen, dropped or opened together, `name.7z.001`,
 `.002`, … are one archive, read through the lowest part among them, so a list of results has one
 row for it. Dropped on the welcome, `.001` opens as any archive does.
+
+**Any part opens a RAR or `.z01` set (#502).** `Name.part3.rar`, `Name.r01` and `Name.z02` open the
+window of `Name.part1.rar`, `Name.rar` and `Name.zip`: one window, one row in Recent, one saved
+password. A part that isn't there is named in the failure. These archives can't be changed, and like
+other split archives they offer no drag of the saved file. Moving the archive to the Trash after
+extracting moves the parts that were read, all or none.
 
 **Same names when adding files (#367).** The extraction conflict prompt's form, more specific
 than ArcZip's (whose prompt sits behind its paywall). The title names what collides and where

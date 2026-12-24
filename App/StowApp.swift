@@ -408,9 +408,7 @@ final class AppState {
                     let urls = try FileManager.default.contentsOfDirectory(at: staged.root, includingPropertiesForKeys: nil)
                     var request = try await PackRequest.gather(urls, exclusions: .load())
                     request.directory = model.levels.first?.archive.source?.url.deletingLastPathComponent()
-                    var stem = (archive.name as NSString).deletingPathExtension
-                    if stem.lowercased().hasSuffix(".tar") { stem = (stem as NSString).deletingPathExtension }
-                    request.suggestedNameOverride = stem
+                    request.suggestedNameOverride = Extraction.folderName(for: archive)
                     request.initialFormat = .zip
                     request.cleanupDirectory = staged.folder
                     packRequest = request
@@ -455,7 +453,7 @@ final class AppState {
             defer { self.pendingCommands -= 1 }
             guard response == .OK else { return }
             if let act { act(self, panel.urls) }
-            else { SplitArchive.onePerArchive(panel.urls).forEach { self.openPreferred($0) } }
+            else { SplitArchive.archives(from: panel.urls).forEach { self.openPreferred($0) } }
         }
         if let parent { panel.beginSheetModal(for: parent, completionHandler: finish) }
         else { panel.begin(completionHandler: finish) }
@@ -474,7 +472,7 @@ final class AppState {
             NSApp.activate()
             pack(folders)
         }
-        let route = QuickExtraction.route(SplitArchive.onePerArchive(urls.filter { $0.isFileURL && !folders.contains($0) }), enabled: Preferences.current.quickExtractOnOpen,
+        let route = QuickExtraction.route(SplitArchive.archives(from: urls.filter { $0.isFileURL && !folders.contains($0) }), enabled: Preferences.current.quickExtractOnOpen,
                                           origin: origin, isOpen: { [workspace] in workspace.shouldBrowseInsteadOfQuickExtracting($0) })
         // No window and no activation: the result is shown in Finder, where the open came from.
         // macOS has activated Stow for the open all the same, so Finder gets its place back first.
@@ -493,6 +491,8 @@ final class AppState {
 
     /// Establish the destination and loading state before showing a window.
     func openPreferred(_ url: URL) {
+        // Every part of a set stands for the same archive: one window, one entry in Recent.
+        let url = LinkedSet.main(of: url)
         let destination = workspace.sessionForOpening(url)
         if destination.isOpening || destination.browser != nil {
             destination.presentArchive()
@@ -567,7 +567,7 @@ final class AppState {
     /// Extracts several archives, one after another, into a folder chosen once; optionally a new
     /// folder made there for this batch (#326).
     func extractArchives(_ urls: [URL]) {
-        let urls = SplitArchive.onePerArchive(urls)
+        let urls = SplitArchive.archives(from: urls)
         pendingCommands += 1
         Task {
             defer { pendingCommands -= 1 }
@@ -1097,6 +1097,8 @@ struct StowCommands: Commands {
     let app: AppState
 
     var body: some Commands {
+        // Says when another window comes to the front, for Close Archive; see `GlanceCommands`.
+        let _ = EditingUndoCommandsModel.shared.snapshot
         let app = self.app.commandSession
         // Sparkle (#35). Read here, in the Commands body, so the item enables once the updater starts.
         CommandGroup(after: .appInfo) {

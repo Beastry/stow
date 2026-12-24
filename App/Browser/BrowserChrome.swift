@@ -69,6 +69,8 @@ struct NavigationCapsule: View {
         .frame(height: FloatingGlass.barHeight)
         .accessibleGlass(in: .capsule)
         .accessibilityElement(children: .contain)
+        // One stretch of Tab stops: in Columns, the files came between the folders of the path.
+        .focusSection()
     }
 
     private func navigationButton(_ title: String, _ symbol: String, help: String, enabled: Bool,
@@ -362,9 +364,11 @@ struct ArchiveActions: View {
     }
 }
 
-/// The files hold the keyboard unless Search does (#215). Two moments need help with the toolbar
-/// search field: when it lets go (Esc, or a click away), and when the window first becomes key,
-/// where AppKit makes the field the first responder without telling SwiftUI's focus state.
+/// The files hold the keyboard unless something else in the window asked for it (#215). Three
+/// moments need help: when the toolbar search field lets go (Esc, or a click away); when the window
+/// first becomes key, where AppKit makes that field the first responder without telling SwiftUI's
+/// focus state; and when whatever had the keyboard is gone (a finished rename, Glance's password
+/// card, a draft's name after Return), which left it with nobody and the arrow keys dead (#161).
 private struct FilesTakeKeyboard: ViewModifier {
     var isFocused: FocusState<Bool>.Binding
     var isSearchFocused: Binding<Bool>
@@ -378,15 +382,73 @@ private struct FilesTakeKeyboard: ViewModifier {
             .onChange(of: isSearchFocused.wrappedValue) { _, searching in
                 isFocused.wrappedValue = !searching
             }
-            .background { WindowReader { windowID = ObjectIdentifier($0) } }
-            .onReceive(NotificationCenter.default.publisher(for: NSWindow.didBecomeKeyNotification)) { note in
-                guard !tookInitialFocus, let window = note.object as? NSWindow, ObjectIdentifier(window) == windowID else { return }
-                tookInitialFocus = true
-                guard !isSearchFocused.wrappedValue else { return }
-                // Re-assert: SwiftUI may already think the files have it.
-                isFocused.wrappedValue = false
-                DispatchQueue.main.async { isFocused.wrappedValue = true }
+            .background {
+                WindowReader { window in
+                    windowID = ObjectIdentifier(window)
+                    // New Archive's window is already key when its files come in.
+                    if window.isKeyWindow { takeInitialFocus() }
+                }
             }
+            .background { UnheldKeyboardReader { if !isSearchFocused.wrappedValue { isFocused.takeAgain(unlessTypingIn: $0) } } }
+            .onReceive(NotificationCenter.default.publisher(for: NSWindow.didBecomeKeyNotification)) { note in
+                guard let window = note.object as? NSWindow, ObjectIdentifier(window) == windowID else { return }
+                takeInitialFocus()
+            }
+    }
+
+    private func takeInitialFocus() {
+        guard !tookInitialFocus else { return }
+        tookInitialFocus = true
+        guard !isSearchFocused.wrappedValue else { return }
+        isFocused.takeAgain()
+    }
+}
+
+extension FocusState<Bool>.Binding {
+    /// Takes the keyboard even when SwiftUI thinks it's already here, where setting true does nothing.
+    /// With a window, not from a field that has taken it there in the meantime, such as a rename that
+    /// starts as the files appear.
+    @MainActor func takeAgain(unlessTypingIn window: NSWindow? = nil) {
+        wrappedValue = false
+        DispatchQueue.main.async { [weak window] in
+            if !(window?.firstResponder is NSText) { wrappedValue = true }
+        }
+    }
+}
+
+/// Says when nobody in the window has the keyboard: as this view joins it, as the window becomes key,
+/// and when a control that had it is removed, which leaves it with the window itself.
+struct UnheldKeyboardReader: NSViewRepresentable {
+    let onUnheld: (NSWindow) -> Void
+
+    func makeNSView(context: Context) -> Watcher { Watcher() }
+    func updateNSView(_ view: Watcher, context: Context) { view.onUnheld = onUnheld }
+    static func dismantleNSView(_ view: Watcher, coordinator: Void) { view.onUnheld = nil }
+
+    final class Watcher: NSView {
+        var onUnheld: ((NSWindow) -> Void)?
+        private var responder: NSKeyValueObservation?
+
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            NotificationCenter.default.removeObserver(self, name: NSWindow.didBecomeKeyNotification, object: nil)
+            responder = window?.observe(\.firstResponder) { [weak self] _, _ in
+                MainActor.assumeIsolated { self?.check() }
+            }
+            guard let window else { return }
+            NotificationCenter.default.addObserver(self, selector: #selector(check), name: NSWindow.didBecomeKeyNotification, object: window)
+            check()
+        }
+
+        @objc private func check() {
+            guard let window, window.firstResponder === window else { return }
+            // Passing it from one control to the next goes through the window as well, so only what's
+            // still true a turn later counts.
+            DispatchQueue.main.async { [weak self] in
+                guard let self, let window = self.window, window.firstResponder === window else { return }
+                onUnheld?(window)
+            }
+        }
     }
 }
 

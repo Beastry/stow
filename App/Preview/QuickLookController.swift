@@ -369,6 +369,9 @@ final class QuickLookController: NSResponder, QLPreviewPanelDataSource, QLPrevie
         guard event.type == .keyDown else { return false }
         let keyCode = event.keyCode
         let shift = event.modifierFlags.contains(.shift)
+        let closes = keyCode == 49 // Space
+            || event.modifierFlags.intersection([.command, .option, .control, .shift]) == .command
+                && event.charactersIgnoringModifiers == "y" // the menu's ⌘Y is off while the panel is in front
         return MainActor.assumeIsolated {
             guard let model else { return false }
             let direction: BrowserModel.Direction? = switch keyCode {
@@ -378,7 +381,7 @@ final class QuickLookController: NSResponder, QLPreviewPanelDataSource, QLPrevie
             case 126: .up
             default: nil
             }
-            if keyCode == 49 { // Space closes, as it opened
+            if closes { // as it opened
                 close()
                 return true
             }

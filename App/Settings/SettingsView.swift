@@ -17,6 +17,7 @@ struct SettingsView: View {
                 .accessibilityElement(children: .contain)
                 .navigationTitle(router.pane.title)
         }
+        .background { FocusedControlRevealer() }
         .frame(width: SettingsLayout.width)
         .frame(minHeight: SettingsLayout.minHeight, maxHeight: .infinity)
         // Switching pages doesn't animate (DESIGN.md: view switches don't animate).

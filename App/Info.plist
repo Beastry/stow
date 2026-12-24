@@ -378,6 +378,8 @@
 				<key>public.filename-extension</key>
 				<array>
 					<string>001</string>
+					<string>z01</string>
+					<string>r00</string>
 				</array>
 			</dict>
 		</dict>
