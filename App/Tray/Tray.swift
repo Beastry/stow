@@ -1681,10 +1681,10 @@ final class TrayController {
         let path = folder.resolvingSymlinksInPath().standardizedFileURL.path
         return app?.archiveSessions.contains { session in
             session.pendingCommands > 0 || session.packing.separate.protects(folder)
-                || (session.packRequest?.origins.contains {
+                || session.packRequests.flatMap(\.origins).contains {
                     let source = $0.standardizedFileURL.path
                     return source == path || source.hasPrefix(path + "/")
-                } ?? false)
+                }
         } ?? false
     }
 
@@ -1694,7 +1694,7 @@ final class TrayController {
         // for packing to finish/dismiss instead of racing its source removal with export.
         // Read the concrete states, not AppState.isBusy (which itself includes Tray saving).
         let hasPackingWork = app?.archiveSessions.contains {
-            $0.pendingCommands > 0 || $0.packRequest != nil || $0.packing.hasActivity
+            $0.pendingCommands > 0 || !$0.packRequests.isEmpty || $0.packing.hasActivity
                 || $0.archiveDraft?.packRequest != nil || $0.archiveDraft?.isSaving == true
         } ?? false
         guard !hasPackingWork, path.isEmpty, targets.count == 1, let item = targets.first,

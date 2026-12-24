@@ -163,7 +163,13 @@ struct PackSheet: View {
         // The default form sizing caps a sheet to its presenter and can clip the fixed
         // sentence/footer. Fit the content using the screen-bounded scrolling middle.
         .presentationSizing(.fitted)
-        .background { WindowReader { sheetWindow = $0; fitSheet() } }
+        .background {
+            WindowReader {
+                sheetWindow = $0
+                if draft == nil { app.packSheetWindow = $0 }
+                fitSheet()
+            }
+        }
         .onGeometryChange(for: CGSize.self, of: \.size) { sheetSize = $0; fitSheet() }
         .animation(Motion.byKeyboard ? nil : Motion.resolved(Motion.token, reduceMotion: reduceMotion), value: options)
         .onChange(of: options.usesPassword) { _, uses in
