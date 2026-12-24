@@ -42,3 +42,10 @@ extension EngineError {
 nonisolated enum Quarantine {
     static func propagate(from source: URL, to items: [URL]) {}
 }
+
+/// The app notes these folders in its container, which a command line tool hasn't got.
+nonisolated struct WorkFolders: Sendable {
+    static let shared = WorkFolders()
+    func note(_ folder: URL) {}
+    func remove(_ folder: URL) { try? FileManager.default.removeItem(at: folder) }
+}
