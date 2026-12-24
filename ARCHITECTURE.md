@@ -196,7 +196,8 @@ security-scoped bookmark; picking a different folder uses it once and remembers 
 Settings › Finder & Permissions lists every grant with Forget. A grant on a disk that isn't
 connected is kept until the disk is back: its bookmark fails to resolve exactly like a deleted
 folder's, but still names its volume. Requests that need a folder at the same time ask one after
-another, so one answer can serve both, and a read-only disk isn't asked for. Services and opened documents already
+another, so one answer can serve both. A read-only disk isn't asked for: the action fails, and its alert
+offers another folder. Services and opened documents already
 normally give Stow read access to the files themselves. When an archive open is denied (including
 files passed from another app), Stow offers the system picker at its source folder. Select that
 folder to remember access, or select only the original archive. Folder access includes read/write
