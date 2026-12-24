@@ -133,7 +133,9 @@ extension VaultTests {
                 let identity = try #require(ArchivePasswordIdentity.make(url: archive))
                 ArchivePasswordVault.remember("old", for: archive)
                 #expect(ArchivePasswordVault.recalled(for: archive) == "old")
-                ArchivePasswordVault.forget(url: archive)
+                ArchivePasswordVault.forget("another", for: archive)
+                #expect(store.password(for: identity) == "old", "a newer one that wasn't the one rejected stays")
+                ArchivePasswordVault.forget("old", for: archive)
                 #expect(store.password(for: identity) == nil)
             }
         }

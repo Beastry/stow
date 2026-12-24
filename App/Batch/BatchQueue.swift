@@ -289,13 +289,9 @@ final class BatchPasswordSession {
     /// `known` is a password that already opened this archive.
     func retrying<T>(_ url: URL, known: String? = nil, purpose: PasswordHook.Purpose = .batchExtract, passwords: PasswordHook,
                      _ operation: (String?) async throws -> T) async throws(EngineError) -> T {
-        var candidates = successful
-        let recalled = ArchivePasswordVault.recalled(for: url)
-        for candidate in [recalled, known].compactMap(\.self) where !candidates.contains(candidate) {
-            candidates.insert(candidate, at: 0)
-        }
         var password: String?
-        var manual = false
+        var refused: Set<String> = []
+        var isSaved = false, isTyped = false, hasTyped = false
         while true {
             do {
                 if Task.isCancelled { throw EngineError(.cancelled) }
@@ -304,16 +300,34 @@ final class BatchPasswordSession {
                 if let password {
                     successful.removeAll { $0 == password }
                     successful.insert(password, at: 0)
-                    ArchivePasswordVault.remember(password, for: url)
+                    // One that came from the vault is there already, or was removed meanwhile.
+                    if !isSaved { ArchivePasswordVault.remember(password, for: url, isTyped: isTyped) }
                 }
                 return result
             } catch {
                 let error = EngineError(error)
                 guard !Task.isCancelled else { throw EngineError(.cancelled) }
                 guard error.needsPassword else { throw error }
-                if let password, password == recalled { ArchivePasswordVault.forget(url: url) }
-                if !candidates.isEmpty {
-                    password = candidates.removeFirst()
+                // Read now, not when the archive's turn came: another window can save or remove it meanwhile.
+                var recalled = ArchivePasswordVault.recalled(for: url)
+                if let password {
+                    refused.insert(password)
+                    if password == recalled { ArchivePasswordVault.forget(password, for: url) }
+                }
+                if let tried = recalled, refused.contains(tried) { recalled = nil }
+                isSaved = false
+                isTyped = false
+                if let known, !refused.contains(known) {
+                    password = known
+                    continue
+                }
+                if let recalled {
+                    password = recalled
+                    isSaved = true
+                    continue
+                }
+                if let reused = successful.first(where: { !refused.contains($0) }) {
+                    password = reused
                     continue
                 }
                 guard passwords.isWired else { throw error }
@@ -324,11 +338,13 @@ final class BatchPasswordSession {
                     catch { throw EngineError(.cancelled) }
                 }
                 if Task.isCancelled { throw EngineError(.cancelled) }
-                guard let next = await passwords.ask(url.lastPathComponent, purpose, manual) else {
-                    throw EngineError(.cancelled)
-                }
-                password = next
-                manual = true
+                let question = PasswordHook.Question(archiveName: url.lastPathComponent, purpose: purpose, isRetry: hasTyped,
+                                                     vaultURL: url, refused: refused)
+                guard let answer = await passwords.answer(question) else { throw EngineError(.cancelled) }
+                password = answer.password
+                isSaved = answer.isSaved
+                isTyped = !answer.isSaved
+                if isTyped { hasTyped = true }
             }
         }
     }

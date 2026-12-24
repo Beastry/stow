@@ -19,9 +19,14 @@ final class PasswordPrompt {
         let isRetry: Bool
         /// The archive a saved password would belong to, when there can be one.
         var vaultURL: URL?
+        /// What has been tried and refused. A saved password among these can't be the answer.
+        var refused: Set<String> = []
 
-        /// The password saved for this archive, if Stow may use it without asking.
-        var savedPassword: String? { vaultURL.flatMap { ArchivePasswordVault.recalled(for: $0) } }
+        /// The password saved for this archive, if Stow may use it without asking and hasn't yet.
+        var savedPassword: String? {
+            guard let vaultURL, let saved = ArchivePasswordVault.recalled(for: vaultURL), !refused.contains(saved) else { return nil }
+            return saved
+        }
     }
 
     private(set) var question: Question?
@@ -56,42 +61,11 @@ final class PasswordPrompt {
         continuation.take()?.resume(returning: password)
     }
 
-    /// Runs `operation` with `known` first (then a Keychain recall when `vaultURL` is set and the
-    /// vault is on), then asks each time the engine says a password is needed or was wrong.
-    /// Returns the result with the password that worked (nil if none was needed). Cancelling the
-    /// question throws `.cancelled`. A successful unlock saves into the vault when it is on.
-    /// The question can also be answered by a password another window saves meanwhile (`PasswordSheet`).
+    /// Runs `operation`, asking through this prompt as often as it takes; see `PasswordHook.retrying`.
     func retrying<T>(_ archiveName: String, for purpose: Question.Purpose, known: String? = nil,
                      vaultURL: URL? = nil,
                      _ operation: (String?) async throws -> T) async throws(EngineError) -> (value: T, password: String?) {
-        var password = known
-        var fromVault = false
-        if password == nil, let vaultURL, let recalled = ArchivePasswordVault.recalled(for: vaultURL) {
-            password = recalled
-            fromVault = true
-        }
-        while true {
-            do {
-                let value = try await operation(password)
-                if Task.isCancelled { throw EngineError(.cancelled) }
-                if let password, let vaultURL {
-                    ArchivePasswordVault.remember(password, for: vaultURL)
-                }
-                return (value, password)
-            } catch {
-                let error = EngineError(error)
-                guard error.needsPassword else { throw error }
-                if fromVault, let vaultURL {
-                    ArchivePasswordVault.forget(url: vaultURL)
-                    fromVault = false
-                }
-                let question = Question(archiveName: archiveName, purpose: purpose, isRetry: password != nil, vaultURL: vaultURL)
-                guard let next = await ask(question) else { throw EngineError(.cancelled) }
-                password = next
-                // Saved meanwhile in another window: forgotten like any other if it's rejected.
-                fromVault = next == question.savedPassword
-            }
-        }
+        try await PasswordHook(prompt: self).retrying(archiveName, for: purpose, known: known, vaultURL: vaultURL, operation)
     }
 }
 

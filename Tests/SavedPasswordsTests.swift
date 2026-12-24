@@ -344,7 +344,8 @@ extension VaultTests {
                 saved.changed()
                 try await window.wait { window.formHeight > without + 15 }
                 ArchivePasswordVault.wipe()
-                try await window.wait { window.formHeight == without }
+                // Within a point: the form may still have been easing into place when it was measured.
+                try await window.wait { abs(window.formHeight - without) < 1 }
             }
         }
     }
@@ -437,7 +438,7 @@ extension VaultTests {
 
 /// A SwiftUI view in a window nobody sees, driven by real events.
 @MainActor
-private final class HostedWindow {
+final class HostedWindow {
     let window: NSWindow
     private let host: NSView
 
@@ -537,9 +538,11 @@ private final class HostedWindow {
         Self.views(NSSecureTextField.self, in: host).first?.enclosingScrollView?.documentView?.frame.height ?? 0
     }
 
-    func type(_ text: String) throws {
-        let field = try #require(Self.views(NSSecureTextField.self, in: host).first)
-        #expect(window.makeFirstResponder(field))
+    /// Into the first password field, here or in `sheet`.
+    func type(_ text: String, in sheet: NSWindow? = nil) throws {
+        let root = sheet?.contentView ?? host
+        let field = try #require(Self.views(NSSecureTextField.self, in: root).first)
+        #expect((sheet ?? window).makeFirstResponder(field))
         let editor = try #require(field.currentEditor() as? NSTextView)
         editor.insertText(text, replacementRange: NSRange(location: NSNotFound, length: 0))
     }
