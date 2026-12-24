@@ -277,9 +277,10 @@ nonisolated enum ArchivePreviewLoader {
         }
         // A provider can reply after the extension switches archives. AsyncStream lets the
         // waiting consumer leave on cancellation even when that provider is still running.
-        let (responses, reply) = AsyncStream<Result<ArchiveListing, EngineError>>.makeStream(bufferingPolicy: .bufferingOldest(1))
+        let (responses, reply) = AsyncStream<Result<ArchivePreviewModel, EngineError>>.makeStream(bufferingPolicy: .bufferingOldest(1))
         let listing = Task {
-            do { reply.yield(.success(try await list(url))) }
+            // Sorting hundreds of thousands of names takes as long as reading them: the limit is for both.
+            do { reply.yield(.success(await model(of: try await list(url), at: url))) }
             catch { reply.yield(.failure(EngineError(error))) }
             reply.finish()
         }
@@ -302,8 +303,13 @@ nonisolated enum ArchivePreviewLoader {
             return fallback(.encrypted)
         case .failure(let error):
             return fallback(.unreadable(error.message))
-        case .success(let listing):
-            return .listed(ArchivePreviewModel(archive: Archive(listing: listing, url: url)))
+        case .success(let model):
+            return .listed(model)
         }
+    }
+
+    @concurrent
+    private static func model(of listing: ArchiveListing, at url: URL) async -> ArchivePreviewModel {
+        ArchivePreviewModel(archive: Archive(listing: listing, url: url))
     }
 }

@@ -231,6 +231,18 @@ struct QuickLookPreviewTests {
         #expect(fallback.format == .tarXz)
     }
 
+    /// The list can come back in time and still be too long to sort before people give up on it.
+    @Test func aHugeListingFallsBackInTimeToo() async throws {
+        let entries = (0..<400_000).map { ListedEntry(path: "Folder \($0 % 500)/File \($0).txt", isFolder: false, size: 1) }
+        let start = ContinuousClock.now
+        let content = try await ArchivePreviewLoader.load(URL(filePath: "/nonexistent/many.zip"), timeout: .milliseconds(200)) { _ in
+            ArchiveListing(type: "zip", entries: entries)
+        }
+        #expect(ContinuousClock.now - start < .seconds(1), "\(ContinuousClock.now - start)")
+        guard case .fallback(let fallback) = content else { Issue.record("expected a fallback"); return }
+        #expect(fallback.reason == .tooSlow)
+    }
+
     @Test func switchingArchivesReleasesAStalledPreviewAtCancellation() async throws {
         let started = AsyncStream<Void>.makeStream()
         let release = AsyncStream<Void>.makeStream()

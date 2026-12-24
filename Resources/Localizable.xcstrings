@@ -681,6 +681,17 @@
         }
       }
     },
+    "Collecting files…": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "正在收集文件…"
+          }
+        }
+      }
+    },
     "Not chosen": {
       "comment": "VoiceOver value of Collect into a Folder's Where menu before a folder is chosen.",
       "localizations": {

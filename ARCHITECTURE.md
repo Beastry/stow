@@ -193,7 +193,10 @@ The first time an action needs a folder Stow can't write in, Stow shows an Open 
 pointing at that folder and says why ("Choose Allow to let Stow extract … here — and next time,
 anything in this folder"). Allow grants that folder and everything inside, kept as a
 security-scoped bookmark; picking a different folder uses it once and remembers nothing.
-Settings › Finder & Permissions lists every grant with Forget. Services and opened documents already
+Settings › Finder & Permissions lists every grant with Forget. A grant on a disk that isn't
+connected is kept until the disk is back: its bookmark fails to resolve exactly like a deleted
+folder's, but still names its volume. Requests that need a folder at the same time ask one after
+another, so one answer can serve both, and a read-only disk isn't asked for. Services and opened documents already
 normally give Stow read access to the files themselves. When an archive open is denied (including
 files passed from another app), Stow offers the system picker at its source folder. Select that
 folder to remember access, or select only the original archive. Folder access includes read/write
@@ -210,7 +213,8 @@ Tray shows, is clicked back into, a disk comes or goes, and before every action.
 bookmark made at drop time supplies access after a rename, but only when it resolves to that same
 file: once another file takes the old name, bookmark resolution prefers the path. A file that's gone
 with something new under its name is taken as saved in place (apps save by swapping in a new file),
-as Finder aliases do. Rows that can't be used are kept, marked, and left out of actions only after
+as Finder aliases do, unless that is another row's file. Hard links share a file number, and
+`fsgetpath` answers with any of their names: each gets a row, which keeps its own path. Rows that can't be used are kept, marked, and left out of actions only after
 asking; see DESIGN.md › Files that can't be used.
 
 ## Installing from a sandbox
@@ -226,7 +230,13 @@ Stow stays sandboxed (user-selected files only) and asks for the narrowest acces
   container as "created by a sandboxed app" (quarantine flag `0x0080`), and Gatekeeper then refuses
   to run them. Stow therefore stages each extraction in a hidden `.stow-staging-…` folder inside the
   folder you chose (entitlement `files.user-selected.executable`), audits it there and publishes
-  without replacing existing names. Installer packages are unpacked the same way beside the archive.
+  without replacing existing names. Installer packages are unpacked the same way beside the archive;
+  Stow doesn't quit by itself while Installer has one, and leaves it there when it's told to.
+  `WorkFolders` lists these folders while they exist, with a bookmark, and the next launch removes
+  what a crash or a power cut left.
+- **Replace is for what was there before.** Archives of one batch or Finder request, and items or
+  fonts chosen together, can share a name. `Placement` and `ConflictPolicy` know what the same
+  request has just put in place and number the later one instead of trashing the earlier.
 - **Gatekeeper still runs.** Before installing, Stow checks the app's code signature and
   notarization (`App/Model/CodeSignature.swift`) and asks before installing anything unsigned,
   ad-hoc signed, not notarized, broken or signed with an unknown certificate. Files written into a

@@ -19,6 +19,9 @@ final class FolderAccess {
         var create: @MainActor (URL) throws -> Data
         var start: @MainActor (URL) -> Bool
         var stop: @MainActor (URL) -> Void
+        /// Where a bookmark that doesn't resolve leads, when that's on a disk that isn't connected.
+        /// macOS fails for it exactly as for a deleted folder.
+        var offline: @MainActor (Data) -> URL? = { _ in nil }
 
         static let live = Bookmarks(resolve: { data in
             var stale = false
@@ -26,7 +29,20 @@ final class FolderAccess {
                               bookmarkDataIsStale: &stale)
             return (url, stale)
         }, create: { try $0.bookmarkData(options: .withSecurityScope) },
-        start: { $0.startAccessingSecurityScopedResource() }, stop: { $0.stopAccessingSecurityScopedResource() })
+        start: { $0.startAccessingSecurityScopedResource() }, stop: { $0.stopAccessingSecurityScopedResource() },
+        offline: offlineFolder)
+
+        /// The bookmark remembers its volume, which is or isn't mounted now.
+        private static func offlineFolder(_ data: Data) -> URL? {
+            guard let values = URL.resourceValues(forKeys: [.pathKey, .volumeURLKey, .volumeUUIDStringKey], fromBookmarkData: data),
+                  let path = values.path, let volume = values.volume, volume.path != "/" else { return nil }
+            let mounted = FileManager.default.mountedVolumeURLs(includingResourceValuesForKeys: [.volumeUUIDStringKey]) ?? []
+            let isMounted = mounted.contains {
+                if let uuid = values.volumeUUIDString { return (try? $0.resourceValues(forKeys: [.volumeUUIDStringKey]))?.volumeUUIDString == uuid }
+                return $0.standardizedFileURL.path == volume.standardizedFileURL.path
+            }
+            return isMounted ? nil : URL(filePath: path, directoryHint: .isDirectory)
+        }
     }
 
     enum Purpose {
@@ -48,10 +64,12 @@ final class FolderAccess {
 
     /// Granted folders whose scope is active (they stay active while Stow runs).
     private(set) var grants: [URL] = []
+    /// Folders allowed earlier whose disk isn't connected: kept for when it is.
+    private var offline: [(data: Data, folder: URL)] = []
 
     /// The Settings demo substitutes only the displayed list, never active authorization.
     private var demoGrants: [URL]?
-    var displayedGrants: [URL] { demoGrants ?? grants }
+    var displayedGrants: [URL] { demoGrants ?? grants + offline.map(\.folder).filter { !grants.contains($0) } }
 
     /// The `settings` scene's `-StowLongLists YES`: fictional grants to lay out, never stored.
     func showGrantsForDemo(_ folders: [URL]) {
@@ -71,9 +89,14 @@ final class FolderAccess {
     /// Where the install flow kept its grants before there was one list.
     private static let legacyInstallKey = "install.folderBookmarks"
 
-    init(defaults: UserDefaults = .standard, bookmarks: Bookmarks = .live) {
+    /// The Open panel; tests answer it themselves.
+    private let choose: (URL, Purpose) async -> URL?
+
+    init(defaults: UserDefaults = .standard, bookmarks: Bookmarks = .live,
+         choose: @escaping (URL, Purpose) async -> URL? = { await FolderAccess.showPanel(for: $0, purpose: $1) }) {
         self.defaults = defaults
         self.bookmarks = bookmarks
+        self.choose = choose
         var stored = defaults.array(forKey: Self.key) as? [Data] ?? []
         let legacy = (defaults.dictionary(forKey: Self.legacyInstallKey) as? [String: Data]).map { Array($0.values) } ?? []
         stored += legacy
@@ -81,7 +104,7 @@ final class FolderAccess {
         for data in stored {
             guard let resolved = try? bookmarks.resolve(data),
                   !grants.contains(resolved.url), bookmarks.start(resolved.url) else {
-                dropped = true
+                if let folder = bookmarks.offline(data) { offline.append((data, folder)) } else { dropped = true }
                 continue
             }
             if resolved.stale { dropped = true }
@@ -93,6 +116,24 @@ final class FolderAccess {
         }
     }
 
+    /// Takes up the folders whose disk has been connected since.
+    func reconnect() {
+        guard !offline.isEmpty else { return }
+        var waiting: [(data: Data, folder: URL)] = [], changed = false
+        for entry in offline {
+            // Asked first: resolving can try to mount a server.
+            guard bookmarks.offline(entry.data) == nil else { waiting.append(entry); continue }
+            changed = true
+            // The disk may be back without the folder.
+            guard let resolved = try? bookmarks.resolve(entry.data), !grants.contains(resolved.url),
+                  bookmarks.start(resolved.url) else { continue }
+            grants.append(resolved.url)
+        }
+        guard changed else { return }
+        offline = waiting
+        save()
+    }
+
     /// Whether Stow can write in `folder` right now — the sandbox's answer, not the permission
     /// bits, so it tries.
     func canWrite(in folder: URL) -> Bool { Self.canWrite(folder) }
@@ -101,21 +142,28 @@ final class FolderAccess {
     /// or — if people chose a different folder in the panel — that one, for this time only.
     func writableFolder(_ folder: URL, for purpose: Purpose) async -> URL? {
         if canWrite(in: folder) { return folder }
-        return await ask(for: folder, purpose: purpose)
+        reconnect()
+        // Nobody can allow writing on a read-only disk: the action fails there and says why.
+        if canWrite(in: folder) || Self.isReadOnly(folder) { return folder }
+        return await ask(for: folder, purpose: purpose) { canWrite(in: folder) }
     }
 
     /// Makes `file` readable, asking for its folder if needed.
     func readable(_ file: URL, for purpose: Purpose) async -> Bool {
-        if FileManager.default.isReadableFile(atPath: file.path) { return true }
+        func isReadable() -> Bool { FileManager.default.isReadableFile(atPath: file.path) }
+        if isReadable() { return true }
+        reconnect()
+        // A file that's gone needs no permission: the action says it's missing.
+        if isReadable() || Self.isGone(file) { return true }
         let folder = file.deletingLastPathComponent()
-        guard let granted = await ask(for: folder, purpose: purpose) else { return false }
-        return granted == folder && FileManager.default.isReadableFile(atPath: file.path)
+        guard let granted = await ask(for: folder, purpose: purpose, unless: isReadable) else { return false }
+        return granted == folder && isReadable()
     }
 
     /// A first-volume grant does not authorize its siblings. The system panel grants the folder.
     func readableParts(in folder: URL) async -> Bool {
         let reason = String(localized: "Choose the folder containing all archive parts so Stow can read the complete archive.")
-        guard let granted = await ask(for: folder, purpose: .explained(reason)) else { return false }
+        guard let granted = await ask(for: folder, purpose: .explained(reason), unless: { false }) else { return false }
         return granted.standardizedFileURL == folder.standardizedFileURL
     }
 
@@ -126,9 +174,14 @@ final class FolderAccess {
 
     func revoke(_ folder: URL) {
         let path = folder.standardizedFileURL.path
-        guard let index = grants.firstIndex(where: { $0.standardizedFileURL.path == path }) else { return }
-        bookmarks.stop(grants[index])
-        grants.remove(at: index)
+        let kept = offline.filter { $0.folder.standardizedFileURL.path != path }
+        let index = grants.firstIndex { $0.standardizedFileURL.path == path }
+        guard index != nil || kept.count < offline.count else { return }
+        offline = kept
+        if let index {
+            bookmarks.stop(grants[index])
+            grants.remove(at: index)
+        }
         save()
     }
 
@@ -144,10 +197,32 @@ final class FolderAccess {
         }
         for old in grants where old.standardizedFileURL.path == folder.standardizedFileURL.path { bookmarks.stop(old) }
         grants = retained
-        defaults.set(data, forKey: Self.key)
+        defaults.set(data + offline.map(\.data), forKey: Self.key)
     }
 
-    private func ask(for folder: URL, purpose: Purpose) async -> URL? {
+    /// The panel that's open now. Another request waits for its answer, which may be its own as well.
+    @ObservationIgnored private var asking: Task<URL?, Never>?
+
+    /// `isAllowed`: whether an answer given to another request meanwhile was enough for this one.
+    private func ask(for folder: URL, purpose: Purpose, unless isAllowed: () -> Bool) async -> URL? {
+        while let other = asking {
+            _ = await other.value
+            if isAllowed() { return folder }
+        }
+        let panel = Task {
+            defer { asking = nil }
+            return await choose(folder, purpose)
+        }
+        asking = panel
+        guard let chosen = await panel.value else { return nil }
+        guard PathContainment.isInside(folder.standardizedFileURL.path, root: chosen.standardizedFileURL.path) else {
+            return chosen // a different place: use it once, remember nothing
+        }
+        remember(chosen)
+        return folder
+    }
+
+    private static func showPanel(for folder: URL, purpose: Purpose) async -> URL? {
         BackgroundJobs.current?.pause()
         defer { BackgroundJobs.current?.resume() }
         await ApplicationLifecycle.shared.comeForward()
@@ -166,12 +241,7 @@ final class FolderAccess {
         } else {
             panel.runModal()
         }
-        guard response == .OK, let chosen = panel.url else { return nil }
-        guard PathContainment.isInside(folder.standardizedFileURL.path, root: chosen.standardizedFileURL.path) else {
-            return chosen // a different place: use it once, remember nothing
-        }
-        remember(chosen)
-        return folder
+        return response == .OK ? panel.url : nil
     }
 
     private func remember(_ folder: URL) {
@@ -181,8 +251,20 @@ final class FolderAccess {
     }
 
     private func save() {
-        let data = grants.compactMap { try? bookmarks.create($0) }
+        let data = grants.compactMap { try? bookmarks.create($0) } + offline.map(\.data)
         defaults.set(data, forKey: Self.key)
+    }
+
+    /// Whether nothing is at `file`. A folder Stow may not look into doesn't count as empty.
+    static func isGone(_ file: URL) -> Bool {
+        var info = stat()
+        return lstat(file.path, &info) != 0 && (errno == ENOENT || errno == ENOTDIR)
+    }
+
+    /// A mounted disk image, a DVD: no permission changes that.
+    static func isReadOnly(_ folder: URL) -> Bool {
+        var volume = statfs()
+        return statfs(folder.path, &volume) == 0 && volume.f_flags & UInt32(MNT_RDONLY) != 0
     }
 
     /// The sandbox's answer, not the file system's permission bits: try it.
@@ -228,7 +310,8 @@ extension FolderAccess {
     /// throws `.cancelled`; a folder this account can't change (not an administrator) says so.
     static func request(_ folder: URL, purpose: String) async throws(EngineError) -> Grant {
         if canWrite(folder) { return Grant(url: folder, scoped: false) }
-        guard let url = await shared.ask(for: folder, purpose: .explained(purpose)) else {
+        shared.reconnect()
+        guard let url = await shared.ask(for: folder, purpose: .explained(purpose), unless: { canWrite(folder) }) else {
             throw EngineError(.cancelled)
         }
         let scoped = url != folder && url.startAccessingSecurityScopedResource()

@@ -37,7 +37,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         IntegrationSettings.shared.keepFinderSettingsPublished()
         TrayHandoffChannel.sweepStaleFiles()
         // Tests share the container with a Stow that may be packing right now.
-        if NSClassFromString("XCTestCase") == nil { DiskImageCreation.removeLeftovers() }
+        if NSClassFromString("XCTestCase") == nil {
+            DiskImageCreation.removeLeftovers()
+            WorkFolders.shared.sweep(keepingPackages: PackageHandoff.isInstallerOpen)
+        }
         // Starts Sparkle only in Developer ID release builds (UpdatePolicy); a relaunch into an
         // update waits until nothing is running.
         AppUpdater.shared.start { [weak self] in self?.app?.isBusy ?? false }

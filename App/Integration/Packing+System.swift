@@ -3,9 +3,11 @@ import Foundation
 /// What Finder's Quick Compress and the Services menu need from the create engine
 /// (`EnginePacker`); tests can swap in their own.
 protocol ArchivePacking: Sendable {
-    /// Packs `items` into a new archive at `archive` (which doesn't exist yet).
+    /// Packs `items` into a new archive at `archive` (which doesn't exist yet). Returns the files it
+    /// made: the name may have been taken meanwhile, and the new archive numbered.
+    @discardableResult
     func pack(_ items: [URL], options: PackOptions, to archive: URL,
-              onProgress: @escaping @Sendable (Double) -> Void) async throws(EngineError)
+              onProgress: @escaping @Sendable (Double) -> Void) async throws(EngineError) -> [URL]
 }
 
 enum Packers {

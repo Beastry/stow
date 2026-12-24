@@ -36,7 +36,7 @@ final class SourceReadAccess {
          start: @escaping @MainActor (URL) -> Bool = { $0.startAccessingSecurityScopedResource() },
          stop: @escaping @MainActor (URL) -> Void = { $0.stopAccessingSecurityScopedResource() },
          remember: @escaping @MainActor (URL) throws -> Void = { try FolderAccess.shared.rememberSourceFolder($0) },
-         restore: @escaping @MainActor () -> Void = { _ = FolderAccess.shared }) {
+         restore: @escaping @MainActor () -> Void = { FolderAccess.shared.reconnect() }) {
         self.probe = probe
         self.choose = choose
         self.start = start

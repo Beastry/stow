@@ -17,7 +17,7 @@ enum ResultFolder {
     /// existing name, so a folder that is already there is never adopted.
     static func create(in parent: URL, named name: String = defaultName, attempts: Int = 9_999) throws -> URL {
         for attempt in 1...max(attempts, 1) {
-            let url = parent.appending(path: Extraction.numbered(name, attempt), directoryHint: .isDirectory)
+            let url = parent.appending(path: Extraction.numbered(name, attempt, isFolder: true), directoryHint: .isDirectory)
             if mkdir(url.path, 0o755) == 0 { return url }
             let code = errno
             guard code == EEXIST else { throw POSIXError(POSIXErrorCode(rawValue: code) ?? .EIO) }

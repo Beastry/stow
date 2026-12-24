@@ -126,7 +126,7 @@ enum Extraction {
             } ?? true)
         }
         let stageFolder = try makeStaging(for: destination)
-        defer { try? FileManager.default.removeItem(at: stageFolder) }
+        defer { WorkFolders.shared.remove(stageFolder) }
         let root = stageFolder.appending(path: "Contents", directoryHint: .isDirectory)
         var accepted: [String] = []
         var skipped: [String] = []
@@ -286,7 +286,7 @@ enum Extraction {
 
         func url(for entry: ArchiveEntry) -> URL { root.appending(path: entry.path) }
 
-        func discard() { try? FileManager.default.removeItem(at: folder) }
+        func discard() { WorkFolders.shared.remove(folder) }
     }
 
     /// Extracts into a staging folder on `destination`'s volume and audits it there.
@@ -341,7 +341,7 @@ enum Extraction {
             report.removedItems += second.removedItems.filter { !report.removedItems.contains($0) }
             return Staged(folder: folder, root: root, selection: selection, report: report, restoredMetadata: restored)
         } catch {
-            try? FileManager.default.removeItem(at: folder)
+            WorkFolders.shared.remove(folder)
             let error = EngineError(error)
             throw destination == FileManager.default.temporaryDirectory ? error.onWorkingDisk : error
         }
@@ -355,6 +355,7 @@ enum Extraction {
     private static func makeStaging(for destination: URL) throws(EngineError) -> URL {
         let inside = destination.appending(path: ".stow-staging-\(UUID().uuidString)", directoryHint: .isDirectory)
         if (try? FileManager.default.createDirectory(at: inside, withIntermediateDirectories: false)) != nil {
+            WorkFolders.shared.note(inside)
             return inside
         }
         do {
@@ -375,17 +376,19 @@ enum Extraction {
         }
     }
 
-    /// "Report.pdf" → "Report 2.pdf"; folders and extensionless names just get the number.
-    static func numbered(_ name: String, _ attempt: Int) -> String {
+    /// "Report.pdf" → "Report 2.pdf"; folders ("v1.2" → "v1.2 2") and extensionless names just get the number.
+    nonisolated static func numbered(_ name: String, _ attempt: Int, isFolder: Bool = false) -> String {
         guard attempt > 1 else { return name }
+        if isFolder { return "\(name) \(attempt)" }
         let ext = (name as NSString).pathExtension
         let stem = (name as NSString).deletingPathExtension
         return ext.isEmpty || stem.isEmpty ? "\(name) \(attempt)" : "\(stem) \(attempt).\(ext)"
     }
 
-    /// "Harbor Handoff.zip" → "Harbor Handoff"; "logs.tar.gz" → "logs"; a set's "Trip.part1.rar" → "Trip".
+    /// "Harbor Handoff.zip" → "Harbor Handoff"; "logs.tar.gz" → "logs"; a set's "Trip.part1.rar" and
+    /// "Trip.zip.001" → "Trip".
     static func folderName(for archive: Archive) -> String {
-        let name = archive.name
+        let name = SplitArchive.baseName(archive.name) ?? archive.name
         if archive.source?.volumes != nil, let part = LinkedPart(name) { return part.stem }
         let stem = SevenZip.tarSuffix(of: name).map { String(name.dropLast($0.count)) } ?? (name as NSString).deletingPathExtension
         return stem.isEmpty ? name : stem

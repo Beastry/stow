@@ -65,6 +65,12 @@ final class TrayController {
     /// The `collected` note is about Save To, so it says "Saved in", not "Collected in".
     private(set) var collectedBySaving = false
     private(set) var isSavingTemporaryResult = false
+    /// Collect is copying. The footer says so once it takes a moment; on most disks it doesn't.
+    private(set) var isCollecting = false
+    private(set) var showsCollecting = false
+    @ObservationIgnored private var collectTask: Task<URL, any Error>?
+    /// The rows stay as they are until their files are copied.
+    var isCopying: Bool { isSavingTemporaryResult || isCollecting }
     @ObservationIgnored private var saveTask: Task<Void, Never>?
     @ObservationIgnored private var savePanel: NSOpenPanel?
     /// Successful exports remain browsable/shareable, including through Remove/Undo, for this
@@ -645,11 +651,10 @@ final class TrayController {
             let item = TrayItem(url: url)
             // The same file already on the Tray under an older path (renamed or moved since, or
             // out of reach there): that row takes the new path and the access the drop just gave.
-            if let identity = item.identity,
-               let index = items.firstIndex(where: { $0.identity?.isSame(as: identity) == true }) {
+            if let identity = item.identity, let index = items.firstIndex(where: { TrayRules.isSameFile($0, item) }) {
                 items[index].update(to: TrayLocator.Found(url: url, identity: identity, size: item.size, isFolder: item.isFolder))
                 relinked.append(items[index])
-            } else if let identity = item.identity, fresh.contains(where: { $0.identity?.isSame(as: identity) == true }) {
+            } else if fresh.contains(where: { TrayRules.isSameFile($0, item) }) {
                 continue
             } else {
                 fresh.append(item)
@@ -740,8 +745,13 @@ final class TrayController {
                 scope?.stopAccessingSecurityScopedResource()
                 continue
             }
+            // Another row's file has taken the name of this row's, which is gone.
+            let isOthers = if case .available(let found) = result.outcome, let identity = found.identity,
+                              row.identity?.isSame(as: identity) == false {
+                items.contains { $0.id != id && $0.identity?.isSame(as: identity) == true }
+            } else { false }
             _ = updateRow(id) { row in
-                switch result.outcome {
+                switch isOthers ? .unavailable(.missing, at: nil) : result.outcome {
                 case .available(let found):
                     row.update(to: found)
                 case .unavailable(let state, let place):
@@ -1157,10 +1167,7 @@ final class TrayController {
 
     private func matchingRowIndex(for candidate: TrayItem) -> Int? {
         if let byID = items.firstIndex(where: { $0.id == candidate.id }) { return byID }
-        if let identity = candidate.identity,
-           let byIdentity = items.firstIndex(where: { $0.identity?.isSame(as: identity) == true }) {
-            return byIdentity
-        }
+        if let byIdentity = items.firstIndex(where: { TrayRules.isSameFile($0, candidate) }) { return byIdentity }
         if let standardPath = candidate.url?.standardizedFileURL.path,
            let byPath = items.firstIndex(where: { $0.url?.standardizedFileURL.path == standardPath }) {
             return byPath
@@ -1250,9 +1257,7 @@ final class TrayController {
     func relink(_ id: UUID, to url: URL) {
         let chosen = TrayItem(url: url)
         func isChosenFile(_ other: TrayItem) -> Bool {
-            if other.url?.standardizedFileURL.path == url.standardizedFileURL.path { return true }
-            guard let theirs = other.identity, let ours = chosen.identity else { return false }
-            return theirs.isSame(as: ours)
+            other.url?.standardizedFileURL.path == url.standardizedFileURL.path || TrayRules.isSameFile(other, chosen)
         }
         if let other = items.first(where: { $0.id != id && isChosenFile($0) }) {
             items.removeAll { $0.id == id }
@@ -1325,7 +1330,7 @@ final class TrayController {
     }
 
     func clear() {
-        guard !isSavingTemporaryResult else { return }
+        guard !isCopying else { return }
         path = []
         takeOff(Set(items.map(\.id)), actionName: String(localized: "Clear Tray"))
     }
@@ -1334,7 +1339,7 @@ final class TrayController {
     /// Owned temporary groups (#179) are deleted from disk when their row leaves; Undo only
     /// restores the row when the folder is still present.
     private func takeOff(_ ids: Set<UUID>, actionName: String) {
-        guard !isSavingTemporaryResult else { return }
+        guard !isCopying else { return }
         let removed = items.enumerated().filter { entry in
             guard ids.contains(entry.element.id) else { return false }
             guard entry.element.isTemporaryGroup, let url = entry.element.url else { return true }
@@ -1390,6 +1395,8 @@ final class TrayController {
         var back: [TrayItem] = []
         for entry in removed.sorted(by: { $0.index < $1.index }) {
             if let path = entry.item.url?.standardizedFileURL.path, present.contains(path) { continue }
+            // Dropped again under a new name since: that row is this file.
+            if items.contains(where: { TrayRules.isSameFile($0, entry.item) }) { continue }
             // Temporary groups deleted on takeOff cannot return unless the folder was restored.
             if entry.item.isTemporaryGroup, let url = entry.item.url,
                !FileManager.default.fileExists(atPath: url.path) { continue }
@@ -1469,7 +1476,7 @@ final class TrayController {
     /// Pack never meets a missing file late (#393): rows that can't be used stop it here, with
     /// the choice to pack the others, before the sheet suggests a name or a place.
     func pack(skippingUnavailable: Bool) {
-        guard !isSavingTemporaryResult else { return }
+        guard !isCopying else { return }
         let shown = targets
         if shown.allSatisfy({ $0.url == nil }) { // sample items
             app?.packRequest = PackRequest(files: shown.map { PackFile(path: $0.name, size: $0.size) })
@@ -1503,7 +1510,7 @@ final class TrayController {
     /// Asks for the folder's name inside the Tray. Defaults to an app-managed temporary group
     /// (#179); Where remains available to Keep / save the group somewhere persistent.
     func beginCollecting(remembered: URL? = GatherDestination.remembered(), skippingUnavailable: Bool = false) {
-        guard !isSavingTemporaryResult, targets.contains(where: { $0.url != nil }),
+        guard !isCopying, targets.contains(where: { $0.url != nil }),
               let usable = usableTargets(targets, for: .collect, skipping: skippingUnavailable), !usable.isEmpty else { return }
         failure = nil
         collected = nil
@@ -1566,8 +1573,10 @@ final class TrayController {
 
     /// Copies the items into a new folder where people chose, named by them, and puts that
     /// folder on the Tray in their place. Copies, never moves: the originals stay where they were.
-    func collectIntoFolder() async {
-        guard !isSavingTemporaryResult else { return }
+    func collectIntoFolder(copy: @escaping @Sendable ([URL], String, URL) async throws -> URL = {
+        try await TrayCollection.collect($0, named: $1, into: $2)
+    }) async {
+        guard !isCopying else { return }
         guard let typed = collectingName else { return }
         let chosen = targets.filter { $0.url != nil && $0.isAvailable }
         let urls = chosen.compactMap(\.url)
@@ -1607,7 +1616,11 @@ final class TrayController {
                 collectProblem = String(localized: "This folder already has an item named “\(name)”.")
                 return
             }
-            _ = try TrayCollection.copy(urls, named: name, into: folder)
+            try await collecting { try await copy(urls, name, folder) }
+        } catch where error is CancellationError || EngineError(error).failure == .cancelled {
+            // Nothing was collected; the rows and the question stay.
+            collectingName = typed
+            return
         } catch let retained as TrayCollection.RetainedCopies {
             failure = Self.failure(String(localized: "Couldn’t collect the files."), retained)
             return
@@ -1642,6 +1655,28 @@ final class TrayController {
         mark([made.id], announcing: Self.collectedTitle(destination, temporary: temporary))
     }
 
+    /// Keeps the Tray out, and its rows, while `copy` runs.
+    private func collecting(_ copy: @escaping () async throws -> URL) async throws {
+        isCollecting = true
+        let interaction = beginRelatedInteraction()
+        let task = Task { try await copy() }
+        collectTask = task
+        let notice = Task {
+            try await Task.sleep(for: .milliseconds(300))
+            showsCollecting = true
+        }
+        defer {
+            notice.cancel()
+            collectTask = nil
+            showsCollecting = false
+            isCollecting = false
+            endRelatedInteraction(interaction)
+        }
+        _ = try await task.value
+    }
+
+    func cancelCollecting() { collectTask?.cancel() }
+
     private func packProtects(_ folder: URL) -> Bool {
         let path = folder.resolvingSymlinksInPath().standardizedFileURL.path
         return app?.archiveSessions.contains { session in
@@ -1668,7 +1703,7 @@ final class TrayController {
     }
 
     func beginSavingTemporaryResult() {
-        guard !isSavingTemporaryResult, saveTask == nil, temporaryResultToSave != nil else { return }
+        guard !isCopying, saveTask == nil, temporaryResultToSave != nil else { return }
         saveTask = Task { [weak self] in
             await self?.saveTemporaryResult()
             self?.saveTask = nil
@@ -1683,7 +1718,7 @@ final class TrayController {
     /// The injected boundaries let transaction tests exercise cancellation without desktop panels.
     func saveTemporaryResult(chooseDestination: (() async -> URL?)? = nil,
                              copy: @escaping @Sendable (URL, URL) async throws -> URL = { try await TrayExport.save($0, into: $1) }) async {
-        guard !isSavingTemporaryResult, let item = temporaryResultToSave, let source = item.url else { return }
+        guard !isCopying, let item = temporaryResultToSave, let source = item.url else { return }
         isSavingTemporaryResult = true
         let interaction = beginRelatedInteraction()
         defer {
@@ -2151,7 +2186,7 @@ struct TrayView: View {
                     .buttonStyle(ActionButtonStyle(iconOnly: true, height: Self.controlSize))
                     .help("Close the Tray. Its files stay for next time.")
                     // While a folder name is being typed, Escape cancels that instead.
-                    .keyboardShortcut(tray.collectingName == nil && !tray.isSavingTemporaryResult && tray.notice == nil
+                    .keyboardShortcut(tray.collectingName == nil && !tray.isCopying && tray.notice == nil
                                       ? .cancelAction : nil)
             }
             .labelStyle(.iconOnly)
@@ -2365,7 +2400,7 @@ struct TrayView: View {
             // Only a temporary result can be saved, so the command isn't a dimmed line everywhere else.
             if tray.temporaryResultToSave != nil {
                 Button("Save To…") { tray.beginSavingTemporaryResult() }
-                    .disabled(tray.isSavingTemporaryResult)
+                    .disabled(tray.isCopying)
                     .help("Save the selected temporary result to a folder")
             }
             Button("Share…") { tray.share(from: nil) }
@@ -2409,14 +2444,16 @@ struct TrayView: View {
     @ViewBuilder
     private var footer: some View {
         Group {
-            if tray.isSavingTemporaryResult {
+            if tray.isSavingTemporaryResult || tray.showsCollecting {
                 HStack(spacing: Space.s) {
                     ActivityGlyph(ActivityGlyph.State.running(0))
-                    Text("Saving Tray result…")
+                    Text(tray.isSavingTemporaryResult ? "Saving Tray result…" : "Collecting files…")
                         .fontWeight(.medium)
                         .lineLimit(1)
                     Spacer(minLength: Space.xs)
-                    Button("Cancel", role: .cancel) { tray.cancelSavingTemporaryResult() }
+                    Button("Cancel", role: .cancel) {
+                        if tray.isSavingTemporaryResult { tray.cancelSavingTemporaryResult() } else { tray.cancelCollecting() }
+                    }
                         .keyboardShortcut(.cancelAction)
                 }
                 .font(.callout)

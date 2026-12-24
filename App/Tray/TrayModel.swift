@@ -55,8 +55,15 @@ nonisolated enum TrayCollection {
         }
     }
 
+    /// Off the main actor: a disk that can't clone files takes as long as the files are big.
+    @concurrent
+    static func collect(_ urls: [URL], named name: String, into parent: URL) async throws -> URL {
+        try copy(urls, named: name, into: parent)
+    }
+
     static func copy(_ urls: [URL], named name: String, into parent: URL,
                      fileManager: FileManager = .default,
+                     checkCancellation: () throws -> Void = { try Task.checkCancellation() },
                      publicationOptions: ExclusivePublication.Options = .init()) throws -> URL {
         let resolvedParent = parent.resolvingSymlinksInPath().standardizedFileURL.path
         for url in urls {
@@ -69,13 +76,24 @@ nonisolated enum TrayCollection {
         let destination = parent.appending(path: name, directoryHint: .isDirectory)
         let staging = parent.appending(path: ".stow-collect-\(UUID().uuidString)", directoryHint: .isDirectory)
         try fileManager.createDirectory(at: staging, withIntermediateDirectories: false)
+        WorkFolders.shared.note(staging)
+        defer { WorkFolders.shared.forget(staging) }
         do {
             for url in urls {
-                let child = TrayRules.freeName(url.lastPathComponent, in: staging, fileManager: fileManager)
-                try fileManager.copyItem(at: url, to: staging.appending(path: child))
+                try checkCancellation()
+                // "Notes 2.txt", not "Notes.txt 2"; a folder's dot belongs to its name.
+                let isFolder = Placement.isPlainFolder(url)
+                var attempt = 1
+                var child = staging.appending(path: url.lastPathComponent)
+                while fileManager.fileExists(atPath: child.path) || (try? fileManager.destinationOfSymbolicLink(atPath: child.path)) != nil {
+                    attempt += 1
+                    child = staging.appending(path: Extraction.numbered(url.lastPathComponent, attempt, isFolder: isFolder))
+                }
+                try fileManager.copyItem(at: url, to: child)
             }
             let receipt = try ExclusivePublication.publishSynchronously(source: staging, to: destination,
-                                                                          options: publicationOptions)
+                                                                          options: publicationOptions,
+                                                                          checkCancellation: checkCancellation)
             receipt.commit()
             if receipt.usedCopyFallback { try? fileManager.removeItem(at: staging) }
             return destination
@@ -118,17 +136,16 @@ nonisolated enum TrayExport {
         try checkCancellation()
         let staging = parent.appending(path: ".stow-tray-export-\(UUID().uuidString)", directoryHint: .isDirectory)
         try fileManager.createDirectory(at: staging, withIntermediateDirectories: false)
+        WorkFolders.shared.note(staging)
+        defer { WorkFolders.shared.forget(staging) }
         do {
             let staged = staging.appending(path: source.lastPathComponent)
             try fileManager.copyItem(at: source, to: staged)
             try checkCancellation()
+            let isFolder = Placement.isPlainFolder(source)
             for attempt in 1...10_000 {
                 try checkCancellation()
-                let base = source.lastPathComponent as NSString
-                let name = attempt == 1 ? source.lastPathComponent
-                    : base.pathExtension.isEmpty ? "\(base) \(attempt)"
-                    : "\(base.deletingPathExtension) \(attempt).\(base.pathExtension)"
-                let target = parent.appending(path: name)
+                let target = parent.appending(path: Extraction.numbered(source.lastPathComponent, attempt, isFolder: isFolder))
                 do {
                     let receipt = try ExclusivePublication.publishSynchronously(source: staged, to: target,
                         options: publicationOptions, checkCancellation: checkCancellation)
@@ -280,6 +297,15 @@ nonisolated enum TrayRules {
     static func newURLs(_ urls: [URL], existing: [URL]) -> [URL] {
         var seen = Set(existing.map { $0.standardizedFileURL.path })
         return urls.filter { seen.insert($0.standardizedFileURL.path).inserted }
+    }
+
+    /// Whether two rows hold one file: the same file under two paths, since a rename or a move. Two
+    /// hard links to it are two files to people (and in an archive), so they get a row each.
+    static func isSameFile(_ one: TrayItem, _ other: TrayItem) -> Bool {
+        guard let first = one.identity, let second = other.identity, first.isSame(as: second) else { return false }
+        guard let here = one.url, let there = other.url else { return true }
+        return !(TrayLocator.isHardLink(here, to: first) && TrayLocator.isHardLink(there, to: second)
+                 && TrayLocator.canonical(here.path).caseInsensitiveCompare(TrayLocator.canonical(there.path)) != .orderedSame)
     }
 
     /// The items a drop or Add Files… named, whether they were just added or already on the Tray.
