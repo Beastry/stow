@@ -374,7 +374,10 @@ final class AppState {
             guard var request = try? await PackRequest.gather(urls, exclusions: exclusions, groups: owned) else { return }
             guard !request.files.isEmpty else {
                 let error = CocoaError(Failure.missingSource(among: urls) == nil ? .fileReadNoPermission : .fileReadNoSuchFile)
-                _ = await system.explainer(.packing(error, name: String(localized: "the selection"), destination: nil, sources: urls), .pack)
+                let failure = Failure.packing(error, name: String(localized: "the selection"), destination: nil, sources: urls)
+                if await system.explainer(failure, .pack) == .tryAgain {
+                    pack(urls, preset: preset, cleanupTemporaryGroups: cleanupTemporaryGroups)
+                }
                 return
             }
             request.preset = preset

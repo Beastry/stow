@@ -284,6 +284,113 @@ struct RequestResultsTests {
         #expect(app.packRequest == nil)
     }
 
+    /// Everything is still there but may not be read, so Try Again can help, and has to do something.
+    @Test func packingWhatCannotBeReadTriesAgain() async throws {
+        let folder = try TemporaryFolder()
+        let locked = try subfolder("locked", in: folder.url)
+        let file = locked.appending(path: "notes.txt")
+        try Data("notes".utf8).write(to: file)
+        chmod(locked.path, 0)
+        defer {
+            chmod(locked.path, 0o700)
+            folder.cleanUp()
+        }
+        let app = AppState()
+        var failures: [Failure] = []
+        app.system.explainer = { failure, _ in
+            failures.append(failure)
+            return failures.count == 1 ? failure.action : nil
+        }
+        app.pack([file])
+        #expect(await eventually { app.pendingCommands == 0 })
+        #expect(failures.map(\.kind) == [.noReadAccess, .noReadAccess])
+        #expect(failures.first?.action == .tryAgain)
+        #expect(app.packRequest == nil)
+        // There's no archive yet that could be opened again.
+        #expect(failures.first?.advice != Failure(CocoaError(.fileReadNoPermission), .open, name: "notes.zip").advice)
+    }
+
+    /// Nobody can allow writing on a read-only disk, so the alert's other folder is the only way out.
+    /// The archive made there is the one that was asked for, whatever Settings says by then.
+    @Test func quickCompressWritesInTheFolderChosenInTheAlert() async throws {
+        let folder = try TemporaryFolder()
+        defer { folder.cleanUp() }
+        let settings = TestSettings([SettingsKeys.packAudience: Audience.mac.rawValue,
+                                     "PackFormat.\(Audience.mac.rawValue)": PackFormat.sevenZip.rawValue])
+        defer { settings.close() }
+        let store = "Stow.Access.\(UUID().uuidString)"
+        let defaults = try #require(UserDefaults(suiteName: store))
+        defer { defaults.removePersistentDomain(forName: store) }
+        let (actions, recorder) = try actions(FolderAccess(defaults: defaults, choose: { url, _ in
+            Issue.record("asked to allow \(url.path)")
+            return nil
+        }))
+        actions.explainer = { failure, _ in
+            recorder.failures.append(failure)
+            settings.set(PackFormat.zip.rawValue, for: "PackFormat.\(Audience.mac.rawValue)")
+            return recorder.failures.count == 1 ? failure.action : nil
+        }
+        var offered: [String] = []
+        actions.chooseFolder = { name in
+            offered.append(name)
+            return folder.url
+        }
+        actions.perform(.quickCompress, on: [URL(filePath: "/System/Library/CoreServices/SystemVersion.plist")])
+        #expect(await eventually { actions.pendingRequests == 0 })
+        #expect(recorder.failures.map(\.kind) == [.noWriteAccess])
+        #expect(offered == ["SystemVersion.7z"])
+        #expect(folder.contents() == ["SystemVersion.7z"])
+        #expect(recorder.revealed.flatMap { $0 }.map(\.lastPathComponent) == ["SystemVersion.7z"])
+    }
+
+    /// Closing the folder panel ends it: nothing is packed, and the alert doesn't come back.
+    @Test func quickCompressStopsWhenNoFolderIsChosen() async throws {
+        let (actions, recorder) = try actions()
+        actions.explainer = { failure, _ in
+            recorder.failures.append(failure)
+            return recorder.failures.count == 1 ? failure.action : nil
+        }
+        var asked = 0
+        actions.chooseFolder = { _ in
+            asked += 1
+            return nil
+        }
+        actions.perform(.quickCompress, on: [URL(filePath: "/System/Library/CoreServices/SystemVersion.plist")])
+        #expect(await eventually { actions.pendingRequests == 0 })
+        #expect(asked == 1 && recorder.failures.count == 1 && recorder.revealed.isEmpty)
+    }
+
+    @MainActor
+    private final class FullOnce: ArchivePacking {
+        private(set) var tries = 0
+
+        func pack(_ items: [URL], options: PackOptions, to archive: URL,
+                  onProgress: @escaping @Sendable (Double) -> Void) async throws(EngineError) -> [URL] {
+            tries += 1
+            if tries == 1 { throw EngineError(.workingDiskFull) }
+            return try await EnginePacker().pack(items, options: options, to: archive, onProgress: onProgress)
+        }
+    }
+
+    @Test func quickCompressTriesAgain() async throws {
+        let folder = try TemporaryFolder()
+        defer { folder.cleanUp() }
+        let file = folder.url.appending(path: "notes.txt")
+        try Data("notes".utf8).write(to: file)
+        let (actions, recorder) = try actions()
+        let packer = FullOnce()
+        actions.packer = packer
+        actions.explainer = { failure, _ in
+            recorder.failures.append(failure)
+            return failure.action
+        }
+        actions.perform(.quickCompress, on: [file])
+        #expect(await eventually { actions.pendingRequests == 0 })
+        #expect(recorder.failures.map(\.action) == [.tryAgain])
+        #expect(packer.tries == 2)
+        #expect(recorder.revealed.flatMap { $0 }.count == 1 && folder.contents().count == 2)
+    }
+
     /// A folder for test runs is for that run: one left in the settings must not take people's files.
     @Test func aStoredTestFolderIsNotUsed() throws {
         let suite = "RequestResultsTests.\(UUID().uuidString)"

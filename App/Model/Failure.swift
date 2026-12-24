@@ -279,6 +279,10 @@ struct Failure: Equatable, Sendable {
                       advice: Self.needed(bytes, at: FileManager.default.temporaryDirectory)
                           + String(localized: "Stow works there first, whichever folder you choose. Free up some space, then try again. Nothing was left half-written."),
                       action: .tryAgain)
+        case (_, .noReadAccess) where operation == .pack:
+            self.init(kind: .noReadAccess, title: operation.couldNot(name),
+                      advice: String(localized: "Stow couldn’t read the files. Check their permissions in Finder, then try again. Your files weren’t changed."),
+                      action: .tryAgain)
         case (_, .noReadAccess):
             self.init(kind: .noReadAccess, title: operation.couldNot(name),
                       advice: String(localized: "Stow couldn’t read the archive. Try opening it again. Your files weren’t changed."),

@@ -16,6 +16,7 @@ final class SystemActions {
     }
     @ObservationIgnored var reveal: ([URL]) -> Void = { NSWorkspace.shared.activateFileViewerSelecting($0) }
     @ObservationIgnored var explainer: (Failure, ProblemRecord.Place) async -> Failure.Action? = { await Prompts.explain($0, in: $1) }
+    @ObservationIgnored var chooseFolder: (String) async -> URL? = { await PackDestination.choose(for: $0, startingAt: nil) }
     /// What runs with no window of Stow's, on the Dock icon and in the panel (#419).
     private let jobs: BackgroundJobs
     private(set) var pendingRequests = 0
@@ -238,15 +239,19 @@ final class SystemActions {
         if !placed.isEmpty { reveal(placed) }
     }
 
-    private func quickCompress(_ items: [URL]) async {
-        // Destination and engine must use the same snapshot if Settings changes during authorization.
-        let options = QuickCompress.options
-        let folder = items[0].deletingLastPathComponent()
+    /// `chosen`: where to write when an earlier try failed, instead of beside the items.
+    private func quickCompress(_ items: [URL], options: PackOptions = QuickCompress.options, to chosen: URL? = nil) async {
+        // Destination and engine must use the same snapshot if Settings changes during authorization,
+        // and so must another try.
+        let folder = chosen ?? items[0].deletingLastPathComponent()
         // Never an archive that quietly lacks something people selected.
         if items.contains(where: FolderAccess.isGone) {
-            return await explain(EngineError(CocoaError(.fileReadNoSuchFile)), packing: items, in: folder)
+            _ = await explain(EngineError(CocoaError(.fileReadNoSuchFile)), packing: items, in: folder)
+            return
         }
-        guard let writable = await access.writableFolder(folder, for: .compress) else { return }
+        // A folder that was asked for already isn't asked for again: when it fails, the alert says why.
+        let allowed = if chosen == nil { await access.writableFolder(folder, for: .compress) } else { chosen }
+        guard let writable = allowed else { return }
         guard await canRead(items, asking: { String(localized: "Stow needs to read “\($0)” to compress it.") }) else { return }
         // A folder's dot belongs to its name, and a path alone doesn't say what is a folder.
         let named = items.map {
@@ -266,7 +271,15 @@ final class SystemActions {
             reveal(made)
         } catch {
             jobs.end(job)
-            await explain(EngineError(error), packing: items, in: target.deletingLastPathComponent())
+            switch await explain(EngineError(error), packing: items, in: writable) {
+            case .tryAgain:
+                await quickCompress(items, options: options, to: writable)
+            case .chooseFolder:
+                guard let other = await chooseFolder(target.lastPathComponent) else { return }
+                await quickCompress(items, options: options, to: other)
+            case .showInFinder, .openInStow, .openInFinder, nil:
+                break
+            }
         }
     }
 
@@ -305,9 +318,9 @@ final class SystemActions {
 
     // MARK: - Feedback
 
-    private func explain(_ error: EngineError, packing items: [URL], in folder: URL) async {
-        guard error.failure != .cancelled else { return }
-        _ = await explainer(.packing(error, name: String(localized: "the selection"), destination: folder, sources: items), .finder)
+    private func explain(_ error: EngineError, packing items: [URL], in folder: URL) async -> Failure.Action? {
+        guard error.failure != .cancelled else { return nil }
+        return await explainer(.packing(error, name: String(localized: "the selection"), destination: folder, sources: items), .finder)
     }
 
     private func explain(_ error: EngineError, archive: URL, destination: URL? = nil,
