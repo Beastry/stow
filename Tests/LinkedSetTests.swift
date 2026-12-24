@@ -408,3 +408,57 @@ struct LinkedSetEngineTests {
         })
     }
 }
+
+@Suite("Opening a linked set", .enabled(if: SevenZip.bundled() != nil, "7zz isn't bundled"), .serialized)
+@MainActor
+struct LinkedSetOpeningTests {
+    private func app() throws -> AppState {
+        let app = AppState()
+        app.presentsArchiveWindows = false
+        app.glance.presentsWindow = false
+        app.presentationDefaults = try #require(UserDefaults(suiteName: UUID().uuidString))
+        return app
+    }
+
+    private func opened(_ app: AppState) async throws {
+        let deadline = ContinuousClock.now + .seconds(20)
+        while app.isOpening, ContinuousClock.now < deadline { try await Task.sleep(for: .milliseconds(10)) }
+        #expect(!app.isOpening)
+    }
+
+    /// One window for the set, whichever part it was opened with, and nothing in it can be changed.
+    @Test(arguments: [(SplitFixture.trip, ["Trip.z02"]), (.harbor, ["Harbor.part3.rar"]), (.orchard, ["Orchard.r01"]),
+                      (.trip, SplitFixture.trip.names), (.harbor, SplitFixture.harbor.names)])
+    func anyPartOpensTheMainFile(fixture: SplitFixture, chosen: [String]) async throws {
+        let folder = try TemporaryFolder()
+        defer { folder.cleanUp() }
+        try fixture.copy(to: folder.url)
+        let app = try app()
+        app.receive(chosen.map { folder.url.appending(path: $0) })
+        try await opened(app)
+        let model = try #require(app.browser)
+        #expect(app.openFailure == nil && app.archiveSessions.count == 1)
+        #expect(model.archive.name == fixture.main && model.archive.source?.volumes == fixture.names.count)
+        #expect(model.editSession.readOnlyReason != nil && model.savedArchiveOffer == nil)
+        #expect(Extraction.folderName(for: model.archive) == fixture.stem)
+        // Another part of it is the archive that's open.
+        app.openPreferred(folder.url.appending(path: fixture.names[1]))
+        #expect(app.browser === model && app.archiveSessions.count == 1)
+        app.mainWindowDidClose(.browser)
+    }
+
+    @Test(arguments: [(SplitFixture.trip, "Trip.z02", "Trip.zip"), (.harbor, "Harbor.part3.rar", "Harbor.part2.rar"),
+                      (.trip, "Trip.zip", "Trip.z01")])
+    func aGapIsNamedWhereItFails(fixture: SplitFixture, gone: String, chosen: String) async throws {
+        let folder = try TemporaryFolder()
+        defer { folder.cleanUp() }
+        try fixture.copy(to: folder.url)
+        try FileManager.default.removeItem(at: folder.url.appending(path: gone))
+        let app = try app()
+        app.receive([folder.url.appending(path: chosen)])
+        try await opened(app)
+        let failure = try #require(app.openFailure?.failure)
+        #expect(app.browser == nil && failure.kind == .missingParts && failure.code.description == "OPN-102")
+        #expect([failure.title, failure.advice].contains { $0.contains(gone) })
+    }
+}
