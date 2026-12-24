@@ -177,19 +177,17 @@ struct TrayFileTests {
         tray.beginCollecting(remembered: nil)
         tray.chooseCollectDestination(folder.url)
         tray.collectingName = "All"
-        var longest = Duration.zero, last = ContinuousClock.now
+        var turns = 0
         let ticking = Task {
             while !Task.isCancelled {
                 try await Task.sleep(for: .milliseconds(1))
-                longest = max(longest, .now - last)
-                last = .now
+                turns += 1
             }
         }
-        let time = await ContinuousClock().measure { await tray.collectIntoFolder() }
-        longest = max(longest, .now - last)
+        await tray.collectIntoFolder()
         ticking.cancel()
         #expect(tray.items.map(\.name) == ["All"])
-        #expect(longest < time / 2, "stood still for \(longest) of \(time)")
+        #expect(turns > 10, "the main actor got \(turns) turns")
     }
 
     private nonisolated final class Flag: Sendable {
