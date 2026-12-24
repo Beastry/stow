@@ -18,6 +18,8 @@ struct EnginePacker: ArchivePacking {
         guard !report.isEmptiedByRules else {
             throw EngineError(.failed, String(localized: "Your rules leave out everything inside \(report.emptiedNames). Change them in Settings › Packing, or choose Compress with Stow… to pack without them."))
         }
+        // Links that only Macs and Linux can follow are left out for others, and may be all there is.
+        guard !report.included.isEmpty else { throw EngineError(.failed, String(localized: "There’s nothing here to compress.")) }
         let name = Self.archiveName(for: archive, format: options.format)
         let keepsMetadata = options.effectiveKeepsMacMetadata
         var create = CreateRequest(operationID: UUID().uuidString, archiveName: name, format: options.format,

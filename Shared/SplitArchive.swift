@@ -26,17 +26,34 @@ nonisolated extension SplitArchive {
         return (0..<parts).map { base + ($0 < extra ? 1 : 0) }
     }
 
-    /// Cuts `archive` into "name.001", "name.002"… beside it and removes it (#322). The same byte
-    /// split 7-Zip's `-v` writes, so the parts open the same way. On failure or cancellation the
-    /// parts written so far are removed and the archive is left as it was.
-    @concurrent
+    /// Parts of `size` bytes and the rest; one when that's enough.
+    static func partSizes(total: Int64, atMost size: Int64) -> [Int64] {
+        guard total > 0, size > 0 else { return [] }
+        return stride(from: 0, to: total, by: Int(size)).map { min(size, total - $0) }
+    }
+
+    /// Cuts `archive` into `count` parts (#322).
     static func split(_ archive: URL, into count: Int) async throws(EngineError) {
+        try await split(archive) { partSizes(total: $0, requested: count) }
+    }
+
+    /// Cuts `archive` into parts of `size` bytes. One that fits stays a file of its own.
+    static func split(_ archive: URL, atMost size: Int64) async throws(EngineError) {
+        try await split(archive) { total in total <= size ? [] : partSizes(total: total, atMost: size) }
+    }
+
+    /// Cuts `archive` into "name.001", "name.002"… beside it and removes it. The same byte
+    /// split 7-Zip's `-v` writes, so the parts open the same way. On failure or cancellation the
+    /// parts written so far are removed and the archive is left as it was, as it is without sizes.
+    @concurrent
+    private static func split(_ archive: URL, sizes: @Sendable (Int64) -> [Int64]) async throws(EngineError) {
         let path = archive.path
         var info = stat()
         guard stat(path, &info) == 0, info.st_mode & S_IFMT == S_IFREG else {
             throw EngineError(.failed, String(localized: "7-Zip didn’t write an archive."))
         }
-        let sizes = partSizes(total: Int64(info.st_size), requested: count)
+        let sizes = sizes(Int64(info.st_size))
+        guard !sizes.isEmpty else { return }
         var written: [URL] = []
         do {
             let input = try FileHandle(forReadingFrom: archive)

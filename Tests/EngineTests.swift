@@ -319,7 +319,9 @@ struct SevenZipTests {
     @Test func containedPathsMatchWhatSevenZipWrites() async throws {
         let folder = try TemporaryFolder()
         defer { folder.cleanUp() }
-        let names = ["a/../../b1.txt", "./c.txt", "d//e.txt", "x/./y.txt", "../../evil.txt", "/abs/evil2.txt", "foo/.."]
+        // To Swift a slash and the accent after it are one character; to 7-Zip and the disk they aren't.
+        let names = ["a/../../b1.txt", "./c.txt", "d//e.txt", "x/./y.txt", "../../evil.txt", "/abs/evil2.txt", "foo/..",
+                     "../\u{301}f.txt", "/\u{301}g.txt", "a/../\u{301}h.txt", "a/./\u{301}i/../\u{200D}j.txt", "k//\u{301}l.txt"]
         let zip = folder.url.appending(path: "tricky.zip")
         try ZipFixture(entries: names.map { .file($0, "1") }).write(to: zip)
         let out = folder.url.appending(path: "out")

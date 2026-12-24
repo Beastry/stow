@@ -59,6 +59,7 @@ final class PackController {
     func start(_ job: Job, allowsRetry: Bool = true, completion: ((Result<[URL], Error>) -> Void)? = nil) {
         separate.dismiss()
         task?.cancel()
+        if lastJob?.cleanupDirectory != job.cleanupDirectory { forgetLastJob() }
         lastJob = allowsRetry ? job : nil
         let fileName = job.name + "." + job.request.format.fileExtension
         activity = Activity(name: fileName, phase: .running(0))
@@ -88,10 +89,9 @@ final class PackController {
                 let failure = Failure.packing(error, name: fileName, destination: job.destination, needs: job.totalBytes,
                                               sources: job.items.map(\.source))
                 let cancelled = EngineError(error).failure == .cancelled
-                // Tray temporary groups keep material on cancel/failure (#179); extract-and-repack still cleans.
-                if !job.cleanupOnlyOnSuccess, let directory = job.cleanupDirectory {
-                    try? FileManager.default.removeItem(at: directory)
-                }
+                // Tray temporary groups keep material on cancel/failure (#179); extract-and-repack still
+                // cleans, but not while Try Again is offered: it needs those files (`forgetLastJob`).
+                if cancelled || !allowsRetry { Self.removeTemporarySource(of: job) }
                 withAnimation(Motion.current(cancelled ? Motion.exit : Motion.status)) {
                     if cancelled || !allowsRetry {
                         self?.activity = nil
@@ -111,7 +111,6 @@ final class PackController {
                        completion: ((Result<[URL], Error>) -> Void)? = nil) {
         guard !isRunning else { return }
         dismiss()
-        lastJob = nil
         separate.start(jobs, cleanupDirectory: cleanupDirectory, cleanupOnlyOnSuccess: cleanupOnlyOnSuccess) {
             [weak self] cleaned in self?.onDirectoryCleaned?(cleaned)
         } completion: { result in
@@ -146,7 +145,19 @@ final class PackController {
 
     func dismiss() {
         task?.cancel()
+        forgetLastJob()
         withAnimation(Motion.current(Motion.exit)) { activity = nil }
+    }
+
+    /// Try Again is no longer offered, so what it would have packed isn't needed either.
+    private func forgetLastJob() {
+        lastJob.map(Self.removeTemporarySource)
+        lastJob = nil
+    }
+
+    private static func removeTemporarySource(of job: Job) {
+        guard !job.cleanupOnlyOnSuccess, let directory = job.cleanupDirectory else { return }
+        try? FileManager.default.removeItem(at: directory)
     }
 
     /// A failed pack's one next step: the same pack again, here or in a folder people choose.

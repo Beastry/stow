@@ -11,7 +11,7 @@ nonisolated enum PathContainment {
     /// a test extracts hostile names with the bundled `7zz` and compares.
     static func containedPath(for archivePath: String) -> String {
         if isPlain(archivePath) { return archivePath }
-        let parts = archivePath.split(separator: "/", omittingEmptySubsequences: true)
+        let parts = PathParts.names(in: archivePath)
         var result: [Substring] = []
         for (index, part) in parts.enumerated() {
             switch part {
@@ -26,12 +26,12 @@ nonisolated enum PathContainment {
     /// The archive's own top folder, as `tar czf x.tgz .` stores it (`.` or `./`). 7-Zip writes nothing
     /// for it, so it isn't a folder in the archive.
     static func isRoot(_ archivePath: String) -> Bool {
-        archivePath.utf8.first == UInt8(ascii: ".") && archivePath.split(separator: "/").allSatisfy { $0 == "." }
+        archivePath.utf8.first == UInt8(ascii: ".") && PathParts.names(in: archivePath).allSatisfy { $0 == "." }
     }
 
     /// Whether the stored name tries to leave the destination (`..` anywhere, or absolute).
     static func escapes(_ archivePath: String) -> Bool {
-        archivePath.hasPrefix("/") || (hasDoubleDot(archivePath) && archivePath.split(separator: "/").contains(".."))
+        PathParts.isAbsolute(archivePath) || (hasDoubleDot(archivePath) && PathParts.names(in: archivePath).contains(".."))
     }
 
     private static func hasDoubleDot(_ path: String) -> Bool {
@@ -63,15 +63,15 @@ nonisolated enum PathContainment {
     /// Lexical check for a link stored at `linkPath` (relative to the destination) pointing at
     /// `target`. Used for listing-time Checkup; `audit` does the authoritative on-disk check.
     static func linkEscapes(linkPath: String, target: String) -> Bool {
-        if target.hasPrefix("/") { return true }
-        var stack = containedPath(for: linkPath).split(separator: "/").dropLast().map(String.init)
-        for part in target.split(separator: "/") {
+        if PathParts.isAbsolute(target) { return true }
+        var stack = PathParts.names(in: containedPath(for: linkPath)).dropLast()
+        for part in PathParts.names(in: target) {
             switch part {
             case ".": continue
             case "..":
                 if stack.isEmpty { return true }
                 stack.removeLast()
-            default: stack.append(String(part))
+            default: stack.append(part)
             }
         }
         return false
@@ -79,9 +79,7 @@ nonisolated enum PathContainment {
 
     /// Component-wise containment of two already-resolved absolute paths.
     static func isInside(_ path: String, root: String) -> Bool {
-        let path = path.split(separator: "/")
-        let root = root.split(separator: "/")
-        return path.count >= root.count && Array(path.prefix(root.count)) == root
+        PathParts.names(in: path).starts(with: PathParts.names(in: root))
     }
 
     struct Audit: Equatable, Sendable {
@@ -102,9 +100,10 @@ nonisolated enum PathContainment {
             return audit
         }
         // Collect first: removing while enumerating can skip siblings.
-        let items = walker.compactMap { $0 as? URL }
-        for item in items {
-            let relative = String(item.path.dropFirst(root.path.count).drop { $0 == "/" })
+        let items = walker.compactMap { item in
+            (item as? URL).map { (url: $0, path: $0.pathComponents.suffix(walker.level).joined(separator: "/")) }
+        }
+        for (item, relative) in items {
             let values = try item.resourceValues(forKeys: Set(keys))
             if values.isSymbolicLink == true {
                 let target = (try? fileManager.destinationOfSymbolicLink(atPath: item.path)) ?? ""
@@ -124,7 +123,7 @@ nonisolated enum PathContainment {
 
     private static func linkStaysInside(_ link: URL, target: String, root: String) -> Bool {
         guard !target.isEmpty else { return false }
-        let base = target.hasPrefix("/") ? target : link.deletingLastPathComponent().path + "/" + target
+        let base = PathParts.isAbsolute(target) ? target : link.deletingLastPathComponent().path + "/" + target
         return isInside(resolvedPath(base), root: root)
     }
 
@@ -142,7 +141,7 @@ nonisolated enum PathContainment {
             rest.insert((existing as NSString).lastPathComponent, at: 0)
             existing = (existing as NSString).deletingLastPathComponent
         }
-        var parts = existing.split(separator: "/").map(String.init)
+        var parts = PathParts.names(in: existing).map(String.init)
         for part in rest {
             switch part {
             case ".", "": continue
@@ -158,16 +157,18 @@ nonisolated enum PathContainment {
     /// the output the listed name; one that's taken keeps the line break rather than replace it.
     static func renameLineBreaks(in root: URL) {
         guard let walker = FileManager.default.enumerator(atPath: root.path) else { return }
-        let paths = walker.compactMap { $0 as? String }.filter { $0.contains("\n") }
+        let paths = walker.compactMap { $0 as? String }.filter(hasLineBreak)
         // Deepest first: renaming a folder first would move the paths below it.
-        for path in paths.sorted(by: { $0.split(separator: "/").count > $1.split(separator: "/").count }) {
+        for path in paths.sorted(by: { PathParts.names(in: $0).count > PathParts.names(in: $1).count }) {
             let item = root.appending(path: path)
             let name = item.lastPathComponent
-            guard name.contains("\n") else { continue }
-            let listed = item.deletingLastPathComponent().appending(path: name.replacingOccurrences(of: "\n", with: "_"))
+            guard hasLineBreak(name) else { continue }
+            let listed = item.deletingLastPathComponent().appending(path: PathParts.replacing("\n", in: name, with: "_"))
             _ = renamex_np(item.path, listed.path, UInt32(RENAME_EXCL))
         }
     }
+
+    private static func hasLineBreak(_ path: String) -> Bool { path.utf8.contains(UInt8(ascii: "\n")) }
 
     /// Clears set-user-ID and set-group-ID, and lets the owner read the file. A ZIP that says it
     /// was made on Unix but records no permissions (some Java and Android tools write these)

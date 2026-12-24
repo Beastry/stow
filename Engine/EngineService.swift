@@ -282,6 +282,10 @@ final class EngineService: NSObject, EngineXPCProtocol, Sendable {
                     guard audit.removedItems.isEmpty, audit.removedLinks.isEmpty else {
                         throw EngineError(.failed, String(localized: "A staged item points outside the staging tree."))
                     }
+                    for source in steps.flatMap(\.sources) {
+                        TreeStream.copyFolderDetails(from: input.appending(path: source.item).path,
+                                                     to: staged.appending(path: source.path).path)
+                    }
                     let count = steps.count
                     for (index, step) in steps.enumerated() {
                         try Task.checkCancellation()
