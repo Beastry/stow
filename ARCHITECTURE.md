@@ -252,7 +252,9 @@ Stow stays sandboxed (user-selected files only) and asks for the narrowest acces
   without replacing existing names. Installer packages are unpacked the same way beside the archive;
   Stow doesn't quit by itself while Installer has one, and leaves it there when it's told to.
   `WorkFolders` lists these folders while they exist, with a bookmark, and the next launch removes
-  what a crash or a power cut left.
+  what a crash or a power cut left. It does the same for the file a save writes beside an archive on
+  a disk with no replacement folder (`.Name.zip.stow-saving-…`), unless the archive itself is gone:
+  then that file can be the only copy, and stays.
 - **Replace is for what was there before.** Archives of one batch or Finder request, and items or
   fonts chosen together, can share a name. `Placement` and `ConflictPolicy` know what the same
   request has just put in place and number the later one instead of trashing the earlier.

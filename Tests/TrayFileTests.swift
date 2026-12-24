@@ -231,6 +231,62 @@ struct WorkFolderTests {
         #expect(notes.contents().isEmpty)
     }
 
+    /// On a disk without a folder for it, a save writes beside the archive.
+    @Test(arguments: ["Photos.zip", String(repeating: "n", count: 195) + ".zip"])
+    func aSaveCutShortLeavesOnlyTheArchive(name: String) async throws {
+        let folder = try TemporaryFolder(), notes = try TemporaryFolder()
+        defer {
+            folder.cleanUp()
+            notes.cleanUp()
+        }
+        let archive = folder.url.appending(path: name)
+        try Data("whole".utf8).write(to: archive)
+        let crashed = WorkFolders(notes: notes.url, process: 99_999_999)
+        let staging = try ArchiveSaver.makeStaging(for: archive, besideArchive: true, workFolders: crashed)
+        let comment = try crashed.makeFile(.comment, beside: archive)
+        for file in [staging.file, comment] {
+            #expect(file.deletingLastPathComponent().path == folder.url.path)
+            try Data("half".utf8).write(to: file)
+        }
+        // One that ended normally leaves neither file nor note.
+        let done = try ArchiveSaver.makeStaging(for: archive, besideArchive: true, workFolders: crashed)
+        done.cleanup()
+        #expect(notes.contents().count == 2)
+        // Names people could give, noted all the same.
+        let own = [".mine.stow-saving-notes", "mine.stow-saving-\(UUID().uuidString)"]
+        for file in own.map({ folder.url.appending(path: $0) }) {
+            try Data("own".utf8).write(to: file)
+            crashed.note(file)
+        }
+
+        await WorkFolders(notes: notes.url, isRunning: { _ in true }).sweep(keepingPackages: false).value
+        #expect(folder.contents().count == 5, "that Stow is still saving")
+        await WorkFolders(notes: notes.url).sweep(keepingPackages: false).value
+        #expect(Set(folder.contents()) == Set([name] + own))
+        #expect(try Data(contentsOf: archive) == Data("whole".utf8))
+        #expect(notes.contents().isEmpty)
+    }
+
+    /// Cut off while the archive was being replaced, what was saved can be all there is.
+    @Test func whatWasSavedStaysWhileTheArchiveIsGone() async throws {
+        let folder = try TemporaryFolder(), notes = try TemporaryFolder()
+        defer {
+            folder.cleanUp()
+            notes.cleanUp()
+        }
+        let archive = folder.url.appending(path: "Photos.zip"), copy = folder.url.appending(path: "Copy.zip")
+        try Data("old".utf8).write(to: archive)
+        let crashed = WorkFolders(notes: notes.url, process: 99_999_999)
+        let saved = try crashed.makeFile(.archive, beside: archive)
+        _ = try crashed.makeFile(.archive, beside: copy)
+        try FileManager.default.removeItem(at: archive)
+        await WorkFolders(notes: notes.url).sweep(keepingPackages: false).value
+        #expect(folder.contents() == [saved.lastPathComponent], "a new copy replaces nothing, so its leftover goes")
+        try Data("back".utf8).write(to: archive)
+        await WorkFolders(notes: notes.url).sweep(keepingPackages: false).value
+        #expect(folder.contents() == ["Photos.zip"] && notes.contents().isEmpty)
+    }
+
     /// Finder can launch Stow with a request, which starts while the sweep is still going.
     @Test func workStartedDuringTheSweepIsLeftAlone() async throws {
         let folder = try TemporaryFolder(), notes = try TemporaryFolder()

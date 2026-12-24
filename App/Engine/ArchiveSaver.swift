@@ -102,7 +102,8 @@ enum ArchiveSaver {
         let staging = try Self.makeStaging(for: replaceOriginal ? url : destination)
         defer { staging.cleanup() }
         let temporary = staging.file
-        var fd = open(temporary.path, O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC, 0o600)
+        // Beside the archive it's there already, empty.
+        var fd = open(temporary.path, O_WRONLY | O_CREAT | O_NOFOLLOW | O_CLOEXEC, 0o600)
         if case .failWrite = faults, fd >= 0 {
             close(fd)
             fd = open(temporary.path, O_RDONLY | O_CLOEXEC)
@@ -234,12 +235,15 @@ enum ArchiveSaver {
 
     /// Same-volume staging: prefer the system replacement directory; on SMB/FAT and other volumes
     /// where that lands elsewhere, stage a sibling next to the archive (caller must have write access).
-    nonisolated static func makeStaging(for url: URL) throws(EngineError) -> (file: URL, cleanup: @Sendable () -> Void) {
+    /// `besideArchive` is for tests, whose disk has a replacement directory.
+    nonisolated static func makeStaging(for url: URL, besideArchive: Bool = false, workFolders: WorkFolders = .shared)
+        throws(EngineError) -> (file: URL, cleanup: @Sendable () -> Void) {
         let manager = FileManager.default
         // A Save panel can authorize a new file without authorizing sibling creation. Its parent
         // identifies the volume while the destination does not yet exist; keep staging private.
         let volumeURL = manager.fileExists(atPath: url.path) ? url : url.deletingLastPathComponent()
-        if let directory = try? manager.url(for: .itemReplacementDirectory, in: .userDomainMask, appropriateFor: volumeURL, create: true) {
+        if !besideArchive,
+           let directory = try? manager.url(for: .itemReplacementDirectory, in: .userDomainMask, appropriateFor: volumeURL, create: true) {
             var originalInfo = stat(), stagingInfo = stat()
             if stat(volumeURL.path, &originalInfo) == 0, stat(directory.path, &stagingInfo) == 0,
                originalInfo.st_dev == stagingInfo.st_dev {
@@ -248,14 +252,12 @@ enum ArchiveSaver {
             }
             try? manager.removeItem(at: directory)
         }
-        let parent = url.deletingLastPathComponent()
-        let probe = parent.appending(path: ".stow-access-\(UUID().uuidString)")
-        guard mkdir(probe.path, 0o700) == 0 else {
-            throw EngineError(errno: errno, String(localized: "Stow can’t write a temporary file next to the archive. Save a copy instead."))
+        do {
+            let temporary = try workFolders.makeFile(.archive, beside: url)
+            return (temporary, { workFolders.remove(temporary) })
+        } catch {
+            throw EngineError(errno: error.code.rawValue, String(localized: "Stow can’t write a temporary file next to the archive. Save a copy instead."))
         }
-        rmdir(probe.path)
-        let temporary = parent.appending(path: ".\(url.lastPathComponent).stow-saving-\(UUID().uuidString)")
-        return (temporary, { try? FileManager.default.removeItem(at: temporary) })
     }
 
     /// Whether `url`'s parent is on a volume where `itemReplacementDirectory` is same-device.
