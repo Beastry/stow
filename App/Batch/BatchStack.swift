@@ -218,6 +218,7 @@ struct ScrollingRows<Rows: View>: View {
         }
         .scrollBounceBehavior(.basedOnSize)
         .scrollEdgeEffectStyle(.soft, for: .vertical)
+        .keepsTabOrderWhileScrolling()
     }
 }
 

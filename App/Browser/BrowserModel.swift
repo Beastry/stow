@@ -207,6 +207,17 @@ final class BrowserModel {
     var nestedLoader: NestedSearch.Loader?
     private var searchTask: Task<Void, Never>?
     private var activityTask: Task<Void, Never>?
+    /// Opening files, which goes on beside a running step.
+    private var openTask: Task<Void, Never>?
+    /// Tells a run of `perform` from the ones before it, whose last progress can arrive late.
+    private var runCount = 0
+    /// A step that does something with the files is running. Nothing but Stop ends one part-way
+    /// (#161): other steps wait for it, and opening or dragging out a file goes on beside it.
+    /// Opening an archive inside this one is only on the way somewhere; going elsewhere replaces it.
+    var isRunningStep: Bool {
+        guard let activity, case .running = activity.phase else { return false }
+        return activity.step != .openInside && activity.step != .quickLook
+    }
     var isClosed = false
     /// A drag over the list or Glance table would land in the folder on show: the files
     /// surface draws its drop edge, as it does over the path and floating controls.
@@ -664,7 +675,12 @@ final class BrowserModel {
         let parent = ArchiveEntry.parent(of: path)
         let newPath = parent.isEmpty ? renameText : parent + "/" + renameText
         editSession.rename(path, to: renameText)
-        if editSession.message == nil { selection = [newPath]; renamingPath = nil }
+        guard editSession.message == nil else { return }
+        renamingPath = nil
+        selection = [newPath]
+        // Arrow keys go on from here under its new name; from the old one they started over at the top.
+        anchor = newPath
+        cursor = newPath
     }
 
     func chooseReplacement(_ entry: ArchiveEntry) {
@@ -1551,8 +1567,16 @@ final class BrowserModel {
         anchor = first
     }
 
-    func selectAll() {
-        selection = Set(visibleEntries.map(\.id))
+    /// Edit > Select All: everything in the folder; in columns, everything in the column the
+    /// selection is in.
+    func selectAll(in presentation: ViewMode? = nil) {
+        guard (presentation ?? viewMode) == .columns, query.isEmpty,
+              let current = cursor.flatMap(archive.entry(at:)) else {
+            selection = Set(visibleEntries.map(\.id))
+            return
+        }
+        folder = current.parent
+        selection = Set(archive.children(of: current.parent, includingHelpers: showHelperItems).map(\.id))
     }
 
     /// Arrow keys: in the grid by rows and columns, in the list by rows. ⇧ extends.
@@ -1687,24 +1711,31 @@ final class BrowserModel {
         let files = entries.filter { !$0.isFolder }
         guard !files.isEmpty, archive.source != nil else { return }
         let archive = archive
-        let large = files.reduce(Int64(0)) { $0 + $1.size } > 24 << 20
-        activityTask?.cancel()
-        activityTask = Task { [weak self] in
+        // A large one shows its progress, unless a running step has the capsule.
+        let showsProgress = !isRunningStep && files.reduce(Int64(0)) { $0 + $1.size } > 24 << 20
+        let task = Task { [weak self] in
             guard let self else { return }
-            if large { activity = Activity(step: .quickLook, itemCount: files.count, phase: .running(0)) }
             do {
                 var urls: [URL] = []
                 for entry in files {
                     urls.append(try await previewFile(for: entry, in: archive) { fraction in
-                        Task { @MainActor in self.advance(to: fraction) }
+                        if showsProgress { Task { @MainActor in self.advance(to: fraction) } }
                     })
                 }
                 guard !Task.isCancelled else { return }
                 for url in urls { NSWorkspace.shared.open(url) }
-                if large { withAnimation(Motion.current(Motion.exit)) { activity = nil } }
+                if showsProgress { withAnimation(Motion.current(Motion.exit)) { activity = nil } }
             } catch {
-                report(error, step: .quickLook, count: files.count)
+                report(error, step: .quickLook, count: files.count) { [weak self] in self?.openWithDefaultApp(entries) }
             }
+        }
+        if showsProgress {
+            activityTask?.cancel()
+            activity = Activity(step: .quickLook, itemCount: files.count, phase: .running(0))
+            activityTask = task
+        } else {
+            openTask?.cancel()
+            openTask = task
         }
     }
 
@@ -1726,6 +1757,8 @@ final class BrowserModel {
         if case .running = activity?.phase { return }
         lastRun = { [weak self] in self?.editExternally(entry, in: app) }
         activityTask?.cancel()
+        // Its timer has just been stopped with it.
+        if activity?.phase == .done { activity = nil }
         activityTask = Task { [weak self] in
             guard let self else { return }
             let isLarge = entry.size > 24 << 20
@@ -1777,6 +1810,7 @@ final class BrowserModel {
     func openInside(_ entry: ArchiveEntry, revealing target: ArchiveEntry? = nil) {
         guard !isListing else { return }
         guard archive.source != nil else { return run(.openInside, on: [entry]) }
+        guard !isRunningStep else { return NSSound.beep() }
         guard levels.count < Self.maxDepth else {
             activity = Activity(step: .openInside, itemCount: 1,
                                 phase: failed(Failure(String(localized: "Stow opens archives up to \(Self.maxDepth) levels deep"),
@@ -1814,7 +1848,9 @@ final class BrowserModel {
                     navigate(to: target?.parent ?? "", levels: parentLevels + [level], selecting: target.map { [$0.id] } ?? [])
                 }
             } catch {
-                report(error, step: .openInside, count: 1, name: entry.name)
+                report(error, step: .openInside, count: 1, name: entry.name) { [weak self] in
+                    self?.openInside(entry, revealing: target)
+                }
             }
         }
     }
@@ -1833,8 +1869,18 @@ final class BrowserModel {
         return .failed(failure)
     }
 
-    private func report(_ error: any Error, step: NextStep, count: Int, name: String? = nil) {
+    /// `again` is what Try Again does, for what `run` didn't start.
+    private func report(_ error: any Error, step: NextStep, count: Int, name: String? = nil, again: (() -> Void)? = nil) {
+        // Stopped, or replaced: whoever did that has the capsule now.
+        guard !Task.isCancelled else { return }
         let error = EngineError(error)
+        if isRunningStep, activity?.step != step {
+            // Opening a file beside a running step, which keeps the capsule.
+            guard error.failure != .cancelled else { return }
+            _ = failed(Failure(error, step.failureOperation, name: name ?? archive.name))
+            return NSSound.beep()
+        }
+        if let again { lastRun = again }
         withAnimation(Motion.current(Motion.status)) {
             if error.failure == .cancelled {
                 activity = nil
@@ -1881,6 +1927,7 @@ final class BrowserModel {
     /// Runs a Next Step on the selection (or on `entries`); Extract with nothing selected extracts all.
     func run(_ step: NextStep, on entries: [ArchiveEntry]? = nil) {
         guard !isListing, !passwords.isAsking else { return }
+        guard step == .quickLook || !isRunningStep else { return NSSound.beep() }
         // Only results inside other archives are selected: nothing here to act on, and not "everything".
         let selected = selectedEntries
         if entries == nil, selected.isEmpty, !selection.isEmpty { return }
@@ -1915,6 +1962,7 @@ final class BrowserModel {
 
     func extractAll() {
         guard !isListing, !passwords.isAsking else { return }
+        guard !isRunningStep else { return NSSound.beep() }
         lastRun = { [weak self] in self?.extractAll() }
         if archive.source != nil {
             extract(nil)
@@ -1939,17 +1987,24 @@ final class BrowserModel {
                          needs bytes: Int64 = 0, prepare: (() async throws(EngineError) -> Void)? = nil,
                          _ work: @escaping (@escaping @Sendable (Double) -> Void) async throws -> Finished) {
         activityTask?.cancel()
+        runCount += 1
+        let run = runCount
         activityTask = Task { [weak self] in
             guard let self else { return }
             let sourceForAftercare = archive.source.flatMap { ArchiveAftercare.Source.capture($0.url) }
             let finished: Finished
             do {
                 try await prepare?()
+                guard !Task.isCancelled else { return }
                 activity = Activity(step: step, itemCount: itemCount, phase: .running(0), name: name)
                 finished = try await work { fraction in
-                    Task { @MainActor in self.advance(to: fraction) }
+                    Task { @MainActor in if self.runCount == run { self.advance(to: fraction) } }
                 }
+                // Stopped at the last moment, too, it leaves the archive where it is.
+                guard !Task.isCancelled else { return }
             } catch {
+                // Stopping takes the engine a moment, and the next step may have the capsule by now.
+                guard !Task.isCancelled else { return }
                 let failure = Failure(error, step.failureOperation, name: name ?? archive.name,
                                       destination: destination(), needs: bytes)
                 withAnimation(Motion.current(Motion.status)) {
@@ -2036,8 +2091,19 @@ final class BrowserModel {
 
     /// A file promise from a drag to Finder: extract `entries` into `folder` as they're dropped.
     func extractForDrop(_ entry: ArchiveEntry, to target: URL) async throws(EngineError) {
+        guard !isRunningStep else { return try await place(entry, at: target, showsProgress: false) }
+        // Stop reaches it through the task every step runs in.
+        let work = Task { () async -> Result<Void, EngineError> in
+            do throws(EngineError) { return .success(try await self.place(entry, at: target, showsProgress: true)) }
+            catch { return .failure(error) }
+        }
         activityTask?.cancel()
         activity = Activity(step: .extract, itemCount: 1, phase: .running(0))
+        activityTask = Task { await withTaskCancellationHandler { _ = await work.value } onCancel: { work.cancel() } }
+        try await work.value.get()
+    }
+
+    private func place(_ entry: ArchiveEntry, at target: URL, showsProgress: Bool) async throws(EngineError) {
         let scoped = target.startAccessingSecurityScopedResource()
         defer { if scoped { target.stopAccessingSecurityScopedResource() } }
         let sourceArchive = archive
@@ -2045,7 +2111,7 @@ final class BrowserModel {
             let staged = try await Extraction.stage(sourceArchive, selection: [entry],
                                                     near: target.deletingLastPathComponent(),
                                                     skipSystemFiles: Preferences.current.skipSystemFiles) { fraction in
-                Task { @MainActor in self.advance(to: fraction) }
+                if showsProgress { Task { @MainActor in self.advance(to: fraction) } }
             }
             defer { staged.discard() }
             try await Extraction.publishPromise(staged.url(for: entry), to: target)
@@ -2053,11 +2119,13 @@ final class BrowserModel {
                 archive.record(Checkup.findings(for: staged.report) + Checkup.findings(for: staged.restoredMetadata))
             }
             if let origin = sourceArchive.source?.url { Quarantine.propagate(from: origin, to: [target]) }
+            guard showsProgress, !Task.isCancelled else { return }
             activity?.placed = [target]
             withAnimation(Motion.current(Motion.status)) { activity?.phase = .done }
             dismissLater()
         } catch {
-            report(error, step: .extract, count: 1)
+            // Finder is told either way.
+            if showsProgress { report(error, step: .extract, count: 1) }
             throw EngineError(error)
         }
     }
@@ -2312,7 +2380,9 @@ final class BrowserModel {
                 activity = nil
                 onPack?(request)
             } catch {
-                guard let self, error.failure != .cancelled else { return }
+                guard let self, !Task.isCancelled else { return }
+                // The password wasn't given.
+                guard error.failure != .cancelled else { activity = nil; return }
                 let failure = Failure(error, .pack, name: entries.count == 1 ? entries[0].name : archive.name)
                 let phase = failed(failure)
                 withAnimation(Motion.current(Motion.status)) { activity?.phase = phase }

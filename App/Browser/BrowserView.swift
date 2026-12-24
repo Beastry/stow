@@ -261,6 +261,7 @@ struct BrowserView: View {
                         }
                     }
                     .frame(maxHeight: 180)
+                    .keepsTabOrderWhileScrolling()
                 } label: {
                     Text(summary)
                 }

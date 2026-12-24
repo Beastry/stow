@@ -281,6 +281,22 @@ struct EditingWindowTests {
         #expect(model.editSession.operations.isEmpty)
     }
 
+    /// The panel finds its controller through the window's responders. After Glance and back it was
+    /// still in Glance's, and Space previewed nothing in the full window (#161).
+    @Test func quickLookGoesWithTheWindowInFront() {
+        let model = BrowserModel(archive: archive()), full = hostingWindow(), glance = hostingWindow()
+        let fullDelegate = EditingWindowDelegate(), glanceDelegate = EditingWindowDelegate()
+        for (delegate, window) in [(fullDelegate, full), (glanceDelegate, glance)] {
+            delegate.attach(window, model: model)
+            model.quickLook.attach(to: window)
+        }
+        #expect(glance.nextResponder === model.quickLook && full.nextResponder !== model.quickLook)
+        fullDelegate.windowDidBecomeKey(Notification(name: NSWindow.didBecomeKeyNotification, object: full))
+        #expect(full.nextResponder === model.quickLook && glance.nextResponder !== model.quickLook)
+        glanceDelegate.windowDidBecomeKey(Notification(name: NSWindow.didBecomeKeyNotification, object: glance))
+        #expect(glance.nextResponder === model.quickLook && full.nextResponder !== model.quickLook)
+    }
+
     @Test func hiddenViewReattachmentCannotStealTheKeyWindowsNewArchive() {
         let first = BrowserModel(archive: archive()), second = BrowserModel(archive: archive())
         let full = hostingWindow(), glance = hostingWindow()

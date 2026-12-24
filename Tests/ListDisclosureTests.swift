@@ -457,7 +457,12 @@ struct ListDisclosureTests {
         try await hosted.settle()
         old.scroll(NSPoint(x: 0, y: old.rect(ofRow: 6_000).minY))
         try await hosted.settle()
-        hosted.window.makeFirstResponder(tableHasKeyboard ? old : nil)
+        let search = NSTextField(frame: NSRect(x: 0, y: 0, width: 120, height: 24))
+        let bar = NSTitlebarAccessoryViewController()
+        bar.view = search
+        hosted.window.addTitlebarAccessoryViewController(bar)
+        hosted.window.makeFirstResponder(tableHasKeyboard ? old : search)
+        #expect((search.currentEditor() != nil) == !tableHasKeyboard)
         let shown = old.rows(in: old.visibleRect)
         let gone = model.visibleEntries[shown.location].path, kept = model.visibleEntries[shown.location + 1]
         func place(in table: NSTableView) throws -> CGFloat {
@@ -473,7 +478,7 @@ struct ListDisclosureTests {
         // To within half a row: the new table takes 24 points for a row until it's in view, where it
         // measures 26, so its own correction for the few above the kept one moves them all a little.
         #expect(abs(after - before) < 12, "the row moved by \(after - before)")
-        #expect((hosted.window.firstResponder === table) == tableHasKeyboard)
+        #expect(hosted.window.firstResponder === (tableHasKeyboard ? table : search.currentEditor()))
     }
 
     @Test(arguments: [false, true])

@@ -86,6 +86,8 @@ struct SavedPasswordsSection: View {
         .environment(\.defaultMinListRowHeight, SavedPasswordRow.height)
         // Past that, half a row at the bottom says there's more.
         .frame(height: (entries.count <= Self.wholeRows ? CGFloat(entries.count) : CGFloat(Self.wholeRows) - 0.5) * SavedPasswordRow.height)
+        // Without a selected row nothing showed that Tab had reached the list.
+        .focusRing(in: .rect(cornerRadius: Radius.chip), outset: 0, isShown: selection.isEmpty)
         .accessibilityLabel(Text("Saved passwords"))
         // A click on a selected row means all of them, on any other row that one alone.
         .contextMenu(forSelectionType: ArchivePasswordEntry.ID.self) { ids in

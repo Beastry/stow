@@ -64,7 +64,9 @@ private struct RenameField: NSViewRepresentable {
             if let field = notification.object as? NSTextField { parent.text = field.stringValue }
         }
         func control(_ control: NSControl, textView: NSTextView, doCommandBy selector: Selector) -> Bool {
-            if selector == #selector(NSResponder.insertNewline(_:)) { parent.commit(); return true }
+            // Tab finishes the name as Return does: moving on left the field open without the keyboard.
+            if [#selector(NSResponder.insertNewline(_:)), #selector(NSResponder.insertTab(_:)),
+                #selector(NSResponder.insertBacktab(_:))].contains(selector) { parent.commit(); return true }
             if selector == #selector(NSResponder.cancelOperation(_:)) { parent.cancel(); return true }
             return false
         }
@@ -511,10 +513,12 @@ final class EditingWindowDelegate: NSObject, NSWindowDelegate {
 
     func windowDidBecomeKey(_ notification: Notification) {
         // Full and Glance retain separate delegates and hosted views. Reopening either window
-        // does not move WindowReader into it again, so reclaim editing ownership on activation.
+        // does not move WindowReader into it again, so reclaim editing ownership on activation,
+        // and Quick Look with it: after Glance and back, Space opened nothing (#161).
         if let window = notification.object as? NSWindow, window === self.window,
            window.delegate === self, let model {
             attach(window, model: model)
+            model.quickLook.attach(to: window)
         }
         guard let window = notification.object as? NSWindow, window.delegate === self else { return }
         original?.windowDidBecomeKey?(notification)

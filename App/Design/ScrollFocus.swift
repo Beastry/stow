@@ -1,3 +1,4 @@
+import AppKit
 import SwiftUI
 
 /// Opt-in focus following for scrolling forms. Native SwiftUI controls on macOS can receive
@@ -14,6 +15,7 @@ struct ScrollFocusRegion: ViewModifier {
                 .onGeometryChange(for: CGFloat.self, of: \.size.height) { height = $0 }
                 .environment(\.scrollFocusContext, ScrollFocusContext(
                     space: space, height: height, margin: margin, proxy: proxy))
+                .keepsTabOrderWhileScrolling()
         }
     }
 }
@@ -41,6 +43,12 @@ extension View {
     func followsKeyboardFocus(margin: CGFloat) -> some View {
         modifier(ScrollFocusRegion(margin: margin))
     }
+
+    /// For a scrolling area with controls that stay put around it. Tab goes by where controls are on
+    /// screen, so rows below the fold took turns with the buttons under the list, and Tab jumped
+    /// back and forth between them. As one section, Tab goes through all of them before it goes on.
+    /// `followsKeyboardFocus` includes it.
+    func keepsTabOrderWhileScrolling() -> some View { focusSection() }
 
     /// For controls that do not already own a FocusState or use our custom focus ring.
     func revealsKeyboardFocus() -> some View { modifier(RevealKeyboardFocus()) }
@@ -84,6 +92,51 @@ private struct ScrollFocusTarget: View {
                 transaction.disablesAnimations = true
                 withTransaction(transaction) { context.proxy.scrollTo(id, anchor: .center) }
             }
+        }
+    }
+}
+
+/// Keeps whatever has the keyboard in the window clear of the edges of the area it scrolls in. macOS
+/// scrolls a form to a control well below its edge, but counts one just past the edge as on show:
+/// Tab went to New Preset… in Settings › Packing while nobody could see it. For a window of system
+/// forms, whose controls need nothing of their own for it; elsewhere, use `followsKeyboardFocus`.
+struct FocusedControlRevealer: NSViewRepresentable {
+    func makeNSView(context: Context) -> Watcher { Watcher() }
+    func updateNSView(_ view: Watcher, context: Context) {}
+
+    final class Watcher: NSView {
+        static let margin: CGFloat = 20
+        private var responder: NSKeyValueObservation?
+
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            responder = window?.observe(\.firstResponder) { [weak self] _, _ in
+                MainActor.assumeIsolated { self?.focusMoved() }
+            }
+        }
+
+        private func focusMoved() {
+            // What a click reaches is on show, and mustn't move under the pointer.
+            switch NSApp.currentEvent?.type {
+            case .leftMouseDown, .leftMouseUp, .leftMouseDragged, .rightMouseDown, .rightMouseUp: return
+            default: break
+            }
+            // After macOS's own scrolling.
+            DispatchQueue.main.async { [weak self] in
+                guard let window = self?.window, let control = Self.control(focusedIn: window) else { return }
+                control.scrollToVisible(control.bounds.insetBy(dx: 0, dy: -Self.margin))
+            }
+        }
+
+        /// The view to bring into its scrolling area: a field rather than its editor, and a list's own
+        /// scroll view rather than its rows. Nil when that is taller than what can show at once.
+        private static func control(focusedIn window: NSWindow) -> NSView? {
+            guard var view = window.firstResponder as? NSView else { return nil }
+            if let editor = view as? NSTextView, editor.isFieldEditor, let field = editor.delegate as? NSView { view = field }
+            if let own = view.enclosingScrollView, own.documentView === view { view = own }
+            guard let area = view.superview?.enclosingScrollView,
+                  view.bounds.height + 2 * margin <= area.contentView.bounds.height else { return nil }
+            return view
         }
     }
 }
