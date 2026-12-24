@@ -80,11 +80,8 @@ private struct Column: View {
                             .id(entry.id)
                             .onTapGesture(count: 2) { model.open(entry) }
                             .simultaneousGesture(TapGesture().onEnded {
-                                guard model.renamingPath != entry.path || !RenameField.isUnderPointer, model.finishRename() else { return }
-                                onTap()
-                                if let entry = model.archive.entry(at: entry.path) {
-                                    model.columnSelect(entry, modifiers: NSEvent.modifierFlags)
-                                }
+                                if model.clickFile(entry, modifiers: NSEvent.modifierFlags, inName: RenameField.isUnderPointer,
+                                                   inColumns: true) { onTap() }
                             })
                             .onHover { inside in
                                 if inside {
@@ -108,12 +105,7 @@ private struct Column: View {
                 Color.clear
                     .contentShape(.rect)
                     .onTapGesture {
-                        let wasRenaming = model.renamingPath != nil
-                        guard model.finishRename() else { return }
-                        onTap()
-                        guard !wasRenaming else { return }
-                        model.folder = parent
-                        model.select([])
+                        if model.clickEmptySpace(inColumn: parent) { onTap() }
                     }
             }
             // A column that opens on something selected starts there.

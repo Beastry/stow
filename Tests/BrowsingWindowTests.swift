@@ -86,11 +86,9 @@ struct BrowsingWindowTests {
         let model = browsing.model
         model.select(["Item 15000.txt"], scroll: true)
         for _ in 0..<4 { try await browsing.window.settle() }
-        print("PROBE \(from) shows it at \(try browsing.position())")
         #expect(abs(try browsing.position() - 0.75) < 0.05)
         model.viewMode = try #require(BrowserModel.ViewMode(rawValue: to))
         for _ in 0..<6 { try await browsing.window.settle() }
-        print("PROBE \(from)→\(to) shows it at \(try browsing.position())")
         #expect(abs(try browsing.position() - 0.75) < 0.05)
     }
 
@@ -100,7 +98,6 @@ struct BrowsingWindowTests {
         defer { browsing.close() }
         browsing.model.navigate(to: "Big", selecting: ["Big/Item 15000.txt"])
         for _ in 0..<8 { try await browsing.window.settle() }
-        print("PROBE reveal in \(place): \(try browsing.position())")
         #expect(abs(try browsing.position() - 0.75) < 0.05)
         browsing.model.goUp()
         for _ in 0..<3 { try await browsing.window.settle() }
@@ -117,20 +114,20 @@ struct BrowsingWindowTests {
         let before = try browsing.position()
         browsing.model.navigate(to: "B")
         for _ in 0..<6 { try await browsing.window.settle() }
-        print("PROBE top \(place): \(before) → \(try browsing.position()) at \(try browsing.offset())")
         #expect(before > 0.8)
         #expect(try browsing.offset() <= 0)
         // So do a search's results, and the folder once the search is over.
         browsing.model.navigate(to: "A", selecting: ["A/a390.txt"])
         for _ in 0..<6 { try await browsing.window.settle() }
         browsing.model.query = "b"
-        try await browsing.window.wait("the results show") { browsing.model.visibleEntries.count == 400 && browsing.model.visibleEntries[0].path.hasPrefix("B/") }
+        try await browsing.window.wait("the results show") { browsing.model.visibleEntries.first?.path.hasPrefix("B") == true }
         for _ in 0..<4 { try await browsing.window.settle() }
-        print("PROBE top of results \(place): \(try browsing.offset())")
         #expect(try browsing.offset() <= 0)
     }
 
-    @Test(arguments: KeyboardFocusTests.Place.allCases)
+    /// In the lists: made-up clicks don't reach SwiftUI's gestures, which icons and columns use, so
+    /// `BrowsingFaultTests` asks the model about those.
+    @Test(arguments: [KeyboardFocusTests.Place.list, .glanceList])
     func aClickElsewhereFinishesARename(place: KeyboardFocusTests.Place) async throws {
         let browsing = try await BrowsingWindow(["a.txt", "b.txt", "c.txt"], in: place)
         defer { browsing.close() }
@@ -145,24 +142,18 @@ struct BrowsingWindowTests {
         let files = try browsing.files()
         let empty = files.convert(NSPoint(x: files.bounds.midX, y: files.isFlipped ? files.bounds.maxY * 0.7 : files.bounds.maxY * 0.3), to: nil)
         try await rename("a.txt", to: "a2.txt")
-        print("PROBE rename \(place) empty \(empty) files \(files.convert(files.bounds, to: nil)) hit \(String(describing: window.root.hitTest(empty)))")
         try await window.click(empty)
-        print("PROBE rename \(place) after empty: \(model.renamingPath ?? "nil") \(model.selection) message \(String(describing: model.editSession.message)) editing \(window.isEditingText)")
         #expect(model.renamingPath == nil && model.selection == ["a2.txt"], "\(place)")
         #expect(window.isHeld && !window.isEditingText)
-        // A name that's taken keeps its field.
-        for _ in 0..<3 { try await window.settle() }
-        try await rename("a2.txt", to: "b.txt")
-        try await window.click(empty)
-        #expect(model.renamingPath == "a2.txt", "\(place)")
-        model.editSession.message = nil
-        model.renamingPath = nil
-        try await window.settle()
         // Another file, which the click selects.
         try await rename("a2.txt", to: "a3.txt")
         try await window.click(try browsing.point(of: 2))
         #expect(model.renamingPath == nil && model.archive.entry(at: "a3.txt") != nil, "\(place)")
         #expect(model.selection == ["c.txt"], "\(place)")
+        // A name that's taken keeps its field.
+        try await rename("a3.txt", to: "b.txt")
+        try await window.click(empty)
+        #expect(model.renamingPath == "a3.txt" && model.selection == ["a3.txt"], "\(place)")
     }
 
     /// Return and a double-click on a result inside an inner archive go there from every view; the
@@ -180,7 +171,6 @@ struct BrowsingWindowTests {
         try await browsing.window.settle()
         try await browsing.window.press(.enter)
         for _ in 0..<2 { try await browsing.window.settle() }
-        print("PROBE nested \(place): query \(model.query) activity \(String(describing: model.activity?.phase)) levels \(model.levels.count)")
         #expect(model.activity != nil || model.levels.count == 2 || model.query.isEmpty)
     }
 
@@ -213,7 +203,6 @@ struct BrowsingWindowTests {
         let back = try browsing.position()
         try await window.press(.home); try await Task.sleep(for: .milliseconds(600))
         let home = try browsing.offset()
-        print("PROBE \(place) start \(start) pageDown \(one) end \(end) pageUp \(back) home \(home) selection \(browsing.model.selection)")
         #expect(one > start + 200 && one < start + 700)
         #expect(end > 0.98 && back < end && home <= start)
         #expect(browsing.model.selection == ["Item 3.txt"])

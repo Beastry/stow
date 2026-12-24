@@ -134,10 +134,7 @@ struct ContentGrid: View {
             .onTapGesture(count: 2) { model.open(entry) }
             // Select immediately — don't make single clicks wait for double-click detection.
             .simultaneousGesture(TapGesture().onEnded {
-                guard model.renamingPath != entry.path || !RenameField.isUnderPointer, model.finishRename() else { return }
-                isFocused = true
-                // Its own name may be the one that just changed.
-                if model.archive.entry(at: entry.path) != nil { model.click(entry, modifiers: NSEvent.modifierFlags) }
+                if model.clickFile(entry, modifiers: NSEvent.modifierFlags, inName: RenameField.isUnderPointer) { isFocused = true }
             })
             .hoverPreview(for: entry, model: hover, browser: model)
             .contextMenu { EntryMenu(model: model, entry: entry) }
@@ -152,10 +149,7 @@ struct ContentGrid: View {
         Color.clear
             .contentShape(.rect)
             .onTapGesture {
-                let wasRenaming = model.renamingPath != nil
-                guard model.finishRename() else { return }
-                isFocused = true
-                if !wasRenaming { model.select([]) }
+                if model.clickEmptySpace() { isFocused = true }
             }
             .gesture(
                 DragGesture(minimumDistance: 3, coordinateSpace: .named("grid"))

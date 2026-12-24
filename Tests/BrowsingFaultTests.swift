@@ -310,6 +310,42 @@ struct BrowsingFaultTests {
         #expect(text.hasPrefix("hello from bzip2"))
     }
 
+    // MARK: Clicks while renaming
+
+    @Test(arguments: [false, true]) func aClickElsewhereFinishesARename(inColumns: Bool) throws {
+        let model = BrowserModel(archive: listed(["a.txt", "b.txt", "c.txt", "D/d.txt"]))
+        model.viewMode = inColumns ? .columns : .grid
+        func rename(_ path: String, to name: String) throws -> ArchiveEntry {
+            let entry = try #require(model.archive.entry(at: path))
+            model.select([path])
+            model.beginRename(entry)
+            model.renameText = name
+            return entry
+        }
+        // In the name itself: that only moves the cursor.
+        let a = try rename("a.txt", to: "a2.txt")
+        #expect(!model.clickFile(a, inName: true, inColumns: inColumns) && model.renamingPath == "a.txt")
+        // Beside the files, then beside the name, on the same file.
+        #expect(model.clickEmptySpace(inColumn: inColumns ? "" : nil))
+        #expect(model.renamingPath == nil && model.selection == ["a2.txt"])
+        let again = try rename("a2.txt", to: "a3.txt")
+        #expect(model.clickFile(again, inColumns: inColumns) && model.selection == ["a3.txt"])
+        // Another file is selected; a name that's taken keeps its field.
+        _ = try rename("a3.txt", to: "a4.txt")
+        #expect(model.clickFile(try #require(model.archive.entry(at: "c.txt")), inColumns: inColumns))
+        #expect(model.selection == ["c.txt"] && model.archive.entry(at: "a4.txt") != nil)
+        _ = try rename("a4.txt", to: "b.txt")
+        #expect(!model.clickEmptySpace() && model.renamingPath == "a4.txt" && model.selection == ["a4.txt"])
+        model.editSession.message = nil
+        model.renamingPath = nil
+        // With no rename, empty space selects nothing.
+        #expect(model.clickEmptySpace() && model.selection.isEmpty)
+        // Going somewhere else finishes it too.
+        _ = try rename("a4.txt", to: "a5.txt")
+        model.navigate(to: "D")
+        #expect(model.folder == "D" && model.renamingPath == nil && model.archive.entry(at: "a5.txt") != nil)
+    }
+
     // MARK: Files' menus and results
 
     @Test func aMenuOnOneOfSeveralSelectedFilesWorksOnAll() {

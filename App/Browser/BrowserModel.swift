@@ -1611,6 +1611,27 @@ final class BrowserModel {
         if scroll { scrollTarget = first }
     }
 
+    /// A click on a file in icons or columns. False leaves the keyboard where it is: `inName` places
+    /// the cursor in the name being edited, and a name that can't be used keeps its field.
+    func clickFile(_ entry: ArchiveEntry, modifiers: NSEvent.ModifierFlags = [], inName: Bool = false, inColumns: Bool = false) -> Bool {
+        guard renamingPath != entry.path || !inName, finishRename() else { return false }
+        // Its own name may be the one that just changed: it stays selected.
+        guard let entry = archive.entry(at: entry.path) ?? nestedHits[entry.id]?.entry else { return true }
+        if inColumns { columnSelect(entry, modifiers: modifiers) } else { click(entry, modifiers: modifiers) }
+        return true
+    }
+
+    /// A click beside the files finishes a rename, with the file still selected, or selects nothing.
+    /// In columns it's in the column of `folder`, which becomes the last one.
+    func clickEmptySpace(inColumn folder: String? = nil) -> Bool {
+        let wasRenaming = renamingPath != nil
+        guard finishRename() else { return false }
+        guard !wasRenaming else { return true }
+        if let folder { self.folder = folder }
+        select([])
+        return true
+    }
+
     /// A click, with Finder's modifiers: ⌘ toggles, ⇧ extends from the anchor.
     func click(_ entry: ArchiveEntry, modifiers: NSEvent.ModifierFlags) {
         if modifiers.contains(.command) {
