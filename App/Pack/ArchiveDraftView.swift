@@ -122,8 +122,10 @@ struct ArchiveDraftView: View {
                 WindowReader { window in
                     // State restoration is off (as for the Browser): the draft's window keeps the
                     // size and place it was left at instead of opening at its default every time.
-                    // Design snapshots keep the default.
-                    if UserDefaults.standard.string(forKey: "StowScene") == nil { window.setFrameAutosaveName("Draft") }
+                    // Design snapshots keep the default, and tests leave an installed Stow's window where it is.
+                    if UserDefaults.standard.string(forKey: "StowScene") == nil, NSClassFromString("XCTestCase") == nil {
+                        window.setFrameAutosaveName("Draft")
+                    }
                     // As the Browser's: without a command to open it, its scene leaves the Window menu too.
                     window.isExcludedFromWindowsMenu = false
                     NSApp.addWindowsItem(window, title: draft.name, filename: false)
