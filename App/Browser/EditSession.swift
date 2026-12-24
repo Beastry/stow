@@ -249,9 +249,7 @@ final class EditSession {
         }
     }
 
-    private static func nameKey(_ name: String) -> String {
-        name.precomposedStringWithCanonicalMapping.folding(options: .caseInsensitive, locale: nil)
-    }
+    private static func nameKey(_ name: String) -> String { PathParts.diskKey(name) }
 
     private func importRoots(in folder: String) -> [String: Set<String>] {
         let prefix = folder.isEmpty ? "" : folder + "/"
@@ -514,7 +512,8 @@ final class EditSession {
         let target = parent.isEmpty ? newName : parent + "/" + newName
         guard target != path else { return }
         // The item's own name doesn't stand in the way of writing it with other capitals.
-        guard !pending.entries.contains(where: { $0.path != path && $0.path.lowercased() == target.lowercased() }) else {
+        let key = Self.nameKey(target)
+        guard !pending.entries.contains(where: { $0.path != path && Self.nameKey($0.path) == key }) else {
             message = String(localized: "That name is already taken."); return
         }
         accept(.rename(from: path, to: target), action: String(localized: "Rename"))
@@ -596,8 +595,9 @@ final class EditSession {
             onChange?()
             return false
         }
-        if ArchiveSaver.needsSiblingStaging(for: url) {
-            let parent = url.deletingLastPathComponent()
+        let file = ArchiveSaver.file(at: url)
+        if ArchiveSaver.needsSiblingStaging(for: file) {
+            let parent = file.deletingLastPathComponent()
             guard await FolderAccess.shared.writableFolder(
                 parent,
                 for: .explained(String(localized: "Stow needs to write a temporary file next to the archive to save your changes."))

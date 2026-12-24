@@ -144,9 +144,7 @@ nonisolated enum EditPlan {
     private static func refuse(_ message: String) -> EngineError { EngineError(.failed, message) }
     private static func inside(_ path: String, _ root: String) -> Bool { PathParts.contains(path, in: root) }
     /// The folder `path` is in; empty at the top.
-    private static func folder(of path: String) -> String {
-        path.utf8.lastIndex(of: PathParts.slash).map { String(path[..<$0]) } ?? ""
-    }
+    private static func folder(of path: String) -> String { PathParts.folder(of: path) }
     /// The folders `path` is in, nearest first.
     private static func folders(of path: String) -> UnfoldFirstSequence<String> {
         sequence(first: folder(of: path)) { folder(of: $0) }
@@ -166,10 +164,19 @@ nonisolated enum EditPlan {
     private static func depth(_ path: String) -> Int { path.utf8.count { $0 == PathParts.slash } }
 
     private static func validate(_ path: String) throws(EngineError) {
-        // By byte: "\r\n" is one character, and neither of the two.
-        guard !path.isEmpty, !path.utf8.contains(where: { [0, UInt8(ascii: "\n"), UInt8(ascii: "\r")].contains($0) }),
+        // By byte: "\r\n" is one character. A "\r" alone is fine, a Mac's "Icon\r" has one; 7-Zip lists a
+        // "\n" as "_", so a name with one couldn't be found again.
+        guard !path.isEmpty, !path.utf8.contains(where: { $0 == 0 || $0 == UInt8(ascii: "\n") }),
               !PathContainment.escapes(path), PathContainment.containedPath(for: path) == path else {
             throw refuse(String(localized: "An edit path is outside the archive or is not a clean relative path."))
+        }
+    }
+
+    /// A name an item gets here; those the archive has stay as they are.
+    private static func validate(newName path: String) throws(EngineError) {
+        try validate(path)
+        guard PathParts.name(of: path).utf16.count <= PathParts.longestName else {
+            throw refuse(String(localized: "That name is too long to unpack on a Mac. Choose a shorter one."))
         }
     }
 
@@ -212,7 +219,7 @@ nonisolated enum EditPlan {
         }
         func append(_ item: EditOperation.ImportItem, to folder: String) throws(EngineError) {
             try validate(item.source)
-            try validate(item.name)
+            try validate(newName: item.name)
             guard !PathParts.hasSlash(item.source), !PathParts.hasSlash(item.name) else {
                 throw refuse(String(localized: "Added items must have top-level staging names."))
             }
@@ -265,7 +272,7 @@ nonisolated enum EditPlan {
                 try remove(paths)
             case let .rename(from, to):
                 try validate(from)
-                try validate(to)
+                try validate(newName: to)
                 guard tree.nodes[from] != nil else { throw refuse(String(localized: "An edit refers to an entry that no longer exists.")) }
                 guard !inside(to, from), tree.nodes[to] == nil, parentIsSafe(to) else {
                     throw refuse(String(localized: "A rename target already exists or is inside its source."))
@@ -286,7 +293,8 @@ nonisolated enum EditPlan {
                 for path in companions(of: to) { tree.remove(path) }
                 move(from, to: to)
                 for (old, new) in zip(Self.companions(of: from), Self.companions(of: to)) where details.contains(old) {
-                    move(old, to: new)
+                    // The longest names leave no room for the "._" of the details.
+                    if PathParts.name(of: new).utf16.count > PathParts.longestName { tree.remove(old) } else { move(old, to: new) }
                 }
             }
         }
@@ -367,6 +375,28 @@ nonisolated enum EditPlan {
         }
         result.append(Step(arguments: ["t"] + common + ["--", archive]))
         return result
+    }
+
+    /// An item the operations were to change and `result`, the archive afterwards, shows unchanged. 7-Zip
+    /// doesn't find an item it lists under another name than the archive stores, such as one with a line
+    /// feed, and calls that a success.
+    static func unchangedItem(after operations: [EditOperation], of listing: ArchiveListing, sources: [ListedEntry],
+                              in result: ArchiveListing) throws(EngineError) -> String? {
+        let before = try tree(of: listing)
+        var after = before
+        try apply(operations, to: &after, sources: sources)
+        let counts = Dictionary(result.entries.map { ($0.path, 1) }, uniquingKeysWith: +)
+        let left = before.nodes.values.lazy.filter { !$0.isImplied && after.nodes[$0.entry.path] == nil && counts[$0.entry.path] != nil }
+        if let path = left.map(\.entry.path).min() { return path }
+        for node in after.inOrder where !node.isImplied && !node.entry.isFolder {
+            let path = node.entry.path
+            if node.item != nil {
+                if before.nodes[path] != nil, counts[path] != 1 { return path }
+            } else if let original = node.original, original != path, counts[path] == nil {
+                return original
+            }
+        }
+        return nil
     }
 
     static func apply(_ ops: [EditOperation], to listing: ArchiveListing, sources: [ListedEntry] = []) -> ArchiveListing {

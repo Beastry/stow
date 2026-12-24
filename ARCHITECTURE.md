@@ -436,7 +436,13 @@ whether the app is running. Editing a file in a signed JAR gives the same warnin
 - **The longest names:** a file whose name leaves no room for "._" before it (255 UTF-16 units on APFS) is
   packed without its details.
 - **Capitals:** the engine and the disk image staging work on a disk that takes "a.txt" and "A.txt" for
-  one file, so names that differ only in that are numbered for every purpose, Linux included.
+  one file, and "ß" for "ss" (`PathParts.diskKey`), so names that differ only in that are numbered. For
+  Linux they stay, except in a disk image: one of the files goes by another name until 7-Zip has written
+  the archive, and `7zz rn` gives it its own (`StagedNames`). Parts are cut after that, by Stow.
+- **Line breaks in names:** Finder's `Icon\r` goes to `7zz` on the command line, as a list file has one name
+  a line. 7-Zip lists "\n" as "_" and doesn't find such an item again, so an edit of one is refused
+  (`EditPlan.unchangedItem`).
+- **Links to an archive:** an edit is saved to the file the link points to, and the link stays.
 - **Nothing is left out quietly:** a chosen item that's gone, or a file or folder Stow may not read,
   stops the pack and is named (`EngineError.unreadableItem`, `PCK-101`, `PCK-103`). Only the folders
   macOS keeps for itself at the top of a disk (`.Trashes`, `.Spotlight-V100` and the like) are skipped when

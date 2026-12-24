@@ -19862,6 +19862,50 @@
           }
         }
       }
+    },
+    "That name is too long to unpack on a Mac. Choose a shorter one.": {
+      "comment": "Renaming or adding an item in an archive: more than 255 characters.",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "此名称过长，无法在 Mac 上解压。请使用更短的名称。"
+          }
+        }
+      }
+    },
+    "Couldn’t change “%@”: the archive stores its name in a way 7-Zip can’t look up. The original was kept.": {
+      "comment": "Saving an edited archive: an item whose stored name has a line break, which 7-Zip lists as “_”.",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "无法更改“%@”：7-Zip 无法按压缩包中存储的名称找到它。原文件已保留。"
+          }
+        }
+      }
+    },
+    "With nothing in it, this TAR could only be opened again if its name ended in “.tar”. Keep an item, or save a copy with that name.": {
+      "comment": "Saving a TAR after deleting everything in it, when the file has another extension.",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "这个 TAR 中没有任何项目时，只有名称以“.tar”结尾才能再次打开。请保留一个项目，或以这样的名称存储副本。"
+          }
+        }
+      }
+    },
+    "“%@” and “%@” can’t go in together: to a Mac’s disk their names are the same.": {
+      "comment": "Packing or adding two files whose names differ only in capitals.",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "无法同时加入“%1$@”和“%2$@”：对 Mac 磁盘来说，它们的名称相同。"
+          }
+        }
+      }
     }
   },
   "version": "1.0"

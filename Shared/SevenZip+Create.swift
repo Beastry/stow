@@ -16,12 +16,13 @@ extension SevenZip {
     func create(_ request: CreateRequest, from input: URL, into output: URL, work: URL,
                 progress: @escaping @Sendable (Double) -> Void) async throws(EngineError) -> CreateReport {
         var request = request, partSize: Int64?
-        var detailsSortLast = false
         if request.keepsMacMetadata, request.format == .zip {
             try MacMetadata.sequester(in: input)
-            detailsSortLast = try MacMetadata.sortLast(in: input)
-            // Nothing can be renamed in a ZIP that's in parts already, so it's cut afterwards.
-            if detailsSortLast { (partSize, request.volumeSize) = (request.volumeSize, nil) }
+            if try MacMetadata.sortLast(in: input) { request.renames += [MacMetadata.lastFolderName, MacMetadata.folderName] }
+        }
+        // Nothing can be renamed in an archive that's in parts already, so it's cut afterwards.
+        if !request.renames.isEmpty, [.zip, .sevenZip, .tar].contains(request.format) {
+            (partSize, request.volumeSize) = (request.volumeSize, nil)
         }
         if request.format == .zip, let password = request.password, !Self.canLockZIP(with: password) {
             throw EngineError(.failed, Self.zipPasswordRule)
@@ -49,16 +50,13 @@ extension SevenZip {
             }
             try Self.checkCreated(result)
             done += weight
+            if index == 0, !request.renames.isEmpty {
+                // 7-Zip writes the archive anew to rename in it, which needs the room these files take.
+                try? FileManager.default.removeItem(at: input)
+                try await rename(request.renames, in: step.intermediate ?? archive, password: request.password)
+            }
         }
         if let intermediate = steps.first?.intermediate { try? FileManager.default.removeItem(at: intermediate) }
-        if detailsSortLast {
-            // 7-Zip writes the ZIP anew to rename in it, which needs the room these files take.
-            try? FileManager.default.removeItem(at: input)
-            let result = try await run(["rn", "-y"] + NameList.literally + ["-bso0", "-sccUTF-8", archive.path,
-                                        MacMetadata.lastFolderName, MacMetadata.folderName],
-                                       input: nil, password: request.password)
-            try Self.checkCreated(result)
-        }
         // #395: the comment is part of the ZIP, so it is written before a byte split and before
         // the size and the check. A blank comment writes nothing.
         if request.format == .zip, let comment = request.archiveComment, !comment.isEmpty {
@@ -112,6 +110,14 @@ extension SevenZip {
         }
         progress(1)
         return report
+    }
+
+    private func rename(_ pairs: [String], in archive: URL, password: String?) async throws(EngineError) {
+        let names = try NameList(pairs, inOrder: true)
+        defer { names.remove() }
+        let result = try await run(["rn", "-y"] + NameList.literally + ["-bso0", "-sccUTF-8", archive.path] + names.arguments,
+                                   input: nil, password: password)
+        try Self.checkCreated(result)
     }
 
     struct CreateStep: Equatable, Sendable {

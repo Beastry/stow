@@ -288,7 +288,7 @@ final class EngineService: NSObject, EngineXPCProtocol, Sendable {
                             arguments.insert(contentsOf: request.format == .zip ? ["-p", "-mem=AES256"] :
                                 (encryptedHeaders ? ["-p", "-mhe=on"] : ["-p"]), at: 1)
                         }
-                        let list = step.names.isEmpty ? nil : try SevenZip.NameList(step.names)
+                        let list = step.names.isEmpty ? nil : try SevenZip.NameList(step.names, inOrder: arguments.first == "rn")
                         defer { list?.remove() }
                         arguments += list?.arguments ?? []
                         let parser = ProgressParser()
@@ -310,6 +310,9 @@ final class EngineService: NSObject, EngineXPCProtocol, Sendable {
                     }
                     try Task.checkCancellation()
                     let updated = try await sevenZip.list(work, password: request.password)
+                    if let path = try EditPlan.unchangedItem(after: request.operations, of: listing, sources: sourceEntries, in: updated) {
+                        throw EngineError(.failed, String(localized: "Couldn’t change “\(PathParts.name(of: path))”: the archive stores its name in a way 7-Zip can’t look up. The original was kept."))
+                    }
                     let size = try work.resourceValues(forKeys: [.fileSizeKey]).fileSize ?? 0
                     let data = try JSONEncoder.engine.encode(EditReport(size: Int64(size), verified: request.verify, listing: updated))
                     _ = self.running.withLock { $0.removeValue(forKey: id) }

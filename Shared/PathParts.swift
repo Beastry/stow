@@ -37,6 +37,20 @@ nonisolated enum PathParts {
         return String(rest[rest.utf8.index(after: rest.startIndex)...])
     }
 
+    /// The folder a path is in; empty at the top.
+    static func folder(of path: String) -> String {
+        path.utf8.lastIndex(of: slash).map { String(path[..<$0]) } ?? ""
+    }
+
+    /// The longest name a Mac's disk takes, in UTF-16 units.
+    static let longestName = 255
+
+    /// The same for names a Mac's disk usually takes for one: "A" and "a", and also "ß" and "ss".
+    static func diskKey(_ name: String) -> String {
+        if name.utf8.allSatisfy({ $0 < 0x80 }) { return name.lowercased() }
+        return name.precomposedStringWithCanonicalMapping.folding(options: .caseInsensitive, locale: nil)
+    }
+
     /// Whether `path` is `root` or somewhere in it.
     static func contains(_ path: String, in root: String) -> Bool { rest(of: path, after: root) != nil }
 

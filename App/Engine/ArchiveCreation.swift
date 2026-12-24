@@ -34,7 +34,10 @@ enum ArchiveCreation {
         let destinationIdentity = try ExclusivePublication.DirectoryIdentity(destination)
         let engine = ArchiveEngine.shared
         let meter = Meter(total: totalBytes, onProgress: onProgress)
-        let creation = try await engine.create(items, attributes: attributes, request: request,
+        let (staged, renames) = StagedNames.apart(items)
+        var engineRequest = request
+        engineRequest.renames = renames
+        let creation = try await engine.create(staged, attributes: attributes, request: engineRequest,
                                                onSent: meter.sent, onProgress: meter.compressed)
         defer { engine.discard(operation: creation.operationID) }
         if Task.isCancelled { throw EngineError(.cancelled) }

@@ -137,7 +137,7 @@ final class ArchiveDraft: Identifiable {
             let incoming = try await task.value
             try Task.checkCancellation()
             guard token == generation, !isClosed else { return }
-            var taken = Set(files.compactMap { PathParts.first(of: $0.path)?.lowercased() })
+            var taken = Set(files.compactMap { PathParts.first(of: $0.path).map { PathParts.diskKey(String($0)) } })
             var mapped: [String: String] = [:]
             func placed(_ file: PackFile) -> PackFile {
                 guard let root = PathParts.first(of: file.path).map(String.init),
@@ -145,7 +145,7 @@ final class ArchiveDraft: Identifiable {
                 if mapped[root] == nil {
                     var candidate = root
                     var index = 1
-                    while !taken.insert(candidate.lowercased()).inserted {
+                    while !taken.insert(PathParts.diskKey(candidate)).inserted {
                         index += 1
                         candidate = Compatibility.numbered(root, index, of: rest.isEmpty ? file.source : nil)
                     }
@@ -297,7 +297,7 @@ final class ArchiveDraft: Identifiable {
         for url in urls {
             var name = url.lastPathComponent
             var index = 1
-            while !taken.insert(name.lowercased()).inserted {
+            while !taken.insert(PathParts.diskKey(name)).inserted {
                 index += 1
                 name = Compatibility.numbered(url.lastPathComponent, index, of: url)
             }
