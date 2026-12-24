@@ -125,6 +125,49 @@ struct TrayFileTests {
         #expect(FolderAccess(defaults: defaults, bookmarks: operations).grants == [local])
     }
 
+    // MARK: Checking the rows
+
+    /// How often a view of the Tray's rows would draw again.
+    @MainActor
+    private final class Redraws {
+        private(set) var count = 0
+
+        func watch(_ tray: TrayController) {
+            withObservationTracking { _ = tray.items } onChange: {
+                MainActor.assumeIsolated {
+                    self.count += 1
+                    self.watch(tray)
+                }
+            }
+        }
+    }
+
+    /// Every action checks its rows first, while people wait. Forty files renamed at once were forty
+    /// redraws of the Tray, and every row was searched for three times: 2 s for 1,600 rows.
+    @Test func aCheckUpdatesTheRowsOnce() throws {
+        let folder = try TemporaryFolder()
+        defer { folder.cleanUp() }
+        let urls = (0..<40).map { folder.url.appending(path: "\($0).txt") }
+        for url in urls { try write("x", to: url) }
+        let tray = TrayController(monitorsSystemEvents: false)
+        tray.add(urls)
+        let ids = tray.items.map(\.id)
+        for (index, url) in urls.enumerated() where index != 7 {
+            try FileManager.default.moveItem(at: url, to: folder.url.appending(path: "New \(index).txt"))
+        }
+        try FileManager.default.removeItem(at: urls[7])
+        let drawn = Redraws()
+        drawn.watch(tray)
+        let checked = tray.revalidate(tray.items)
+        #expect(drawn.count == 1)
+        #expect(checked == tray.items && tray.items.map(\.id) == ids)
+        #expect(tray.items.map(\.name) == (0..<40).map { $0 == 7 ? "7.txt" : "New \($0).txt" })
+        #expect(tray.items.filter { !$0.isAvailable }.map(\.id) == [ids[7]])
+        // Nothing to say, nothing to draw.
+        tray.revalidate(tray.items)
+        #expect(drawn.count == 1)
+    }
+
     // MARK: Collect
 
     /// A disk that can't clone files takes as long as they are big: Stow goes on meanwhile, the rows
