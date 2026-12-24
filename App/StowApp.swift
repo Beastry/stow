@@ -957,11 +957,10 @@ private struct BrowserOpeningView: View {
             if isOpening { ArchiveOpeningStatus(name: name, phase: phase, cancel: cancel) }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        // Details' column is already there, so the window keeps its shape as the archive arrives
-        // and the card stands where the files will be.
+        // Details' column is already there, its panel still empty, so the window keeps its shape as
+        // the archive arrives and the card stands where the files will be.
         .inspector(isPresented: .constant(true)) {
-            Color.clear
-                .accessibilityHidden(true)
+            DetailsPlaceholder()
                 .inspectorColumnWidth(min: 250, ideal: DetailsPane.idealWidth, max: 400)
         }
         .navigationTitle(name.isEmpty ? "Stow" : name)

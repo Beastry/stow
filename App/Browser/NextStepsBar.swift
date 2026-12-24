@@ -46,7 +46,7 @@ struct NextStepsBar: View {
             if let target = model.archiveTarget,
                let front = NextStepsSettings(hidden: NextStepsSettings.decode(hidden)).archiveLayout(installable: target).front {
                 ActionStack(front: front, behind: [], selection: model.selection, scope: target.name,
-                            unavailable: model.actionsUnavailableReason,
+                            unavailable: model.actionsUnavailableReason, prominent: !model.leadsWithSaving,
                             isOpen: Binding { model.isActionStackOpen } set: { model.isActionStackOpen = $0 },
                             isGrown: Binding { model.isActionStackGrown } set: { model.isActionStackGrown = $0 },
                             glass: glass) { step in
@@ -64,7 +64,7 @@ struct NextStepsBar: View {
                 if let front = layout.front {
                     ActionStack(front: front, behind: single ? [] : layout.behind, selection: model.selection,
                                 scope: entries.count == 1 ? entries[0].name : String(localized: "\(entries.count) items"),
-                                unavailable: model.actionsUnavailableReason,
+                                unavailable: model.actionsUnavailableReason, prominent: !model.leadsWithSaving,
                                 isOpen: Binding { model.isActionStackOpen } set: { model.isActionStackOpen = $0 },
                                 isGrown: Binding { model.isActionStackGrown } set: { model.isActionStackGrown = $0 },
                                 glass: glass) { step in
@@ -95,6 +95,8 @@ private struct ActionStack: View {
     /// Why the actions can't run yet (the archive is still being listed); they show disabled and
     /// their help tags say so, instead of taking a click that does nothing.
     var unavailable: String?
+    /// The front action carries the accent, unless there are changes to save.
+    let prominent: Bool
     /// Fanned out: by the pointer resting on it or a click on its edges. The model holds it so the
     /// window's Esc can fold it first.
     @Binding var isOpen: Bool
@@ -234,7 +236,9 @@ private struct ActionStack: View {
             // pushing the stack into Extract All or under Details.
             .frame(maxWidth: StackButtonStyle.maxWidth)
             Button(front.title, systemImage: front.symbol) { fold(); run(front) }
-                .buttonStyle(StackButtonStyle(prominent: true))
+                .buttonStyle(StackButtonStyle(prominent: prominent, steadyWeight: true))
+                // The accent passes to Save as a status change; a key press just swaps it.
+                .animation(Motion.byKeyboard ? nil : Motion.resolved(Motion.status, reduceMotion: reduceMotion), value: prominent)
                 // ⌘E as in File › Extract; the others keep their menu-bar keys.
                 .keyboardShortcut(front == .extract ? front.menuShortcut : nil)
                 .accessibilityLabel(front.title)
@@ -278,7 +282,7 @@ private struct ActionStack: View {
         let travels = isOpen && !reduceMotion
         return ZStack(alignment: .top) {
             ForEach((0..<edges).reversed(), id: \.self) { depth in
-                StackEdge(depth: depth, dimmed: unavailable != nil)
+                StackEdge(depth: depth, dimmed: unavailable != nil || !prominent)
                     .scaleEffect(travels ? 1 : Self.edgeScale(depth), anchor: .top)
                     .offset(y: travels ? -CGFloat(depth + 1) * Self.row : -Self.edgeLift(depth))
                     .opacity(isOpen ? 0 : 1)
@@ -430,12 +434,14 @@ private struct StackButtonStyle: ButtonStyle {
     /// The widest a stacked button gets, glass included; longer labels shorten in the middle.
     static let maxWidth: CGFloat = 280
     let prominent: Bool
+    /// Semibold whether or not it's prominent, so the words keep their width as the accent goes.
+    var steadyWeight = false
     /// Lit as if under the pointer, for buttons the stack tracks itself.
     var highlighted = false
 
     func makeBody(configuration: Configuration) -> some View {
-        StackLabel(label: configuration.label, prominent: prominent, isPressed: configuration.isPressed,
-                   highlighted: highlighted)
+        StackLabel(label: configuration.label, prominent: prominent, semibold: prominent || steadyWeight,
+                   isPressed: configuration.isPressed, highlighted: highlighted)
     }
 }
 
@@ -443,6 +449,7 @@ private struct StackButtonStyle: ButtonStyle {
 private struct StackLabel<L: View>: View {
     let label: L
     var prominent = false
+    var semibold = false
     var isPressed = false
     var highlighted = false
     @State private var isHovering = false
@@ -452,7 +459,7 @@ private struct StackLabel<L: View>: View {
     var body: some View {
         label
             .labelStyle(.titleAndIcon)
-            .font(.body.weight(prominent ? .semibold : .medium))
+            .font(.body.weight(semibold ? .semibold : .medium))
             .lineLimit(1)
             .truncationMode(.middle)
             .foregroundStyle(!isEnabled ? AnyShapeStyle(.secondary) : prominent ? AnyShapeStyle(.white) : AnyShapeStyle(.primary))
@@ -490,7 +497,7 @@ private struct StackLabel<L: View>: View {
 
 extension StackLabel where L == Label<Text, Image> {
     init(step: NextStep) {
-        self.init(label: Label(step.title, systemImage: step.symbol), prominent: true)
+        self.init(label: Label(step.title, systemImage: step.symbol), prominent: true, semibold: true)
     }
 }
 
@@ -498,8 +505,8 @@ extension StackLabel where L == Label<Text, Image> {
 /// can't sit on glass — but a material with the same hairline rim, so it reads as the same family.
 private struct StackEdge: View {
     let depth: Int
-    /// The stack can't run yet: the edges give up the accent with the front button. They sit under
-    /// its glass, so a tinted edge would wash the dimmed button in the accent.
+    /// The stack can't run yet, or saving leads: the edges give up the accent with the front button.
+    /// They sit under its glass, so a tinted edge would wash the plain button in the accent.
     var dimmed = false
     @Environment(\.colorSchemeContrast) private var contrast
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
@@ -602,7 +609,7 @@ private struct NestedResultAction: View {
             Button(String(localized: "Show in “\(hit.container.name)”"), systemImage: NextStep.openInside.symbol) {
                 model.showNested(hit)
             }
-            .buttonStyle(StackButtonStyle(prominent: true))
+            .buttonStyle(StackButtonStyle(prominent: !model.leadsWithSaving, steadyWeight: true))
             .accessibilityLabel(String(localized: "Show in “\(hit.container.name)”"))
             .help(String(localized: "Show in “\(hit.container.name)”"))
             // Capped first, then sized to fit: a long archive name shortens in the middle at the

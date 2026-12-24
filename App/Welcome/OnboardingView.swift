@@ -26,13 +26,13 @@ struct OnboardingView: View {
                                 .foregroundStyle(.secondary)
                                 .fixedSize(horizontal: false, vertical: true)
                             if step == .archives {
+                                // The Finder menu's own symbols for the same three actions.
                                 VStack(alignment: .leading, spacing: Space.xs) {
-                                    Text("Preview without extracting")
-                                    Text("Extract into a folder you choose")
-                                    Text("Pack for Windows, Mac, Linux and the web")
+                                    ability("Preview without extracting", systemImage: "eye")
+                                    ability("Extract into a folder you choose", systemImage: "folder.badge.plus")
+                                    ability("Pack for Windows, Mac, Linux and the web", systemImage: "archivebox")
                                 }
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
+                                .padding(.vertical, Space.xs)
                             }
                             action(for: step)
                                 .buttonStyle(.bordered)
@@ -42,16 +42,25 @@ struct OnboardingView: View {
             }
             HStack {
                 Spacer()
-                Button("Skip", action: finish).buttonStyle(.plain)
-                    .keyboardShortcut(.cancelAction)
                 Button("Get Started", action: finish)
                     .buttonStyle(.borderedProminent)
                     .keyboardShortcut(.defaultAction)
+                    .background {
+                        // Escape does the same: there's nothing here to cancel.
+                        Button(action: finish) { EmptyView() }
+                            .keyboardShortcut(.cancelAction)
+                            .focusable(false) // Tab skips it
+                            .opacity(0)
+                            .accessibilityHidden(true)
+                    }
             }
         }
         .padding(Space.xl)
         .frame(width: 560)
         .fixedSize(horizontal: true, vertical: true)
+        // The heading says the title; the window keeps it for the Window menu and VoiceOver.
+        .toolbar(removing: .title)
+        .toolbarBackgroundVisibility(.hidden, for: .windowToolbar)
         .onAppear(perform: refresh)
         // Closing the window counts as skipping: it never comes back by itself (Help › Welcome to Stow does).
         .onDisappear {
@@ -63,6 +72,17 @@ struct OnboardingView: View {
         }
     }
 
+    private func ability(_ text: LocalizedStringKey, systemImage: String) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: Space.s) {
+            Image(systemName: systemImage)
+                .frame(width: 18)
+                .accessibilityHidden(true)
+            Text(text)
+        }
+        .font(.callout)
+        .foregroundStyle(.secondary)
+    }
+
     private func detail(for step: OnboardingStep) -> String {
         switch step {
         case .fileTypes:
@@ -70,7 +90,7 @@ struct OnboardingView: View {
             return Onboarding.fileTypeSummary(names)
         case .finder:
             return integration.finderExtensionEnabled
-                ? String(localized: "Finder menu is on") : String(localized: "Finder menu is off")
+                ? String(localized: "The Finder menu is on.") : String(localized: "The Finder menu is off.")
         default: return step.detail
         }
     }
