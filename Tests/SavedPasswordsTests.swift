@@ -361,19 +361,14 @@ extension VaultTests {
         /// The sheet for an archive whose password isn't saved yet, over its own settings and store.
         private func asking(automatically: Bool, _ body: (HostedWindow, URL, () -> String?) async throws -> Void) async throws {
             let folder = try VaultableFolder()
-            let keys = [SettingsKeys.rememberPasswords, SettingsKeys.automaticallyUnlockArchives]
-            let prior = keys.map { UserDefaults.standard.object(forKey: $0) }
+            let settings = TestSettings([SettingsKeys.rememberPasswords: true, SettingsKeys.automaticallyUnlockArchives: automatically])
             let previous = ArchivePasswordVault.store
             ArchivePasswordVault.store = MemoryArchivePasswordStore()
             defer {
                 ArchivePasswordVault.store = previous
-                for (key, value) in zip(keys, prior) {
-                    if let value { UserDefaults.standard.set(value, forKey: key) } else { UserDefaults.standard.removeObject(forKey: key) }
-                }
+                settings.close()
                 folder.cleanUp()
             }
-            UserDefaults.standard.set(true, forKey: keys[0])
-            UserDefaults.standard.set(automatically, forKey: keys[1])
             let archive = folder.url.appending(path: "locked.7z")
             try Data("bytes".utf8).write(to: archive)
             var answer: String?

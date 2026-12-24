@@ -16,18 +16,15 @@ extension VaultTests {
         private func with(_ store: any ArchivePasswordStoring = MemoryArchivePasswordStore(), unlocks: Bool = true,
                           _ body: (URL) async throws -> Void) async throws {
             let folder = try VaultableFolder()
-            let keys = [SettingsKeys.rememberPasswords, SettingsKeys.automaticallyUnlockArchives, SettingsKeys.showPassword]
-            let prior = keys.map { UserDefaults.standard.object(forKey: $0) }
+            let settings = TestSettings([SettingsKeys.rememberPasswords: true, SettingsKeys.automaticallyUnlockArchives: unlocks,
+                                         SettingsKeys.showPassword: false])
             let previous = ArchivePasswordVault.store
             ArchivePasswordVault.store = store
-            for (key, value) in zip(keys, [true, unlocks, false]) { UserDefaults.standard.set(value, forKey: key) }
             saved.load()
             defer {
                 ArchivePasswordVault.store = previous
                 saved.load()
-                for (key, value) in zip(keys, prior) {
-                    if let value { UserDefaults.standard.set(value, forKey: key) } else { UserDefaults.standard.removeObject(forKey: key) }
-                }
+                settings.close()
                 folder.cleanUp()
             }
             let archive = folder.url.appending(path: "Handoff.7z")
@@ -310,12 +307,11 @@ extension VaultTests {
         func removingOneThatAPresetUsesSaysSo(isUsed: Bool) async throws {
             let store = MemoryArchivePasswordStore(), id = UUID().uuidString
             try store.save("sample", for: SampleStore.entry("a.zip").identity, displayName: "a.zip", reference: id)
-            let prior = UserDefaults.standard.object(forKey: PackPresets.key)
-            defer { if let prior { UserDefaults.standard.set(prior, forKey: PackPresets.key) } else { UserDefaults.standard.removeObject(forKey: PackPresets.key) } }
             var options = PackOptions(), presets = PackPresets()
             options.usesPassword = true
             try presets.save(PackPreset(name: "Client", settings: .init(options), passwordReference: isUsed ? id : UUID().uuidString))
-            UserDefaults.standard.set(presets.encoded, forKey: PackPresets.key)
+            let settings = TestSettings([PackPresets.key: presets.encoded])
+            defer { settings.close() }
             try await with(store) { _ in
                 let window = HostedWindow(Form { SavedPasswordsSection(remembers: true) }.formStyle(.grouped),
                                           size: CGSize(width: 560, height: 600))
