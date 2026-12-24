@@ -6,6 +6,14 @@ nonisolated enum ArchiveInput: Sendable {
     case file(URL)
     /// Materialized from this authorized handle inside the engine before launching 7-Zip.
     case descriptor(FileHandle, name: String)
+    /// Every file of a set that 7-Zip puts together itself (`LinkedSet`), the one it opens first.
+    case parts([Part])
+
+    struct Part: Sendable {
+        let handle: FileHandle
+        /// What 7-Zip looks for.
+        let name: String
+    }
 }
 
 /// Drives the bundled 7-Zip console binary (official source + Stow decoder registration) (`7zz`, LGPL — see THIRD_PARTY_NOTICES.md).
@@ -270,14 +278,15 @@ nonisolated struct SevenZip: Sendable {
               let type = archiveFields["Type"] else { return nil }
         return ArchiveListing(
             type: type,
-            physicalSize: archiveFields["Physical Size"].flatMap { Int64($0) },
+            physicalSize: (archiveFields["Total Physical Size"] ?? archiveFields["Physical Size"]).flatMap { Int64($0) },
             entries: archiveFields["Solid"] == "+" ? entries.map { entry in
                 var entry = entry
                 entry.packedSize = nil
                 return entry
             } : entries,
             startOffset: startOffset(archiveFields),
-            tailSize: archiveFields["Tail Size"].flatMap { Int64($0) }
+            tailSize: archiveFields["Tail Size"].flatMap { Int64($0) },
+            volumes: volumes(archiveFields)
         )
     }
 
@@ -346,10 +355,17 @@ nonisolated struct SevenZip: Sendable {
     }
 
     /// Where the archive starts in the file. 7-Zip says "Offset" when it found the archive after
-    /// other data, and "Embedded Stub Size" for a ZIP whose offsets already count a stub (SFX).
+    /// other data, and "Embedded Stub Size" for a ZIP whose offsets already count a stub (SFX). In a
+    /// set of ZIP parts that is the marker the first one starts with, not data of someone else's.
     static func startOffset(_ fields: [String: String]) -> Int64? {
+        if volumes(fields) != nil { return nil }
         let offset = (fields["Offset"].flatMap { Int64($0) } ?? 0) + (fields["Embedded Stub Size"].flatMap { Int64($0) } ?? 0)
         return offset > 0 ? offset : nil
+    }
+
+    /// How many files 7-Zip read the archive from. It counts 1 for an ordinary RAR.
+    static func volumes(_ fields: [String: String]) -> Int? {
+        fields["Volumes"].flatMap { Int($0) }.flatMap { $0 > 1 ? $0 : nil }
     }
 
     /// What 7-Zip names a compressed stream's content: "logs.tar.xz" → "logs.tar", "a.tgz" → "a.tar".
@@ -483,6 +499,17 @@ nonisolated struct SevenZip: Sendable {
         try check(result)
     }
 
+    /// The part 7-Zip looked for beside the others: "Missing volume : Name.part4.rar", with "ERROR = "
+    /// before it in a listing. Numbered parts are joined before 7-Zip sees them (`SplitArchive`).
+    static func missingVolume(in text: String) -> String? {
+        for line in text.split(whereSeparator: \.isNewline) {
+            for start in ["Missing volume : ", "ERROR = Missing volume : "] where line.hasPrefix(start) {
+                return (String(line.dropFirst(start.count)) as NSString).lastPathComponent
+            }
+        }
+        return nil
+    }
+
     /// The archive itself is cut off or broken, not only a file in it.
     static let structuralErrors = ["Unexpected end of archive", "Headers Error"]
 
@@ -490,13 +517,12 @@ nonisolated struct SevenZip: Sendable {
         guard result.status != 0 else { return }
         if ranOutOfSpace(result.errors) { throw EngineError(.diskFull) }
         let all = result.output + "\n" + result.errors
+        // Before the password: a file cut off by a missing part reads as a wrong one.
+        if let name = missingVolume(in: all) { throw EngineError.missingParts([name]) }
         // Before damage: a wrong password on encrypted 7z contents reads
         // "Data Error in encrypted file. Wrong password? : …".
         if all.contains("Wrong password") { throw EngineError(.wrongPassword) }
-        // Numbered parts are joined before 7-Zip sees them (`SplitArchive`), so these are other kinds.
-        if all.contains("Missing volume") {
-            throw EngineError(.missingVolume, String(localized: "Its parts are split in a way Stow can’t join, such as .z01 or .part2.rar. Stow joins parts that end in .001, .002 and so on."))
-        }
+        if all.contains("Missing volume") { throw EngineError(.missingVolume) }
         if let structural = structuralErrors.first(where: all.contains) {
             throw EngineError(.failed, structural)
         }
@@ -532,8 +558,14 @@ nonisolated struct SevenZip: Sendable {
               onOutput: (@Sendable (Data) -> Void)? = nil,
               outputLimit: Int? = nil) async throws(EngineError) -> RunResult {
         if Task.isCancelled { throw EngineError(.cancelled) }
-        let result = try await run(arguments, input: input.descriptor, password: password, onOutput: onOutput,
+        input.rewind()
+        let result = try await run(arguments, input: input.descriptor, parts: input.parts, password: password, onOutput: onOutput,
                                    outputLimit: outputLimit)
+        if !input.parts.isEmpty {
+            guard Self.refusesInput(result), try input.copyParts() else { return result }
+            onRetry?()
+            return try await run(arguments, input: nil, password: password, onOutput: onOutput, outputLimit: outputLimit)
+        }
         guard Self.shouldScanForZIP(result),
               arguments.filter({ $0.hasPrefix("-t") }).allSatisfy({ $0 == "-tzip" }),
               let size = try? URL(filePath: input.path).resourceValues(forKeys: [.fileSizeKey]).fileSize,
@@ -542,6 +574,12 @@ nonisolated struct SevenZip: Sendable {
         onRetry?()
         return try await run(arguments.filter { $0 != "-tzip" } + ["-tzip:s\(size)b"],
                              input: input.descriptor, password: password, onOutput: onOutput, outputLimit: outputLimit)
+    }
+
+    /// Whether macOS kept 7-Zip from opening the archive, before anything in it was read.
+    static func refusesInput(_ result: RunResult) -> Bool {
+        result.status != 0 && ["errno=\(EPERM) : ", "errno=\(EACCES) : "].contains(where: result.errors.contains)
+            && [" : opening : ", "Cannot open the file as archive"].contains(where: result.errors.contains)
     }
 
     static func shouldScanForZIP(_ result: RunResult) -> Bool {
@@ -568,7 +606,8 @@ nonisolated struct SevenZip: Sendable {
     /// is answered on standard input rather than put on the command line where `ps` could see it.
     /// `posix_spawn` rather than `Process`, which closes every descriptor but 0–2 in the child.
     /// `directory` is the child's working directory.
-    func run(_ arguments: [String], input: Int32?, password: String?, in directory: URL? = nil,
+    /// The child gets the descriptors of `parts` under the numbers they have here.
+    func run(_ arguments: [String], input: Int32?, parts: [ArchiveInput.Part] = [], password: String?, in directory: URL? = nil,
              onOutput: (@Sendable (Data) -> Void)? = nil, outputLimit: Int? = nil) async throws(EngineError) -> RunResult {
         var stdinPipe: [Int32] = [-1, -1], stdoutPipe: [Int32] = [-1, -1], stderrPipe: [Int32] = [-1, -1]
         guard pipe(&stdinPipe) == 0, pipe(&stdoutPipe) == 0, pipe(&stderrPipe) == 0 else {
@@ -583,6 +622,7 @@ nonisolated struct SevenZip: Sendable {
         // Duplicated above 3 first, so dup2 onto 3 never collides with the source.
         let spare = input.map { fcntl($0, F_DUPFD_CLOEXEC, 10) } ?? -1
         if spare >= 0 { posix_spawn_file_actions_adddup2(&actions, spare, 3) }
+        for part in parts { posix_spawn_file_actions_addinherit_np(&actions, part.handle.fileDescriptor) }
         if let directory { posix_spawn_file_actions_addchdir_np(&actions, directory.path) }
         var attributes = Self.childAttributes()
         defer { posix_spawnattr_destroy(&attributes) }
@@ -673,11 +713,14 @@ nonisolated struct SevenZip: Sendable {
         }
     }
 
-    /// A real engine-owned file lets the sandboxed child reopen app-private XPC inputs.
-    /// Copy through the handle: resolving /dev/fd would require path access the child lacks.
+    /// What 7-Zip opens. A real engine-owned file lets the sandboxed child reopen app-private XPC
+    /// inputs: resolving /dev/fd took path access the child lacked (#112). A set's parts can be many
+    /// gigabytes, so those are links to the descriptors first, and files only if that is refused.
     struct Prepared {
         let path: String
         let descriptor: Int32?
+        /// The descriptors that `folder` has links to.
+        let parts: [ArchiveInput.Part]
         private let folder: URL?
 
         init(_ input: ArchiveInput) throws(EngineError) {
@@ -685,50 +728,97 @@ nonisolated struct SevenZip: Sendable {
             case .file(let url):
                 path = url.path
                 descriptor = nil
+                parts = []
                 folder = nil
             case .descriptor(let handle, let name):
-                let folder = FileManager.default.temporaryDirectory
-                    .appending(path: "stow-in-\(UUID().uuidString)", directoryHint: .isDirectory)
-                let safeName = (name as NSString).lastPathComponent
-                let link = folder.appending(path: safeName.isEmpty || safeName == "." || safeName == ".." ? "archive" : safeName)
-                do {
-                    try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true,
-                                                            attributes: [.posixPermissions: 0o700])
-                    let fd = Darwin.open(link.path, O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC, 0o600)
-                    guard fd >= 0 else { throw EngineError(errno: errno) }
-                    let output = FileHandle(fileDescriptor: fd, closeOnDealloc: true)
-                    defer { try? output.close() }
-                    var offset: off_t = 0
-                    var buffer = [UInt8](repeating: 0, count: 1_048_576)
-                    while true {
-                        if Task.isCancelled { throw EngineError(.cancelled) }
-                        let count = buffer.withUnsafeMutableBytes {
-                            pread(handle.fileDescriptor, $0.baseAddress, $0.count, offset)
-                        }
-                        if count < 0 {
-                            if errno == EINTR { continue }
-                            throw EngineError(.failed, String(cString: strerror(errno)))
-                        }
-                        if count == 0 { break }
-                        try output.write(contentsOf: Data(buffer.prefix(count)))
-                        offset += off_t(count)
-                    }
-                    try output.close()
-                } catch {
+                let folder = try Self.makeFolder()
+                let copy = folder.appending(path: Self.fileName(name))
+                do { try Self.copy(handle, to: copy) } catch {
                     try? FileManager.default.removeItem(at: folder)
-                    throw EngineError(error)
+                    throw error
                 }
-                path = link.path
+                path = copy.path
                 descriptor = nil
+                parts = []
+                self.folder = folder
+            case .parts(let parts):
+                guard let first = parts.first else { throw EngineError(.failed) }
+                let folder = try Self.makeFolder()
+                for part in parts where symlink("/dev/fd/\(part.handle.fileDescriptor)", folder.appending(path: Self.fileName(part.name)).path) != 0 {
+                    let error = EngineError(errno: errno)
+                    try? FileManager.default.removeItem(at: folder)
+                    throw error
+                }
+                path = folder.appending(path: Self.fileName(first.name)).path
+                descriptor = nil
+                self.parts = parts
                 self.folder = folder
             }
         }
 
         /// A copy only this operation uses, which may be changed.
-        var isPrivate: Bool { folder != nil }
+        var isPrivate: Bool { folder != nil && parts.isEmpty }
+
+        /// A link opens with the position its descriptor has, wherever the last reader left that.
+        func rewind() { for part in parts { lseek(part.handle.fileDescriptor, 0, SEEK_SET) } }
+
+        /// Puts a file in the place of every link. False when there are none (any more).
+        func copyParts() throws(EngineError) -> Bool {
+            guard let folder else { return false }
+            var copied = false
+            for part in parts {
+                let url = folder.appending(path: Self.fileName(part.name))
+                var info = stat()
+                guard lstat(url.path, &info) == 0, info.st_mode & S_IFMT == S_IFLNK else { continue }
+                unlink(url.path)
+                try Self.copy(part.handle, to: url)
+                copied = true
+            }
+            return copied
+        }
 
         func cleanUp() {
             if let folder { try? FileManager.default.removeItem(at: folder) }
+        }
+
+        private static func makeFolder() throws(EngineError) -> URL {
+            let folder = FileManager.default.temporaryDirectory
+                .appending(path: "stow-in-\(UUID().uuidString)", directoryHint: .isDirectory)
+            do {
+                try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true,
+                                                        attributes: [.posixPermissions: 0o700])
+            } catch { throw EngineError(error) }
+            return folder
+        }
+
+        private static func fileName(_ name: String) -> String {
+            let name = (name as NSString).lastPathComponent
+            return name.isEmpty || name == "." || name == ".." ? "archive" : name
+        }
+
+        private static func copy(_ handle: FileHandle, to url: URL) throws(EngineError) {
+            do {
+                let fd = Darwin.open(url.path, O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC, 0o600)
+                guard fd >= 0 else { throw EngineError(errno: errno) }
+                let output = FileHandle(fileDescriptor: fd, closeOnDealloc: true)
+                defer { try? output.close() }
+                var offset: off_t = 0
+                var buffer = [UInt8](repeating: 0, count: 1_048_576)
+                while true {
+                    if Task.isCancelled { throw EngineError(.cancelled) }
+                    let count = buffer.withUnsafeMutableBytes {
+                        pread(handle.fileDescriptor, $0.baseAddress, $0.count, offset)
+                    }
+                    if count < 0 {
+                        if errno == EINTR { continue }
+                        throw EngineError(.failed, String(cString: strerror(errno)))
+                    }
+                    if count == 0 { break }
+                    try output.write(contentsOf: Data(buffer.prefix(count)))
+                    offset += off_t(count)
+                }
+                try output.close()
+            } catch { throw EngineError(error) }
         }
     }
 }

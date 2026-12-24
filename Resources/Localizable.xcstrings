@@ -71,12 +71,32 @@
         }
       }
     },
-    "Its parts are split in a way Stow can’t join, such as .z01 or .part2.rar. Stow joins parts that end in .001, .002 and so on.": {
+    "“%@” is missing. Put all the archive’s parts in one folder, then open it again.": {
       "localizations": {
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "此归档的分卷方式 Stow 无法合并，例如 .z01 或 .part2.rar。Stow 可以合并以 .001、.002 等结尾的分卷。"
+            "value": "缺少“%@”。请将压缩包的所有分卷放在同一文件夹中，然后重新打开。"
+          }
+        }
+      }
+    },
+    "These parts are missing: %@. Put all the archive’s parts in one folder, then open it again.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "缺少以下分卷：%@。请将压缩包的所有分卷放在同一文件夹中，然后重新打开。"
+          }
+        }
+      }
+    },
+    "Stow can’t read the archive’s other parts from here.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Stow 无法从这里读取此压缩包的其他分卷。"
           }
         }
       }

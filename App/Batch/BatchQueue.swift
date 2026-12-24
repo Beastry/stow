@@ -232,7 +232,7 @@ final class BatchQueue {
                 if Task.isCancelled { throw EngineError(.cancelled) }
                 // Listing acquires any required split-folder grant. Capture before extraction,
                 // not afterward: replaced archives must never be mistaken for the extracted input.
-                source = ArchiveAftercare.Source.capture(job.url)
+                source = ArchiveAftercare.Source.capture(job.url, volumes: listing.volumes)
                 return try await Extraction.run(archive, selection: nil, to: destination,
                                                 options: .current(resolve: policy.resolver), passwords: passwords,
                                                 candidates: session.successful) { fraction in

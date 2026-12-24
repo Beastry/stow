@@ -52,22 +52,21 @@ final class SystemActions {
         switch action {
         case .open:
             // Every selected part of one split archive may be here, in Finder's order.
-            app?.openPreferred(SplitArchive.onePerArchive(urls)[0])
+            app?.openPreferred(SplitArchive.archives(from: urls)[0])
         case .extractHere:
-            let archives = SplitArchive.onePerArchive(urls)
-            launch { await self.extract(archives, to: nil) }
+            launch { await self.extract(await self.archives(in: urls), to: nil) }
         case .extractTo:
-            let archives = SplitArchive.onePerArchive(urls)
             launch {
                 NSApp.activate()
+                let archives = await self.archives(in: urls)
+                guard !archives.isEmpty else { return }
                 guard let choice = await ExtractDestination.chooseBatch(count: archives.count, near: archives.first, sheet: false),
                       let destination = await ResultFolder.destination(for: choice) else { return }
                 await self.extract(archives, to: destination.folder)
                 destination.claim?.removeIfEmpty()
             }
         case .extractToFolder:
-            let archives = SplitArchive.onePerArchive(urls)
-            launch { await self.extract(archives, toFavorite: ref) }
+            launch { await self.extract(await self.archives(in: urls), toFavorite: ref) }
         case .compress:
             app?.pack(urls)
         case .compressWithPreset:
@@ -87,7 +86,7 @@ final class SystemActions {
     /// nothing stops to ask about the original afterwards (`QuickExtraction.afterwards`).
     func quickExtract(_ archives: [URL]) {
         guard !archives.isEmpty else { return }
-        let archives = SplitArchive.onePerArchive(archives)
+        let archives = SplitArchive.archives(from: archives)
         Self.log.info("Quick extraction of \(archives.count) archives opened from Finder")
         let afterwards = QuickExtraction.afterwards(Preferences.current.afterExtractAll)
         launch {
@@ -97,8 +96,22 @@ final class SystemActions {
         }
     }
 
+    /// The archives in a Finder selection. Only the files say whether ".part1.rar" and ".part2.rar" are
+    /// one archive or two, so their folder is asked for first; extracting would ask for it anyway. None
+    /// when that's declined.
+    private func archives(in urls: [URL]) async -> [URL] {
+        let parts = urls.filter { LinkedPart($0.lastPathComponent)?.kind == .numberedRAR }
+        if parts.count > 1 {
+            for part in parts {
+                guard await FolderAccess.shared.readable(part, for: .extract(part.lastPathComponent)) else { return [] }
+            }
+        }
+        return SplitArchive.archives(from: urls)
+    }
+
     /// Services › Send to Stow: archives open in the browser, everything else goes to the Tray.
     func send(_ urls: [URL]) {
+        let urls = SplitArchive.archives(from: urls)
         let archives = urls.filter { ArchiveTypes.type(forFileName: $0.lastPathComponent) != nil }
         let others = urls.filter { ArchiveTypes.type(forFileName: $0.lastPathComponent) == nil }
         for archive in archives { app?.openPreferred(archive) }
@@ -188,7 +201,7 @@ final class SystemActions {
                         archive.source?.password = password
                         archive = await DiskImageAliasLoader.prepare(archive, password: password)
                         if Task.isCancelled { throw EngineError(.cancelled) }
-                        source = ArchiveAftercare.Source.capture(url)
+                        source = ArchiveAftercare.Source.capture(url, volumes: listing.volumes)
                         return try await Extraction.run(archive, selection: nil, to: folder,
                                                         options: options, passwords: passwords,
                                                         candidates: session.successful, onProgress: report)

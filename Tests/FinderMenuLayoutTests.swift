@@ -102,6 +102,19 @@ struct FinderMenuTests {
         #expect(actions([movie[0], trip[1]]) == [.compress])
     }
 
+    /// #502. What's inside the files isn't known here, so names decide the menu, not what's opened.
+    @Test func linkedPartsGetTheMenuOfTheirArchive() {
+        let one: [HandoffAction] = [.extractHere, .extractTo, .open, .compress]
+        for set in [["/u/Movie.part1.rar", "/u/Movie.part2.rar", "/u/Movie.part3.rar"],
+                    ["/u/Movie.rar", "/u/Movie.r00", "/u/Movie.r01"], ["/u/Trip.zip", "/u/Trip.z01", "/u/Trip.z02"]] {
+            #expect(actions(set) == one && actions(set.reversed()) == one)
+            #expect(actions([set[0]]) == one)
+            #expect(actions(set + ["/u/notes.txt"]) == [.compress])
+        }
+        #expect(actions(["/u/Trip.z01"]) == one && actions(["/u/Movie.r00"]) == one)
+        #expect(actions(["/u/Trip.zip", "/u/Trip.z01", "/u/Movie.rar"]) == [.extractHere, .extractTo, .compress])
+    }
+
     @Test func externalDrivesAreOptIn() {
         #expect(actions(["/Volumes/USB/a.zip"]) == nil)
         #expect(actions(["/Volumes/USB/a.zip"], .init(showsOnExternalDrives: true))?.first == .extractHere)

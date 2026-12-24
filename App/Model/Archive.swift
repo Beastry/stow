@@ -267,6 +267,8 @@ nonisolated struct ArchiveSource: Sendable {
     var password: String?
     /// Set for a damaged ZIP opened with what could be proven of it: read-only, never complete.
     var recovery: ZipRecovery? { listing?.recovery }
+    /// How many files a set of parts is spread over; nil for an archive in one file, joined ones included.
+    var volumes: Int? { listing?.volumes }
 }
 
 nonisolated struct Archive: Identifiable, Sendable {

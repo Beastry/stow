@@ -149,7 +149,8 @@ extension BrowserModel {
     /// a Save is replacing the file, neither version is certain.
     var savedArchiveOffer: SavedArchiveDrag.Offer? {
         guard !isClosed, levels.count == 1, let root = levels.first, let url = root.archive.source?.url,
-              url.isFileURL, !root.edits.isSaving, !SavedArchiveDrag.isSplitPart(url.lastPathComponent) else { return nil }
+              url.isFileURL, !root.edits.isSaving, root.archive.source?.volumes == nil,
+              !SavedArchiveDrag.isSplitPart(url.lastPathComponent) else { return nil }
         return SavedArchiveDrag.Offer(url: url, leavesOutEdits: root.edits.isEdited)
     }
 

@@ -16,13 +16,18 @@ nonisolated enum EngineContract {
     /// 2: `create`.
     /// 3: `edit`, `sendFile`.
     /// 5: streaming list chunks.
-    static let version = 6
+    /// 7: `addPart`.
+    static let version = 7
 }
 
 @objc(StowEngineProtocol)
 nonisolated protocol EngineXPCProtocol {
     /// Replies with the engine's contract version; the client refuses to talk to a mismatch.
     func handshake(clientVersion: Int, reply: @escaping @Sendable (Int) -> Void)
+
+    /// Sends one part of a set ahead of the operation that reads it (`LinkedSet`), under the name
+    /// 7-Zip looks for. The engine keeps them open until that operation ends or `discard` drops them.
+    func addPart(_ part: FileHandle, named name: String, operation: String, reply: @escaping @Sendable (NSError?) -> Void)
 
     /// `name` is the archive's file name, a hint for format detection. `request`: JSON `ListRequest`.
     /// Replies with JSON `ArchiveListing`.
@@ -50,7 +55,7 @@ nonisolated protocol EngineXPCProtocol {
     /// Writes an extraction's (or creation's) output to `stream` as an uncompressed Apple Archive, closes it, replies.
     func send(operation: String, to stream: FileHandle, reply: @escaping @Sendable (NSError?) -> Void)
 
-    /// Deletes an extraction's output.
+    /// Deletes an extraction's output, and parts sent for an operation that didn't start.
     func discard(operation: String)
 
     /// Stops a running listing, extraction or creation; its reply arrives with `EngineFailure.cancelled`.
@@ -77,6 +82,8 @@ nonisolated struct ListRequest: Codable, Sendable {
     /// Lists what can be proven of a ZIP whose list of files is damaged, instead of failing.
     /// Optional, like the fields below that came after the version was set, so either side reads the other's.
     var recovering: Bool? = nil
+    /// How many parts were sent with `addPart`; nil for an archive in one file.
+    var parts: Int? = nil
 }
 
 nonisolated struct ListedEntry: Codable, Hashable, Sendable {
@@ -110,6 +117,8 @@ nonisolated struct ArchiveListing: Codable, Sendable {
     var startOffset: Int64? = nil
     /// Bytes after the archive ends that aren't part of it.
     var tailSize: Int64? = nil
+    /// How many files the archive is spread over, for a set 7-Zip read part by part (`LinkedSet`).
+    var volumes: Int? = nil
     /// A ZIP's archive comment as stored (`ZipComment`); the app decodes it for display.
     var comment: Data? = nil
     /// Set when the ZIP's list of files is damaged: `entries` are then only the files that were proven.
@@ -134,6 +143,8 @@ nonisolated struct ExtractRequest: Codable, Sendable {
     var leavingOut: [String]? = nil
     /// The names of a ZIP's entries that Stow reads differently from 7-Zip. See `ZipNames`.
     var names: [ZipNames.Name]? = nil
+    /// How many parts were sent with `addPart`; nil for an archive in one file.
+    var parts: Int? = nil
 }
 
 /// A symbolic link that would have pointed outside the destination. It is not created.
