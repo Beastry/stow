@@ -86,6 +86,7 @@ enum Main {
             ("pack 7Z in parts of a size", nil, packing { request(.sevenZip) { $0.volumeSize = 400_000 } }),
             ("pack ZIP in 5 parts", nil, packing { request(.zip) { $0.partCount = 5 } }),
             ("pack TAR.GZ", nil, packing { request(.tarGz) }),
+            ("pack TAR.ZST", nil, packing { request(.tarZst) }),
             ("extract ZIP", nil, { try await extract(zip, password: nil, to: place) }),
             ("extract 7Z in parts", nil, { try await extract(parts, password: nil, to: place) }),
             ("extract locked 7Z", nil, { try await extract(locked, password: "pw", to: place) }),
@@ -93,11 +94,25 @@ enum Main {
             ("list 7Z in parts", nil, { _ = try await ArchiveEngine.shared.list(parts) }),
             ("verify ZIP", nil, { try await ArchiveEngine.shared.verify(zip) }),
             ("add to ZIP", zip, editing(zip, password: nil, [.add(destinationFolder: "", items: ["extra"])], sent)),
+            ("change a ZIP's comment", zip, {
+                let copy = place.appending(path: zip.lastPathComponent)
+                do {
+                    try ZipCommentSave.replace(comment: Data("comment".utf8), at: copy)
+                } catch {
+                    guard try hashes(place) == hashes(zip.deletingLastPathComponent()) else { throw Problem(text: "the archive changed, or something is next to it") }
+                    throw error as? ZipCommentSave.Failure == .diskFull ? EngineError(.diskFull) : EngineError(.failed, "\(error)")
+                }
+                try? FileManager.default.removeItem(at: ballast)
+                try await ArchiveEngine.shared.verify(copy)
+            }),
             ("rename in locked 7Z", locked, editing(locked, password: "pw", [.rename(from: "0.bin", to: "renamed.bin")], [])),
         ]
 
         var problems = 0
-        for (name, edited, run) in operations where isWorking || !["list", "verify"].contains(name.prefix { $0 != " " }) {
+        for (name, edited, run) in operations {
+            // Some need only one of the two disks, and TAR.ZST needs the encoder.
+            if isWorking ? name.hasPrefix("change") : name.hasPrefix("list") || name.hasPrefix("verify") { continue }
+            if name.contains("ZST"), !Zstd.isAvailable { continue }
             var kilobytes: Int64 = 0, worked = 0, full = 0, shown = 0
             func report(_ problem: String) {
                 problems += 1

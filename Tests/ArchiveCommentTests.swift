@@ -329,6 +329,19 @@ struct ArchiveCommentSaveTests {
         return (folder, archive)
     }
 
+    /// #38: a full disk is a reason of its own, and named. `scripts/stress-full-disk.sh` fills real ones.
+    @Test func aFullDiskIsNamed() throws {
+        for error in [POSIXError(.ENOSPC), POSIXError(.EDQUOT), CocoaError(.fileWriteOutOfSpace), EngineError(errno: ENOSPC)] as [any Error] {
+            #expect(ZipCommentSave.Failure(error) == .diskFull)
+        }
+        #expect(ZipCommentSave.Failure(POSIXError(.EACCES)) == .io)
+        #expect(ZipCommentSave.Failure(ZipCommentSave.Failure.unsafe) == .unsafe)
+        let home = FileManager.default.temporaryDirectory
+        let message = BrowserModel.commentSaveMessage(.diskFull, for: home)
+        #expect(message.contains("“\(try #require(Failure.volumeName(home)))”"))
+        #expect(message != BrowserModel.commentSaveMessage(.io, for: home))
+    }
+
     @Test func openingDoesNotRewriteAndSaveReplacesThenClears() async throws {
         let original = ZipBytes.archive(entries: entries, comment: Data("old".utf8))
         let (folder, archive) = try file(original)

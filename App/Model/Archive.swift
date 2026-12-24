@@ -254,6 +254,8 @@ nonisolated struct ArchiveSource: Sendable {
     var names: [ZipNames.Name] = []
     /// Up to 200 stored names that aren't valid UTF-8, for the encoding picker's preview.
     var legacyNames: [Data] = []
+    /// The encoding that suits those names together, which reading them automatically goes by.
+    var usualEncoding: NameEncoding?
     /// How legacy names were read; nil reads each name in the encoding that suits it best.
     var nameEncoding: NameEncoding?
     /// Kept only when there are legacy names, so they can be read again in another encoding.
@@ -267,6 +269,11 @@ nonisolated struct ArchiveSource: Sendable {
     var password: String?
     /// Set for a damaged ZIP opened with what could be proven of it: read-only, never complete.
     var recovery: ZipRecovery? { listing?.recovery }
+
+    /// A legacy name as the archive shows it when its names are read as `encoding`, or automatically.
+    func reading(of name: Data, as encoding: NameEncoding?) -> String {
+        NameEncoding.decode(name, as: encoding, usual: encoding == nil ? usualEncoding : nil)
+    }
 }
 
 nonisolated struct Archive: Identifiable, Sendable {

@@ -808,7 +808,7 @@ final class BrowserModel {
                 try ZipCommentSave.replace(comment: bytes ?? Data(), at: url, tailSize: tail)
             }.value
         } catch let failure as ZipCommentSave.Failure {
-            return Self.commentSaveMessage(failure)
+            return Self.commentSaveMessage(failure, for: url)
         } catch {
             return String(localized: "Couldn’t save the comment. The original archive was kept.")
         }
@@ -819,7 +819,7 @@ final class BrowserModel {
         return nil
     }
 
-    private static func commentSaveMessage(_ failure: ZipCommentSave.Failure) -> String {
+    static func commentSaveMessage(_ failure: ZipCommentSave.Failure, for archive: URL) -> String {
         switch failure {
         case .notAZip:
             String(localized: "This file isn’t a ZIP archive, so its comment wasn’t changed.")
@@ -829,6 +829,10 @@ final class BrowserModel {
             String(localized: "This archive can’t be changed safely, so its comment was left as it is.")
         case .tooLong:
             String(localized: "This comment is too long for a ZIP archive.")
+        case .diskFull:
+            Failure.volumeName(archive).map {
+                String(localized: "There isn’t enough space on “\($0)”. Free up some space, then try again. The original archive was kept.")
+            } ?? EngineError(.diskFull).message
         case .io:
             String(localized: "Couldn’t save the comment. The original archive was kept.")
         }

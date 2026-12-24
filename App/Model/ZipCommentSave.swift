@@ -12,7 +12,13 @@ nonisolated enum ZipCommentSave {
         case encrypted
         case unsafe
         case tooLong
+        /// The archive's disk has no room for the copy that replaces it.
+        case diskFull
         case io
+
+        init(_ error: any Error) {
+            self = error as? Failure ?? (EngineError(error).failure == .diskFull ? .diskFull : .io)
+        }
     }
 
     /// Test hook. `failBeforeReplace` finishes the temporary file, then throws, without swapping.
@@ -51,10 +57,8 @@ nonisolated enum ZipCommentSave {
         do {
             try coordinatedReplace(comment: comment, at: url, tailSize: tailSize, fault: fault)
             return nil
-        } catch let failure as Failure {
-            return failure
         } catch {
-            return .io
+            return Failure(error)
         }
     }
 
@@ -75,7 +79,7 @@ nonisolated enum ZipCommentSave {
             box.failure = replaceResultUncoordinated(comment: comment, at: coordinated, tailSize: tailSize, fault: fault)
         }
         if let failure = box.failure { throw failure }
-        if coordinationError != nil { throw .io }
+        if let coordinationError { throw Failure(coordinationError) }
     }
 
     /// `nil` when the file was left as requested, including a comment that already matched.
@@ -83,10 +87,8 @@ nonisolated enum ZipCommentSave {
         do {
             try write(comment: comment, at: url, tailSize: tailSize, fault: fault)
             return nil
-        } catch let failure as Failure {
-            return failure
         } catch {
-            return .io
+            return Failure(error)
         }
     }
 
@@ -126,7 +128,7 @@ nonisolated enum ZipCommentSave {
         let staging = try makeStaging(for: url)
         defer { staging.cleanup() }
         let fd = open(staging.file.path, O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC, 0o600)
-        guard fd >= 0 else { throw .io }
+        guard fd >= 0 else { throw Failure(EngineError(errno: errno)) }
         let output = FileHandle(fileDescriptor: fd, closeOnDealloc: true)
         defer { try? output.close() }
         let lengthField = record.fileOffset + 20
@@ -134,12 +136,12 @@ nonisolated enum ZipCommentSave {
         do {
             try output.write(contentsOf: Data([UInt8(comment.count & 0xFF), UInt8((comment.count >> 8) & 0xFF)]))
             if !comment.isEmpty { try output.write(contentsOf: comment) }
-        } catch { throw .io }
+        } catch { throw Failure(error) }
         try copy(source, to: output, from: archiveEnd, count: fileSize - archiveEnd)
         do {
             try output.synchronize()
             try output.close()
-        } catch { throw .io }
+        } catch { throw Failure(error) }
         let expected = lengthField + 2 + Int64(comment.count) + (fileSize - archiveEnd)
         let written = (try? staging.file.resourceValues(forKeys: [.fileSizeKey]).fileSize).map(Int64.init)
         guard written == expected else { throw .io }
@@ -155,7 +157,7 @@ nonisolated enum ZipCommentSave {
         if fault == .failBeforeReplace { throw .io }
         do {
             _ = try FileManager.default.replaceItemAt(url, withItemAt: staging.file, backupItemName: nil, options: [])
-        } catch { throw .io }
+        } catch { throw Failure(error) }
     }
 
     private struct Record {
@@ -317,10 +319,8 @@ nonisolated enum ZipCommentSave {
                 try output.write(contentsOf: data)
                 remaining -= Int64(chunk)
             }
-        } catch let failure as Failure {
-            throw failure
         } catch {
-            throw .io
+            throw Failure(error)
         }
     }
 
@@ -336,7 +336,7 @@ nonisolated enum ZipCommentSave {
         }
         let temporary = url.deletingLastPathComponent().appending(path: ".\(url.lastPathComponent).stow-comment-\(UUID().uuidString)")
         let probe = open(temporary.path, O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC, 0o600)
-        guard probe >= 0 else { throw .io }
+        guard probe >= 0 else { throw Failure(EngineError(errno: errno)) }
         close(probe)
         unlink(temporary.path)
         return (temporary, { try? FileManager.default.removeItem(at: temporary) })

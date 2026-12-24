@@ -324,7 +324,7 @@ nonisolated extension Archive {
         var renamed: [String: String] = [:]
         var names: [ZipNames.Name] = []
         let legacyNames = Array(listing.entries.lazy.compactMap(\.rawPath).filter { String(data: $0, encoding: .utf8) == nil }.prefix(200))
-        let usualEncoding = nameEncoding == nil ? NameEncoding.bestGuess(for: legacyNames) : nil
+        let usualEncoding = NameEncoding.bestGuess(for: legacyNames)
         var files: [String: ArchiveEntry] = [:]
         var helpers: [String: ArchiveEntry] = [:]
         var explicitFolders: [String: Date] = [:]
@@ -342,7 +342,7 @@ nonisolated extension Archive {
 
         for var item in listing.entries {
             var shown = item.path
-            if let raw = item.rawPath { shown = NameEncoding.decode(raw, as: nameEncoding, usual: usualEncoding) }
+            if let raw = item.rawPath { shown = NameEncoding.decode(raw, as: nameEncoding, usual: nameEncoding == nil ? usualEncoding : nil) }
             if item.hasBackslashes == true, shown.contains("\\") {
                 shown = shown.replacing("\\", with: "/")
                 if shown.hasSuffix("/"), item.size == 0 { item.isFolder = true }
@@ -423,7 +423,7 @@ nonisolated extension Archive {
                       ? listing.physicalSize ?? (try? url.resourceValues(forKeys: [.fileSizeKey])).flatMap { $0.fileSize.map(Int64.init) }
                       : nil)
         source = ArchiveSource(url: url, renamed: renamed, names: names, legacyNames: legacyNames,
-                               nameEncoding: nameEncoding,
+                               usualEncoding: usualEncoding, nameEncoding: nameEncoding,
                                listing: listing,
                                storedPaths: storedPaths)
         volumeRoot = layout.volumeRoot
