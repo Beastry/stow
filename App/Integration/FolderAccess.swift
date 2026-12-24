@@ -261,6 +261,12 @@ final class FolderAccess {
         return lstat(file.path, &info) != 0 && (errno == ENOENT || errno == ENOTDIR)
     }
 
+    /// Whether Stow can see something at `file`, a link that leads nowhere included.
+    static func isThere(_ file: URL) -> Bool {
+        var info = stat()
+        return lstat(file.path, &info) == 0
+    }
+
     /// A mounted disk image, a DVD: no permission changes that.
     static func isReadOnly(_ folder: URL) -> Bool {
         var volume = statfs()
@@ -302,9 +308,7 @@ extension FolderAccess {
     static var userFonts: URL { home.appending(path: "Library/Fonts", directoryHint: .isDirectory) }
 
     /// Tests and design review install into a scratch folder instead (`-StowInstallFolder <path>`).
-    static var override: URL? {
-        ExtractDestination.launchFolder("StowInstallFolder")
-    }
+    static var override: URL? { LaunchArguments.folder("StowInstallFolder") }
 
     /// Write access to `folder`: already writable (granted earlier), or asked for now. Declining
     /// throws `.cancelled`; a folder this account can't change (not an administrator) says so.

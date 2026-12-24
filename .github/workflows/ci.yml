@@ -37,6 +37,9 @@ jobs:
           sw_vers
           xcodebuild -version
 
+      - name: Tests leave the installed app's settings alone
+        run: scripts/check-test-settings.sh
+
       - name: Compute 7-Zip cache key
         id: sevenzip
         shell: bash

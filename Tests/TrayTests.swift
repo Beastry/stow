@@ -171,9 +171,7 @@ struct TrayTests {
     @Test @MainActor func collectingFromSeveralFoldersDefaultsTemporary() async throws {
         let root = try folder()
         defer { try? FileManager.default.removeItem(at: root) }
-        // Remembering writes the app's own defaults: put back what was there.
-        let saved = UserDefaults.standard.string(forKey: GatherDestination.key)
-        defer { UserDefaults.standard.set(saved, forKey: GatherDestination.key) }
+        defer { UserDefaults.noted.removeObject(forKey: GatherDestination.key) }
         let a = root.appending(path: "A/one.txt"), b = root.appending(path: "B/two.txt"), out = root.appending(path: "Out")
         for url in [a, b] {
             try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)

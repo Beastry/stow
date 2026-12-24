@@ -5,7 +5,7 @@ import AppKit
 enum ExtractDestination {
     static func choose(for archive: Archive) async -> URL? {
         // Design review and verification runs pick the folder up front (`-StowExtractFolder <path>`).
-        if let folder = launchFolder("StowExtractFolder") { return folder }
+        if let folder = LaunchArguments.folder("StowExtractFolder") { return folder }
         let panel = NSOpenPanel()
         panel.canChooseFiles = false
         panel.canChooseDirectories = true
@@ -21,13 +21,6 @@ enum ExtractDestination {
         return response == .OK ? panel.url : nil
     }
 
-    /// A folder given as a launch argument, for that run only. A stored one doesn't count: a test run that
-    /// was cut off can leave it in the settings it shares with the installed Stow, which would then
-    /// put people's files there without asking.
-    static func launchFolder(_ key: String, in defaults: UserDefaults = .standard) -> URL? {
-        (defaults.volatileDomain(forName: UserDefaults.argumentDomain)[key] as? String).map { URL(filePath: $0, directoryHint: .isDirectory) }
-    }
-
     /// Where a batch goes, and whether its results are collected in a new folder there (#326).
     struct BatchChoice: Equatable {
         var folder: URL
@@ -39,9 +32,8 @@ enum ExtractDestination {
     static func chooseBatch(count: Int, near first: URL?, sheet: Bool = true) async -> BatchChoice? {
         let defaults = UserDefaults.standard
         // Verification runs pick both up front (`-StowExtractFolder <path> -StowCollectInFolder YES`).
-        if let folder = launchFolder("StowExtractFolder") {
-            return BatchChoice(folder: folder,
-                               collects: count > 1 && defaults.bool(forKey: "StowCollectInFolder"))
+        if let folder = LaunchArguments.folder("StowExtractFolder") {
+            return BatchChoice(folder: folder, collects: count > 1 && LaunchArguments.bool("StowCollectInFolder"))
         }
         let panel = batchPanel(count: count, near: first)
         let collect = count > 1 ? CollectOption(remembered: defaults.bool(forKey: ResultFolder.rememberKey)) : nil
