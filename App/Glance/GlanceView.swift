@@ -484,71 +484,74 @@ private struct GlanceList: View {
     @FocusState private var isFocused: Bool
 
     var body: some View {
-        Table(of: ArchiveEntry.self, selection: $model.selection) {
-            TableColumn(String(localized: "Name")) { entry in
-                HStack(spacing: Space.s) {
-                    RowIcon(entry: entry, model: model)
-                        .accessibilityHidden(true)
-                        .frame(width: 18, height: 18)
-                        .rowDisclosure(for: entry, in: model)
-                    VStack(alignment: .leading, spacing: 0) {
-                        EditingName(model: model, entry: entry).lineLimit(1)
-                        if model.isSearching {
-                            Text(model.searchLocation(of: entry))
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
-                                .lineLimit(1)
+        // A new `listGeneration` stays with the table (see `ContentList`).
+        ScrollViewReader { _ in
+            Table(of: ArchiveEntry.self, selection: $model.selection) {
+                TableColumn(String(localized: "Name")) { entry in
+                    HStack(spacing: Space.s) {
+                        RowIcon(entry: entry, model: model)
+                            .accessibilityHidden(true)
+                            .frame(width: 18, height: 18)
+                            .rowDisclosure(for: entry, in: model)
+                        VStack(alignment: .leading, spacing: 0) {
+                            EditingName(model: model, entry: entry).lineLimit(1)
+                            if model.isSearching {
+                                Text(model.searchLocation(of: entry))
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
+                                    .lineLimit(1)
+                            }
                         }
+                        Spacer(minLength: 0)
                     }
-                    Spacer(minLength: 0)
+                    .opacity(entry.isHelper ? 0.55 : 1)
+                    .contentShape(.rect)
+                    .archiveEntryAccessibility(entry: entry, isRenaming: model.renamingPath == entry.path) {
+                        model.select([entry.id])
+                        model.open(entry)
+                    }
+                    .disclosureAccessibility(for: entry, in: model)
+                    .hoverPreview(for: entry, model: hover, browser: model)
                 }
-                .opacity(entry.isHelper ? 0.55 : 1)
-                .contentShape(.rect)
-                .archiveEntryAccessibility(entry: entry, isRenaming: model.renamingPath == entry.path) {
-                    model.select([entry.id])
+
+                TableColumn(String(localized: "Size")) { entry in
+                    Text(entry.size.bytes)
+                        .monospacedDigit()
+                        .foregroundStyle(.secondary)
+                }
+                .width(min: 64, ideal: 80, max: 100)
+                .alignment(.trailing)
+            } rows: {
+                // Rows SwiftUI counts as draggable, so the table starts the drag; the promises
+                // themselves come from `ArchiveTableDragSource`.
+                ForEach(model.visibleEntries) { entry in
+                    TableRow(entry).itemProvider { NSItemProvider() }
+                }
+            }
+            .id(model.listGeneration)
+            .tableColumnHeaders(.hidden)
+            .contextMenu(forSelectionType: ArchiveEntry.ID.self) { ids in
+                if let id = ids.first, let entry = model.listed(id) {
+                    EntryMenu(model: model, entry: entry)
+                }
+            } primaryAction: { ids in
+                if ids.count == 1, let id = ids.first, let entry = model.listed(id) {
                     model.open(entry)
                 }
-                .disclosureAccessibility(for: entry, in: model)
-                .hoverPreview(for: entry, model: hover, browser: model)
             }
-
-            TableColumn(String(localized: "Size")) { entry in
-                Text(entry.size.bytes)
-                    .monospacedDigit()
-                    .foregroundStyle(.secondary)
-            }
-            .width(min: 64, ideal: 80, max: 100)
-            .alignment(.trailing)
-        } rows: {
-            // Rows SwiftUI counts as draggable, so the table starts the drag; the promises
-            // themselves come from `ArchiveTableDragSource`.
-            ForEach(model.visibleEntries) { entry in
-                TableRow(entry).itemProvider { NSItemProvider() }
-            }
+            .alternatingRowBackgrounds(.disabled)
+            // The rows sit on the window's surface.
+            .scrollContentBackground(.hidden)
+            .focused($isFocused)
+            .onAppear { isFocused = true }
+            // Back to the rows after a rename or the password card, as in the Browser.
+            .filesTakeKeyboard($isFocused, isSearchFocused: .constant(false))
+            .collapsesSelectionOnClick(model)
+            .safeAreaPadding(.bottom, 56)
+            .disclosureKeys(model)
+            .quickLookKeys(model)
+            .onChange(of: model.selection) { model.selectionDidChange() }
         }
-        .id(model.listGeneration)
-        .tableColumnHeaders(.hidden)
-        .contextMenu(forSelectionType: ArchiveEntry.ID.self) { ids in
-            if let id = ids.first, let entry = model.listed(id) {
-                EntryMenu(model: model, entry: entry)
-            }
-        } primaryAction: { ids in
-            if ids.count == 1, let id = ids.first, let entry = model.listed(id) {
-                model.open(entry)
-            }
-        }
-        .alternatingRowBackgrounds(.disabled)
-        // The rows sit on the window's surface.
-        .scrollContentBackground(.hidden)
-        .focused($isFocused)
-        .onAppear { isFocused = true }
-        // Back to the rows after a rename or the password card, as in the Browser.
-        .filesTakeKeyboard($isFocused, isSearchFocused: .constant(false))
-        .collapsesSelectionOnClick(model)
-        .safeAreaPadding(.bottom, 56)
-        .disclosureKeys(model)
-        .quickLookKeys(model)
-        .onChange(of: model.selection) { model.selectionDidChange() }
     }
 }
 

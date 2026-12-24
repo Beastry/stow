@@ -683,13 +683,14 @@ final class BrowserModel {
     /// What was typed takes hold, as Tab makes it, before something else has the keyboard or the files
     /// change place. False when the name can't be used: the field stays, and the window says why.
     /// `clicked` is what the click that ended it selected; nothing, or the file itself, keeps the file
-    /// selected under its new name.
+    /// selected under its new name. Other files that were selected all along stay so.
     @discardableResult func finishRename(selecting clicked: Set<ArchiveEntry.ID> = []) -> Bool {
         guard let path = renamingPath else { return true }
+        let kept = clicked.isEmpty && !selection.contains(path) ? selection : clicked
         commitRename()
         guard renamingPath == nil else { return false }
-        if !clicked.isEmpty, clicked != [path], let renamed = selection.first {
-            select(Set(clicked.map { PathParts.rest(of: $0, after: path).map { renamed + $0 } ?? $0 }))
+        if !kept.isEmpty, kept != [path], let renamed = selection.first {
+            select(Set(kept.map { PathParts.rest(of: $0, after: path).map { renamed + $0 } ?? $0 }))
         }
         return true
     }

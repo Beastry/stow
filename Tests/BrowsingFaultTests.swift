@@ -164,6 +164,21 @@ struct BrowsingFaultTests {
         #expect(model.folder == "" && model.selection == ["A"])
     }
 
+    /// Closing the folder a renamed file is in dropped what was typed. What else is selected stays so.
+    @Test(arguments: [["c.txt"], ["A/a.txt"], []])
+    func closingItsFolderFinishesARename(selected: Set<String>) throws {
+        let model = BrowserModel(archive: listed(["A/a.txt", "A/b.txt", "c.txt"]))
+        model.viewMode = .list
+        let folder = try #require(model.archive.entry(at: "A"))
+        model.setOpenInPlace(true, [folder])
+        model.select(selected)
+        model.beginRename(try #require(model.archive.entry(at: "A/a.txt")))
+        model.renameText = "z.txt"
+        model.setOpenInPlace(false, [folder])
+        #expect(model.renamingPath == nil && model.archive.entry(at: "A/z.txt") != nil)
+        #expect(!model.isOpenInPlace(folder) && model.selection == (selected == ["c.txt"] ? ["c.txt"] : ["A"]))
+    }
+
     @Test func searchingFinishesARename() async throws {
         let model = BrowserModel(archive: listed(["a.txt", "b.txt"]))
         model.beginRename(try #require(model.archive.entry(at: "a.txt")))

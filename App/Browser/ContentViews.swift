@@ -328,90 +328,94 @@ struct ContentList: View {
     @FocusState private var isFocused: Bool
 
     var body: some View {
-        Table(of: ArchiveEntry.self, selection: $model.selection) {
-            TableColumn(String(localized: "Name")) { entry in
-                HStack(spacing: Space.s) {
-                    RowIcon(entry: entry, model: model)
-                        .accessibilityHidden(true)
-                        .frame(width: 18, height: 18)
-                        .rowDisclosure(for: entry, in: model)
-                    VStack(alignment: .leading, spacing: 0) {
-                        EditingName(model: model, entry: entry).lineLimit(1)
-                        if model.isSearching {
-                            Text(model.searchLocation(of: entry))
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
-                                .lineLimit(1)
+        // The reader keeps a new `listGeneration` to the table. Without it that made the watcher in the
+        // table's background again too, which remembers where the list was; the watcher does the scrolling.
+        ScrollViewReader { _ in
+            Table(of: ArchiveEntry.self, selection: $model.selection) {
+                TableColumn(String(localized: "Name")) { entry in
+                    HStack(spacing: Space.s) {
+                        RowIcon(entry: entry, model: model)
+                            .accessibilityHidden(true)
+                            .frame(width: 18, height: 18)
+                            .rowDisclosure(for: entry, in: model)
+                        VStack(alignment: .leading, spacing: 0) {
+                            EditingName(model: model, entry: entry).lineLimit(1)
+                            if model.isSearching {
+                                Text(model.searchLocation(of: entry))
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
+                                    .lineLimit(1)
+                            }
                         }
+                        Spacer(minLength: 0)
                     }
-                    Spacer(minLength: 0)
+                    .opacity(entry.isHelper ? 0.55 : 1)
+                    .contentShape(.rect)
+                    .archiveEntryAccessibility(entry: entry,
+                                               isRenaming: model.renamingPath == entry.path) {
+                        model.select([entry.id])
+                        model.open(entry)
+                    }
+                    .disclosureAccessibility(for: entry, in: model)
+                    .hoverPreview(for: entry, model: hover, browser: model)
                 }
-                .opacity(entry.isHelper ? 0.55 : 1)
-                .contentShape(.rect)
-                .archiveEntryAccessibility(entry: entry,
-                                           isRenaming: model.renamingPath == entry.path) {
-                    model.select([entry.id])
+                // The name takes whatever room the others leave; their maximums keep it that way.
+                // The minimums together (with the cells' spacing) fit the files' narrowest width,
+                // `BrowserView.minFilesWidth`, so no column is cut off in the smallest window.
+                .width(min: 130, ideal: 320)
+
+                TableColumn(String(localized: "Size")) { entry in
+                    Text(entry.size.bytes)
+                        .monospacedDigit()
+                        .foregroundStyle(.secondary)
+                }
+                .width(min: 70, ideal: 84, max: 110)
+                .alignment(.trailing)
+
+                TableColumn(String(localized: "Kind")) { entry in
+                    Text(model.archive.dropTarget(at: entry.path) != nil ? String(localized: "Shortcut") : entry.kindDescription.capitalizedFirst)
+                        .foregroundStyle(.secondary).lineLimit(1)
+                }
+                .width(min: 64, ideal: 150, max: 220)
+
+                TableColumn(String(localized: "Modified")) { entry in
+                    Text(entry.modified, format: .dateTime.day().month(.abbreviated).year())
+                        .monospacedDigit()
+                        .foregroundStyle(.secondary)
+                }
+                .width(min: Self.modifiedWidth, ideal: max(110, Self.modifiedWidth), max: 140)
+            } rows: {
+                // Rows SwiftUI counts as draggable, so the table starts the drag; the promises
+                // themselves come from `ArchiveTableDragSource`.
+                ForEach(model.visibleEntries) { entry in
+                    TableRow(entry).itemProvider { NSItemProvider() }
+                }
+            }
+            .id(model.listGeneration)
+            .contextMenu(forSelectionType: ArchiveEntry.ID.self) { ids in
+                if let id = ids.first, let entry = model.listed(id) {
+                    EntryMenu(model: model, entry: entry)
+                }
+            } primaryAction: { ids in
+                if ids.count == 1, let id = ids.first, let entry = model.listed(id) {
                     model.open(entry)
                 }
-                .disclosureAccessibility(for: entry, in: model)
-                .hoverPreview(for: entry, model: hover, browser: model)
             }
-            // The name takes whatever room the others leave; their maximums keep it that way.
-            // The minimums together (with the cells' spacing) fit the files' narrowest width,
-            // `BrowserView.minFilesWidth`, so no column is cut off in the smallest window.
-            .width(min: 130, ideal: 320)
-
-            TableColumn(String(localized: "Size")) { entry in
-                Text(entry.size.bytes)
-                    .monospacedDigit()
-                    .foregroundStyle(.secondary)
+            .alternatingRowBackgrounds(.disabled)
+            .focused($isFocused)
+            .onAppear { if !isSearchFocused.wrappedValue { isFocused = true } }
+            // Search hands the keyboard back to the files when it lets go (Esc, or a click away),
+            // and when the window first opens, so arrow keys work straight away.
+            .filesTakeKeyboard($isFocused, isSearchFocused: isSearchFocused)
+            .collapsesSelectionOnClick(model) {
+                isSearchFocused.wrappedValue = false
+                isFocused = true
             }
-            .width(min: 70, ideal: 84, max: 110)
-            .alignment(.trailing)
-
-            TableColumn(String(localized: "Kind")) { entry in
-                Text(model.archive.dropTarget(at: entry.path) != nil ? String(localized: "Shortcut") : entry.kindDescription.capitalizedFirst)
-                    .foregroundStyle(.secondary).lineLimit(1)
-            }
-            .width(min: 64, ideal: 150, max: 220)
-
-            TableColumn(String(localized: "Modified")) { entry in
-                Text(entry.modified, format: .dateTime.day().month(.abbreviated).year())
-                    .monospacedDigit()
-                    .foregroundStyle(.secondary)
-            }
-            .width(min: Self.modifiedWidth, ideal: max(110, Self.modifiedWidth), max: 140)
-        } rows: {
-            // Rows SwiftUI counts as draggable, so the table starts the drag; the promises
-            // themselves come from `ArchiveTableDragSource`.
-            ForEach(model.visibleEntries) { entry in
-                TableRow(entry).itemProvider { NSItemProvider() }
-            }
+            .disclosureKeys(model)
+            .quickLookKeys(model)
+            .onChange(of: model.selection) { model.selectionDidChange() }
+            .onChange(of: model.demoHover, initial: true) { if let id = model.demoHover { hover.present(id) } }
         }
-        .id(model.listGeneration)
-        .contextMenu(forSelectionType: ArchiveEntry.ID.self) { ids in
-            if let id = ids.first, let entry = model.listed(id) {
-                EntryMenu(model: model, entry: entry)
-            }
-        } primaryAction: { ids in
-            if ids.count == 1, let id = ids.first, let entry = model.listed(id) {
-                model.open(entry)
-            }
-        }
-        .alternatingRowBackgrounds(.disabled)
-        .focused($isFocused)
-        .onAppear { if !isSearchFocused.wrappedValue { isFocused = true } }
-        // Search hands the keyboard back to the files when it lets go (Esc, or a click away),
-        // and when the window first opens, so arrow keys work straight away.
-        .filesTakeKeyboard($isFocused, isSearchFocused: isSearchFocused)
-        .collapsesSelectionOnClick(model) {
-            isSearchFocused.wrappedValue = false
-            isFocused = true
-        }
-        .disclosureKeys(model)
-        .quickLookKeys(model)
-        .onChange(of: model.selection) { model.selectionDidChange() }
-        .onChange(of: model.demoHover, initial: true) { if let id = model.demoHover { hover.present(id) } }
     }
 }
 
