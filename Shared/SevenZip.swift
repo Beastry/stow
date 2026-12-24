@@ -126,7 +126,7 @@ nonisolated struct SevenZip: Sendable {
         guard Self.isTarball(name: (input.path as NSString).lastPathComponent) else { return nil }
         let entries: [ListedEntry]?
         do {
-            entries = try await tarballEntries(input)
+            entries = try await tarballEntries(input, isPart: isPart)
         } catch {
             if isPart { throw error }
             entries = nil
