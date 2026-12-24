@@ -1440,6 +1440,10 @@ enum DemoScene {
                                                    size: 1, modified: 0)
             try? store.save("sample", for: identity, displayName: name)
         }
+        for (index, name) in [2: "Brand team", 4: "Northwind (client)"] {
+            let entry = store.entries().first { $0.id == "demo-\(index)" }
+            if let entry { try? store.change(entry.identity, .init(displayName: name)) }
+        }
         ArchivePasswordVault.store = store
     }
 

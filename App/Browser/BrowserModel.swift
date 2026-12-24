@@ -732,7 +732,9 @@ final class BrowserModel {
             target.password = answer.password
         }
         let oldFolder = folder, oldSelection = selection, oldHistory = history
+        let before = target.edits.url.flatMap(ArchivePasswordIdentity.make)
         guard await target.edits.save(password: target.password) else { return false }
+        if let before, let url = target.edits.url { ArchivePasswordVault.follow(url, from: before) }
         func mapped(_ path: String) -> String {
             EditSession.nearestExistingParent(path, in: target.edits.base)
         }

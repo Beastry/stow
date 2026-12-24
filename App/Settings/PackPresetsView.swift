@@ -8,6 +8,7 @@ struct PackPresetsSection: View {
     @State private var deleting: PackPreset?
     @State private var problem: String?
     @State private var confirmsNewList = false
+    @State private var savedPasswords = SavedPasswords.shared
 
     private struct Editor: Identifiable {
         var preset: PackPreset
@@ -60,7 +61,11 @@ struct PackPresetsSection: View {
         } message: {
             Text("The saved presets that can’t be read are removed.")
         }
-        .onAppear(perform: openForReview)
+        .onAppear {
+            // Only a preset that uses a saved password needs to know what they're called.
+            if presets.presets.contains(where: { $0.passwordReference != nil }) { savedPasswords.load() }
+            openForReview()
+        }
     }
 
     private func row(_ preset: PackPreset) -> some View {
@@ -73,9 +78,9 @@ struct PackPresetsSection: View {
                     .font(.callout)
                     .foregroundStyle(.secondary)
                     .lineLimit(2)
-                if let conflict = preset.settings.conflictExplanation {
+                if let caution = caution(preset) {
                     Label {
-                        Text(verbatim: conflict)
+                        Text(verbatim: caution)
                     } icon: {
                         Image(systemName: "exclamationmark.triangle.fill").symbolRenderingMode(.multicolor)
                     }
@@ -107,8 +112,15 @@ struct PackPresetsSection: View {
     }
 
     private func facts(_ preset: PackPreset) -> String {
-        guard let folder = preset.destination else { return preset.settings.summary }
-        return preset.settings.summary + " · " + String(localized: "Saves in “\(folder.name)”", comment: "What a packing preset does: its archives go to this folder")
+        let summary = preset.summary(with: savedPasswords)
+        guard let folder = preset.destination else { return summary }
+        return summary + " · " + String(localized: "Saves in “\(folder.name)”", comment: "What a packing preset does: its archives go to this folder")
+    }
+
+    private func caution(_ preset: PackPreset) -> String? {
+        if let conflict = preset.settings.conflictExplanation { return conflict }
+        guard let reference = preset.passwordReference, savedPasswords.isReadable, savedPasswords[reference] == nil else { return nil }
+        return String(localized: "Its saved password was removed, so Stow asks for one each time.")
     }
 
     private func change<Result>(_ edit: (inout PackPresets) throws(PackPresets.Problem) -> Result) {

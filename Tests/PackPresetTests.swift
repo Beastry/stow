@@ -154,13 +154,13 @@ struct PackPresetListTests {
         var list = PackPresets()
         let made = try list.save(preset("Client", template: "{name} {date}"))
         let folder = PackPreset.Destination(path: "/tmp/Out", bookmark: Data([1]))
-        try list.update(made.id, settings: Settings(options(.linux, .tarXz)), destination: folder)
+        try list.update(made.id, settings: Settings(options(.linux, .tarXz)), destination: folder, passwordReference: nil)
         let updated = try #require(list[made.id])
         #expect(updated.settings.format == .tarXz && updated.destination == folder)
         #expect(updated.name == "Client" && updated.nameTemplate == "{name} {date}")
         list.remove(made.id)
         #expect(list.isEmpty)
-        #expect(throws: Problem.missing) { try list.update(made.id, settings: made.settings, destination: nil) }
+        #expect(throws: Problem.missing) { try list.update(made.id, settings: made.settings, destination: nil, passwordReference: nil) }
         #expect(throws: Problem.missing) { try list.duplicate(made.id) }
     }
 
@@ -208,7 +208,7 @@ struct PackPresetListTests {
             let seenByAWindow = PackPresets.load(from: store)
             try PackPresets.edit(in: store) { presets throws(Problem) in try presets.save(preset("Second")) }
             try PackPresets.edit(in: store) { presets throws(Problem) in
-                try presets.update(first.id, settings: Settings(options(.linux, .tar)), destination: nil)
+                try presets.update(first.id, settings: Settings(options(.linux, .tar)), destination: nil, passwordReference: nil)
             }
             #expect(seenByAWindow.presets.count == 1)
             #expect(PackPresets.load(from: store).presets.map(\.name) == ["First", "Second"])
@@ -318,6 +318,33 @@ struct PackPresetStorageTests {
         let second = try #require(list.presets.last)
         #expect(!PackPresets(encoded: list.encoded.replacingOccurrences(of: second.id, with: first.id)).isReadable)
         #expect(!PackPresets(encoded: list.encoded.replacingOccurrences(of: "Second", with: "first")).isReadable)
+    }
+
+    /// A preset can point to a saved password (#324). What it keeps is that entry's id, which no
+    /// password can pass for, and only where a password is wanted at all.
+    @Test func aSavedPasswordIsKeptAsAReferenceAndNothingElse() throws {
+        let locked = options { $0.usesPassword = true }, id = UUID().uuidString, account = String(repeating: "0a", count: 32)
+        var list = PackPresets()
+        var made = preset("Client", locked)
+        for reference in [id, account] {
+            made.passwordReference = reference
+            #expect(try list.save(made).passwordReference == reference)
+            #expect(PackPresets(encoded: list.encoded)[made.id]?.passwordReference == reference)
+        }
+        made.passwordReference = "harbor-sample"
+        #expect(try list.save(made).passwordReference == nil)
+        #expect(!list.encoded.contains("harbor-sample"))
+        var open = preset("Open")
+        open.passwordReference = id
+        #expect(try list.save(open).passwordReference == nil)
+
+        #expect(try list.update(made.id, settings: Settings(locked), destination: nil, passwordReference: id).passwordReference == id)
+        #expect(try list.duplicate(made.id).passwordReference == id)
+        #expect(try list.update(made.id, settings: Settings(options()), destination: nil, passwordReference: id).passwordReference == nil)
+        #expect(PackPresets(encoded: list.encoded) == list)
+        // Presets from before have none, and still read.
+        #expect(PackPresets(encoded: try saved()).presets.first?.passwordReference == nil)
+        #expect(!PackPresets(encoded: try saved { $0["passwordReference"] = "harbor-sample" }).isReadable)
     }
 
     /// A preset can say that a password is wanted. There's nowhere in it to put one.
@@ -518,7 +545,7 @@ struct PackPresetJobTests {
         renamed.name = "Renamed"
         renamed.nameTemplate = "changed"
         try list.save(renamed)
-        try list.update(made.id, settings: Settings(options(.windows, .zip)), destination: elsewhere)
+        try list.update(made.id, settings: Settings(options(.windows, .zip)), destination: elsewhere, passwordReference: nil)
         list.remove(made.id)
         try await finish(queue)
         #expect(queue.rows.map(\.name) == ["Client a 2026-12-22.tar.gz", "Client b 2026-12-22.tar.gz", "Client c 2026-12-22.tar.gz"])
@@ -604,7 +631,7 @@ struct PackPresetJobTests {
         if format == .sevenZip {
             await expectEngineFailure(.passwordRequired) { _ = try await ArchiveEngine.shared.list(archive) }
         }
-        try list.update(made.id, settings: .init(plan.options), destination: nil)
+        try list.update(made.id, settings: .init(plan.options), destination: nil, passwordReference: nil)
         #expect(!list.encoded.contains(secret))
     }
 

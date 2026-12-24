@@ -78,6 +78,45 @@ extension VaultTests {
             scene.prompt.answer(nil, to: question.id)
             try await scene.wait { scene.prompt.question == nil && scene.window.window.attachedSheet == nil }
         }
+
+        /// Saving edits makes the archive another file. Its saved password still opens it, whether it was
+        /// there before or was saved while the question was up, and there's one entry, with its name.
+        @Test(arguments: [true, false])
+        func savingEditsKeepsTheSavedPasswordWithTheArchive(isSavedBefore: Bool) async throws {
+            let scene = try Scene(.save)
+            defer { scene.close() }
+            let before = try #require(ArchivePasswordIdentity.make(url: scene.archive))
+            func save() throws {
+                ArchivePasswordVault.remember(secret, for: scene.archive)
+                try ArchivePasswordVault.update(try #require(ArchivePasswordVault.entries().first), name: "Northwind")
+            }
+            if isSavedBefore { try save() }
+            let isIn = try await scene.start(.save)
+            if !isSavedBefore {
+                _ = try await scene.question()
+                try save()
+            }
+            try await scene.wait { isIn() }
+            #expect(ArchivePasswordIdentity.make(url: scene.archive) != before)
+            #expect(ArchivePasswordVault.recalled(for: scene.archive) == secret)
+            #expect(try ArchivePasswordVault.entries().map(\.displayName) == ["Northwind"])
+        }
+
+        /// Taking a file out of a ZIP works with any password, so having saved proves nothing about it.
+        @Test(arguments: [true, false])
+        func aPasswordThatSavingNeverTriedIsNotSaved(isAnotherSaved: Bool) async throws {
+            let scene = try Scene(.extractZIP)
+            defer { scene.close() }
+            scene.unlocksAutomatically = false
+            if isAnotherSaved { ArchivePasswordVault.remember(secret, for: scene.archive) }
+            let isIn = try await scene.start(.save)
+            let question = try await scene.question()
+            scene.prompt.answer("not it", to: question.id)
+            try await scene.wait { isIn() }
+            scene.unlocksAutomatically = true
+            #expect(ArchivePasswordVault.recalled(for: scene.archive) == (isAnotherSaved ? secret : nil))
+            #expect(try ArchivePasswordVault.entries().count == (isAnotherSaved ? 1 : 0))
+        }
     }
 }
 

@@ -120,6 +120,7 @@ struct PackPresetEditor: View {
     @State private var editingSize = false
     @State private var editingCount = false
     @State private var problem: String?
+    @State private var savedPasswords = SavedPasswords.shared
     @FocusState private var isNameFocused: Bool
     @Environment(\.dismiss) private var dismiss
 
@@ -179,7 +180,7 @@ struct PackPresetEditor: View {
                     if let text = invalid?.nameExplanation(typed: preset.name) {
                         correction(text)
                     } else if !editsOptions {
-                        Text(verbatim: preset.settings.summary)
+                        Text(verbatim: preset.summary(with: savedPasswords))
                     }
                 }
                 if editsOptions { packing }
@@ -205,6 +206,7 @@ struct PackPresetEditor: View {
         .onAppear {
             isNameFocused = true
             checkFolder()
+            savedPasswords.load()
         }
     }
 
@@ -222,18 +224,7 @@ struct PackPresetEditor: View {
                 ForEach(CompressionLevel.allCases) { Text($0.title).tag($0) }
             }
             .disabled(!options.format.isCompressed)
-            Picker(selection: $options.usesPassword) {
-                Text("Without a password").tag(false)
-                Text("With a password").tag(true)
-            } label: {
-                Text("Password")
-                if !options.format.supportsPassword {
-                    Text("\(options.format.displayName) can’t be password-protected")
-                } else if options.usesPassword {
-                    Text("Asked for each time. A preset never holds the password.")
-                }
-            }
-            .disabled(!options.format.supportsPassword)
+            PresetPasswordPicker(usesPassword: $options.usesPassword, reference: $preset.passwordReference, format: options.format)
             LabeledContent {
                 PackSplitPicker(options: $options) { editingSize = true } editCount: { editingCount = true }
                     .disabled(!options.format.supportsSplit)
@@ -262,6 +253,10 @@ struct PackPresetEditor: View {
 
     private func archives(_ invalid: PackPresets.Problem?) -> some View {
         Section {
+            // Settings asks this with the other choices; the Pack window has already said there is one.
+            if !editsOptions, options.usesPassword, preset.passwordReference != nil || !savedPasswords.entries.isEmpty {
+                PresetPasswordPicker(usesPassword: nil, reference: $preset.passwordReference, format: options.format)
+            }
             LabeledContent("File name") {
                 HStack(spacing: Space.s) {
                     TextField("File name", text: $template, prompt: Text("Usual name"))
@@ -371,6 +366,58 @@ struct PackPresetEditor: View {
     }
 }
 
+/// What locks a preset's archives (#324): a password that's asked for each time, or a saved one by its
+/// name. The preset keeps a reference to that, so a new password or name in Settings reaches it.
+struct PresetPasswordPicker: View {
+    /// Nil where that isn't the question any more.
+    let usesPassword: Binding<Bool>?
+    @Binding var reference: String?
+    let format: PackFormat
+    @State private var savedPasswords = SavedPasswords.shared
+
+    private enum Choice: Hashable { case none, ask, saved(String) }
+
+    var body: some View {
+        Picker(selection: choice) {
+            if usesPassword != nil { Text("Without a password").tag(Choice.none) }
+            Text("Ask Each Time").tag(Choice.ask)
+            if !savedPasswords.entries.isEmpty || reference != nil {
+                Section("Saved passwords") {
+                    ForEach(savedPasswords.entries) { Text(verbatim: savedPasswords.title(of: $0).shortened(to: 48)).tag(Choice.saved($0.id)) }
+                    if let reference, savedPasswords[reference] == nil {
+                        Text("Not Available").tag(Choice.saved(reference))
+                    }
+                }
+            }
+        } label: {
+            Text("Password")
+            if !format.supportsPassword {
+                Text("\(format.displayName) can’t be password-protected")
+            } else if let reference, savedPasswords[reference] == nil {
+                if savedPasswords.isReadable {
+                    Text("This saved password was removed, so Stow asks for one each time.")
+                } else {
+                    Text("Your saved passwords can’t be read right now. The Keychain may be locked.")
+                }
+            } else if reference != nil {
+                Text("Read from your Keychain when you pack. A preset never holds the password.")
+            } else if usesPassword?.wrappedValue != false {
+                Text("Asked for each time. A preset never holds the password.")
+            }
+        }
+        .disabled(!format.supportsPassword)
+    }
+
+    private var choice: Binding<Choice> {
+        Binding(get: {
+            usesPassword?.wrappedValue == false ? .none : reference.map { .saved($0) } ?? .ask
+        }, set: { choice in
+            usesPassword?.wrappedValue = choice != .none
+            reference = if case .saved(let id) = choice { id } else { nil }
+        })
+    }
+}
+
 /// Split archives, wherever it's a menu: sizes, the size or count in use, and the two editors.
 struct PackSplitPicker: View {
     @Binding var options: PackOptions
@@ -420,6 +467,11 @@ struct PackSplitPicker: View {
 extension PackPreset {
     /// For a word in the sheet and its menus; the whole name is in the list.
     var shortName: String { name.shortened(to: 32) }
+
+    /// What it packs, with the saved password it uses by name.
+    func summary(with saved: SavedPasswords) -> String {
+        settings.summary(password: passwordReference.flatMap { saved[$0]?.displayName.shortened(to: 32) })
+    }
 }
 
 extension PackPreset.Destination {
@@ -430,9 +482,14 @@ extension PackPreset.Destination {
 
 nonisolated extension PackPreset.Settings {
     /// "ZIP for Windows PCs · With a password · In 100 MB parts · Maximum compression"
-    var summary: String {
+    var summary: String { summary(password: nil) }
+
+    func summary(password: String?) -> String {
         var facts = [String(localized: "\(format.displayName) for \(audience.phrase)")]
-        if asksForPassword { facts.append(String(localized: "with a password").sentenceCased) }
+        if asksForPassword {
+            facts.append(password.map { String(localized: "With the password “\($0)”", comment: "What a packing preset does; the name of a saved password") }
+                         ?? String(localized: "with a password").sentenceCased)
+        }
         var options = PackOptions()
         apply(to: &options)
         if options.isSplit { facts.append(options.splitPhrase.sentenceCased) }
