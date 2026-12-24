@@ -35,14 +35,14 @@ nonisolated enum GatherDestination {
     /// A remembered choice, not a preference, so Reset All Settings leaves it (see `SettingsKeys.resettable`).
     static let key = "destination.severalFolders"
 
-    static func remembered(in store: UserDefaults = .standard) -> URL? {
+    static func remembered(in store: UserDefaults = .noted) -> URL? {
         guard let path = store.string(forKey: key), !path.isEmpty else { return nil }
         return URL(filePath: path, directoryHint: .isDirectory)
     }
 
     /// Remembers `folder` only for items from several folders: choosing for one folder's items
     /// says nothing about where a mix should go.
-    static func remember(_ folder: URL, for urls: [URL], in store: UserDefaults = .standard) {
+    static func remember(_ folder: URL, for urls: [URL], in store: UserDefaults = .noted) {
         guard sources(of: urls).count > 1 else { return }
         store.set(folder.standardizedFileURL.path, forKey: key)
     }

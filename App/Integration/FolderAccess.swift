@@ -220,9 +220,7 @@ extension FolderAccess {
     static var userFonts: URL { home.appending(path: "Library/Fonts", directoryHint: .isDirectory) }
 
     /// Tests and design review install into a scratch folder instead (`-StowInstallFolder <path>`).
-    static var override: URL? {
-        UserDefaults.standard.string(forKey: "StowInstallFolder").map { URL(filePath: $0, directoryHint: .isDirectory) }
-    }
+    static var override: URL? { LaunchArguments.folder("StowInstallFolder") }
 
     /// Write access to `folder`: already writable (granted earlier), or asked for now. Declining
     /// throws `.cancelled`; a folder this account can't change (not an administrator) says so.

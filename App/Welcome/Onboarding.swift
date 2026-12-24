@@ -15,7 +15,7 @@ nonisolated enum Onboarding {
     static let completedKey = "onboarding.completed"
 
     static func shouldShowAutomatically(
-        defaults: UserDefaults = .standard,
+        defaults: UserDefaults = .noted,
         arguments: [String] = ProcessInfo.processInfo.arguments,
         environment: [String: String] = ProcessInfo.processInfo.environment,
         testCaseClassPresent: Bool = NSClassFromString("XCTestCase") != nil
@@ -26,7 +26,7 @@ nonisolated enum Onboarding {
             && !testCaseClassPresent
     }
 
-    static func markCompleted(in defaults: UserDefaults = .standard) {
+    static func markCompleted(in defaults: UserDefaults = .noted) {
         defaults.set(true, forKey: completedKey)
     }
 }
