@@ -135,7 +135,7 @@ nonisolated extension SevenZip {
         // 7-Zip leaves out by name, ignoring case, and a folder's name takes its contents along.
         let leftOut = Set(entries.indices.filter { !keeps[$0] }.map { Self.nameKey(entries[$0].path) })
         for index in entries.indices where keeps[index] && !leftOut.isEmpty {
-            keeps[index] = !Self.isLeftOut(Self.nameKey(entries[index].path), by: leftOut)
+            keeps[index] = !PathParts.contains(Self.nameKey(entries[index].path), inAnyOf: leftOut)
         }
         let damaged = Set(recovery.damaged)
         recovery.undecided = entries.indices.filter { !keeps[$0] && !damaged.contains(entries[$0].path) }.map { entries[$0].path }
@@ -159,17 +159,6 @@ nonisolated extension SevenZip {
     /// Names 7-Zip may take for one another. Folds more than it does, so a doubt leaves a file out.
     private static func nameKey(_ path: String) -> String {
         path.precomposedStringWithCanonicalMapping.uppercased().lowercased()
-    }
-
-    /// Whether the name, or a folder it's in, is one of `names`.
-    private static func isLeftOut(_ name: String, by names: Set<String>) -> Bool {
-        if names.contains(name) { return true }
-        var end = name.endIndex
-        while let slash = name[..<end].lastIndex(of: "/") {
-            if names.contains(String(name[..<slash])) { return true }
-            end = slash
-        }
-        return false
     }
 
     /// `check` for an extraction from a recovered ZIP: its own damage is known, so only a file with a

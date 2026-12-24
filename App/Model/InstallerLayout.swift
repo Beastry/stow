@@ -122,12 +122,12 @@ nonisolated struct InstallerLayout: Equatable, Sendable {
 
     /// One item directly in the folder: not the folder itself, not a path.
     private static func isItemName(_ name: String) -> Bool {
-        !name.isEmpty && name != "." && name != ".." && !name.contains("/") && name.utf8.count <= 1_024
+        !name.isEmpty && name != "." && name != ".." && !PathParts.hasSlash(name) && name.utf8.count <= 1_024
     }
 
     /// The archive path a volume path names: inside the volume, or nil.
     static func archivePath(_ volumePath: String, volumeRoot: String) -> String? {
-        let parts = volumePath.split(separator: "/", omittingEmptySubsequences: true).map(String.init)
+        let parts = PathParts.names(in: volumePath).map(String.init)
         guard !parts.isEmpty, parts.count <= 8, !parts.contains(where: { $0 == "." || $0 == ".." }) else { return nil }
         let joined = parts.joined(separator: "/")
         return volumeRoot.isEmpty ? joined : volumeRoot + "/" + joined
@@ -171,7 +171,7 @@ nonisolated enum CarbonAlias {
             let value = Array(bytes[offset..<(offset + length)])
             switch tag {
             case 18:
-                if let path = String(bytes: value, encoding: .utf8), path.hasPrefix("/") { return [path] }
+                if let path = String(bytes: value, encoding: .utf8), PathParts.isAbsolute(path) { return [path] }
             case 0:
                 parent = String(bytes: value, encoding: .macOSRoman)
             case 14:
@@ -186,9 +186,9 @@ nonisolated enum CarbonAlias {
             }
             offset += length + (length & 1)
         }
-        guard let name = unicodeName ?? fileName, !name.isEmpty, !name.contains("/") else { return [] }
+        guard let name = unicodeName ?? fileName, !name.isEmpty, !PathParts.hasSlash(name) else { return [] }
         // The parent of a file at the volume's top is the volume itself, so try both.
-        if let parent, !parent.isEmpty, !parent.contains("/") { return ["/\(parent)/\(name)", "/\(name)"] }
+        if let parent, !parent.isEmpty, !PathParts.hasSlash(parent) { return ["/\(parent)/\(name)", "/\(name)"] }
         return ["/\(name)"]
     }
 }

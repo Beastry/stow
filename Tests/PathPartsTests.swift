@@ -33,6 +33,13 @@ struct PathPartsTests {
         #expect(PathParts.rest(of: "a\u{600}/x", after: "a\u{600}") == "/x")
     }
 
+    @Test func foldersOfAPathAreFoundInOneLook() {
+        #expect(PathParts.folders(of: "a/\u{301}b/c") == ["a/\u{301}b", "a"] && PathParts.folders(of: "a").isEmpty)
+        #expect(PathParts.folders(of: "/a/b") == ["/a"])
+        #expect(PathParts.contains("a/" + mark, inAnyOf: ["a"]) && PathParts.contains("a", inAnyOf: ["b", "a"]))
+        #expect(!PathParts.contains("ab/" + mark, inAnyOf: ["a"]) && !PathParts.contains("a", inAnyOf: ["a/b"]) && !PathParts.contains("a", inAnyOf: []))
+    }
+
     @Test func helperFilesAreRecognised() {
         #expect(MacHelperFiles.isInsideHelper("__MACOSX/" + mark) && MacHelperFiles.matches("._" + mark))
         #expect(!MacHelperFiles.isInsideHelper("a/" + mark))
@@ -96,6 +103,65 @@ struct PathPartsTests {
         _ = try await sevenZip.extract(zip, into: out) { _ in }
         PathContainment.renameLineBreaks(in: out)
         #expect(TemporaryFolder.contents(of: out).filter { $0.hasSuffix(".txt") } == listed.sorted())
+    }
+
+    /// What 7-Zip couldn't write is reported by its place in the archive, and leaves no folders behind.
+    @Test func whatCouldNotBeWrittenIsFound() throws {
+        let folder = try TemporaryFolder()
+        defer { folder.cleanUp() }
+        let line = "ERROR: Cannot open output file : errno=63 : File name too long : \(folder.url.path)/"
+        #expect(SevenZip.unwritableOutputs(in: line + mark + "/b.txt", under: folder.url) == [mark + "/b.txt"])
+        try FileManager.default.createDirectory(at: folder.url.appending(path: "a").appending(path: mark), withIntermediateDirectories: true)
+        SevenZip.removeEmptyFolders(leading: ["a/" + mark + "/b.txt"], in: folder.url)
+        #expect(TemporaryFolder.contents(of: folder.url).isEmpty)
+    }
+
+    /// The way that goes file by file, for ZIPs that may need several passwords.
+    @Test func aChosenFolderIsExtractedWithSuchAFile() async throws {
+        let folder = try TemporaryFolder()
+        defer { folder.cleanUp() }
+        let zip = folder.url.appending(path: "a.zip"), out = folder.url.appending(path: "Out", directoryHint: .isDirectory)
+        try ZipFixture(entries: [.file("Docs/" + mark, "x"), .file("Docs/a", "a"), .file("Docsy/b", "b")]).write(to: zip)
+        try FileManager.default.createDirectory(at: out, withIntermediateDirectories: false)
+        var archive = Archive(listing: try await ArchiveEngine.shared.list(zip), url: zip)
+        archive.isEncrypted = true
+        let docs = ArchiveEntry(path: "Docs", isFolder: true, size: 0, packedSize: nil, modified: .now)
+        let result = try await Extraction.run(archive, selection: [docs], to: out, options: Extraction.Options(),
+                                              passwords: PasswordHook { _, _ in nil }) { _ in }
+        #expect(Set(result.passwordCompleted) == ["Docs/" + mark, "Docs/a"] && result.passwordSkipped.isEmpty)
+        let names = Set(TemporaryFolder.contents(of: out).map(PathParts.name))
+        #expect(names.isSuperset(of: [mark, "a"]) && !names.contains("b"))
+    }
+
+    @Test func macDetailsComeWithTheFolderTheyBelongTo() {
+        let available: Set<String> = ["__MACOSX/Docs/._a", "__MACOSX/Docs/" + mark, "__MACOSX/Docsy/._b"]
+        #expect(Extraction.appleDoubles(for: ["Docs/"], in: available) == ["__MACOSX/Docs/._a", "__MACOSX/Docs/" + mark])
+    }
+
+    // MARK: Disk images, apps and the Finder menu
+
+    @Test func aDiskImagesOwnFilesAreHidden() {
+        func item(_ path: String, folder: Bool = false) -> (path: String, isFolder: Bool, isSymlink: Bool, linkTarget: String?) { (path, folder, false, nil) }
+        let layout = DiskImageLayout.layout(of: [item("Tool", folder: true), item("Tool/" + mark), item("Tool/.background/" + mark)])
+        #expect(layout.volumeRoot == "Tool" && layout.extras == ["Tool/.background"])
+        #expect(layout.hides("Tool/.background/" + mark) && layout.isPresentationFile("Tool/.background/" + mark))
+        #expect(layout.pathInVolume("Tool/" + mark) == mark && !layout.hides("Tool/" + mark))
+        // A volume whose only item begins with a mark.
+        #expect(DiskImageLayout.layout(of: [item("Tool/" + mark)]).volumeRoot == "Tool")
+        #expect(DiskImageLayout.isSafeDropFolder("/" + mark) && !DiskImageLayout.isSafeDropFolder("/a/../" + mark))
+        #expect(InstallerLayout.archivePath("/" + mark, volumeRoot: "Tool") == "Tool/" + mark)
+    }
+
+    @Test func anIconWithASlashInItsNameIsRefused() throws {
+        func plist(_ icon: String) throws -> Data {
+            try PropertyListSerialization.data(fromPropertyList: ["CFBundleIconFile": icon], format: .xml, options: 0)
+        }
+        #expect(ArchivedAppIcon.iconPath(app: "A.app", plist: try plist("../" + mark)) == nil)
+        #expect(ArchivedAppIcon.iconPath(app: "A.app", plist: try plist(mark)) == "A.app/Contents/Resources/" + mark + ".icns")
+    }
+
+    @Test func theFinderMenuTakesSuchPaths() {
+        #expect(FinderMenu.isOnExternalVolume("/Volumes/" + mark + "/a.zip") && !FinderMenu.isOnExternalVolume("/VolumesX/a.zip"))
     }
 
     // MARK: Editing

@@ -27,7 +27,7 @@ enum ArchivedAppIcon {
     static func iconPath(app: String, plist data: Data, namedAsset: Bool = false) -> String? {
         guard let info = try? PropertyListSerialization.propertyList(from: data, format: nil) as? [String: Any],
               var name = info[namedAsset ? "CFBundleIconName" : "CFBundleIconFile"] as? String, !name.isEmpty,
-              !name.contains("/"), name != ".", name != ".." else { return nil }
+              !PathParts.hasSlash(name), name != ".", name != ".." else { return nil }
         if namedAsset ? (name as NSString).pathExtension.lowercased() != "icns" : (name as NSString).pathExtension.isEmpty {
             name += ".icns"
         }

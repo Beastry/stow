@@ -119,7 +119,7 @@ nonisolated struct ArchivePreviewModel: Sendable {
     /// Direct children contribute through `Array.count` — a wide folder is not visited file by file.
     private func expandedRowCosts(in visibleFolders: Set<String>) -> [String: Int] {
         let ordered = visibleFolders.filter { !$0.isEmpty }.sorted { lhs, rhs in
-            lhs.split(separator: "/").count > rhs.split(separator: "/").count
+            PathParts.names(in: lhs).count > PathParts.names(in: rhs).count
         }
         var extraUnder: [String: Int] = [:]
         var costs: [String: Int] = [:]
@@ -165,7 +165,7 @@ nonisolated struct ArchivePreviewModel: Sendable {
         /// Sibling index of an expanded folder. Children are folders first, then
         /// `localizedStandardCompare`, the same order `ArchivePreviewModel.init` stores.
         private static func folderIndex(of path: String, in entries: [ArchiveEntry]) -> Int? {
-            let name = path.lastIndex(of: "/").map { String(path[path.index(after: $0)...]) } ?? path
+            let name = PathParts.name(of: path)
             var low = 0
             var high = entries.count
             while low < high {

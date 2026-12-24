@@ -451,12 +451,11 @@ nonisolated struct SevenZip: Sendable {
     /// where the path needs a folder of the same name, or a name the volume refuses. Disk full,
     /// permissions and the rest still fail the extraction.
     static func unwritableOutputs(in errors: String, under directory: URL) -> [String] {
-        let roots = Set([directory.path, PathContainment.resolvedPath(directory.path)]).map { $0 + "/" }
+        let roots = Set([directory.path, PathContainment.resolvedPath(directory.path)])
         return errors.split(whereSeparator: \.isNewline).compactMap { line -> String? in
             guard isUnwritable(line), let start = line.range(of: " : /") else { return nil }
             let path = String(line[line.index(after: start.lowerBound)...].dropFirst(2))
-            guard let root = roots.first(where: path.hasPrefix) else { return nil }
-            return String(path.dropFirst(root.count))
+            return roots.lazy.compactMap { PathParts.path(of: path, inside: $0) }.first
         }
     }
 
@@ -465,7 +464,7 @@ nonisolated struct SevenZip: Sendable {
     /// removes anything with contents, nor the file that stood in a folder's way.
     static func removeEmptyFolders(leading unwritable: [String], in directory: URL) {
         for path in unwritable {
-            var folders = path.split(separator: "/").dropLast()
+            var folders = PathParts.names(in: path).dropLast()
             while !folders.isEmpty {
                 let folder = directory.path + "/" + folders.joined(separator: "/")
                 if rmdir(folder) != 0, errno != ENOENT, errno != ENAMETOOLONG { break }

@@ -150,7 +150,7 @@ nonisolated struct Handoff: Sendable {
     }
 
     private static func isPlausiblePath(_ path: String) -> Bool {
-        path.hasPrefix("/") && !path.contains("\0") && !path.split(separator: "/").contains("..")
+        PathParts.isAbsolute(path) && !path.contains("\0") && !PathParts.names(in: path).contains("..")
     }
 }
 
@@ -363,7 +363,7 @@ nonisolated struct FinderMenu: Equatable, Sendable {
 
     /// Other volumes mount under /Volumes; the startup disk's data volume is firmlinked into "/".
     static func isOnExternalVolume(_ path: String) -> Bool {
-        path.hasPrefix("/Volumes/")
+        PathParts.path(of: path, inside: "/Volumes") != nil
     }
 
     /// `name` is the preset's or folder's, for an action about one of several.
