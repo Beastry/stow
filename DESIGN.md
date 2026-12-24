@@ -411,7 +411,7 @@ and retain the archive level and Browser view preference.
 | Selection's action, just before the capsule | The front action alone — **⚡ Extract**, or Install App for an app — easing out of the capsule; no stack edges and no ⋯ (no room beside the capsule at 440 pt): a row's right-click menu and File › Actions list every action. Supersedes #248's one extraction button at a time: with Extract's bolt, Extract and Extract All no longer read as the same button. With nothing selected, an archive that's one app shows Install App here. A step's progress takes this place |
 | Under the files | The full window's unsaved-changes and changed-on-disk bars, and the one for a file edited in another app |
 
-**Colourful window controls** (Settings › Glance) fill the same three buttons, in the same
+**Colorful window controls** (Settings › Glance) fill the same three buttons, in the same
 capsule, with the traffic lights' colours: red Close, yellow Pin on Top and green Open in Full
 Window, their symbols always showing, dark as the traffic lights' are (white wouldn't read on
 yellow). Nothing moves or changes size when the setting changes. Pinned adds a darker ring round
@@ -598,7 +598,8 @@ display/motion preferences.
 
 **One archive or one per item (#366).** Said in the Pack sentence and, since the user couldn't
 find it there (2026-12-21), also by a segmented **One Archive / One per Item** at the end of the
-Save as row, where the name or names it leads to are listed. Both set the same choice. In the
+Save as row, where the name or names it leads to are listed. Its chosen side is grey, so the accent
+stays with *Pack…* (#497). Both set the same choice. In the
 sentence, with several items the subject is a token, “Pack **7 items** as a ZIP…” (the default, one archive)
 or “Pack **each of the 7 items** as a ZIP…” (zh “将**这 7 个项目分别**压缩为…”); its menu says
 *All in One Archive* / *Each in Its Own Archive*. Separate packing has no one name to type, so the

@@ -624,7 +624,8 @@ struct PackSheet: View {
                 .font(.callout)
                 .foregroundStyle(.secondary)
                 .accessibilityHidden(true)
-            TextField("Comment", text: $archiveComment, axis: .vertical)
+            // No placeholder: the label is right above.
+            TextField(text: $archiveComment, prompt: nil, axis: .vertical) { EmptyView() }
                 .lineLimit(1...4)
                 .textFieldStyle(.roundedBorder)
                 .frame(maxWidth: .infinity)
@@ -1180,6 +1181,13 @@ struct PackSheet: View {
 
     // MARK: Footer
 
+    /// The chosen side of a neutral switch on the sheet's plain background: the grey macOS gives it
+    /// in an inactive window. `controlColor`, which Glance's switch uses on glass, is white on white
+    /// here, so the other side looked chosen.
+    private static let chosenSegment = Color(nsColor: NSColor(name: nil) { appearance in
+        NSColor(white: appearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua ? 0.35 : 0.78, alpha: 1)
+    })
+
     /// What the archive is called and, for several items, whether there's one archive or one for
     /// each. The sentence's first menu says the same (#366), but nothing about "7 items" tells
     /// people that choice is in it, so it's also here, in the open, where its result is named.
@@ -1193,6 +1201,8 @@ struct PackSheet: View {
                     Text("One per Item").tag(true)
                 }
                 .pickerStyle(.segmented)
+                // Neutral, so the accent stays with Pack… (#497).
+                .tint(Self.chosenSegment)
                 .labelsHidden()
                 .revealsKeyboardFocus()
                 .fixedSize()

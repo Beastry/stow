@@ -6750,16 +6750,6 @@
         }
       }
     },
-    "Grid": {
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "网格"
-          }
-        }
-      }
-    },
     "Harbor Prototype.app isn’t notarized": {
       "localizations": {
         "zh-Hans": {
@@ -14299,7 +14289,7 @@
         }
       }
     },
-    "Colourful window controls": {
+    "Colorful window controls": {
       "localizations": {
         "zh-Hans": {
           "stringUnit": {
@@ -15940,7 +15930,7 @@
         }
       }
     },
-    "Border colour": {
+    "Border color": {
       "localizations": {
         "zh-Hans": {
           "stringUnit": {
