@@ -1028,18 +1028,18 @@
         }
       }
     },
-    "No match among the searched items. Check the spelling, or search for part of a name.": {
+    "Check the spelling, or search for part of a name.": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "No match among the searched items. Check the spelling, or search for part of a name."
+            "value": "Check the spelling, or search for part of a name."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "已搜索的项目中没有匹配项。请检查拼写，或搜索名称的一部分。"
+            "value": "请检查拼写，或搜索名称的一部分。"
           }
         }
       }
@@ -5874,7 +5874,7 @@
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "已从损坏的压缩包中解压"
+            "value": "已从损坏的压缩包中解压缩"
           }
         }
       }
@@ -5884,7 +5884,7 @@
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "此 ZIP 已损坏，因此只能读取。请解压其中的文件，或将它们打包成新的压缩包。"
+            "value": "此 ZIP 已损坏，因此只能读取。请解压缩其中的文件，或将它们打包成新的压缩包。"
           }
         }
       }
@@ -6466,6 +6466,26 @@
         }
       }
     },
+    "The Finder menu is off.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "访达菜单已关闭。"
+          }
+        }
+      }
+    },
+    "The Finder menu is on.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "访达菜单已开启。"
+          }
+        }
+      }
+    },
     "Finder picks up changes when it restarts. To restart it now, hold Option, Control-click Finder in the Dock and choose Relaunch.": {
       "localizations": {
         "zh-Hans": {
@@ -6726,16 +6746,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "希腊文（Windows-1253）"
-          }
-        }
-      }
-    },
-    "Grid": {
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "网格"
           }
         }
       }
@@ -8416,12 +8426,12 @@
         }
       }
     },
-    "Repair…": {
+    "Repair": {
       "localizations": {
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "修复…"
+            "value": "修复"
           }
         }
       }
@@ -9664,7 +9674,7 @@
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "添加经常用来存放解压内容的文件夹。选择压缩包时，可以从访达菜单直接解压缩到这些文件夹。如果无法访问某个文件夹，Stow 会询问解压缩位置。"
+            "value": "添加经常用来存放解压缩内容的文件夹。选择压缩包时，可以从访达菜单直接解压缩到这些文件夹。如果无法访问某个文件夹，Stow 会询问解压缩位置。"
           }
         }
       }
@@ -14279,7 +14289,7 @@
         }
       }
     },
-    "Colourful window controls": {
+    "Colorful window controls": {
       "localizations": {
         "zh-Hans": {
           "stringUnit": {
@@ -15920,7 +15930,7 @@
         }
       }
     },
-    "Border colour": {
+    "Border color": {
       "localizations": {
         "zh-Hans": {
           "stringUnit": {
@@ -16826,7 +16836,7 @@
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "部分项目未解压。"
+            "value": "部分项目未解压缩。"
           }
         }
       }
@@ -16859,7 +16869,7 @@
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "原压缩包已保留。请先检查已解压的文件，再重试。"
+            "value": "原压缩包已保留。请先检查已解压缩的文件，再重试。"
           }
         }
       }
@@ -17462,7 +17472,7 @@
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "在访达中打开压缩包时按住 Shift 键，可临时切换操作。此设置关闭时，压缩包会就地解压；开启时，则会打开以供浏览。磁盘映像和安装器软件包始终会打开。除非将“解压缩后，压缩包”设为“移到废纸篓”，否则快速解压会保留原件。"
+            "value": "在访达中打开压缩包时按住 Shift 键，可临时切换操作。此设置关闭时，压缩包会就地解压缩；开启时，则会打开以供浏览。磁盘映像和安装器软件包始终会打开。除非将“解压缩后，压缩包”设为“移到废纸篓”，否则快速解压缩会保留原件。"
           }
         }
       }
@@ -17752,7 +17762,7 @@
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "Stow 会在本次解压过程中重复使用此密码，结束后清除。"
+            "value": "Stow 会在本次解压缩过程中重复使用此密码，结束后清除。"
           }
         }
       }
@@ -17802,7 +17812,7 @@
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "已解压的项目"
+            "value": "已解压缩的项目"
           }
         }
       }
@@ -17812,7 +17822,7 @@
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "未解压的项目"
+            "value": "未解压缩的项目"
           }
         }
       }
@@ -19283,7 +19293,7 @@
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "它超过了 Stow 为在其他 App 中打开的文件保留的 %@ 空间。请先解压并编辑它，然后使用“替换…”。"
+            "value": "它超过了 Stow 为在其他 App 中打开的文件保留的 %@ 空间。请先解压缩并编辑它，然后使用“替换…”。"
           }
         }
       }

@@ -227,17 +227,15 @@ struct GlanceView: View {
     /// selected. A selection adds its own action just before it — ⚡ Extract, or Install App for
     /// an app — easing out of the capsule (a row's right-click menu and File › Actions list the rest); nothing else moves, so nothing
     /// swaps or jumps. The bolt keeps it apart from Extract All's box. One prominent action at a
-    /// time: Extract All carries the accent until the selection's action shows, or until there are
-    /// changes to save, when the bar's Save (or Save a Copy…) is the one. A step's progress takes
-    /// the selection's place. When the row runs out of room, Extract All keeps its icon alone.
+    /// time: Extract All carries the accent until the selection's action shows. While there are
+    /// changes to save, the bar's Save (or Save a Copy…) is the one; an empty archive has none.
+    /// A step's progress takes the selection's place. When the row runs out of room, Extract All keeps its icon alone.
     @ViewBuilder
     private var floatingControls: some View {
         let installsArchive = showsNextSteps && NextStepsSettings(hidden: NextStepsSettings.decode(hiddenSteps))
             .archiveLayout(installable: model.archiveTarget).front != nil
         let showsActions = (!model.selection.isEmpty && showsNextSteps) || model.activity != nil || installsArchive
-        // Edits pending or being saved: the bar under the files holds the accent.
-        let savesEdits = model.editSession.isEdited || model.editSession.isSaving
-        let extractsProminently = !showsActions && !savesEdits
+        let extractsProminently = !showsActions && model.leadsWithExtractAll
         HStack(alignment: .bottom, spacing: Space.s) {
             GlanceWindowControls(glance: glance)
                 .accessibilitySortPriority(0.6)
@@ -467,6 +465,8 @@ private struct GlanceViewSwitch: View {
                     .tag(SettingsKeys.GlanceViewMode.list)
             }
             .pickerStyle(.segmented)
+            // Neutral, as the Browser's view modes are: the accent stays with Extract (#497).
+            .tint(Color(nsColor: .controlColor))
             .labelStyle(.iconOnly)
             .labelsHidden()
             .controlSize(.large)

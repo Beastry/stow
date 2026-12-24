@@ -12,7 +12,7 @@ struct GeneralSettingsView: View {
                     Text("Dark").tag("dark")
                 }
                 Picker("Open Browser in", selection: $viewMode) {
-                    Text("Grid").tag("grid")
+                    Text("Icons").tag("grid")
                     Text("List").tag("list")
                     Text("Columns").tag("columns")
                 }
@@ -239,7 +239,7 @@ struct GlanceSettingsView: View {
                     ForEach(SettingsKeys.GlanceMaterialPreference.allCases) { Text($0.title).tag($0.rawValue) }
                 }
                 Toggle(isOn: $colourfulControls) {
-                    Text("Colourful window controls")
+                    Text("Colorful window controls")
                     Text("Use red for Close, yellow for Pin on Top, and green for Open in Full Window")
                 }
             } header: {
@@ -444,7 +444,7 @@ struct TraySettingsView: View {
             }
             .dependsOnTray(isEnabled)
             Section {
-                Picker("Border colour", selection: $trayBorder) {
+                Picker("Border color", selection: $trayBorder) {
                     ForEach(TrayBorder.allCases) { border in
                         Label { Text(border.title) } icon: {
                             Image(systemName: "circle.fill").foregroundStyle(border.color)

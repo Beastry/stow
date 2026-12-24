@@ -188,7 +188,7 @@ private struct FinderMenuRow: View {
                 VStack(alignment: .leading, spacing: 2) {
                     Text(title)
                     Text(detail)
-                        .font(.caption)
+                        .font(.subheadline)
                         .foregroundStyle(.secondary)
                 }
                 .lineLimit(1)

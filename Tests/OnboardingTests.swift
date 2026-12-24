@@ -1,4 +1,4 @@
-import Foundation
+import AppKit
 import Testing
 @testable import Stow
 
@@ -67,5 +67,59 @@ struct OnboardingTests {
     @Test func checklistOrderAndLabels() {
         #expect(OnboardingStep.allCases.map(\.rawValue) == ["archives", "fileTypes", "finder", "tray"])
         #expect(OnboardingStep.allCases.allSatisfy { !$0.title.isEmpty && !$0.detail.isEmpty && !$0.systemImage.isEmpty })
+    }
+}
+
+/// The real window, opened by the app that hosts the tests.
+@Suite("Onboarding window", .serialized)
+@MainActor
+struct OnboardingWindowTests {
+    private func openWindow() async throws -> NSWindow {
+        OnboardingRouter.shared.open()
+        try await wait { self.window?.isVisible == true }
+        return try #require(window)
+    }
+
+    private var window: NSWindow? {
+        NSApp.windows.first { ClosedWindows.scene(of: $0) == "onboarding" }
+    }
+
+    private func wait(_ done: () -> Bool) async throws {
+        let deadline = ContinuousClock.now + .seconds(5)
+        while !done(), ContinuousClock.now < deadline { try await Task.sleep(for: .milliseconds(20)) }
+        #expect(done())
+    }
+
+    /// Runs `body` with the host's own first-run state put back afterwards.
+    private func keepingCompletion(_ body: () async throws -> Void) async throws {
+        let saved = UserDefaults.standard.object(forKey: Onboarding.completedKey)
+        defer { UserDefaults.standard.set(saved, forKey: Onboarding.completedKey) }
+        try await body()
+    }
+
+    /// The heading says the title, so the title bar doesn't; the window still has it.
+    @Test func theTitleIsKeptButNotShown() async throws {
+        try await keepingCompletion {
+            let window = try await openWindow()
+            defer { window.close() }
+            #expect(window.title == "Welcome to Stow")
+            #expect(window.titleVisibility == .hidden)
+        }
+    }
+
+    /// Get Started is the only button that closes the window; Return and Escape both do what it does.
+    @Test(arguments: [("\r", UInt16(36)), ("\u{1b}", UInt16(53))])
+    func returnAndEscapeFinish(characters: String, keyCode: UInt16) async throws {
+        try await keepingCompletion {
+            let window = try await openWindow()
+            defer { window.close() }
+            UserDefaults.standard.removeObject(forKey: Onboarding.completedKey)
+            let key = try #require(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0,
+                                                    windowNumber: window.windowNumber, context: nil, characters: characters,
+                                                    charactersIgnoringModifiers: characters, isARepeat: false, keyCode: keyCode))
+            #expect(window.performKeyEquivalent(with: key))
+            try await wait { !window.isVisible }
+            #expect(UserDefaults.standard.bool(forKey: Onboarding.completedKey))
+        }
     }
 }
