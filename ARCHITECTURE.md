@@ -280,6 +280,13 @@ Stow stays sandboxed (user-selected files only) and asks for the narrowest acces
   in a private folder in Stow's container, never beside the destination, and are removed when packing
   ends, or at the next launch after a crash. A small disk needs room for them.
 
+## Quitting
+
+macOS keeps delivering files and Finder requests while Stow waits for the answer to a question on the
+way out, so `AppDelegate` looks for running work again after the last one, and stays open for it.
+Code in a task or a main-queue block quits with `ApplicationLifecycle.quit()`: `NSApp.terminate` waits
+inside the call for those answers, and from there it would hold up the tasks that ask.
+
 ## Extract commands
 
 In Browser and Glance, File › Extract (⌘E) extracts the selection. File › Extract All

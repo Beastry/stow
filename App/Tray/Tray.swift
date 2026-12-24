@@ -1967,7 +1967,8 @@ private final class StatusDropTarget: NSObject, NSWindowDelegate, NSDraggingDest
     }
 }
 
-private final class StatusTarget: NSObject, NSMenuItemValidation {
+/// What the menu-bar icon's menu does. Its commands run from the main queue, once the menu has closed.
+final class StatusTarget: NSObject, NSMenuItemValidation {
     enum Command { case openStow, createArchive, settings, quit }
     var pendingCommand: Command?
     weak var tray: TrayController?
@@ -1988,7 +1989,7 @@ private final class StatusTarget: NSObject, NSMenuItemValidation {
         case .openStow: tray?.app?.presentMostRecentArchive()
         case .createArchive: tray?.app?.beginNewArchive()
         case .settings: SettingsRouter.shared.show(.tray)
-        case .quit: NSApp.terminate(nil)
+        case .quit: ApplicationLifecycle.quit()
         }
     }
 
