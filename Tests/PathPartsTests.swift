@@ -116,18 +116,24 @@ struct PathPartsTests {
         #expect(TemporaryFolder.contents(of: folder.url).isEmpty)
     }
 
-    /// The way that goes file by file, for ZIPs that may need several passwords.
-    @Test func aChosenFolderIsExtractedWithSuchAFile() async throws {
+    /// A ZIP that refuses its first password is extracted file by file: each may need another one.
+    @Test func aChosenFolderInALockedZIPIsExtractedWithSuchAFile() async throws {
         let folder = try TemporaryFolder()
         defer { folder.cleanUp() }
-        let zip = folder.url.appending(path: "a.zip"), out = folder.url.appending(path: "Out", directoryHint: .isDirectory)
-        try ZipFixture(entries: [.file("Docs/" + mark, "x"), .file("Docs/a", "a"), .file("Docsy/b", "b")]).write(to: zip)
-        try FileManager.default.createDirectory(at: out, withIntermediateDirectories: false)
-        var archive = Archive(listing: try await ArchiveEngine.shared.list(zip), url: zip)
-        archive.isEncrypted = true
+        let input = folder.url.appending(path: "in"), made = folder.url.appending(path: "made")
+        let work = folder.url.appending(path: "work"), out = folder.url.appending(path: "Out", directoryHint: .isDirectory)
+        for url in [input, input.appending(path: "Docs"), input.appending(path: "Docsy"), made, work, out] {
+            try FileManager.default.createDirectory(at: url, withIntermediateDirectories: false)
+        }
+        for path in ["Docs/" + mark, "Docs/a", "Docsy/b"] { try Data(path.utf8).write(to: input.appending(path: path)) }
+        let report = try await SevenZip.bundled()!.create(
+            CreateRequest(operationID: UUID().uuidString, archiveName: "Locked", format: .zip, password: "swordfish"),
+            from: input, into: made, work: work) { _ in }
+        let zip = made.appending(path: try #require(report.files.first))
+        let archive = Archive(listing: try await ArchiveEngine.shared.list(zip), url: zip)
         let docs = ArchiveEntry(path: "Docs", isFolder: true, size: 0, packedSize: nil, modified: .now)
         let result = try await Extraction.run(archive, selection: [docs], to: out, options: Extraction.Options(),
-                                              passwords: PasswordHook { _, _ in nil }) { _ in }
+                                              passwords: PasswordHook { _, _ in "swordfish" }) { _ in }
         #expect(Set(result.passwordCompleted) == ["Docs/" + mark, "Docs/a"] && result.passwordSkipped.isEmpty)
         let names = Set(TemporaryFolder.contents(of: out).map(PathParts.name))
         #expect(names.isSuperset(of: [mark, "a"]) && !names.contains("b"))
