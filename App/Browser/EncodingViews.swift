@@ -7,7 +7,7 @@ struct LegacyNamesBanner: View {
     var body: some View {
         let source = model.archive.source
         let reading = source?.nameEncoding?.title
-            ?? NameEncoding.bestGuess(for: model.legacyNames).map { String(localized: "\($0.title), automatically") } ?? String(localized: "automatically")
+            ?? source?.usualEncoding.map { String(localized: "\($0.title), automatically") } ?? String(localized: "automatically")
         HStack(spacing: Space.s) {
             Image(systemName: "character.book.closed").accessibilityHidden(true)
                 .foregroundStyle(.accentText)
@@ -112,14 +112,14 @@ struct EncodingSheet: View {
     }
 
     private var options: [NameEncoding] { NameEncoding.candidates }
-    private var suggested: NameEncoding? { NameEncoding.bestGuess(for: model.legacyNames) }
+    private var suggested: NameEncoding? { model.archive.source?.usualEncoding }
 
     private func readable(_ option: NameEncoding) -> Bool {
         samples.allSatisfy { option.decode($0) != nil }
     }
 
     private func preview(_ bytes: Data) -> String {
-        guard let encoding else { return NameEncoding.decode(bytes, as: nil) }
+        guard let encoding else { return model.archive.source?.reading(of: bytes, as: nil) ?? "" }
         return encoding.decode(bytes) ?? String(localized: "— can’t be read this way —")
     }
 }

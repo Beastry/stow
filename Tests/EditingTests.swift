@@ -69,6 +69,32 @@ struct EditPlanTests {
         #expect(steps.map { $0.arguments.first } == ["rn", "d", "t"])
     }
 
+    /// 7-Zip takes "@name" on its command line for a list of names. Stow's names go in a list already.
+    @Test(arguments: [PackFormat.zip, .sevenZip, .tar])
+    func namesBeginningWithAnAtSignCanBeEdited(format: PackFormat) async throws {
+        let folder = try TemporaryFolder()
+        defer { folder.cleanUp() }
+        func item(_ path: String, _ text: String) throws -> TreeStream.Item {
+            let url = folder.url.appending(path: "files/" + path)
+            try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try Data(text.utf8).write(to: url)
+            return .init(source: url, path: path)
+        }
+        let request = CreateRequest(operationID: UUID().uuidString, archiveName: "at", format: format, level: .fastest, verify: true)
+        let packed = [try item("@types/node.d.ts", "types"), try item("@old", "old"), try item("@drop", "drop"), try item("plain", "plain")]
+        let archive = try #require(try await ArchiveCreation.run(packed, totalBytes: 1, attributes: false, request: request, named: "at", in: folder.url) { _ in }.placed.first)
+        let saved = try await ArchiveSaver.save(archive: archive, operations: [
+            .delete(paths: ["@drop"]), .rename(from: "@old", to: "@new"), .rename(from: "plain", to: "@types/@plain"),
+            .replace(path: "@types/node.d.ts", item: "@replacement"), .add(destinationFolder: "", items: ["@added"]),
+        ], items: [try item("@replacement", "replaced"), try item("@added", "added")])
+        #expect(Set(saved.entries.filter { !$0.isFolder }.map(\.path)) == ["@new", "@types/@plain", "@types/node.d.ts", "@added"])
+        let out = folder.url.appending(path: "out")
+        try FileManager.default.createDirectory(at: out, withIntermediateDirectories: true)
+        _ = try await #require(SevenZip.bundled()).extract(archive, into: out) { _ in }
+        #expect(try ["@new", "@types/@plain", "@types/node.d.ts", "@added"].map { try String(contentsOf: out.appending(path: $0), encoding: .utf8) }
+            == ["old", "plain", "replaced", "added"])
+    }
+
     /// The folder that leaves doesn't bring back what was deleted from it before.
     @Test func whatWasDeletedFromAMovedFolderStaysDeleted() throws {
         let nested = ArchiveListing(type: "tar", entries: [("f", true), ("f/g", true), ("f/g/a", false), ("f/g/b", false)].map { ListedEntry(path: $0.0, isFolder: $0.1, size: 0) })
@@ -116,7 +142,6 @@ struct EditPlanTests {
             [.add(destinationFolder: "folder//nested", items: ["new"])],
             [.add(destinationFolder: "", items: ["a\0b"])],
             [.add(destinationFolder: "", items: ["/absolute"])],
-            [.add(destinationFolder: "", items: ["@listfile"])],
             [.add(destinationFolder: "", items: ["nested/item"])],
             [.add(destinationFolder: "", items: ["a"])],
             [.add(destinationFolder: "a", items: ["new"])],

@@ -159,10 +159,6 @@ nonisolated enum EditPlan {
     private static func depth(_ path: String) -> Int { path.utf8.count { $0 == UInt8(ascii: "/") } }
 
     private static func validate(_ path: String) throws(EngineError) {
-        // Even after --, 7-Zip interprets @name as a list file rather than a literal entry.
-        guard !path.hasPrefix("@") else {
-            throw refuse(String(localized: "Names beginning with @ cannot be edited safely."))
-        }
         guard !path.isEmpty, !path.contains("\0"), !path.contains("\n"), !path.contains("\r"),
               !PathContainment.escapes(path), PathContainment.containedPath(for: path) == path else {
             throw refuse(String(localized: "An edit path is outside the archive or is not a clean relative path."))
