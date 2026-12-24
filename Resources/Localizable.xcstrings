@@ -18623,6 +18623,50 @@
         }
       }
     },
+    "Stow can’t read “%@”": {
+      "comment": "Pack failure title: an item being packed whose permissions keep Stow out (PCK-101).",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Stow 无法读取“%@”"
+          }
+        }
+      }
+    },
+    "You don’t have permission to read “%@”.": {
+      "comment": "Pack or edit failure: the name of a file or folder whose permissions keep Stow out.",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "你没有权限读取“%@”。"
+          }
+        }
+      }
+    },
+    "You don’t have permission to read it, so nothing was written. Change its permissions in Finder, or pack again without it.": {
+      "comment": "Pack failure advice: an item being packed whose permissions keep Stow out (PCK-101).",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "你没有权限读取它，因此没有写入任何内容。请在访达中更改其权限，或去掉它后再压缩。"
+          }
+        }
+      }
+    },
+    "Stow may not read a file in it": {
+      "comment": "Short pack failure in a list: an item being packed whose permissions keep Stow out.",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Stow 没有权限读取其中的文件"
+          }
+        }
+      }
+    },
     "“%@” is no longer there": {
       "comment": "Pack failure title: an item being packed was moved or deleted after it was chosen (PCK-103).",
       "localizations": {

@@ -188,10 +188,11 @@ nonisolated struct PackRequest: Identifiable, Sendable {
             var attempt = 1
             while !taken.insert(name.lowercased()).inserted {
                 attempt += 1
-                name = Compatibility.numbered(url.lastPathComponent, attempt)
+                name = Compatibility.numbered(url.lastPathComponent, attempt, of: url)
             }
             request.roots.append(name)
-            guard let root = file(at: url, path: name) else { continue }
+            // One that's already gone stays on the list, so packing says so instead of leaving it out.
+            let root = file(at: url, path: name) ?? PackFile(path: name, size: 0, source: url)
             request.files.append(root)
             guard root.isFolder else { continue }
             var walk = PackExclusionWalk(matcher, root: url, choseChildren: groups.contains(url.standardizedFileURL.path))
@@ -206,7 +207,6 @@ nonisolated struct PackRequest: Identifiable, Sendable {
                              into request: inout PackRequest) throws(CancellationError) {
         let keys: [URLResourceKey] = [.isDirectoryKey, .isSymbolicLinkKey, .fileSizeKey]
         guard let walker = FileManager.default.enumerator(at: folder, includingPropertiesForKeys: keys) else { return }
-        let base = folder.standardizedFileURL.path
         /// Whether the item goes in.
         func add(_ file: PackFile, level: Int) -> Bool {
             if let rule = walk.rule(for: file, level: level) {
@@ -224,8 +224,14 @@ nonisolated struct PackRequest: Identifiable, Sendable {
         addLookalikes(in: folder, path: name, level: 1)
         for case let child as URL in walker {
             if Task.isCancelled { throw CancellationError() }
-            let relative = String(child.standardizedFileURL.path.dropFirst(base.count))
-                .trimmingCharacters(in: CharacterSet(charactersIn: "/"))
+            // By its place in the walk: a folder in /tmp or /var is also in /private, and a broken link
+            // keeps the longer of the two paths.
+            let relative = child.pathComponents.suffix(walker.level).joined(separator: "/")
+            // A disk's own Trash and index, which the system lets nobody read, are nothing to pack.
+            if MacHelperFiles.isVolumeBookkeeping(child.lastPathComponent), !TreeStream.isReadable(child.path, folder: true) {
+                walker.skipDescendants()
+                continue
+            }
             guard let file = file(at: child, path: name + "/" + relative) else { continue }
             let goesIn = add(file, level: walker.level)
             guard file.isFolder else { continue }
@@ -255,12 +261,10 @@ nonisolated struct PackRequest: Identifiable, Sendable {
             failed = true
             return false
         }) else { return nil }
-        let base = url.standardizedFileURL.path
         var files = [root]
         for case let child as URL in walker {
-            let path = child.standardizedFileURL.path
-            guard path.hasPrefix(base + "/"),
-                  let entry = readableFile(at: child, path: name + path.dropFirst(base.count)) else { return nil }
+            let path = child.pathComponents.suffix(walker.level).joined(separator: "/")
+            guard let entry = readableFile(at: child, path: name + "/" + path) else { return nil }
             files.append(entry)
             if entry.isLink { walker.skipDescendants() }
         }
@@ -310,7 +314,6 @@ nonisolated enum Audience: String, Codable, CaseIterable, Identifiable, Sendable
     var keepsLinks: Bool { self == .mac || self == .linux }
     /// Extended attributes travel as AppleDouble files (ZIP).
     var keepsMacMetadata: Bool { self == .mac }
-    var hasCaseInsensitiveNames: Bool { self != .linux }
 }
 
 /// How large each volume of a split archive should be (#151).
@@ -791,22 +794,28 @@ nonisolated enum Compatibility {
         if audience.normalizesNames { return windowsSafeComponent(name) }
         let composed = audience.composesNames ? name.precomposedStringWithCanonicalMapping : name
         let clean = composed.replacingOccurrences(of: "/", with: "-")
-        return clean.isEmpty ? "_" : clean
+        // The last two mean a folder, not a name.
+        return ["", ".", ".."].contains(clean) ? "_" : clean
     }
 
     /// The archive's own file name (without extension).
     static func archiveName(_ name: String, for audience: Audience) -> String {
         let trimmed = name.trimmingCharacters(in: .whitespaces)
         guard !trimmed.isEmpty else { return "Archive" }
+        // As when packing one by one: leave room for the extension, a part number and " 2".
         return component(trimmed, for: audience).replacingOccurrences(of: ":", with: "-")
+            .truncated(toBytes: PackNameTemplate.maximumBytes)
     }
 
-    /// "Report.pdf" → "Report 2.pdf"; folders and extensionless names just get the number.
-    static func numbered(_ name: String, _ attempt: Int) -> String {
+    /// "Report.pdf" → "Report 2.pdf"; folders and extensionless names just get the number. `item` is
+    /// what has the name: the folder "v1.2" becomes "v1.2 2", while an app keeps its ".app".
+    static func numbered(_ name: String, _ attempt: Int, of item: URL? = nil) -> String {
         guard attempt > 1 else { return name }
         let ext = (name as NSString).pathExtension
         let stem = (name as NSString).deletingPathExtension
-        return ext.isEmpty || stem.isEmpty ? "\(name) \(attempt)" : "\(stem) \(attempt).\(ext)"
+        let values = try? item?.resourceValues(forKeys: [.isDirectoryKey, .isPackageKey])
+        let isFolder = values?.isDirectory == true && values?.isPackage != true
+        return ext.isEmpty || stem.isEmpty || isFolder ? "\(name) \(attempt)" : "\(stem) \(attempt).\(ext)"
     }
 
     /// `overrides`: names people typed, by original path.
@@ -834,7 +843,10 @@ nonisolated enum Compatibility {
         var mapped: [String: String] = [:]
         var owners: [String: String] = [:]
         var renames: [PackReport.Rename] = []
-        func key(_ path: String) -> String { audience.hasCaseInsensitiveNames ? path.lowercased() : path }
+        var sources: [String: URL] = [:] // filled once names clash
+        // Names that differ only in capitals are numbered for Linux too, which could tell them apart:
+        // the disk Stow makes archives on can't, and would keep only one of the files.
+        func key(_ path: String) -> String { path.lowercased() }
         func output(for original: String) -> String {
             if let known = mapped[original] { return known }
             let parent = (original as NSString).deletingLastPathComponent
@@ -847,7 +859,8 @@ nonisolated enum Compatibility {
             var attempt = 1
             while let owner = owners[key(prefix + candidate)], owner != original {
                 attempt += 1
-                candidate = numbered(wanted, attempt)
+                if sources.isEmpty { for case let (path, source?) in kept.map({ ($0.path, $0.source) }) { sources[path] = source } }
+                candidate = numbered(wanted, attempt, of: sources[original])
             }
             owners[key(prefix + candidate)] = original
             mapped[original] = prefix + candidate

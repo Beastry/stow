@@ -74,7 +74,8 @@ enum ArchiveSaver {
                               encryptNewItems: encryptNewItems, faults: faults, progress: progress)
     }
 
-    private static func writeEdited(_ url: URL, destination: URL, replaceOriginal: Bool, identity: FileIdentity?,
+    private static func writeEdited(_ url: URL, destination: URL, replaceOriginal: Bool, replacesCopy: Bool = false,
+                                    identity: FileIdentity?,
                                     operations: [EditOperation], items: [TreeStream.Item], password: String?,
                                     encryptNewItems: Bool, faults: Faults,
                                     progress: @escaping @Sendable (Double) -> Void) async throws -> ArchiveListing {
@@ -96,6 +97,8 @@ enum ArchiveSaver {
                                isSymlink: values.isSymbolicLink == true, size: Int64(values.fileSize ?? 0))
         }
         _ = try EditPlan.steps(for: operations, listing: listing, format: format, sources: sources)
+        var original = stat()
+        let mode = stat(url.path, &original) == 0 ? original.st_mode & 0o777 : 0o644
         let staging = try Self.makeStaging(for: replaceOriginal ? url : destination)
         defer { staging.cleanup() }
         let temporary = staging.file
@@ -154,10 +157,19 @@ enum ArchiveSaver {
                 if EngineError(error).failure == .diskFull { throw EngineError(.diskFull) }
                 throw EngineError(.failed, String(localized: "Couldn’t replace the archive. The original was kept."))
             }
+        } else if replacesCopy, (try? destination.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile) == true {
+            do {
+                _ = try manager.replaceItemAt(destination, withItemAt: temporary, backupItemName: nil, options: [])
+            } catch {
+                if EngineError(error).failure == .diskFull { throw EngineError(.diskFull) }
+                throw EngineError(.failed, String(localized: "Couldn’t save a copy of the archive."))
+            }
         } else {
             if FileManager.default.fileExists(atPath: destination.path) {
                 throw EngineError(.failed, String(localized: "An item named “\(destination.lastPathComponent)” already exists."))
             }
+            // It was private while it was being written. Others may read the copy if they may read the original.
+            chmod(temporary.path, mode | 0o600)
             do {
                 try manager.moveItem(at: temporary, to: destination)
             } catch {
@@ -171,10 +183,11 @@ enum ArchiveSaver {
 
     /// Writes the edited archive to `destination` without touching the original. Used for
     /// "Save a Copy" when the original changed on disk or lives on a volume Stow can't replace in place.
-    /// Pass `ignoreIdentity: true` after an external change so the current on-disk bytes are the base.
+    /// Pass `ignoreIdentity: true` after an external change so the current on-disk bytes are the base,
+    /// and `replacing: true` when people agreed to replace a file that's already there.
     static func saveCopy(from archive: URL, to destination: URL, operations: [EditOperation], items: [TreeStream.Item],
                          password: String? = nil, encryptNewItems: Bool = true, faults: Faults = .none,
-                         identity: FileIdentity? = nil, ignoreIdentity: Bool = false,
+                         identity: FileIdentity? = nil, ignoreIdentity: Bool = false, replacing: Bool = false,
                          progress: @escaping @Sendable (Double) -> Void = { _ in }) async throws(EngineError) -> ArchiveListing {
         do {
             let baseline: FileIdentity?
@@ -182,7 +195,7 @@ enum ArchiveSaver {
             else if let identity { baseline = identity }
             else { baseline = try FileIdentity(of: archive) }
             return try await coordinated(archive) { coordinatedURL in
-                try await writeEdited(coordinatedURL, destination: destination, replaceOriginal: false,
+                try await writeEdited(coordinatedURL, destination: destination, replaceOriginal: false, replacesCopy: replacing,
                                       identity: baseline, operations: operations, items: items,
                                       password: password, encryptNewItems: encryptNewItems, faults: faults, progress: progress)
             }

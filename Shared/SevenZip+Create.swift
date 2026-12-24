@@ -12,10 +12,16 @@ extension SevenZip {
 
     /// Packs everything inside `input` into `output` (which must exist and be empty). `work` holds the
     /// intermediate TAR of a compressed TAR. Links are stored as links (`-snl`), never followed.
+    /// `input` belongs to this pack: Finder details are moved around in it, and it may be gone afterwards.
     func create(_ request: CreateRequest, from input: URL, into output: URL, work: URL,
                 progress: @escaping @Sendable (Double) -> Void) async throws(EngineError) -> CreateReport {
+        var request = request, partSize: Int64?
+        var detailsSortLast = false
         if request.keepsMacMetadata, request.format == .zip {
             try MacMetadata.sequester(in: input)
+            detailsSortLast = try MacMetadata.sortLast(in: input)
+            // Nothing can be renamed in a ZIP that's in parts already, so it's cut afterwards.
+            if detailsSortLast { (partSize, request.volumeSize) = (request.volumeSize, nil) }
         }
         if request.format == .zip, let password = request.password, !Self.canLockZIP(with: password) {
             throw EngineError(.failed, Self.zipPasswordRule)
@@ -45,6 +51,14 @@ extension SevenZip {
             done += weight
         }
         if let intermediate = steps.first?.intermediate { try? FileManager.default.removeItem(at: intermediate) }
+        if detailsSortLast {
+            // 7-Zip writes the ZIP anew to rename in it, which needs the room these files take.
+            try? FileManager.default.removeItem(at: input)
+            let result = try await run(["rn", "-y"] + NameList.literally + ["-bso0", "-sccUTF-8", archive.path,
+                                        MacMetadata.lastFolderName, MacMetadata.folderName],
+                                       input: nil, password: request.password)
+            try Self.checkCreated(result)
+        }
         // #395: the comment is part of the ZIP, so it is written before a byte split and before
         // the size and the check. A blank comment writes nothing.
         if request.format == .zip, let comment = request.archiveComment, !comment.isEmpty {
@@ -59,7 +73,9 @@ extension SevenZip {
             }
         }
         // #322: the size is only known now, so the parts are cut from the finished archive.
-        if let count = request.partCount, request.volumeSize == nil, request.format.supportsPartCount {
+        if let partSize {
+            try await SplitArchive.split(archive, atMost: partSize)
+        } else if let count = request.partCount, request.volumeSize == nil, request.format.supportsPartCount {
             try await SplitArchive.split(archive, into: count)
         }
 

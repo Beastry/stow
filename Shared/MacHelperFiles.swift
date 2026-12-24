@@ -19,6 +19,11 @@ nonisolated enum MacHelperFiles {
         return name.hasPrefix("._")
     }
 
+    /// Folders the system keeps on a disk for itself.
+    static func isVolumeBookkeeping(_ name: String) -> Bool {
+        [".Spotlight-V100", ".fseventsd", ".Trashes", ".TemporaryItems", ".DocumentRevisions-V100"].contains(name)
+    }
+
     /// Whether the path itself or a containing folder is a helper.
     static func isInsideHelper(_ path: String) -> Bool {
         var prefix = ""

@@ -148,7 +148,7 @@ final class ArchiveDraft: Identifiable {
                     var index = 1
                     while !taken.insert(candidate.lowercased()).inserted {
                         index += 1
-                        candidate = Compatibility.numbered(root, index)
+                        candidate = Compatibility.numbered(root, index, of: components.count == 1 ? file.source : nil)
                     }
                     mapped[root] = candidate
                 }
@@ -300,7 +300,7 @@ final class ArchiveDraft: Identifiable {
             var index = 1
             while !taken.insert(name.lowercased()).inserted {
                 index += 1
-                name = Compatibility.numbered(url.lastPathComponent, index)
+                name = Compatibility.numbered(url.lastPathComponent, index, of: url)
             }
             guard try append(url, path: name) else { continue }
             var failure: Error?

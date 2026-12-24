@@ -94,6 +94,20 @@ nonisolated enum TreeStream {
 
     private static let chunkSize = 1 << 20
 
+    /// Gives a folder made for `source` its permissions and date. Only once everything is in it: adding
+    /// to it changes its date, and nothing can be added to a read-only one.
+    static func copyFolderDetails(from source: String, to folder: String) {
+        var info = stat()
+        guard lstat(source, &info) == 0, info.st_mode & S_IFMT == S_IFDIR else { return }
+        utimensat(AT_FDCWD, folder, [timespec(tv_sec: 0, tv_nsec: Int(UTIME_NOW)), info.st_mtimespec], 0)
+        chmod(folder, info.st_mode & 0o7777)
+    }
+
+    /// False only when permissions stand in the way; an item that's gone fails with its own words.
+    static func isReadable(_ path: String, folder: Bool) -> Bool {
+        access(path, folder ? R_OK | X_OK : R_OK) == 0 || ![EACCES, EPERM].contains(errno)
+    }
+
     private static func write(_ item: Item, to encoder: ArchiveStream, attributes: Bool,
                               onBytes: (Int64) -> Void) throws {
         let path = item.source.path
@@ -105,7 +119,10 @@ nonisolated enum TreeStream {
         let header = ArchiveHeader()
         let kind = info.st_mode & S_IFMT
         switch kind {
-        case S_IFDIR: header.append(.uint(key: .init("TYP"), value: UInt64(UInt8(ascii: "D"))))
+        case S_IFDIR:
+            // Nothing in it was listed, and the engine's own copy would pass for an empty folder.
+            guard isReadable(path, folder: true) else { throw EngineError.unreadable(name) }
+            header.append(.uint(key: .init("TYP"), value: UInt64(UInt8(ascii: "D"))))
         case S_IFLNK: header.append(.uint(key: .init("TYP"), value: UInt64(UInt8(ascii: "L"))))
         case S_IFREG: header.append(.uint(key: .init("TYP"), value: UInt64(UInt8(ascii: "F"))))
         default: return // sockets, devices, FIFOs: nothing to pack
@@ -124,6 +141,7 @@ nonisolated enum TreeStream {
             do {
                 file = try FileHandle(forReadingFrom: item.source)
             } catch {
+                guard isReadable(path, folder: false) else { throw EngineError.unreadable(name) }
                 throw EngineError(.failed, String(localized: "Couldn’t read “\(name)”: \(error.localizedDescription)"))
             }
             var opened = stat()

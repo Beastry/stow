@@ -35,6 +35,8 @@ final class EditSession {
     var message: String?
     var showsReadOnly = false
     private(set) var isSaving = false
+    /// Whether the last save failed for its password, with a caller that asks for another.
+    private(set) var refusedPassword = false
     private(set) var progress = 0.0
     private let rawPaths: [String]
     @ObservationIgnored private var cachedPending: ArchiveListing? { didSet { cachedLinks = nil } }
@@ -293,10 +295,10 @@ final class EditSession {
             clashing.append((url, key))
             if reported.insert(key).inserted { result.names.append(url.lastPathComponent) }
             var attempt = 2
-            var name = Compatibility.numbered(url.lastPathComponent, attempt)
+            var name = Compatibility.numbered(url.lastPathComponent, attempt, of: url)
             while taking.contains(Self.nameKey(name)) || reserved.contains(Self.nameKey(name)) {
                 attempt += 1
-                name = Compatibility.numbered(url.lastPathComponent, attempt)
+                name = Compatibility.numbered(url.lastPathComponent, attempt, of: url)
             }
             taking.insert(Self.nameKey(name))
             result.keptNames.append(name)
@@ -358,10 +360,10 @@ final class EditSession {
                 replaced.formUnion(roots[incomingNames[index]] ?? [])
             } else if taking.contains(incomingNames[index]) {
                 var attempt = 2
-                name = Compatibility.numbered(original, attempt)
+                name = Compatibility.numbered(original, attempt, of: url)
                 while taking.contains(Self.nameKey(name)) || reserved.contains(Self.nameKey(name)) {
                     attempt += 1
-                    name = Compatibility.numbered(original, attempt)
+                    name = Compatibility.numbered(original, attempt, of: url)
                 }
             }
             taking.insert(Self.nameKey(name))
@@ -510,7 +512,8 @@ final class EditSession {
         let parent = ArchiveEntry.parent(of: path)
         let target = parent.isEmpty ? newName : parent + "/" + newName
         guard target != path else { return }
-        guard !pending.entries.contains(where: { $0.path.lowercased() == target.lowercased() }) else {
+        // The item's own name doesn't stand in the way of writing it with other capitals.
+        guard !pending.entries.contains(where: { $0.path != path && $0.path.lowercased() == target.lowercased() }) else {
             message = String(localized: "That name is already taken."); return
         }
         accept(.rename(from: path, to: target), action: String(localized: "Rename"))
@@ -578,7 +581,9 @@ final class EditSession {
         onURLChange?(url)
     }
 
-    func save(password: String?) async -> Bool {
+    /// `asksAgain`: a refused password is left to the caller (`refusedPassword`), without a message.
+    func save(password: String?, asksAgain: Bool = false) async -> Bool {
+        refusedPassword = false
         guard requireEditable(), isEdited, let url else { return false }
         if changedOnDisk {
             message = String(localized: "The archive changed on disk. Reload it or save a copy.")
@@ -612,6 +617,8 @@ final class EditSession {
                 changedOnDisk = true
                 message = String(localized: "The archive changed on disk. Reload it or save a copy.")
                 onChange?()
+            } else if asksAgain, error.needsPassword {
+                refusedPassword = true
             } else {
                 if error.failure != .cancelled {
                     var failure = Failure(error, .pack, name: url.lastPathComponent)
@@ -654,8 +661,11 @@ final class EditSession {
         }
     }
 
-    /// Writes the pending edits to a new file; the original is left byte-identical.
-    @discardableResult func saveCopy(to destination: URL, password: String?) async -> Bool {
+    /// Writes the pending edits to a new file; the original is left byte-identical. `replacing`: people
+    /// agreed to replace a file that's already there.
+    @discardableResult func saveCopy(to destination: URL, password: String?, asksAgain: Bool = false,
+                                     replacing: Bool = false) async -> Bool {
+        refusedPassword = false
         guard requireEditable(), isEdited, let url else { return false }
         progress = 0
         isSaving = true
@@ -664,14 +674,14 @@ final class EditSession {
             let listing = try await ArchiveSaver.saveCopy(
                 from: url, to: destination, operations: operations, items: packItems(),
                 password: password, encryptNewItems: true, identity: identity,
-                ignoreIdentity: changedOnDisk
+                ignoreIdentity: changedOnDisk, replacing: replacing
             ) { [weak self] fraction in
                 Task { @MainActor in self?.progress = fraction }
             }
             clearAfterSuccessfulWrite(listing: listing, at: destination)
             return true
         } catch {
-            message = error.message
+            if asksAgain, error.needsPassword { refusedPassword = true } else { message = error.message }
             return false
         }
     }
@@ -757,8 +767,10 @@ final class EditSession {
 
     func originalPath(for path: String) -> String {
         operations.reversed().reduce(path) { path, operation in
-            if case let .rename(from, to) = operation, Self.contains(path, in: to) { return from + path.dropFirst(to.count) }
-            return path
+            guard case let .rename(from, to) = operation else { return path }
+            // The item, or its Finder details, which went along.
+            let moved = zip([to] + EditPlan.companions(of: to), [from] + EditPlan.companions(of: from))
+            return moved.first { Self.contains(path, in: $0.0) }.map { $0.1 + path.dropFirst($0.0.count) } ?? path
         }
     }
 

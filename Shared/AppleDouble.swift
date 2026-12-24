@@ -151,6 +151,10 @@ nonisolated enum AppleDouble {
         for (relative, attributes) in metadata {
             let target = root.appending(path: relative)
             var applied = 0
+            // The system lets nobody add attributes to a locked file, not even its owner.
+            let locked = readOnlyMode(of: target.path)
+            if let locked { chmod(target.path, locked | S_IWUSR) }
+            defer { if let locked { chmod(target.path, locked) } }
             for (name, value) in attributes where !skipped.contains(name) {
                 let status = value.withUnsafeBytes {
                     setxattr(target.path, name, $0.baseAddress, value.count, 0, XATTR_NOFOLLOW)
@@ -163,6 +167,14 @@ nonisolated enum AppleDouble {
             }
         }
         return restored
+    }
+
+    /// The permissions of a file or folder its owner may not write to; nil for others, and for links.
+    private static func readOnlyMode(of path: String) -> mode_t? {
+        var info = stat()
+        guard lstat(path, &info) == 0, [S_IFREG, S_IFDIR].contains(info.st_mode & S_IFMT),
+              info.st_mode & S_IWUSR == 0 else { return nil }
+        return info.st_mode & 0o7777
     }
 
     /// Whether the archive's listing shows it was packed on a Mac.

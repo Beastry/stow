@@ -156,6 +156,16 @@ nonisolated enum EditPlan {
     private static func isInside(_ folders: Set<String>, _ path: String) -> Bool {
         self.folders(of: path).lazy.prefix { !$0.isEmpty }.contains(where: folders.contains)
     }
+    /// Where a ZIP from a Mac keeps an item's Finder details, and those of what's in it. They go
+    /// wherever the item goes: left behind, its tags would be lost, and turn up again on the next item
+    /// to get its old name. Always as many, in the same order.
+    static func companions(of path: String) -> [String] {
+        let root = MacMetadata.folderName
+        guard !inside(path, root) else { return [] }
+        let folder = folder(of: path)
+        let name = folder.isEmpty ? path : String(path.dropFirst(folder.count + 1))
+        return [root + "/" + (folder.isEmpty ? "" : folder + "/") + "._" + name, root + "/" + path]
+    }
     private static func depth(_ path: String) -> Int { path.utf8.count { $0 == UInt8(ascii: "/") } }
 
     private static func validate(_ path: String) throws(EngineError) {
@@ -184,6 +194,12 @@ nonisolated enum EditPlan {
                 tree.nodes[folder].map { !$0.entry.isFolder || $0.entry.isSymlink } ?? false
             }
         }
+        /// Those the archive has, and may rename or delete.
+        func companions(of path: String) -> [String] {
+            Self.companions(of: path).filter { path in
+                tree.nodes[path] != nil && !tree.all(at: path).contains { $0.entry.rawPath != nil }
+            }
+        }
         func remove(_ paths: [String]) throws(EngineError) {
             guard Set(paths).count == paths.count else { throw refuse(String(localized: "An edit contains duplicate paths.")) }
             for path in paths {
@@ -194,6 +210,7 @@ nonisolated enum EditPlan {
                 }
                 tree.remove(path)
             }
+            for path in paths.flatMap(companions(of:)) { tree.remove(path) }
         }
         func append(_ item: EditOperation.ImportItem, to folder: String) throws(EngineError) {
             try validate(item.source)
@@ -255,14 +272,23 @@ nonisolated enum EditPlan {
                 guard !inside(to, from), tree.nodes[to] == nil, parentIsSafe(to) else {
                     throw refuse(String(localized: "A rename target already exists or is inside its source."))
                 }
-                let moved = tree.all(at: from)
-                guard !moved.contains(where: { $0.entry.rawPath != nil }) else {
+                guard !tree.all(at: from).contains(where: { $0.entry.rawPath != nil }) else {
                     throw refuse(String(localized: "This name uses an unknown text encoding, so Stow can’t rename or delete it safely."))
                 }
-                tree.remove(from)
-                for var node in moved {
-                    node.entry.path = to + node.entry.path.dropFirst(from.count)
-                    tree.insert(node, order: node.order)
+                func move(_ from: String, to: String) {
+                    let moved = tree.all(at: from)
+                    tree.remove(from)
+                    for var node in moved {
+                        node.entry.path = to + node.entry.path.dropFirst(from.count)
+                        tree.insert(node, order: node.order)
+                    }
+                }
+                let details = companions(of: from)
+                // Details nothing has any more, under the name this one gets.
+                for path in companions(of: to) { tree.remove(path) }
+                move(from, to: to)
+                for (old, new) in zip(Self.companions(of: from), Self.companions(of: to)) where details.contains(old) {
+                    move(old, to: new)
                 }
             }
         }
@@ -325,6 +351,21 @@ nonisolated enum EditPlan {
                                + (format == .tar ? [] : ["-mx5"])
                                + (format == .zip ? ["-mcu=on"] : []) + common + [archive],
                                names: added.filter { !isInside(added, $0) }.sorted(), sources: plannedSources))
+        }
+        // Deleting and adding sort a ZIP by name again, renaming doesn't.
+        let details = MacMetadata.folderName, last = MacMetadata.lastFolderName
+        if format == .zip, result.contains(where: { $0.arguments.first != "rn" }),
+           before.nodes[details] != nil, after.nodes[details] != nil, before.nodes[last] == nil, after.nodes[last] == nil,
+           MacMetadata.mustSortLast(among: after.nodes.keys.lazy.filter { !$0.contains("/") }) {
+            func sorted(_ path: String) -> String { inside(path, details) ? last + path.dropFirst(details.count) : path }
+            for index in result.indices {
+                result[index].names = result[index].names.map(sorted)
+                for source in result[index].sources.indices {
+                    result[index].sources[source].path = sorted(result[index].sources[source].path)
+                }
+            }
+            result.insert(Step(arguments: ["rn"] + common + [archive], names: [details, last]), at: 0)
+            result.append(Step(arguments: ["rn"] + common + [archive], names: [last, details]))
         }
         result.append(Step(arguments: ["t"] + common + ["--", archive]))
         return result
