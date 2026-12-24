@@ -20,8 +20,9 @@ a Zstd-in-7Z decoder registration, and TAR pax reading fixes for archives made b
     inside archives are unpacked (#112): its System Policy "failed to identify container root for /dev/fd/N".
     Seen on 27.3 with a development build on a Mac whose container belongs to the released Stow; a small app
     in a container of its own got the link. `Prepared` tries the first link itself, `SevenZip.refusesInput`
-    recognizes 7zz's refusals, and the files are copied in the links' place. A file elsewhere isn't refused. A ZIP whose names Stow writes for 7-Zip (`ZipNames`) is always copied first, as is an
-    archive being edited: nothing ever writes to the file that was opened.
+    recognizes 7zz's refusals, and the files are copied in the links' place. A file elsewhere wasn't refused.
+    A ZIP whose names Stow writes for 7-Zip (`ZipNames`) is always copied first, as is an archive being edited:
+    nothing ever writes to the file that was opened.
   - *Numbers of their own.* All programs share `/dev/fd`. While one looks at its number 12 (`stat`), macOS
     27.3 can tell another that its own 12 doesn't exist, or describe the first one's file; opening is safe.
     7-Zip looks before it opens, so the links lead to duplicates with random high numbers.
