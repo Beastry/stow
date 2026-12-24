@@ -1410,7 +1410,7 @@ struct PackSheet: View {
             if let directory = request.cleanupDirectory {
                 let source = directory.resolvingSymlinksInPath().standardizedFileURL.path
                 let target = destination.resolvingSymlinksInPath().standardizedFileURL.path
-                guard target != source, !target.hasPrefix(source + "/") else {
+                guard !PathParts.contains(target, in: source) else {
                     _ = await Prompts.explain(Failure(
                         String(localized: "Choose a folder outside the temporary source."),
                         advice: String(localized: "The temporary source is removed after packing."),

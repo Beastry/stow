@@ -876,9 +876,10 @@ struct PackPlanTests {
         #expect(Set(report.included.map(\.path)) == ["A", "A/x-y.txt", "A/x-y 2.txt", "A/README", "A/Readme 2"])
         var linux = PackOptions()
         linux.setAudience(.linux)
-        // Linux tells README from Readme; only the composed form changes.
+        // Linux tells README from Readme, but the disk the engine packs from doesn't: under their own
+        // names only one of the two files would be in the archive.
         #expect(Set(Compatibility.report(for: files, options: linux).included.map(\.path))
-            == ["A", "A/x:y.txt", "A/x-y.txt", "A/Readme", "A/README"])
+            == ["A", "A/x:y.txt", "A/x-y.txt", "A/README", "A/Readme 2"])
     }
 
     @Test func editedNamesAreMadeSafeToo() {
