@@ -265,7 +265,7 @@ nonisolated struct CreateRequest: Codable, Sendable {
     var archiveComment: Data? = nil
     /// Paths to give other names once they're in the archive: old and new in turn, deepest first
     /// (`StagedNames`). DMG ignores them.
-    var renames: [String] = []
+    var renames: [String]? = nil
 }
 
 nonisolated struct CreateReport: Codable, Sendable {

@@ -16,12 +16,13 @@ extension SevenZip {
     func create(_ request: CreateRequest, from input: URL, into output: URL, work: URL,
                 progress: @escaping @Sendable (Double) -> Void) async throws(EngineError) -> CreateReport {
         var request = request, partSize: Int64?
+        var renames = request.renames ?? []
         if request.keepsMacMetadata, request.format == .zip {
             try MacMetadata.sequester(in: input)
-            if try MacMetadata.sortLast(in: input) { request.renames += [MacMetadata.lastFolderName, MacMetadata.folderName] }
+            if try MacMetadata.sortLast(in: input) { renames += [MacMetadata.lastFolderName, MacMetadata.folderName] }
         }
         // Nothing can be renamed in an archive that's in parts already, so it's cut afterwards.
-        if !request.renames.isEmpty, [.zip, .sevenZip, .tar].contains(request.format) {
+        if !renames.isEmpty, [.zip, .sevenZip, .tar].contains(request.format) {
             (partSize, request.volumeSize) = (request.volumeSize, nil)
         }
         if request.format == .zip, let password = request.password, !Self.canLockZIP(with: password) {
@@ -50,10 +51,10 @@ extension SevenZip {
             }
             try Self.checkCreated(result)
             done += weight
-            if index == 0, !request.renames.isEmpty {
+            if index == 0, !renames.isEmpty {
                 // 7-Zip writes the archive anew to rename in it, which needs the room these files take.
                 try? FileManager.default.removeItem(at: input)
-                try await rename(request.renames, in: step.intermediate ?? archive, password: request.password)
+                try await rename(renames, in: step.intermediate ?? archive, password: request.password)
             }
         }
         if let intermediate = steps.first?.intermediate { try? FileManager.default.removeItem(at: intermediate) }

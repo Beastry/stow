@@ -19869,7 +19869,7 @@
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "此名称过长，无法在 Mac 上解压。请使用更短的名称。"
+            "value": "此名称过长，无法在 Mac 上解压缩。请使用更短的名称。"
           }
         }
       }
