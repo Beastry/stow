@@ -19,9 +19,9 @@ open build/Build/Products/Debug/Stow.app
 
 Tests (Swift Testing): `xcodebuild -project Stow.xcodeproj -scheme Stow -derivedDataPath build test`
 
-Tests run inside Stow and share an installed Stow's settings. A test that needs a setting passes it as a
-launch argument (`setVolatileDomain(_:forName: UserDefaults.argumentDomain)`), or sets every key it relies
-on and puts them back. A stored one survives a run that is cut off.
+The tests run inside a Debug app with the same identifier as an installed Stow, so `UserDefaults.standard` is
+that app's real settings. Give a test its settings with `TestSettings`, which never writes them to disk. Setting
+them and putting them back afterwards isn't enough: a run that's stopped halfway leaves them in the installed app.
 
 Encrypted/split/verified packing stress (#38): after the setup above, run
 `scripts/stress-encrypted-split.sh [rounds]` (default 20, maximum 100). Each round creates through

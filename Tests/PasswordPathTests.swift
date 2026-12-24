@@ -91,21 +91,21 @@ private final class Scene {
     let app = AppState()
     var prompt: PasswordPrompt { app.passwords }
     var unlocksAutomatically = true {
-        didSet { launch(with: unlocksAutomatically) }
+        didSet { settings.set(unlocksAutomatically, for: SettingsKeys.automaticallyUnlockArchives) }
     }
 
     private let previousStore = ArchivePasswordVault.store
-    /// As launch arguments, which win over what's stored and are gone with the process: a run that's cut
-    /// off must not leave them in the settings the installed Stow uses.
-    private let arguments = UserDefaults.standard.volatileDomain(forName: UserDefaults.argumentDomain)
-    private var out: URL { folder.url.appending(path: "Out", directoryHint: .isDirectory) }
+    let settings: TestSettings
+    private let out: URL
 
     init(_ path: VaultTests.PasswordPathTests.Path) throws {
         folder = try VaultableFolder()
         archive = folder.url.appending(path: path.fileName)
         window = HostedWindow(Color.clear.passwordSheet(app.passwords), size: CGSize(width: 640, height: 480))
+        out = folder.url.appending(path: "Out", directoryHint: .isDirectory)
+        settings = TestSettings([SettingsKeys.rememberPasswords: true, SettingsKeys.automaticallyUnlockArchives: true,
+                                 "StowExtractFolder": out.path])
         ArchivePasswordVault.store = MemoryArchivePasswordStore()
-        launch(with: true)
 
         let docs = folder.url.appending(path: "Docs")
         for url in [docs, out] { try FileManager.default.createDirectory(at: url, withIntermediateDirectories: false) }
@@ -120,20 +120,12 @@ private final class Scene {
         try #require(process.terminationStatus == 0)
     }
 
-    private func launch(with unlocksAutomatically: Bool) {
-        var values = arguments
-        values[SettingsKeys.rememberPasswords] = true
-        values[SettingsKeys.automaticallyUnlockArchives] = unlocksAutomatically
-        values["StowExtractFolder"] = out.path
-        UserDefaults.standard.setVolatileDomain(values, forName: UserDefaults.argumentDomain)
-    }
-
     func close() {
         if let question = prompt.question { prompt.answer(nil, to: question.id) }
         app.browser?.cancelActivity()
         window.close()
         ArchivePasswordVault.store = previousStore
-        UserDefaults.standard.setVolatileDomain(arguments, forName: UserDefaults.argumentDomain)
+        settings.close()
         folder.cleanUp()
     }
 
@@ -208,16 +200,12 @@ extension VaultTests {
         /// Runs `read` through `loop` over a store of its own, and hands the test the archive.
         private func with(_ body: (URL, PasswordPrompt) async throws -> Void) async throws {
             let folder = try VaultableFolder()
-            let keys = [SettingsKeys.rememberPasswords, SettingsKeys.automaticallyUnlockArchives]
-            let prior = keys.map { UserDefaults.standard.object(forKey: $0) }
+            let settings = TestSettings([SettingsKeys.rememberPasswords: true, SettingsKeys.automaticallyUnlockArchives: true])
             let previous = ArchivePasswordVault.store
             ArchivePasswordVault.store = MemoryArchivePasswordStore()
-            for key in keys { UserDefaults.standard.set(true, forKey: key) }
             defer {
                 ArchivePasswordVault.store = previous
-                for (key, value) in zip(keys, prior) {
-                    if let value { UserDefaults.standard.set(value, forKey: key) } else { UserDefaults.standard.removeObject(forKey: key) }
-                }
+                settings.close()
                 folder.cleanUp()
             }
             let archive = folder.url.appending(path: "locked.7z")
