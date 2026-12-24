@@ -20,16 +20,9 @@ extension VaultTests {
             let suite = "ArchivePasswordVaultTests.\(UUID().uuidString)"
             let defaults = try #require(UserDefaults(suiteName: suite))
             defer { defaults.removePersistentDomain(forName: suite) }
-            // `SettingsKeys.flag` reads `.standard`; point the key there and restore after.
-            let prior = UserDefaults.standard.object(forKey: SettingsKeys.rememberPasswords)
-            defer {
-                if let prior {
-                    UserDefaults.standard.set(prior, forKey: SettingsKeys.rememberPasswords)
-                } else {
-                    UserDefaults.standard.removeObject(forKey: SettingsKeys.rememberPasswords)
-                }
-            }
-            UserDefaults.standard.set(true, forKey: SettingsKeys.rememberPasswords)
+            // `SettingsKeys.flag` reads `.standard`; point the keys there and restore after.
+            let restoreSettings = rememberOnly()
+            defer { restoreSettings() }
             return try body(store, defaults, archive)
         }
 
@@ -156,12 +149,8 @@ extension VaultTests {
             let previous = ArchivePasswordVault.store
             ArchivePasswordVault.store = store
             defer { ArchivePasswordVault.store = previous }
-            let prior = UserDefaults.standard.object(forKey: SettingsKeys.rememberPasswords)
-            defer {
-                if let prior { UserDefaults.standard.set(prior, forKey: SettingsKeys.rememberPasswords) }
-                else { UserDefaults.standard.removeObject(forKey: SettingsKeys.rememberPasswords) }
-            }
-            UserDefaults.standard.set(true, forKey: SettingsKeys.rememberPasswords)
+            let restoreSettings = rememberOnly()
+            defer { restoreSettings() }
             ArchivePasswordVault.remember("swordfish", for: archive)
 
             let prompt = PasswordPrompt()
@@ -183,12 +172,8 @@ extension VaultTests {
             let previous = ArchivePasswordVault.store
             ArchivePasswordVault.store = store
             defer { ArchivePasswordVault.store = previous }
-            let prior = UserDefaults.standard.object(forKey: SettingsKeys.rememberPasswords)
-            defer {
-                if let prior { UserDefaults.standard.set(prior, forKey: SettingsKeys.rememberPasswords) }
-                else { UserDefaults.standard.removeObject(forKey: SettingsKeys.rememberPasswords) }
-            }
-            UserDefaults.standard.set(true, forKey: SettingsKeys.rememberPasswords)
+            let restoreSettings = rememberOnly()
+            defer { restoreSettings() }
 
             let prompt = PasswordPrompt()
             let task = Task {
@@ -214,12 +199,8 @@ extension VaultTests {
             let previous = ArchivePasswordVault.store
             ArchivePasswordVault.store = store
             defer { ArchivePasswordVault.store = previous }
-            let prior = UserDefaults.standard.object(forKey: SettingsKeys.rememberPasswords)
-            defer {
-                if let prior { UserDefaults.standard.set(prior, forKey: SettingsKeys.rememberPasswords) }
-                else { UserDefaults.standard.removeObject(forKey: SettingsKeys.rememberPasswords) }
-            }
-            UserDefaults.standard.set(true, forKey: SettingsKeys.rememberPasswords)
+            let restoreSettings = rememberOnly()
+            defer { restoreSettings() }
             ArchivePasswordVault.remember("stale", for: archive)
 
             let prompt = PasswordPrompt()
@@ -275,4 +256,19 @@ private func nextVaultQuestion(from prompt: PasswordPrompt, after previous: Pass
         try await Task.sleep(for: .milliseconds(5))
     }
     throw EngineError(.failed, "No password question was asked.")
+}
+
+/// Turns remembering on, with automatic unlocking following it as on a new Mac, whatever this Mac has
+/// stored: tests share these settings with the installed Stow. Returns what puts them back.
+@MainActor
+private func rememberOnly() -> () -> Void {
+    let keys = [SettingsKeys.rememberPasswords, SettingsKeys.automaticallyUnlockArchives]
+    let prior = keys.map { UserDefaults.standard.object(forKey: $0) }
+    UserDefaults.standard.set(true, forKey: keys[0])
+    UserDefaults.standard.removeObject(forKey: keys[1])
+    return {
+        for (key, value) in zip(keys, prior) {
+            if let value { UserDefaults.standard.set(value, forKey: key) } else { UserDefaults.standard.removeObject(forKey: key) }
+        }
+    }
 }
