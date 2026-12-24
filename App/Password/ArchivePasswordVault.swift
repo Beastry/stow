@@ -161,8 +161,7 @@ nonisolated enum ArchivePasswordVault {
     }
 
     /// Saving edits makes the archive another file, which the saved password still opens, so its entry goes
-    /// along. It's the entry that moves, not the password the window has: saving can succeed without
-    /// trying that one, and only a password that opened the archive is ever saved.
+    /// along. That saves nothing new, so it also happens while Stow doesn't remember passwords.
     @MainActor static func follow(_ url: URL, from before: ArchivePasswordIdentity) {
         guard let now = ArchivePasswordIdentity.make(url: url), now.path == before.path, now.account != before.account,
               let entries = try? store.entries(), !entries.contains(where: { $0.identity.account == now.account }),

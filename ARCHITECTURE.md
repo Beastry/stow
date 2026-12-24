@@ -423,9 +423,9 @@ Finder extension.
 - **No migration.** Entries from earlier versions mean the same as before, and an earlier Stow shows a name
   where it showed the file's.
 - **An entry outlives its archive's identity.** Saving edits makes the archive a new file, and the entry moves to
-  its account and keeps its `id` (`follow`). Only the entry moves: the save may never have tried the password the window
-  has. When another app changed the file, the entry moves once the same password is saved for that path again. Earlier
-  versions could leave an entry for each version of the file. Windows and presets hold on to the `id`, never to the account.
+  its account and keeps its `id` (`follow`). When another app changed the file, the entry moves once
+  the same password is saved for that path again. Earlier versions could leave an entry for each version of the file.
+  Windows and presets hold on to the `id`, never to the account.
 - **What people did in Settings wins.** A password Stow still knew never replaces a different saved one. An
   entry with a name or an `id` of its own is never deleted or overwritten because an archive refused it: it moves
   to an account that no archive has, where only packing finds it.

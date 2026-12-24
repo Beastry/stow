@@ -725,16 +725,25 @@ final class BrowserModel {
         if target === levels.first { await externalEdits.catchUp() }
         if target.edits.canSave,
            !(await confirmJARSave(for: target, title: String(localized: "Save"), present: present)) { return false }
+        // One given here is only tried by saving. Unless that works, the next try asks again.
+        var isProven = target.password != nil, isTyped = false
+        defer { if !isProven { target.password = nil } }
         if target.savedArchive.isEncrypted, target.password == nil {
             let question = PasswordHook.Question(archiveName: archive.name, purpose: .extract, isRetry: false,
                                                  vaultURL: target.savedArchive.source?.url)
             guard let answer = await passwords.answer(question) else { return false }
             target.password = answer.password
+            isTyped = !answer.isSaved
         }
         let oldFolder = folder, oldSelection = selection, oldHistory = history
         let before = target.edits.url.flatMap(ArchivePasswordIdentity.make)
         guard await target.edits.save(password: target.password) else { return false }
-        if let before, let url = target.edits.url { ArchivePasswordVault.follow(url, from: before) }
+        isProven = true
+        if let url = target.edits.url {
+            if let before { ArchivePasswordVault.follow(url, from: before) }
+            // The engine tried it on the whole archive before changing anything.
+            if isTyped, let password = target.password { ArchivePasswordVault.remember(password, for: url) }
+        }
         func mapped(_ path: String) -> String {
             EditSession.nearestExistingParent(path, in: target.edits.base)
         }
@@ -873,6 +882,9 @@ final class BrowserModel {
         let target = level
         guard target.edits.canSaveCopy,
               await confirmJARSave(for: target, title: String(localized: "Save a Copy"), present: present) else { return false }
+        // As when saving: one given here isn't known to be right until the copy is made.
+        var isProven = target.password != nil
+        defer { if !isProven { target.password = nil } }
         if target.savedArchive.isEncrypted, target.password == nil {
             let question = PasswordHook.Question(archiveName: archive.name, purpose: .extract, isRetry: false,
                                                  vaultURL: target.savedArchive.source?.url)
@@ -890,6 +902,7 @@ final class BrowserModel {
         guard response == .OK, let destination = panel.url else { return false }
         let oldFolder = folder, oldSelection = selection, oldHistory = history
         guard await target.edits.saveCopy(to: destination, password: target.password) else { return false }
+        isProven = true
         adoptArchiveURL(destination, on: target)
         folder = EditSession.nearestExistingParent(oldFolder, in: target.edits.base)
         selection = Set(oldSelection.filter { target.archive.entry(at: $0) != nil })

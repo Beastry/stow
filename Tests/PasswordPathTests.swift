@@ -102,20 +102,48 @@ extension VaultTests {
             #expect(try ArchivePasswordVault.entries().map(\.displayName) == ["Northwind"])
         }
 
-        /// Taking a file out of a ZIP works with any password, so having saved proves nothing about it.
-        @Test(arguments: [true, false])
-        func aPasswordThatSavingNeverTriedIsNotSaved(isAnotherSaved: Bool) async throws {
-            let scene = try Scene(.extractZIP)
+        /// The entry was saved when Stow remembered passwords. That it doesn't any more isn't a reason to lose it.
+        @Test func aSavedPasswordStaysWithTheArchiveEvenIfNoneIsRememberedNow() async throws {
+            let scene = try Scene(.save)
             defer { scene.close() }
-            scene.unlocksAutomatically = false
-            if isAnotherSaved { ArchivePasswordVault.remember(secret, for: scene.archive) }
+            ArchivePasswordVault.remember(secret, for: scene.archive)
+            UserDefaults.standard.set(false, forKey: SettingsKeys.rememberPasswords)
+            let isIn = try await scene.start(.save)
+            try await scene.wait { isIn() }
+            #expect(ArchivePasswordVault.recalled(for: scene.archive) == secret)
+            #expect(try ArchivePasswordVault.entries().count == 1)
+        }
+
+        @Test func aPasswordTypedToSaveEditsIsSavedWithTheChangedArchive() async throws {
+            let scene = try Scene(.save)
+            defer { scene.close() }
             let isIn = try await scene.start(.save)
             let question = try await scene.question()
-            scene.prompt.answer("not it", to: question.id)
+            scene.prompt.answer(secret, to: question.id)
             try await scene.wait { isIn() }
-            scene.unlocksAutomatically = true
-            #expect(ArchivePasswordVault.recalled(for: scene.archive) == (isAnotherSaved ? secret : nil))
-            #expect(try ArchivePasswordVault.entries().count == (isAnotherSaved ? 1 : 0))
+            #expect(ArchivePasswordVault.recalled(for: scene.archive) == secret)
+            #expect(try ArchivePasswordVault.entries().count == 1)
+        }
+
+        /// A typo stayed with the window, and every later Save failed with it without asking. Here the save
+        /// fails because the archive changed meanwhile, which needs no alert.
+        @Test func aPasswordThatDidNotSaveAnythingIsAskedForAgain() async throws {
+            let scene = try Scene(.save)
+            defer { scene.close() }
+            let model = BrowserModel(archive: Archive(listing: try await ArchiveEngine.shared.list(scene.archive), url: scene.archive),
+                                     installerCanvas: .ready(nil))
+            model.passwords = PasswordHook(prompt: scene.prompt)
+            model.editSession.delete(["Docs/plan.txt"])
+            let save = Task { await model.saveEdits() }
+            let question = try await scene.question()
+            let file = try FileHandle(forWritingTo: scene.archive)
+            try file.seekToEnd()
+            try file.write(contentsOf: Data("changed".utf8))
+            try file.close()
+            scene.prompt.answer("not it", to: question.id)
+            #expect(await save.value == false)
+            #expect(model.level.password == nil)
+            #expect(try ArchivePasswordVault.entries().isEmpty)
         }
     }
 }
