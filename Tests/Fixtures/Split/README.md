@@ -1,6 +1,6 @@
-# Split sets (Tests/LinkedSetTests.swift)
+# Split sets (Tests/LinkedSetTests.swift, Tests/ArchiveInputTests.swift)
 
-RAR and ZIP sets whose parts can't be joined end to end (#502), each with `Docs/noise.bin` and `notes.txt`.
+RAR and ZIP sets whose parts can't be joined end to end (#502), and a numbered one, each with `Docs/noise.bin` and `notes.txt`.
 `scripts/make-split-fixtures.py` rebuilds them with what macOS ships.
 
 | Files | Format | Made by |
@@ -11,6 +11,7 @@ RAR and ZIP sets whose parts can't be joined end to end (#502), each with `Docs/
 | `Orchard.rar`, `.r00` … `.r02` | RAR4, stored, older names | The script |
 | `Trip.z01`, `.z02`, `.zip` | ZIP | `/usr/bin/zip -s 64k` |
 | `Vault.z01`, `.z02`, `.zip` | ZIP, ZipCrypto | `/usr/bin/zip -s 64k -P` |
+| `Relay.zip.001` … `.003` | One ZIP cut up (#508) | Python's `zipfile` |
 
 The locked ones open with `Aspen42`, which nothing else uses. No RAR tool made any of these: compressed and
 solid sets from WinRAR itself aren't covered.

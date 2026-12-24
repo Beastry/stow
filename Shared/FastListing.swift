@@ -154,6 +154,11 @@ nonisolated extension SevenZip {
             if section == 1 {
                 let isOpening = SevenZip.matches(line, "{"), isClosing = SevenZip.matches(line, "}")
                 if blocks.skips(isOpening: isOpening, isClosing: isClosing) { return }
+                // See `parseSections`: the archive in the joined parts comes next.
+                if type == "Split", SevenZip.matches(line, "----") {
+                    self = ListingParser()
+                    return
+                }
             } else if section == 2, SevenZip.matches(line, "}") || SevenZip.matches(line, "----------") {
                 // No entry prints either line, so the "----------" before these "entries" was text
                 // inside a several-line property that closed itself early: they were never listed.

@@ -5543,16 +5543,6 @@
         }
       }
     },
-    "Stow works on a copy there while it checks an archive. Free up some space, then try again.": {
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Stow 验证压缩包时会在该磁盘上使用一份副本。请腾出一些空间，然后重试。"
-          }
-        }
-      }
-    },
     "%@ doesn’t match what was packed.": {
       "localizations": {
         "zh-Hans": {
@@ -19798,6 +19788,36 @@
           "stringUnit": {
             "state": "translated",
             "value": "“访达”会要求输入密码，然后显示其中的文件，权限和链接都会保留。Stow 暂不支持查看带密码的磁盘映像，Windows 和 Linux 通常也打不开。"
+          }
+        }
+      }
+    },
+    "Stow needs some space there while it checks an archive. Free up some space, then try again.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Stow 验证压缩包时需要该磁盘上的一些空间。请腾出一些空间，然后重试。"
+          }
+        }
+      }
+    },
+    "The archive changed while Stow was reading it. Try again.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "压缩包在 Stow 读取期间发生了变化。请重试。"
+          }
+        }
+      }
+    },
+    "Another app saved or replaced it while Stow was reading it. Try again once it’s finished.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Stow 读取期间，其他 App 存储或替换了它。请等它完成后重试。"
           }
         }
       }

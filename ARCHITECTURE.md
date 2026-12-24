@@ -12,19 +12,36 @@ a Zstd-in-7Z decoder registration, and TAR pax reading fixes for archives made b
 
 - **Contract** (`Shared/EngineContract.swift`): versioned; requests and replies are JSON. No paths
   cross the boundary — Stow sends the archive as an open, read-only `FileHandle`, so the engine needs
-  no access to people's files at all. 7zz reads a private copy the engine makes from it (#112).
-- **Split archives:** numbered parts (`.001`) are one file cut up, so Stow joins them (`SplitArchive`)
-  and sends the result. The parts of a RAR or `.z01` set each have headers of their own, and 7-Zip
-  finds them by name beside the first (#502). `LinkedSet` works out which files belong together from
-  what they say, not only from their names; Stow sends them one by one (`addPart`), and the engine
-  gives 7zz a private folder with a link to each descriptor (`SevenZip.Prepared`). Nothing is copied,
-  so a set needs no free space of its own. If macOS refuses such a link, as some versions did in #112, the
-  parts are copied and 7zz runs again. A RAR's last part says it's the last and a ZIP's says how many
-  there are, so a missing part has a name.
+  no access to people's files at all.
+- **Reading in place** (#508, `Shared/ArchiveInput.swift`): the engine gives 7zz a private folder with a
+  link to `/dev/fd/N`, named like the archive, and the descriptor itself. Nothing is copied, so opening and
+  checking need no free space, and extracting only what the files take. Three things follow from it:
+  - *A copy when it has to be.* macOS can refuse such a link to a file in Stow's own container, where archives
+    inside archives are unpacked (#112): its System Policy "failed to identify container root for /dev/fd/N".
+    Seen on 27.3 with a development build on a Mac whose container belongs to the released Stow; a small app
+    in a container of its own got the link. `Prepared` tries the first link itself, `SevenZip.refusesInput`
+    recognizes 7zz's refusals, and the files are copied in the links' place. A file elsewhere wasn't refused.
+    A ZIP whose names Stow writes for 7-Zip (`ZipNames`) is always copied first, as is an archive being edited:
+    nothing ever writes to the file that was opened.
+  - *Numbers of their own.* All programs share `/dev/fd`. While one looks at its number 12 (`stat`), macOS
+    27.3 can tell another that its own 12 doesn't exist, or describe the first one's file; opening is safe.
+    7-Zip looks before it opens, so the links lead to duplicates with random high numbers.
+  - *One reader at a time.* Every open of a link shares the descriptor's position. Each 7zz starts at the
+    beginning (`SevenZip.pass`), opens the archive once and locks it between its threads; Stow's own
+    readers run before or after it, never beside it.
+  - *A file that changes.* `SevenZip.reading` compares each file's size and modification time before and
+    after. Written to meanwhile, the operation fails with `changedOnDisk`, whatever 7-Zip made of it: TAR has no
+    checksum that would tell. A file that was replaced, renamed or deleted is read to its end as it was. A
+    write that puts the old size and time back isn't noticed; formats with checksums still fail on it.
+- **Split archives:** Stow sends the parts one by one (`addPart`), and 7-Zip finds them by name beside the
+  first. Numbered parts (`.001`) are one file cut up: 7-Zip lists that file as an archive around the real one,
+  a level both listing parsers skip. The parts of a RAR or `.z01` set each have headers of their own (#502).
+  `LinkedSet` works out which files belong together from what they say, not only from their names. A RAR's
+  last part says it's the last and a ZIP's says how many there are, so a missing part has a name.
 - **Listing:** `7zz l -slt`, parsed into `ArchiveListing`, mapped into `Archive` with names shown
   where they would actually be written, plus listing-time Checkup findings.
 - **Embedded ZIP compatibility:** after an unrecognized-input failure, listing, extraction and
-  verification retry with explicit ZIP scanning bounded by the prepared file size (`-tzip:s<size>b`).
+  verification retry with explicit ZIP scanning bounded by the archive's size (`-tzip:s<size>b`).
   Recognized damaged archives and password errors are not retried. Checkup retains prefix/tail
   warnings; ZIPs with surrounding data are read-only so Save cannot discard unrelated bytes (#207).
 - **Damaged ZIPs** (#453): opening a ZIP to browse accepts 7-Zip's own rebuilt list when the central
@@ -53,7 +70,8 @@ a Zstd-in-7Z decoder registration, and TAR pax reading fixes for archives made b
   own `7zz t` on what it just made. `7zz t` reads everything and nothing is kept. Compressed TARs
   go through the extraction pipeline, so the stream's checksum and the TAR's end are both read.
   7-Zip only reports what went wrong, so a listing afterwards tells what there was to compare
-  (`IntegrityReport`: per file, per stream or per disk image block; all, some or none). It says
+  (`IntegrityReport`: per file, per stream or per disk image block; all, some or none). For an encrypted
+  RAR5 it lists no checksums, only that there are some, and compares them all the same. It says
   “Wrong password?” for any encrypted file that doesn't decode; the engine calls it damage when
   another file opened with the password, the names did, or the format would have refused a wrong
   one. `ArchiveCheck` identifies the file (every part of a split archive) before and after and

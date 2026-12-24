@@ -70,20 +70,8 @@ struct SplitArchiveTests {
         try Data([1]).write(to: target)
         let link = folder.url.appending(path: "a.7z.001")
         try FileManager.default.createSymbolicLink(at: link, withDestinationURL: target)
-        await expectEngineFailure(.missingVolume) { _ = try await SplitArchive.open([link]) }
-    }
-
-    @Test func cancelledAssemblyLeavesNoNamedCopy() async throws {
-        let folder = try TemporaryFolder()
-        defer { folder.cleanUp() }
-        let part = folder.url.appending(path: "a.7z.001")
-        try Data([1]).write(to: part)
-        let task = Task {
-            withUnsafeCurrentTask { $0?.cancel() }
-            return try await SplitArchive.open([part])
-        }
-        await expectEngineFailure(.cancelled) { _ = try await task.value }
-        #expect(TemporaryFolder.contents(of: folder.url) == ["a.7z.001"])
+        await expectEngineFailure(.missingVolume) { _ = try SplitArchive.openPart(link) }
+        await expectEngineFailure(.missingVolume) { try await ArchiveEngine.shared.list(link) }
     }
 
     @Test func recoveryPreservesPasswordCancellationAndEngineErrors() {

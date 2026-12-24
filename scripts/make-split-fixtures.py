@@ -1,14 +1,14 @@
 #!/usr/bin/env python3
-"""Makes the split sets that LinkedSetTests reads, into Tests/Fixtures/Split (or the folder given).
+"""Makes the split sets that LinkedSetTests and ArchiveInputTests read, into Tests/Fixtures/Split (or the folder given).
 
 ZIP sets (Name.z01, Name.z02, Name.zip) come from macOS's own `zip -s`. No RAR tool is free to use for
 that, so the RAR sets are written here from the published format: stored files only, RAR5 and RAR4, with
-`.part1.rar` and `.rar`/`.r00` names, one of them locked. Every file's contents are made here.
+`.part1.rar` and `.rar`/`.r00` names, one of them locked. The numbered set is one ZIP cut up. Every file's contents are made here.
 
     scripts/make-split-fixtures.py [folder]
     scripts/make-split-fixtures.py --big 2000 100 <folder>   # MB of data, MB per part: for measuring
 """
-import hashlib, hmac, os, pathlib, random, shutil, struct, subprocess, sys, tempfile, zlib
+import hashlib, hmac, os, pathlib, random, shutil, struct, subprocess, sys, tempfile, zipfile, zlib
 
 PASSWORD = "Aspen42"  # Only these fixtures use it.
 DOS_TIME = (46 << 25 | 11 << 21 | 5 << 16) | (9 << 11 | 30 << 5)  # 2026-11-05 09:30
@@ -153,6 +153,20 @@ def zip_set(folder, stem, files, size, *options):
             shutil.move(path, folder / path.name)
 
 
+def numbered(folder, name, files, size):
+    path = folder / name
+    with zipfile.ZipFile(path, "w", zipfile.ZIP_DEFLATED) as archive:
+        for entry, data in files:
+            if data is not None:
+                info = zipfile.ZipInfo(entry.decode(), (2026, 11, 5, 9, 30, 0))
+                info.compress_type = zipfile.ZIP_DEFLATED
+                archive.writestr(info, data)
+    whole = path.read_bytes()
+    path.unlink()
+    for index, start in enumerate(range(0, len(whole), size)):
+        (folder / f"{name}.{index + 1:03}").write_bytes(whole[start:start + size])
+
+
 def contents(noise, seed=497):
     source = random.Random(seed)
     return [(b"Docs", None), (b"Docs/noise.bin", source.randbytes(noise)),
@@ -175,6 +189,7 @@ def main():
     write(folder, volumes("Orchard"), rar4(contents(5000), 2048, False))
     zip_set(folder, "Trip", contents(150_000), "64k")
     zip_set(folder, "Vault", contents(150_000), "64k", "-P", PASSWORD)
+    numbered(folder, "Relay.zip", contents(5000), 2048)
 
 
 main()

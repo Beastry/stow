@@ -38,18 +38,10 @@ final class EngineService: NSObject, EngineXPCProtocol, Sendable {
 
     func addPart(_ part: FileHandle, named name: String, operation id: String,
                  reply: @escaping @Sendable (NSError?) -> Void) {
-        _ = Self.moreOpenFiles
+        _ = SevenZip.Prepared.moreOpenFiles
         parts.withLock { $0[id, default: []].append(.init(handle: part, name: name)) }
         reply(nil)
     }
-
-    /// Room for the longest sets: every part stays open while 7-Zip reads them.
-    private static let moreOpenFiles: Void = {
-        var limit = rlimit()
-        guard getrlimit(RLIMIT_NOFILE, &limit) == 0 else { return }
-        limit.rlim_cur = max(limit.rlim_cur, min(limit.rlim_max, rlim_t(OPEN_MAX)))
-        setrlimit(RLIMIT_NOFILE, &limit)
-    }()
 
     /// What 7-Zip is given: the archive itself, or with the `count` parts sent ahead of it. An
     /// engine that was restarted in between doesn't have them.

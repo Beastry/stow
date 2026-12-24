@@ -578,9 +578,9 @@ extension TemporaryFolder {
     }
 }
 
-@Suite("Descriptor materialization")
+@Suite("Descriptors as input")
 struct PreparedInputTests {
-    @Test func copiesAuthorizedHandleWithoutReopeningOrChangingOffset() throws {
+    @Test func copiesAnAuthorizedHandleWithoutReopeningIt() throws {
         let source = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
         let bytes = Data((0..<255).map(UInt8.init))
         try bytes.write(to: source)
@@ -591,7 +591,7 @@ struct PreparedInputTests {
         try FileManager.default.removeItem(at: source)
         let input = try SevenZip.Prepared(.descriptor(handle, name: "inner.zip"))
         defer { input.cleanUp() }
-        #expect(input.descriptor == nil)
+        _ = try input.copyParts() // It may have been copied already (`Prepared`).
         #expect(try Data(contentsOf: URL(filePath: input.path)) == bytes)
         #expect(try handle.offset() == 17)
         #expect(try URL(filePath: input.path).resourceValues(forKeys: [.isSymbolicLinkKey]).isSymbolicLink == false)

@@ -8,7 +8,7 @@ import Foundation
 /// the end of the file.
 nonisolated enum ZipComment {
     static let maximumLength = 0xFFFF
-    private static let recordLength = 22
+    static let recordLength = 22
 
     enum WriteError: Error, Equatable {
         /// Nothing here is a ZIP end-of-central-directory record a comment can be attached to.

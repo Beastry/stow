@@ -245,6 +245,10 @@ struct Failure: Equatable, Sendable {
                       title: String(localized: "“\(name)” changed during the check"),
                       advice: String(localized: "Another app saved or replaced it, so there’s no result for either version. Try again once it’s finished."),
                       action: .tryAgain)
+        case (.changedOnDisk, _) where operation == .open || operation == .extract:
+            self.init(kind: .changedMeanwhile, title: operation.couldNot(name),
+                      advice: String(localized: "Another app saved or replaced it while Stow was reading it. Try again once it’s finished."),
+                      action: .tryAgain)
         case (.passwordRequired, _), (.wrongPassword, _):
             self.init(kind: .needsPassword,
                       title: String(localized: "“\(name)” needs its password"),
@@ -281,7 +285,7 @@ struct Failure: Equatable, Sendable {
                       action: .chooseFolder)
         case (_, .workingDiskFull(let volume)) where operation == .verify:
             self.init(kind: .diskFull, title: Self.full(volume),
-                      advice: String(localized: "Stow works on a copy there while it checks an archive. Free up some space, then try again."),
+                      advice: String(localized: "Stow needs some space there while it checks an archive. Free up some space, then try again."),
                       action: .tryAgain)
         case (_, .workingDiskFull(let volume)):
             // No "choose another folder": wherever the files go, the engine needs this disk first.

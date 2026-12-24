@@ -106,7 +106,10 @@ nonisolated extension SevenZip {
             let method = fields["Method"] ?? ""
             refusesWrongPasswords = isEncrypted && method.hasPrefix("AES-")
             // AES in a ZIP leaves the CRC out and authenticates the encrypted bytes instead.
-            hasChecksum = refusesWrongPasswords
+            // RAR5 mixes the password into the checksum of an encrypted file. 7-Zip compares it all the
+            // same, but only says that there is one.
+            let traits = (fields["Characteristics"] ?? "").split(separator: " ")
+            hasChecksum = refusesWrongPasswords || (isEncrypted && traits.contains { $0 == "CRC" || $0 == "Hash" })
                 || ["CRC", "Checksum", "SHA-1", "SHA-256", "SHA1", "SHA256", "BLAKE2sp"].contains { !(fields[$0] ?? "").isEmpty }
         }
     }
@@ -131,19 +134,24 @@ nonisolated extension SevenZip {
     @discardableResult
     func test(_ archive: ArchiveInput, type: String? = nil, password: String? = nil,
               progress: @escaping @Sendable (Double) -> Void) async throws(EngineError) -> IntegrityReport {
-        let input = try Prepared(archive)
-        defer { input.cleanUp() }
+        try await reading(archive) { input throws(EngineError) in
+            try await test(input, named: archive.name, type: type, password: password, progress: progress)
+        }
+    }
+
+    private func test(_ input: Prepared, named name: String, type: String?, password: String?,
+                      progress: @escaping @Sendable (Double) -> Void) async throws(EngineError) -> IntegrityReport {
         let parser = ProgressParser()
         let onOutput: @Sendable (Data) -> Void = { chunk in
             if let fraction = parser.consume(chunk) { progress(fraction) }
         }
         let arguments = ["t", "-bso0", "-bsp1", "-sccUTF-8"]
         var types = type.map { ["-t" + $0] } ?? []
-        if type == nil, Self.isTarball(name: archive.name) {
-            let result = try await testTarball(path: input.path, descriptor: input.descriptor, progress: progress)
+        if type == nil, Self.isTarball(name: name) {
+            let result = try await testTarball(input, progress: progress)
             try await check(result, input: input, types: [], password: password)
             if let stream = result.lz4 { return IntegrityReport(stream) }
-        } else if type == nil, LZ4.isStream(atPath: input.path) {
+        } else if type == nil, input.isLZ4 {
             return IntegrityReport(try await Self.testLZ4(input.path, progress: progress))
         } else {
             var result = try await read(arguments + types + [input.path], input: input, password: password, onOutput: onOutput)

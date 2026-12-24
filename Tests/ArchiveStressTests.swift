@@ -317,8 +317,12 @@ struct ArchiveStressTests {
         #expect(packing < size / 2)
         let part = temporary.url.appending(path: "a.7z.001")
         try FileManager.default.moveItem(at: file, to: part)
-        let joining = try await growth { try await SplitArchive.open([part]).close() }
-        #expect(joining < size / 2)
+        let copying = try await growth {
+            let input = try SevenZip.Prepared(.descriptor(try FileHandle(forReadingFrom: part), name: "a.7z"))
+            defer { input.cleanUp() }
+            try input.privateCopy()?.cleanUp()
+        }
+        #expect(copying < size / 2)
         try FileManager.default.moveItem(at: part, to: file)
         let compressing = try await growth { try Zstd.compressNow(file, into: temporary.url.appending(path: "a.zst"), level: 1, volumeSize: nil) }
         #expect(compressing < size / 2)
