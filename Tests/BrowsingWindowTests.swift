@@ -92,6 +92,32 @@ struct BrowsingWindowTests {
         #expect(abs(try browsing.position() - 0.75) < 0.05)
     }
 
+    /// The view that takes the list's place scrolls to the selection. While the list was still going
+    /// away, that ended the app, in a folder of any size.
+    @Test(arguments: ["grid", "columns", "glance", "search"])
+    func theListGoesAwayWithAFileSelected(to: String) async throws {
+        let place: KeyboardFocusTests.Place = to == "glance" ? .glanceList : to == "search" ? .columns : .list
+        let browsing = try await BrowsingWindow((0..<5).map { "Item \($0).txt" }, in: place)
+        defer { browsing.close() }
+        let model = browsing.model
+        // A search in Columns shows a list of matches.
+        if to == "search" {
+            model.query = "Item"
+            try await browsing.window.wait("the results show") { browsing.table != nil }
+        }
+        model.select(["Item 3.txt"], scroll: true)
+        for _ in 0..<4 { try await browsing.window.settle() }
+        #expect(browsing.table != nil)
+        switch to {
+        case "grid": model.viewMode = .grid
+        case "columns": model.viewMode = .columns
+        case "glance": model.glanceViewMode = .icons
+        default: model.query = ""
+        }
+        for _ in 0..<4 { try await browsing.window.settle() }
+        #expect(browsing.table == nil && model.selection == ["Item 3.txt"])
+    }
+
     @Test(arguments: KeyboardFocusTests.Place.allCases)
     func showingAResultInABigFolderScrollsToIt(place: KeyboardFocusTests.Place) async throws {
         let browsing = try await BrowsingWindow(Self.many.map { "Big/\($0)" } + ["other.txt"], in: place)

@@ -37,6 +37,21 @@ final class FileScroller {
 }
 
 extension View {
+    /// Scrolls icons or a column to the file the model points at: the one it already did when the view
+    /// came, then each new one. `show` says whether the file is here.
+    ///
+    /// The first waits until the view is in place. SwiftUI brings the window up to date for a
+    /// `scrollTo`, and in the update that puts icons where the list was that reached the list's table
+    /// half taken away, which ended the app ("no subgraph").
+    func onTarget(_ target: ReferenceWritableKeyPath<BrowserModel, ArchiveEntry.ID?>, of model: BrowserModel,
+                  _ show: @escaping (ArchiveEntry.ID) -> Bool) -> some View {
+        func follow() {
+            if let id = model[keyPath: target], show(id) { model[keyPath: target] = nil }
+        }
+        return onAppear { DispatchQueue.main.async(execute: follow) }
+            .onChange(of: model[keyPath: target], follow)
+    }
+
     /// Goes on the content of a vertical `ScrollView` that `scrollKeys` moves.
     func scrolls(with scroller: FileScroller, area: String = "") -> some View {
         background { ScrollArea(scroller: scroller, area: area).accessibilityHidden(true) }

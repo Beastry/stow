@@ -100,16 +100,16 @@ struct ContentGrid: View {
                     let index = row * metrics.columns
                     if entries.indices.contains(index) { model.recordSearchScrollAnchor(entries[index].id) }
                 }
-                .onChange(of: model.historyScrollTarget, initial: true) { _, target in
-                    guard let target, let index = model.position(of: target) else { return }
+                .onTarget(\.historyScrollTarget, of: model) { target in
+                    guard let index = model.position(of: target) else { return false }
                     rows.scrollTo(index / metrics.columns, anchor: .top)
-                    model.historyScrollTarget = nil
+                    return true
                 }
-                .onChange(of: model.scrollTarget, initial: true) { _, target in
-                    guard let target, let index = model.position(of: target) else { return }
+                .onTarget(\.scrollTarget, of: model) { target in
+                    guard let index = model.position(of: target) else { return false }
                     // Keyboard-driven: no animation.
                     rows.scrollTo(index / metrics.columns)
-                    model.scrollTarget = nil
+                    return true
                 }
             }
             .onAppear { model.gridColumns = metrics.columns }
@@ -420,8 +420,18 @@ extension View {
     /// a click anywhere in the list finishes a rename, and the row the model points at scrolls into
     /// view. Applied to a `Table` of `model.visibleEntries`.
     func collapsesSelectionOnClick(_ model: BrowserModel, onFocus: (() -> Void)? = nil) -> some View {
-        background(TableClickSelection(model: model, generation: model.listGeneration,
-                                       target: model.historyScrollTarget ?? model.scrollTarget, onFocus: onFocus))
+        background { TableWatch(model: model, onFocus: onFocus) }
+    }
+}
+
+/// Reads what the watcher needs in a view of its own, so a new scroll target doesn't update the table.
+private struct TableWatch: View {
+    let model: BrowserModel
+    var onFocus: (() -> Void)?
+
+    var body: some View {
+        TableClickSelection(model: model, generation: model.listGeneration,
+                            target: model.historyScrollTarget ?? model.scrollTarget, onFocus: onFocus)
     }
 }
 
@@ -445,7 +455,8 @@ struct TableClickSelection: NSViewRepresentable {
         watcher.installDragSource()
         // The new table comes with the layout that follows.
         if watcher.generation != generation { watcher.needsLayout = true }
-        if target != nil { watcher.showTarget() }
+        // A list on its way out isn't touched: the target is for the view that takes its place.
+        if model.isListOnShow { watcher.show(target) }
     }
 
     final class Watcher: NSView {
@@ -467,8 +478,9 @@ struct TableClickSelection: NSViewRepresentable {
         private var awaitsInset = false
         /// The selected row a plain press landed on, while it can still become a click.
         private var press: (row: Int, point: NSPoint)?
-        /// The press was in the list, outside the name being edited, which ends with it.
-        private var endsRename = false
+        /// A press in the list, outside the name being edited, which ends with it: on this row, or
+        /// on none.
+        private var endsRename: (row: ArchiveEntry.ID?, extends: Bool)?
         private var showing: Task<Void, Never>?
 
         init(model: BrowserModel, onFocus: (() -> Void)? = nil) {
@@ -584,13 +596,14 @@ struct TableClickSelection: NSViewRepresentable {
 
         /// Scrolls to the row the model points at. `ScrollViewReader` found no row in a long list, nor
         /// in one just built, so this waits for the table to hold the model's rows and moves it itself.
-        func showTarget() {
+        func show(_ target: ArchiveEntry.ID?) {
+            guard target != nil else { return }
             showing?.cancel()
             showing = Task { [weak self] in
                 var placed: CGFloat?, still = 0
                 // The rows and the room for what floats over them come with the next layouts.
                 for pass in 0..<40 {
-                    guard !Task.isCancelled, let self else { return }
+                    guard !Task.isCancelled, let self, self.model.isListOnShow else { return }
                     guard let id = self.model.historyScrollTarget ?? self.model.scrollTarget,
                           self.model.position(of: id) != nil else { break }
                     if let y = self.scroll(to: id, atTop: self.model.historyScrollTarget != nil) {
@@ -648,10 +661,14 @@ struct TableClickSelection: NSViewRepresentable {
                 guard event.windowNumber == window.windowNumber else { return }
             }
             guard event.type == .leftMouseDown else {
-                if endsRename {
-                    endsRename = false
-                    // Once the table is done with this mouse-up, and has selected what was clicked.
-                    DispatchQueue.main.async { [weak self] in self?.finishRename() }
+                if let endsRename {
+                    self.endsRename = nil
+                    // Once the table is done with this mouse-up. The model hears of a new selection
+                    // later than that, so a plain click goes by the row it was on.
+                    DispatchQueue.main.async { [weak self] in
+                        guard let self else { return }
+                        finishRename(selecting: endsRename.extends ? model.selection : Set([endsRename.row].compactMap(\.self)))
+                    }
                 }
                 guard let press else { return }
                 self.press = nil
@@ -670,11 +687,16 @@ struct TableClickSelection: NSViewRepresentable {
                 return
             }
             press = nil
+            endsRename = nil
             let entries = model.visibleEntries
             guard let table = table(at: event.locationInWindow, in: window) else { return }
             guard model.renamingPath == nil else {
-                endsRename = RenameField.field(at: event.locationInWindow, in: window) == nil
-                    && table.enclosingScrollView.map { $0.bounds.contains($0.convert(event.locationInWindow, from: nil)) } == true
+                let row = table.row(at: table.convert(event.locationInWindow, from: nil))
+                if RenameField.field(at: event.locationInWindow, in: window) == nil,
+                   let scroll = table.enclosingScrollView, scroll.bounds.contains(scroll.convert(event.locationInWindow, from: nil)) {
+                    endsRename = (entries.indices.contains(row) ? entries[row].id : nil,
+                                  !event.modifierFlags.isDisjoint(with: [.command, .shift]))
+                }
                 return
             }
             // Prefer the table's own bounds: the background representable can still be zero-sized
@@ -701,9 +723,9 @@ struct TableClickSelection: NSViewRepresentable {
             press = (row, event.locationInWindow)
         }
 
-        private func finishRename() {
+        private func finishRename(selecting clicked: Set<ArchiveEntry.ID>) {
             guard let path = model.renamingPath else { return }
-            if model.finishRename(selecting: model.selection) { return }
+            if model.finishRename(selecting: clicked) { return }
             // The name can't be used: the field stays, with the keyboard.
             model.select([path])
             guard let window, let table = nearbyTable() else { return }

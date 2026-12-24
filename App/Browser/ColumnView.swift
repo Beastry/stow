@@ -109,11 +109,10 @@ private struct Column: View {
                     }
             }
             // A column that opens on something selected starts there.
-            .onChange(of: model.scrollTarget, initial: true) { _, target in
-                guard let target, ArchiveEntry.parent(of: target) == parent,
-                      entries.contains(where: { $0.id == target }) else { return }
+            .onTarget(\.scrollTarget, of: model) { target in
+                guard ArchiveEntry.parent(of: target) == parent, entries.contains(where: { $0.id == target }) else { return false }
                 rows.scrollTo(target)
-                model.scrollTarget = nil
+                return true
             }
         }
     }

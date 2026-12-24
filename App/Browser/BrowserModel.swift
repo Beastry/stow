@@ -1221,7 +1221,8 @@ final class BrowserModel {
         scrollToSelection()
     }
 
-    /// A new view starts at the top, wherever the old one was.
+    /// Changing views keeps the place: the new one would start at its top. It scrolls to the file the
+    /// keyboard is on, or the first one selected.
     private func scrollToSelection() {
         historyScrollTarget = nil
         scrollTarget = cursor.flatMap { selection.contains($0) ? $0 : nil }
@@ -1672,6 +1673,9 @@ final class BrowserModel {
         if isInGlance { return glanceViewMode == .list ? .list : .grid }
         return viewMode == .columns && isSearching ? .list : viewMode
     }
+
+    /// A table is what's on show, a search in Columns included.
+    var isListOnShow: Bool { shownAs == .list && !showsInstallerCanvas }
 
     /// Edit > Select All: everything in the folder; in columns, everything in the column the
     /// selection is in.
