@@ -301,10 +301,12 @@ struct PackingUnusualFilesTests {
 
     /// `/var` is a link to `/private/var`: a broken link's place was measured against the other name.
     @Test func aBrokenLinkInATemporaryFolderStaysInPlace() throws {
+        // The app's own temporary folder is in its container; of what it may write to, this is in `/var`.
         var buffer = [CChar](repeating: 0, count: Int(PATH_MAX))
-        try #require(confstr(_CS_DARWIN_USER_TEMP_DIR, &buffer, buffer.count) > 0)
-        let folder = URL(filePath: String(decoding: buffer.prefix { $0 != 0 }.map(UInt8.init(bitPattern:)), as: UTF8.self))
-            .appending(path: "StowTests-" + UUID().uuidString)
+        try #require(confstr(_CS_DARWIN_USER_CACHE_DIR, &buffer, buffer.count) > 0)
+        let caches = String(decoding: buffer.prefix { $0 != 0 }.map(UInt8.init(bitPattern:)), as: UTF8.self)
+        try #require(caches.hasPrefix("/var/"))
+        let folder = URL(filePath: caches).appending(path: "StowTests-" + UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: folder) }
         let project = folder.appending(path: "Project")
         try FileManager.default.createDirectory(at: project, withIntermediateDirectories: true)
