@@ -255,14 +255,19 @@ final class BrowserModel {
                 self.dismissLater()
             } catch {
                 if Task.isCancelled || EngineError(error).failure == .cancelled { self.activity = nil }
-                else { self.report(EngineError(error), step: .copyTo(folder: destination.archive.name), count: transfer.entries.count) }
+                else {
+                    self.report(EngineError(error), step: .copyTo(folder: destination.archive.name), count: transfer.entries.count) { [weak self] in
+                        self?.receiveTransfer(transfer, into: folder, level: destination)
+                    }
+                }
             }
         }
         transferTasks[id] = task
         transfer.source.transferTasks[id] = task
         activityTask = task
     }
-    /// The last step run, for a failure's Try Again / Choose Another Folder.
+    /// What a failure's Try Again / Choose Another Folder does: the last step run, or what `report`
+    /// was given. A preview is no step, and leaves it as it is.
     private var lastRun: (() -> Void)?
     private var typeahead = (text: "", at: Date.distantPast)
 
@@ -1819,7 +1824,6 @@ final class BrowserModel {
     func editExternally(_ entry: ArchiveEntry, in app: URL? = nil) {
         guard canEditExternally(entry) else { return }
         if case .running = activity?.phase { return }
-        lastRun = { [weak self] in self?.editExternally(entry, in: app) }
         activityTask?.cancel()
         // Its timer has just been stopped with it.
         if activity?.phase == .done { activity = nil }
@@ -1833,7 +1837,7 @@ final class BrowserModel {
                 }
                 if isLarge { withAnimation(Motion.current(Motion.exit)) { activity = nil } }
             } catch {
-                report(error, step: .quickLook, count: 1, name: entry.name)
+                report(error, step: .quickLook, count: 1, name: entry.name) { [weak self] in self?.editExternally(entry, in: app) }
             }
         }
     }
@@ -1933,8 +1937,8 @@ final class BrowserModel {
         return .failed(failure)
     }
 
-    /// `again` is what Try Again does, for what `run` didn't start.
-    private func report(_ error: any Error, step: NextStep, count: Int, name: String? = nil, again: (() -> Void)? = nil) {
+    /// `again` is what Try Again does: `run` didn't start this, so what it remembers is something else.
+    private func report(_ error: any Error, step: NextStep, count: Int, name: String? = nil, again: @escaping () -> Void) {
         // Stopped, or replaced: whoever did that has the capsule now.
         guard !Task.isCancelled else { return }
         let error = EngineError(error)
@@ -1944,7 +1948,7 @@ final class BrowserModel {
             _ = failed(Failure(error, step.failureOperation, name: name ?? archive.name))
             return NSSound.beep()
         }
-        if let again { lastRun = again }
+        lastRun = again
         withAnimation(Motion.current(Motion.status)) {
             if error.failure == .cancelled {
                 activity = nil
@@ -1999,7 +2003,7 @@ final class BrowserModel {
         // folder is picked too (`Extraction.stage`). Everything else works on each thing once.
         let again = entries ?? (selected.isEmpty ? nil : selected)
         let items = again?.outermost ?? archive.files
-        lastRun = { [weak self] in self?.run(step, on: again) }
+        if step != .quickLook { lastRun = { [weak self] in self?.run(step, on: again) } }
         guard archive.source != nil else {
             if step == .pack { return packSample(items) }
             // The sample's files are in the app: Quick Look shows them for real.
@@ -2188,8 +2192,9 @@ final class BrowserModel {
             withAnimation(Motion.current(Motion.status)) { activity?.phase = .done }
             dismissLater()
         } catch {
-            // Finder is told either way.
-            if showsProgress { report(error, step: .extract, count: 1) }
+            // Finder is told either way. Its drop is over, and with it the leave to write there:
+            // Try Again extracts the file, and asks where to.
+            if showsProgress { report(error, step: .extract, count: 1) { [weak self] in self?.run(.extract, on: [entry]) } }
             throw EngineError(error)
         }
     }
@@ -2258,7 +2263,11 @@ final class BrowserModel {
                 rememberPassword(password, in: target)
                 quickLook.selectionChanged()
             } catch {
-                if !Task.isCancelled { self?.report(error, step: .quickLook, count: 1, name: target.archive.name) }
+                if !Task.isCancelled {
+                    self?.report(error, step: .quickLook, count: 1, name: target.archive.name) { [weak self] in
+                        if self?.level === target { self?.unlockArchive(for: entry) }
+                    }
+                }
             }
         }
     }
@@ -2501,6 +2510,7 @@ final class BrowserModel {
     func dismissActivity() {
         activityTask?.cancel()
         activity = nil
+        lastRun = nil // may hold on to another archive's files
     }
 
     /// A failed step's one next step.
