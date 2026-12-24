@@ -175,7 +175,7 @@ nonisolated enum EntryKind: Sendable {
 
 /// Paths by their slashes, byte by byte. To Swift a slash and an accent or joiner after it are one
 /// character, so a name that begins with one wasn't seen as a name of its own.
-nonisolated extension StringProtocol {
+nonisolated extension StringProtocol where UTF8View: BidirectionalCollection {
     var lastSlash: String.Index? { utf8.lastIndex(of: UInt8(ascii: "/")) }
 
     /// The names a path is made of.

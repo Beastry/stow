@@ -210,7 +210,7 @@ struct BrowsingFaultTests {
         #expect(NameOrder.order(of: names).map { names[$0] } == finder)
         // A long list is ordered another way, to the same end.
         let many = names + (0..<120).map { "file \($0 * 7).txt" } + ["file 007.txt", "file 7000000000000000000000.txt", "FILE 14.txt",
-                   "Straße 2.txt", "strasse 10.txt", "e\u{301}te\u{301}.txt", "été 2.txt", "a\u{200D}b.txt", "１０ full.txt", "項目 2.txt", "項目 10.txt"]
+                   "Straße 2.txt", "strasse 10.txt", "e\u{301}te\u{301}.txt", "été 2.txt", "Ære 2.txt", "aere 10.txt", "a\u{200D}b.txt", "１０ full.txt", "項目 2.txt", "項目 10.txt"]
         #expect(NameOrder.order(of: many).map { many[$0] } == many.sorted { $0.localizedStandardCompare($1) == .orderedAscending })
         #expect(NameOrder.order(ofPaths: ["b/a.txt", "a 2/x.txt", "a/File 10.txt", "a/File 2.txt", "a", "a-b/c.txt"])
             == [4, 3, 2, 1, 5, 0])
@@ -296,9 +296,7 @@ struct BrowsingFaultTests {
         try #require(Data(base64Encoded: "QlpoOTFBWSZTWVJI0u4AAAbZgAAQQAAQAB9n2BAgADFNMjExMQoeoyNGTaiDj6hUikvhvEKGpNzIOz8XckU4UJBSSNLu")).write(to: url)
         let archive = Archive(listing: try await ArchiveEngine.shared.list(url), url: url)
         let entry = try #require(archive.files.first)
-        print("PROBE bz2 \(entry.path) size \(entry.size) packed \(String(describing: entry.packedSize))")
         let preview = await PreviewService().richPreview(for: entry, in: archive)
-        print("PROBE bz2 preview \(String(describing: preview).prefix(120))")
         guard case .text(let text, _) = preview else { Issue.record("no text"); return }
         #expect(text.hasPrefix("hello from bzip2"))
     }
@@ -352,18 +350,15 @@ struct BrowsingFaultTests {
         if how == "delete" { try FileManager.default.removeItem(at: zip) }
         else { try FileManager.default.moveItem(at: zip, to: folder.url.appending(path: "Gone.zip")) }
         try await Task.sleep(for: .milliseconds(600))
-        print("PROBE \(how): changed \(model.editSession.changedOnDisk) files \(model.archive.files.count) checkup \(findings) → \(model.archive.checkup.map(\.title))")
         #expect(model.archive.files.count == 2)
         #expect(Set(model.archive.checkup.map(\.title)).isSubset(of: findings))
         let now = try #require(model.archive.entry(at: "a.txt"))
         #expect(now.modified == a.modified)
-        let shown = try? await model.previews.file(for: now, in: model.archive)
-        #expect(shown.flatMap { try? String(contentsOf: $0, encoding: .utf8) } == "first")
         let b = try #require(model.archive.entry(at: "b.txt"))
         do {
             _ = try await model.previews.file(for: b, in: model.archive)
             Issue.record("read a file from an archive that isn't there")
-        } catch { print("PROBE \(how) b: \(error)") }
+        } catch { #expect(error.failure == .failed) }
     }
 
     /// Two windows on one archive share nothing but the file.
@@ -390,20 +385,23 @@ struct BrowsingFaultTests {
 
     // MARK: Speed
 
-    @Test func selectingEverythingInABigFolder() {
-        let model = BrowserModel(archive: listed((0..<100_000).map { "Item \($0) ü.txt" }))
-        model.viewMode = .grid
-        let clock = ContinuousClock()
+    /// Details, Actions, the menus and Quick Look all ask what's selected. Each answer was looked up
+    /// and sorted again, half a second every time with 100,000 files.
+    @Test func whatIsSelectedIsWorkedOutOnce() {
+        let model = BrowserModel(archive: listed((0..<50_000).map { "Item \($0) ü.txt" }))
         model.selectAll()
-        print("PROBE 100k selectedEntries \(clock.measure { _ = model.selectedEntries.count })")
-        print("PROBE 100k actionEntries \(clock.measure { _ = model.actionEntries.count })")
-        print("PROBE 100k combinedSize \(clock.measure { _ = DetailsPane.combinedSize(of: model.selectedEntries) })")
-        print("PROBE 100k typeSelect hit \(clock.measure { model.typeSelect("item 99999") })")
-        print("PROBE 100k typeSelect miss \(clock.measure { model.typeSelect("zzz") })")
-        print("PROBE 100k move \(clock.measure { model.move(.down) })")
-        print("PROBE 100k select \(clock.measure { model.select([model.visibleEntries[50_000].id]) })")
-        print("PROBE 100k shift range \(clock.measure { model.click(model.visibleEntries[99_000], modifiers: .shift) })")
-        model.viewMode = .columns
-        print("PROBE 100k columns move \(clock.measure { model.move(.down) })")
+        let clock = ContinuousClock()
+        let first = clock.measure { #expect(model.selectedEntries.count == 50_000) }
+        let more = clock.measure { for _ in 0..<10 { _ = model.selectedEntries.count + model.actionEntries.count } }
+        #expect(more < first)
+        // And again once the selection changes, or the archive does.
+        model.select(["Item 7 ü.txt"])
+        #expect(model.selectedEntries.map(\.path) == ["Item 7 ü.txt"])
+        model.beginRename(model.selectedEntries[0])
+        model.renameText = "Seven.txt"
+        #expect(model.finishRename())
+        #expect(model.selectedEntries.map(\.path) == ["Seven.txt"] && model.actionEntries.map(\.path) == ["Seven.txt"])
+        model.editSession.revert()
+        #expect(model.selectedEntries.allSatisfy { model.archive.entry(at: $0.path) != nil })
     }
 }

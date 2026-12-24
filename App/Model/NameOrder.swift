@@ -38,15 +38,23 @@ nonisolated enum NameOrder {
 
     private static func ranked(_ names: [String]) -> [Int] {
         // Precomposed, so "é" is one character however it was stored.
-        let texts = names.map { name in
+        var texts = names.map { name in
             name.utf8.allSatisfy { $0 < 0x80 } ? name : name.precomposedStringWithCanonicalMapping
         }
         var ranks = [UInt16](repeating: 0, count: 0x11_0000)
         var used: [Unicode.Scalar] = []
-        for text in texts {
+        func note(_ text: String) {
             for scalar in text.unicodeScalars where ranks[Int(scalar.value)] == 0 {
                 ranks[Int(scalar.value)] = 1
                 used.append(scalar)
+            }
+        }
+        texts.forEach(note)
+        let spelledOut = Dictionary(uniqueKeysWithValues: used.compactMap { scalar in spelling(of: scalar).map { (scalar, $0) } })
+        if !spelledOut.isEmpty {
+            spelledOut.values.forEach(note)
+            for index in texts.indices where texts[index].unicodeScalars.contains(where: { spelledOut[$0] != nil }) {
+                texts[index] = texts[index].unicodeScalars.map { spelledOut[$0] ?? String($0) }.joined()
             }
         }
         // A few characters short of `UInt16`: no real archive comes near it.
@@ -100,6 +108,22 @@ nonisolated enum NameOrder {
         }
     }
 
+    /// The letters one character stands for, where this language sorts it as them: "ß" as "ss".
+    private static func spelling(of scalar: Unicode.Scalar) -> String? {
+        guard !scalar.isASCII else { return nil }
+        let character = String(scalar)
+        let letters = ["ß": "ss", "ẞ": "SS", "æ": "ae", "Æ": "AE", "œ": "oe", "Œ": "OE"][character]
+            ?? character.precomposedStringWithCompatibilityMapping
+        guard letters.unicodeScalars.count > 1, !letters.unicodeScalars.contains(scalar),
+              // The 一 keeps macOS off a shortcut for short Latin names, which has "ßa" after "ssb".
+              comes(letters + "一a", before: character + "一b"), comes(character + "一a", before: letters + "一b") else { return nil }
+        return letters
+    }
+
+    private static func comes(_ lhs: String, before rhs: String) -> Bool {
+        lhs.localizedStandardCompare(rhs) == .orderedAscending
+    }
+
     /// Gives every character in `used` its place, and returns the one numbers take.
     private static func rank(_ used: [Unicode.Scalar], into ranks: inout [UInt16]) -> UInt16 {
         var characters: [Unicode.Scalar] = ["0"]
@@ -113,7 +137,6 @@ nonisolated enum NameOrder {
             }
         }
         let sorted = characters.map { (scalar: $0, text: String($0) as NSString) }.sorted { precedes($0.text, $1.text) }
-        func comes(_ lhs: String, before rhs: String) -> Bool { lhs.localizedStandardCompare(rhs) == .orderedAscending }
         var next = slash, last: String?, digits = slash
         for (scalar, text) in sorted {
             let text = text as String

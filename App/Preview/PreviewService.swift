@@ -23,6 +23,8 @@ final class PreviewService {
     /// Larger files only preview on request (Space, Open): thumbnails shouldn't fill the disk.
     static let thumbnailLimit: Int64 = 48 << 20
     static let hoverLimit: Int64 = 160 << 20
+    /// The biggest archive read for a file it gives no size for.
+    static let unmeasuredLimit = 16 << 20
 
     let cache: PreviewCache
     /// The password that opened the archive, if it needed one. Set by the browser.
@@ -203,7 +205,10 @@ final class PreviewService {
             return .unavailable(String(localized: "Inside another archive — open it to preview"))
         }
         guard entry.size <= Self.hoverLimit else { return .unavailable(String(localized: "Too large to preview here — press Space")) }
-        guard entry.size > 0 else { return .unavailable(String(localized: "Empty file")) }
+        // bzip2 and a few others don't say how big what's inside is. One that small is quick to read.
+        let isUnmeasured = entry.size == 0 && entry.packedSize == nil
+            && archive.source.flatMap { Self.fileSize($0.url) }.map { $0 <= Self.unmeasuredLimit } == true
+        guard entry.size > 0 || isUnmeasured else { return .unavailable(String(localized: "Empty file")) }
         let url: URL
         do {
             url = try await file(for: entry, in: archive)
@@ -212,7 +217,14 @@ final class PreviewService {
                                 ? String(localized: "Locked — needs the archive’s password") : error.message)
         }
         guard !Task.isCancelled else { return .unavailable("") }
+        if isUnmeasured, Self.fileSize(url) == 0 {
+            return .unavailable(String(localized: "Empty file"))
+        }
         return await Self.read(url, kind: entry.kind)
+    }
+
+    nonisolated private static func fileSize(_ url: URL) -> Int? {
+        (try? url.resourceValues(forKeys: [.fileSizeKey]))?.fileSize
     }
 
     @concurrent

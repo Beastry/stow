@@ -107,18 +107,6 @@ struct BrowsingWindowTests {
         #expect(browsing.model.selection == ["Big"])
     }
 
-    @Test(arguments: [BrowserModel.ViewMode.grid, .list, .columns])
-    func selectingEverythingAnswersAtOnce(mode: BrowserModel.ViewMode) async throws {
-        let browsing = try await BrowsingWindow((0..<100_000).map { "Item \($0).txt" }, in: mode == .grid ? .grid : mode == .list ? .list : .columns)
-        defer { browsing.close() }
-        let clock = ContinuousClock()
-        let all = await clock.measure { browsing.model.selectAll(); await browsing.window.draw() }
-        let again = await clock.measure { browsing.model.select([browsing.model.visibleEntries[10].id]); await browsing.window.draw() }
-        let move = await clock.measure { browsing.model.move(.down); await browsing.window.draw() }
-        print("PROBE \(mode) 100k: select all \(all), one \(again), arrow \(move)")
-        #expect(all < .seconds(1))
-    }
-
     /// A new folder starts at its top, wherever the last one was scrolled to.
     @Test(arguments: KeyboardFocusTests.Place.allCases)
     func aFolderOpensAtItsTop(place: KeyboardFocusTests.Place) async throws {
@@ -131,6 +119,14 @@ struct BrowsingWindowTests {
         for _ in 0..<6 { try await browsing.window.settle() }
         print("PROBE top \(place): \(before) → \(try browsing.position()) at \(try browsing.offset())")
         #expect(before > 0.8)
+        #expect(try browsing.offset() <= 0)
+        // So do a search's results, and the folder once the search is over.
+        browsing.model.navigate(to: "A", selecting: ["A/a390.txt"])
+        for _ in 0..<6 { try await browsing.window.settle() }
+        browsing.model.query = "b"
+        try await browsing.window.wait("the results show") { browsing.model.visibleEntries.count == 400 && browsing.model.visibleEntries[0].path.hasPrefix("B/") }
+        for _ in 0..<4 { try await browsing.window.settle() }
+        print("PROBE top of results \(place): \(try browsing.offset())")
         #expect(try browsing.offset() <= 0)
     }
 
@@ -149,10 +145,13 @@ struct BrowsingWindowTests {
         let files = try browsing.files()
         let empty = files.convert(NSPoint(x: files.bounds.midX, y: files.isFlipped ? files.bounds.maxY * 0.7 : files.bounds.maxY * 0.3), to: nil)
         try await rename("a.txt", to: "a2.txt")
+        print("PROBE rename \(place) empty \(empty) files \(files.convert(files.bounds, to: nil)) hit \(String(describing: window.root.hitTest(empty)))")
         try await window.click(empty)
+        print("PROBE rename \(place) after empty: \(model.renamingPath ?? "nil") \(model.selection) message \(String(describing: model.editSession.message)) editing \(window.isEditingText)")
         #expect(model.renamingPath == nil && model.selection == ["a2.txt"], "\(place)")
         #expect(window.isHeld && !window.isEditingText)
         // A name that's taken keeps its field.
+        for _ in 0..<3 { try await window.settle() }
         try await rename("a2.txt", to: "b.txt")
         try await window.click(empty)
         #expect(model.renamingPath == "a2.txt", "\(place)")
@@ -193,7 +192,7 @@ struct BrowsingWindowTests {
             for _ in 0..<2 { try await browsing.window.settle() }
             browsing.model.move(.down)
             for _ in 0..<2 { try await browsing.window.settle() }
-            print("PROBE same name in \(mode): rows \(browsing.table?.numberOfRows ?? -1) selection \(browsing.model.selection)")
+            #expect(browsing.model.visibleEntries.map(\.path) == ["a", "c.txt"] && browsing.model.selection.count == 1)
         }
     }
 

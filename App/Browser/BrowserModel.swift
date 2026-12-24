@@ -113,6 +113,7 @@ final class BrowserModel {
             pendingSearchRestore = nil
             searchScrollAnchor = nil
             historyScrollTarget = nil
+            shownQuery = ""
             // The file being renamed may not be among the results: a name that can't be used is dropped.
             if isSearching, !finishRename() { renamingPath = nil }
             runSearch()
@@ -160,6 +161,8 @@ final class BrowserModel {
     /// The first visible match from a prior visit, aligned at the top when the view returns.
     var historyScrollTarget: ArchiveEntry.ID?
     private var searchScrollAnchor: ArchiveEntry.ID?
+    /// The search whose results are on show.
+    @ObservationIgnored private var shownQuery = ""
     private var pendingSearchRestore: Location?
     /// Columns in the icon grid right now, for Up and Down.
     var gridColumns = 1
@@ -1214,10 +1217,17 @@ final class BrowserModel {
         scrollToSelection()
     }
 
-    /// The new view starts at the top, wherever the old one was.
+    /// A new view starts at the top, wherever the old one was.
     private func scrollToSelection() {
+        historyScrollTarget = nil
         scrollTarget = cursor.flatMap { selection.contains($0) ? $0 : nil }
             ?? selection.min { (positions[$0] ?? .max) < (positions[$1] ?? .max) }
+    }
+
+    /// Other files in the same view stay scrolled to where the last ones were: a folder opened from
+    /// far down a long one began in its middle. Columns have a view for each folder.
+    private func scrollToTop() {
+        if shownAs != .columns { historyScrollTarget = visibleEntries.first?.id }
     }
 
     // MARK: - Folders open in place
@@ -1327,9 +1337,14 @@ final class BrowserModel {
         guard !isListing else { refresh(); return }
         searchTask?.cancel()
         guard isSearching else {
+            let hadResults = !searchResults.isEmpty
             searchResults = []
             nestedHits = [:]
             refresh()
+            if hadResults {
+                scrollToSelection()
+                if scrollTarget == nil { scrollToTop() }
+            }
             return
         }
         prepareSearch()
@@ -1347,6 +1362,9 @@ final class BrowserModel {
             self.nestedHits = Dictionary(hits.map { ($0.entry.id, $0) }, uniquingKeysWith: { first, _ in first })
             self.searchResults = results + hits.map(\.entry)
             self.refresh()
+            // Best matches first, for each new search; not again as its results grow.
+            if self.shownQuery != query { self.scrollToTop() }
+            self.shownQuery = query
             if let restore = self.pendingSearchRestore {
                 // A restored target may be missing from a partial index. Resolve the whole
                 // snapshot once indexing and nested inspection finish.
@@ -1487,6 +1505,7 @@ final class BrowserModel {
         } else {
             let ids = reachesTarget ? target.selection ?? fallbackSelection : []
             select(ids.filter { positions[$0] != nil }, scroll: true)
+            if scrollTarget == nil { scrollToTop() }
         }
     }
 

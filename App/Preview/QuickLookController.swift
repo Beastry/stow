@@ -202,9 +202,9 @@ final class QuickLookController: NSResponder, QLPreviewPanelDataSource, QLPrevie
         preparation.end()
         releasePins()
         // In on-screen order; looked up once each, for a selection of 100,000.
-        items = model.selectedEntries.map { (entry: $0, position: model.position(of: $0.id) ?? .max) }
-            .sorted { $0.position == $1.position ? $0.entry.path < $1.entry.path : $0.position < $1.position }
-            .map { Item(entry: $0.entry, url: nil, isPending: true) }
+        let selected: [(entry: ArchiveEntry, position: Int)] = model.selectedEntries.map { ($0, model.position(of: $0.id) ?? .max) }
+        let ordered = selected.sorted { ($0.position, $0.entry.path) < ($1.position, $1.entry.path) }
+        items = ordered.map { Item(entry: $0.entry, url: nil, isPending: true) }
         let waitsForFile = openingPanel && (items.count == 1 || model.archive.isEncrypted)
         for item in items.prefix(Self.ahead) { fill(item, waitsForFile: waitsForFile) }
         if startLoading { loadPendingItems() }
