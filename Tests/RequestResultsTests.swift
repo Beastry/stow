@@ -284,6 +284,17 @@ struct RequestResultsTests {
         #expect(app.packRequest == nil)
     }
 
+    /// A folder for test runs is for that run: one left in the settings must not take people's files.
+    @Test func aStoredTestFolderIsNotUsed() throws {
+        let suite = "RequestResultsTests.\(UUID().uuidString)"
+        let settings = try #require(UserDefaults(suiteName: suite))
+        defer { settings.removePersistentDomain(forName: suite) }
+        for key in ["StowExtractFolder", "StowInstallFolder"] {
+            settings.set("/nowhere", forKey: key)
+            #expect(settings.string(forKey: key) == "/nowhere" && ExtractDestination.launchFolder(key, in: settings) == nil)
+        }
+    }
+
     /// Asking for permission can't make a mounted disk image writable.
     @Test func aReadOnlyDiskIsNotAskedFor() async throws {
         let system = URL(filePath: "/System/Library", directoryHint: .isDirectory)

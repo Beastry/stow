@@ -303,7 +303,7 @@ extension FolderAccess {
 
     /// Tests and design review install into a scratch folder instead (`-StowInstallFolder <path>`).
     static var override: URL? {
-        UserDefaults.standard.string(forKey: "StowInstallFolder").map { URL(filePath: $0, directoryHint: .isDirectory) }
+        ExtractDestination.launchFolder("StowInstallFolder")
     }
 
     /// Write access to `folder`: already writable (granted earlier), or asked for now. Declining

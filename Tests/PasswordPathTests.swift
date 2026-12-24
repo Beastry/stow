@@ -91,12 +91,13 @@ private final class Scene {
     let app = AppState()
     var prompt: PasswordPrompt { app.passwords }
     var unlocksAutomatically = true {
-        didSet { UserDefaults.standard.set(unlocksAutomatically, forKey: SettingsKeys.automaticallyUnlockArchives) }
+        didSet { launch(with: unlocksAutomatically) }
     }
 
     private let previousStore = ArchivePasswordVault.store
-    private static let keys = [SettingsKeys.rememberPasswords, SettingsKeys.automaticallyUnlockArchives, "StowExtractFolder"]
-    private let previousSettings = keys.map { UserDefaults.standard.object(forKey: $0) }
+    /// As launch arguments, which win over what's stored and are gone with the process: a run that's cut
+    /// off must not leave them in the settings the installed Stow uses.
+    private let arguments = UserDefaults.standard.volatileDomain(forName: UserDefaults.argumentDomain)
     private var out: URL { folder.url.appending(path: "Out", directoryHint: .isDirectory) }
 
     init(_ path: VaultTests.PasswordPathTests.Path) throws {
@@ -104,9 +105,7 @@ private final class Scene {
         archive = folder.url.appending(path: path.fileName)
         window = HostedWindow(Color.clear.passwordSheet(app.passwords), size: CGSize(width: 640, height: 480))
         ArchivePasswordVault.store = MemoryArchivePasswordStore()
-        UserDefaults.standard.set(true, forKey: SettingsKeys.rememberPasswords)
-        UserDefaults.standard.set(true, forKey: SettingsKeys.automaticallyUnlockArchives)
-        UserDefaults.standard.set(out.path, forKey: "StowExtractFolder")
+        launch(with: true)
 
         let docs = folder.url.appending(path: "Docs")
         for url in [docs, out] { try FileManager.default.createDirectory(at: url, withIntermediateDirectories: false) }
@@ -121,14 +120,20 @@ private final class Scene {
         try #require(process.terminationStatus == 0)
     }
 
+    private func launch(with unlocksAutomatically: Bool) {
+        var values = arguments
+        values[SettingsKeys.rememberPasswords] = true
+        values[SettingsKeys.automaticallyUnlockArchives] = unlocksAutomatically
+        values["StowExtractFolder"] = out.path
+        UserDefaults.standard.setVolatileDomain(values, forName: UserDefaults.argumentDomain)
+    }
+
     func close() {
         if let question = prompt.question { prompt.answer(nil, to: question.id) }
         app.browser?.cancelActivity()
         window.close()
         ArchivePasswordVault.store = previousStore
-        for (key, value) in zip(Self.keys, previousSettings) {
-            if let value { UserDefaults.standard.set(value, forKey: key) } else { UserDefaults.standard.removeObject(forKey: key) }
-        }
+        UserDefaults.standard.setVolatileDomain(arguments, forName: UserDefaults.argumentDomain)
         folder.cleanUp()
     }
 
