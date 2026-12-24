@@ -85,6 +85,8 @@ struct ArchiveInputTests {
             let links = try Self.links(in: input)
             #expect(links.keys.sorted() == files.map(\.lastPathComponent) && links.values.allSatisfy { $0?.hasPrefix("/dev/fd/") == true })
             #expect(input.isNumbered == (files.count > 1))
+            // Under numbers of their own, which programs that open a few files don't get to.
+            #expect(input.parts.allSatisfy { $0.handle.fileDescriptor >= OPEN_MAX / 4 })
             #expect(try input.size == files.reduce(0) { try $0 + Int64(Data(contentsOf: $1).count) })
             input.cleanUp()
             #expect(!FileManager.default.fileExists(atPath: URL(filePath: input.path).deletingLastPathComponent().path))
@@ -182,10 +184,11 @@ struct ArchiveInputTests {
         // Damage inside a part names the file; a part that ends early or isn't there is a missing part.
         let plain = try await fixture.pack("plain." + format, ["-v20k", "-mx0"])
         let original = try Data(contentsOf: plain[1])
+        let hit = try #require(wanted.first { $0.value.range(of: original[8_990..<9_010]) != nil })
         var damaged = original
         damaged[9_000] ^= 0xFF
         try damaged.write(to: plain[1])
-        #expect(await expectEngineFailure(.failed) { try await engine.verify(plain[0]) }?.damage?.names == ["one.bin"])
+        #expect(await expectEngineFailure(.failed) { try await engine.verify(plain[0]) }?.damage?.names == [hit.key])
         try original.write(to: plain[1])
         #expect(try await engine.verify(plain[0]).coverage == .all)
         for _ in 0..<2 {
@@ -358,7 +361,7 @@ struct ArchiveInputTests {
         let fixture = try Fixture(kilobytes: 1)
         defer { fixture.folder.cleanUp() }
         _ = try await fixture.pack("a.zip", [])
-        let handle = try FileHandle(forReadingFrom: fixture.folder.url)
+        let handle = FileHandle(fileDescriptor: open(fixture.folder.url.path, O_RDONLY), closeOnDealloc: true)
         await expectEngineFailure(.failed) { try await fixture.sevenZip.list(.descriptor(handle, name: "a.zip")) }
     }
 

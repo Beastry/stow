@@ -20,6 +20,9 @@ a Zstd-in-7Z decoder registration, and TAR pax reading fixes for archives made b
     container (#112). `SevenZip.refusesInput` recognizes that, the file is copied in the link's place, and
     7zz runs again. A ZIP whose names Stow writes for 7-Zip (`ZipNames`) is always copied first, as is an
     archive being edited: nothing ever writes to the file that was opened.
+  - *Numbers of their own.* All programs share `/dev/fd`. While one looks at its number 12 (`stat`), macOS
+    27.3 can tell another that its own 12 doesn't exist, or describe the first one's file; opening is safe.
+    7-Zip looks before it opens, so the links lead to duplicates with random high numbers.
   - *One reader at a time.* Every open of a link shares the descriptor's position. Each 7zz starts at the
     beginning (`SevenZip.pass`), opens the archive once and locks it between its threads; Stow's own
     readers run before or after it, never beside it.

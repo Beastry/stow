@@ -582,11 +582,12 @@ nonisolated struct SevenZip: Sendable {
 
     /// Whether macOS kept 7-Zip from opening the archive at `path`, or a part of it, before anything in
     /// it was read. When it may not even look at the file, it says so another way:
-    /// "ERROR: errno=1 : Operation not permitted", and the path on the next line.
+    /// "ERROR: errno=1 : Operation not permitted", and the path on the next line. EBADF is what looking
+    /// at a link can come to (`Prepared.renumbered`).
     static func refusesInput(_ result: RunResult, at path: String) -> Bool {
-        let refusals = ["errno=\(EPERM) : ", "errno=\(EACCES) : "]
+        let refusals = [EPERM, EACCES, EBADF].map { "errno=\($0) : " }
         guard result.status != 0, refusals.contains(where: result.errors.contains) else { return false }
-        if [" : opening : ", "Cannot open the file as archive"].contains(where: result.errors.contains) { return true }
+        if [" : opening : ", "Cannot open the file as archive", "Cannot find archive file"].contains(where: result.errors.contains) { return true }
         let lines = result.errors.split(whereSeparator: \.isNewline)
         return zip(lines, lines.dropFirst()).contains { line, next in
             next == path && refusals.contains { line.hasPrefix("ERROR: " + $0) }

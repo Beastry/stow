@@ -398,6 +398,9 @@ struct LinkedSetEngineTests {
                        "ERROR: errno=13 : Permission denied : /out/a.txt\n", "ERROR: a.rar : opening : errno=12 : Cannot allocate memory\n"] {
             #expect(!SevenZip.refusesInput(.init(status: 2, output: "", errors: errors), at: "/in/a.zip"))
         }
+        // What looking at a link can come to when another program looks at the same number.
+        #expect(SevenZip.refusesInput(.init(status: 2, output: "", errors: "\nERROR:\nCannot find archive file : errno=9 : Bad file descriptor : /in/a.zip\n"), at: "/in/a.zip"))
+        #expect(!SevenZip.refusesInput(.init(status: 2, output: "", errors: "\nERROR:\nCannot find archive file : errno=2 : No such file or directory : /in/a.zip\n"), at: "/in/a.zip"))
         // As macOS 27.3 words it when 7-Zip may not even look at the file.
         for (path, isRefused) in [("/in/a.zip", true), ("/in/b.zip", false)] {
             let errors = "\nERROR: errno=1 : Operation not permitted\n\(path)\n\n\n\nSystem ERROR:\nerrno=1 : Operation not permitted\n"

@@ -51,7 +51,7 @@ nonisolated extension SevenZip {
     /// (#112). Then copies take the links' place.
     struct Prepared: Sendable {
         let path: String
-        /// The files `folder` has links to.
+        /// The files `folder` has links to, under the numbers in the links.
         let parts: [ArchiveInput.Part]
         private let folder: URL?
         /// `parts` as they were at the start.
@@ -77,9 +77,9 @@ nonisolated extension SevenZip {
             stamps = parts.map { Stamp($0.handle.fileDescriptor) }
         }
 
-        private init(linkingTo parts: [ArchiveInput.Part]) throws(EngineError) {
-            guard let first = parts.first else { throw EngineError(.failed) }
-            let folder = try Self.makeFolder()
+        private init(linkingTo opened: [ArchiveInput.Part]) throws(EngineError) {
+            guard let first = opened.first else { throw EngineError(.failed) }
+            let folder = try Self.makeFolder(), parts = Self.renumbered(opened)
             self.init(path: Self.place(of: first.name, in: folder).path, parts: parts, folder: folder)
             do throws(EngineError) {
                 for part in parts where symlink("/dev/fd/\(part.handle.fileDescriptor)", Self.place(of: part.name, in: folder).path) != 0 {
@@ -187,10 +187,39 @@ nonisolated extension SevenZip {
             }
         }
 
-        /// Through a link, the file it leads to.
+        /// The same files under numbers other programs hardly have. All of them share /dev/fd: while one
+        /// looks at its number 12, macOS can tell another that its own 12 isn't there, or describe the
+        /// first one's file (seen on 27.3). Opening is safe, but 7-Zip looks before it opens.
+        private static func renumbered(_ parts: [ArchiveInput.Part]) -> [ArchiveInput.Part] {
+            _ = moreOpenFiles
+            var limit = rlimit()
+            guard getrlimit(RLIMIT_NOFILE, &limit) == 0 else { return parts }
+            let end = Int(min(limit.rlim_cur, rlim_t(OPEN_MAX))), start = end / 4
+            let lowest = Int32(Int.random(in: start...max(start, end - parts.count - 64)))
+            var result: [ArchiveInput.Part] = []
+            for part in parts {
+                let number = fcntl(part.handle.fileDescriptor, F_DUPFD_CLOEXEC, lowest)
+                // No room for so many: they work under the numbers they have.
+                guard number >= 0 else { return parts }
+                result.append(.init(handle: FileHandle(fileDescriptor: number, closeOnDealloc: true), name: part.name))
+            }
+            return result
+        }
+
+        /// Room for the longest sets, whose parts all stay open while 7-Zip reads them, and for high numbers.
+        static let moreOpenFiles: Void = {
+            var limit = rlimit()
+            guard getrlimit(RLIMIT_NOFILE, &limit) == 0 else { return }
+            limit.rlim_cur = max(limit.rlim_cur, min(limit.rlim_max, rlim_t(OPEN_MAX)))
+            setrlimit(RLIMIT_NOFILE, &limit)
+        }()
+
+        /// Opened first: what `stat` says about a link can be about another program's file (`renumbered`).
         static func size(atPath path: String) -> Int64 {
-            var info = stat()
-            return stat(path, &info) == 0 ? Int64(info.st_size) : 0
+            let descriptor = open(path, O_RDONLY | O_CLOEXEC)
+            guard descriptor >= 0 else { return 0 }
+            defer { close(descriptor) }
+            return Stamp(descriptor).size
         }
 
         private static func opens(_ path: String) -> Bool {
