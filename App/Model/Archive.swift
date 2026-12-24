@@ -173,35 +173,6 @@ nonisolated enum EntryKind: Sendable {
     }
 }
 
-/// Paths by their slashes, byte by byte. To Swift a slash and an accent or joiner after it are one
-/// character, so a name that begins with one wasn't seen as a name of its own.
-nonisolated extension StringProtocol where UTF8View: BidirectionalCollection {
-    var lastSlash: String.Index? { utf8.lastIndex(of: UInt8(ascii: "/")) }
-
-    /// The names a path is made of.
-    var pathParts: [String] { utf8.split(separator: UInt8(ascii: "/")).map { String(decoding: $0, as: UTF8.self) } }
-
-    /// Whether this path is somewhere in `folder`; "" is the top level.
-    func isInside(_ folder: String) -> Bool { start(inside: folder) != nil }
-
-    /// This path from inside `folder` on, or nil when it's somewhere else.
-    func path(inside folder: String) -> String? { start(inside: folder).map { String(self[$0...]) } }
-
-    /// The part as deep as `folder` is compared as names are, so one folder stored with "é" as one
-    /// character here and two there is still one folder.
-    private func start(inside folder: String) -> String.Index? {
-        guard !folder.isEmpty else { return isEmpty ? nil : startIndex }
-        let slash = UInt8(ascii: "/")
-        var depth = folder.utf8.count { $0 == slash }, end = utf8.firstIndex(of: slash)
-        while depth > 0, let index = end {
-            end = utf8[utf8.index(after: index)...].firstIndex(of: slash)
-            depth -= 1
-        }
-        guard let end, case let inside = utf8.index(after: end), inside < endIndex, self[..<end] == folder else { return nil }
-        return inside
-    }
-}
-
 nonisolated struct ArchiveEntry: Identifiable, Hashable, Sendable {
     let path: String
     let isFolder: Bool
@@ -213,13 +184,19 @@ nonisolated struct ArchiveEntry: Identifiable, Hashable, Sendable {
     var isHelper = false
 
     var id: String { path }
-    var name: String { path.lastSlash.map { String(path[path.utf8.index(after: $0)...]) } ?? path }
+    var name: String { PathParts.name(of: path) }
     var parent: String { Self.parent(of: path) }
 
     /// Paths here are already contained (no leading, trailing or doubled `/`), so this is plain
     /// string work — no bridging, which matters across 100,000 entries.
     static func parent(of path: String) -> String {
-        path.lastSlash.map { String(path[..<$0]) } ?? ""
+        path.utf8.lastIndex(of: PathParts.slash).map { String(path[..<$0]) } ?? ""
+    }
+
+    /// `path` from inside `folder` on, or nil when it's somewhere else; "" is the top level.
+    static func path(of path: String, inside folder: String) -> String? {
+        guard folder.isEmpty else { return PathParts.path(of: path, inside: folder) }
+        return path.isEmpty ? nil : path
     }
     var kind: EntryKind { isFolder && !isPackage ? .folder : EntryKind.infer(fromName: name) }
 

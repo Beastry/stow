@@ -53,8 +53,8 @@ struct ContentColumns: View {
     private var columnParents: [String] {
         var parents = [""]
         var path = ""
-        for component in model.folder.pathParts {
-            path = path.isEmpty ? component : path + "/" + component
+        for component in PathParts.names(in: model.folder) {
+            path = path.isEmpty ? String(component) : path + "/" + component
             parents.append(path)
         }
         return parents
@@ -118,8 +118,8 @@ private struct Column: View {
     }
 
     static func child(of parent: String, toward folder: String) -> String? {
-        guard let first = folder.path(inside: parent)?.pathParts.first else { return nil }
-        return parent.isEmpty ? first : parent + "/" + first
+        guard let first = ArchiveEntry.path(of: folder, inside: parent).flatMap(PathParts.first) else { return nil }
+        return parent.isEmpty ? String(first) : parent + "/" + first
     }
 }
 

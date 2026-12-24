@@ -689,7 +689,7 @@ final class BrowserModel {
         commitRename()
         guard renamingPath == nil else { return false }
         if !clicked.isEmpty, clicked != [path], let renamed = selection.first {
-            select(Set(clicked.map { $0 == path ? renamed : $0.path(inside: path).map { renamed + "/" + $0 } ?? $0 }))
+            select(Set(clicked.map { PathParts.rest(of: $0, after: path).map { renamed + $0 } ?? $0 }))
         }
         return true
     }
@@ -1122,7 +1122,7 @@ final class BrowserModel {
             parts.append(level.archive.name)
             let inside = index == levels.count - 1 ? folder
                 : ((levels[index + 1].entryPath ?? "") as NSString).deletingLastPathComponent
-            parts += inside.pathParts
+            parts += PathParts.names(in: inside).map(String.init)
         }
         return parts.joined(separator: " › ")
     }
@@ -1130,12 +1130,12 @@ final class BrowserModel {
     /// A search result's place under its name: its folders inside this archive ("Showcase › Docs"),
     /// or the archive's name for its top level, never an abstract "Top level".
     func searchLocation(of entry: ArchiveEntry) -> String {
-        entry.parent.isEmpty ? archive.name : entry.parent.pathParts.joined(separator: " › ")
+        entry.parent.isEmpty ? archive.name : PathParts.names(in: entry.parent).joined(separator: " › ")
     }
 
     /// A search result inside an inner archive: the way to that archive, then the folders inside it.
     func location(of hit: NestedHit) -> String {
-        ([location(ofFolder: hit.container.parent), hit.container.name] + hit.inner.parent.pathParts)
+        ([location(ofFolder: hit.container.parent), hit.container.name] + PathParts.names(in: hit.inner.parent).map(String.init))
             .joined(separator: " › ")
     }
 
@@ -1583,8 +1583,8 @@ final class BrowserModel {
     }
 
     private func childOnTheWay(to path: String, from folder: String) -> String? {
-        guard let first = path.path(inside: folder)?.pathParts.first else { return nil }
-        return folder.isEmpty ? first : folder + "/" + first
+        guard let first = ArchiveEntry.path(of: path, inside: folder).flatMap(PathParts.first) else { return nil }
+        return folder.isEmpty ? String(first) : folder + "/" + first
     }
 
     /// The path bar: each archive in the chain, then the folders inside it.
@@ -1605,7 +1605,7 @@ final class BrowserModel {
             let inside = index == levels.count - 1 ? folder
                 : ((levels[index + 1].entryPath ?? "") as NSString).deletingLastPathComponent
             var path = ""
-            for component in inside.pathParts {
+            for component in PathParts.names(in: inside).map(String.init) {
                 path = path.isEmpty ? component : path + "/" + component
                 segments.append(PathSegment(id: "\(index):\(path)", title: component, isArchive: false,
                                             levelCount: index + 1, folder: path, format: nil))
@@ -2533,9 +2533,9 @@ final class BrowserModel {
     /// Sample archives have nothing on disk: Pack… shows the sentence for the selection's names and sizes.
     private func packSample(_ entries: [ArchiveEntry]) {
         let files = entries.flatMap { entry in
-            let inside = archive.files.filter { $0.path.isInside(entry.path) }
+            let inside = archive.files.filter { PathParts.path(of: $0.path, inside: entry.path) != nil }
             return ([entry] + inside).map {
-                PackFile(path: $0.path.path(inside: entry.parent) ?? $0.path, size: $0.size, isFolder: $0.isFolder)
+                PackFile(path: ArchiveEntry.path(of: $0.path, inside: entry.parent) ?? $0.path, size: $0.size, isFolder: $0.isFolder)
             }
         }
         onPack?(PackRequest(files: files))

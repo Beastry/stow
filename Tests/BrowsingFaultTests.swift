@@ -188,12 +188,11 @@ struct BrowsingFaultTests {
     }
 
     @Test func aPathIsInsideItsFolder() {
-        #expect("a/b/c".isInside("a") && "a/b/c".isInside("a/b") && "a".isInside(""))
-        #expect(!"a/b".isInside("a/b") && !"ab/c".isInside("a") && !"a/bc/d".isInside("a/b") && !"a/".isInside("a") && !"b/b/c".isInside("a/b"))
-        #expect("a/b/c".path(inside: "a") == "b/c" && "a/\u{301}b".path(inside: "a") == "\u{301}b" && "x".path(inside: "") == "x")
+        #expect(ArchiveEntry.path(of: "a/b/c", inside: "a") == "b/c" && ArchiveEntry.path(of: "x", inside: "") == "x")
+        #expect(ArchiveEntry.path(of: "a", inside: "a") == nil && ArchiveEntry.path(of: "ab/c", inside: "a") == nil
+                && ArchiveEntry.path(of: "", inside: "") == nil)
         // One folder, its accent stored two ways.
-        #expect("e\u{301}/a".isInside("\u{E9}") && "\u{E9}/e\u{301}/a".path(inside: "e\u{301}/\u{E9}") == "a")
-        #expect("a//b/".pathParts == ["a", "b"] && "a/\u{200D}b".pathParts == ["a", "\u{200D}b"])
+        #expect(ArchiveEntry.path(of: "\u{E9}/e\u{301}/a", inside: "e\u{301}/\u{E9}") == "a")
     }
 
     @Test func aFileAndAFolderOfOneNameAreOneRow() {

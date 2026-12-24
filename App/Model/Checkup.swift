@@ -454,7 +454,7 @@ nonisolated extension Archive {
         for entry in selection {
             paths += source.storedPaths[entry.path] ?? []
             if entry.isFolder {
-                for (path, stored) in source.storedPaths where path.isInside(entry.path) && (MacHelperFiles.isInsideHelper(entry.path) || !MacHelperFiles.matches(path)) {
+                for (path, stored) in source.storedPaths where PathParts.path(of: path, inside: entry.path) != nil && (MacHelperFiles.isInsideHelper(entry.path) || !MacHelperFiles.matches(path)) {
                     paths += stored
                 }
             }

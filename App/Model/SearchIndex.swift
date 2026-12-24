@@ -56,7 +56,7 @@ nonisolated final class SearchIndex: Sendable {
 
     static func key(_ entry: ArchiveEntry) -> Key {
         let path = fold(entry.path)
-        let name = path.lastSlash.map { path[path.utf8.index(after: $0)...] } ?? path[...]
+        let name = path.utf8.lastIndex(of: PathParts.slash).map { path[path.utf8.index(after: $0)...] } ?? path[...]
         return Key(entry: entry, path: path, name: name)
     }
 
