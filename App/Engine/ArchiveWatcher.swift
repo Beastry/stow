@@ -28,6 +28,16 @@ final class ArchiveWatcher {
         source.resume()
     }
 
+    /// The watched file as it is now, wherever it was moved on its volume. The descriptor also tells
+    /// when Stow may not read the folder it's in. Nil once it's gone.
+    var current: (url: URL, info: stat)? {
+        var path = [CChar](repeating: 0, count: Int(MAXPATHLEN)), info = stat()
+        guard source != nil, fcntl(descriptor, F_GETPATH, &path) == 0,
+              fstat(descriptor, &info) == 0, info.st_nlink > 0 else { return nil }
+        let text = String(decoding: path.prefix { $0 != 0 }.map(UInt8.init(bitPattern:)), as: UTF8.self)
+        return (URL(filePath: text, directoryHint: .notDirectory), info)
+    }
+
     func stop() {
         source?.cancel()
         source = nil
