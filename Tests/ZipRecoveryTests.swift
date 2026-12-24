@@ -270,6 +270,8 @@ struct ZipRecoveryTests {
             do { _ = try await ArchiveEngine.shared.list(url, recovering: true) { _ in } } catch { viaEngine = error }
             #expect(viaEngine != nil, "\(name)")
             #expect(try Data(contentsOf: url) == data)
+            // Each part on its own: together they are a whole archive, which opens from either.
+            try FileManager.default.removeItem(at: url)
         }
     }
 
