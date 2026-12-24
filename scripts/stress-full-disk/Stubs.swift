@@ -13,9 +13,20 @@ enum DiskImageCreation {
 
 struct PasswordHook {
     enum Purpose { case open, zipEntry }
-    var ask: (_ name: String, _ purpose: Purpose, _ isRetry: Bool) async -> String? = { _, _, _ in nil }
+    struct Question {
+        let archiveName: String
+        let purpose: Purpose
+        let isRetry: Bool
+        var vaultURL: URL?
+        var refused: Set<String> = []
+    }
+    struct Answer {
+        let password: String
+        let isSaved: Bool
+    }
     var isWired = false
     var isAsking = false
+    func answer(_ question: Question) async -> Answer? { nil }
 }
 
 extension EngineError {
