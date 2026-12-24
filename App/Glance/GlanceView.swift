@@ -484,7 +484,8 @@ private struct GlanceList: View {
     @FocusState private var isFocused: Bool
 
     var body: some View {
-        ScrollViewReader { scroller in
+        // A new `listGeneration` stays with the table (see `ContentList`).
+        ScrollViewReader { _ in
             Table(of: ArchiveEntry.self, selection: $model.selection) {
                 TableColumn(String(localized: "Name")) { entry in
                     HStack(spacing: Space.s) {
@@ -530,11 +531,11 @@ private struct GlanceList: View {
             .id(model.listGeneration)
             .tableColumnHeaders(.hidden)
             .contextMenu(forSelectionType: ArchiveEntry.ID.self) { ids in
-                if let id = ids.first, let entry = model.archive.entry(at: id) {
+                if let id = ids.first, let entry = model.listed(id) {
                     EntryMenu(model: model, entry: entry)
                 }
             } primaryAction: { ids in
-                if ids.count == 1, let id = ids.first, let entry = model.archive.entry(at: id) {
+                if ids.count == 1, let id = ids.first, let entry = model.listed(id) {
                     model.open(entry)
                 }
             }
@@ -550,16 +551,6 @@ private struct GlanceList: View {
             .disclosureKeys(model)
             .quickLookKeys(model)
             .onChange(of: model.selection) { model.selectionDidChange() }
-            .onChange(of: model.historyScrollTarget, initial: true) { _, target in
-                guard let target else { return }
-                scroller.scrollTo(target, anchor: .top)
-                model.historyScrollTarget = nil
-            }
-            .onChange(of: model.scrollTarget, initial: true) { _, target in
-                guard let target else { return }
-                scroller.scrollTo(target)
-                model.scrollTarget = nil
-            }
         }
     }
 }

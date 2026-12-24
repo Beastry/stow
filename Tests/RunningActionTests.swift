@@ -141,7 +141,8 @@ struct RunningActionTests {
         #expect(model.activity?.step == .extract && model.activity?.phase.isFailed == true)
         try run.openOutput()
         model.follow(.tryAgain)
-        try await Run.until("it was extracted") { run.extracted == 1 }
+        try await Run.until("it was extracted") { model.activity?.phase == .done }
+        #expect(run.extracted == 1)
         #expect(opened == 1)
     }
 
@@ -253,9 +254,11 @@ private final class Run {
         UserDefaults.standard.setVolatileDomain(values, forName: UserDefaults.argumentDomain)
     }
 
+    /// What has arrived; until then files are in a hidden folder in here. One on its way out of that
+    /// may be missed or counted early, so wait for the step to end before counting.
     var names: [String] {
         (FileManager.default.enumerator(atPath: output.path)?.allObjects as? [String] ?? [])
-            .filter { $0.hasSuffix(".txt") }.map { ($0 as NSString).lastPathComponent }
+            .filter { $0.hasSuffix(".txt") && !$0.hasPrefix(".stow-staging-") }.map { ($0 as NSString).lastPathComponent }
     }
     var extracted: Int { names.count }
     var running: Bool { if case .running = model.activity?.phase { true } else { false } }
@@ -292,10 +295,13 @@ private final class Run {
         #expect(isExtraction && model.activity?.phase == .done, sourceLocation: sourceLocation)
     }
 
+    /// Asks once a round, so what was true a moment ago isn't asked again and found false.
     static func until(_ what: String, sourceLocation: SourceLocation = #_sourceLocation, _ condition: () -> Bool) async throws {
         let deadline = ContinuousClock.now + .seconds(20)
-        while !condition(), ContinuousClock.now < deadline { try await Task.sleep(for: .milliseconds(5)) }
-        try #require(condition(), "Never happened: \(what)", sourceLocation: sourceLocation)
+        while !condition() {
+            try #require(ContinuousClock.now < deadline, "Never happened: \(what)", sourceLocation: sourceLocation)
+            try await Task.sleep(for: .milliseconds(5))
+        }
     }
 
     func close() {

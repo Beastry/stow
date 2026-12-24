@@ -18396,6 +18396,26 @@
         }
       }
     },
+    "A file has the same name as a folder": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "有文件与文件夹同名"
+          }
+        }
+      }
+    },
+    "“%@” is also a folder here, so only the folder is listed. They can’t both be extracted to the same place.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "这里还有一个名为“%@”的文件夹，因此只列出文件夹。两者无法解压缩到同一位置。"
+          }
+        }
+      }
+    },
     "Some items you’re adding have the same name.": {
       "localizations": {
         "zh-Hans": {

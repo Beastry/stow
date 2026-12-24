@@ -184,13 +184,19 @@ nonisolated struct ArchiveEntry: Identifiable, Hashable, Sendable {
     var isHelper = false
 
     var id: String { path }
-    var name: String { path.lastIndex(of: "/").map { String(path[path.index(after: $0)...]) } ?? path }
+    var name: String { PathParts.name(of: path) }
     var parent: String { Self.parent(of: path) }
 
     /// Paths here are already contained (no leading, trailing or doubled `/`), so this is plain
     /// string work — no bridging, which matters across 100,000 entries.
     static func parent(of path: String) -> String {
-        path.lastIndex(of: "/").map { String(path[..<$0]) } ?? ""
+        path.utf8.lastIndex(of: PathParts.slash).map { String(path[..<$0]) } ?? ""
+    }
+
+    /// `path` from inside `folder` on, or nil when it's somewhere else; "" is the top level.
+    static func path(of path: String, inside folder: String) -> String? {
+        guard folder.isEmpty else { return PathParts.path(of: path, inside: folder) }
+        return path.isEmpty ? nil : path
     }
     var kind: EntryKind { isFolder && !isPackage ? .folder : EntryKind.infer(fromName: name) }
 
@@ -362,7 +368,9 @@ nonisolated struct Archive: Identifiable, Sendable {
                 parent = ArchiveEntry.parent(of: parent)
             }
         }
-        var visible = files.filter { !$0.isFolder || folders[$0.path] == nil }
+        // One row for each path. Some tools store a folder as an empty file, and an archive can hold a
+        // file named like one of its folders: the folder shows, since what's in it is only there.
+        var visible = files.filter { folders[$0.path] == nil }
         visible += folders.map { path, info in
             ArchiveEntry(path: path, isFolder: true, size: info.size, packedSize: info.packed, modified: info.modified)
         }
@@ -421,7 +429,8 @@ nonisolated struct Archive: Identifiable, Sendable {
     func search(_ query: String, includingHelpers: Bool = false) -> [ArchiveEntry] {
         let terms = SearchIndex.terms(in: query)
         guard !terms.isEmpty else { return [] }
-        let pool = includingHelpers ? index.visible + index.helpers : index.visible
+        let all = includingHelpers ? index.visible + index.helpers : index.visible
+        let pool = NameOrder.order(ofPaths: all.map(\.path)).map { all[$0] }
         let matches = pool.compactMap { entry -> (ArchiveEntry, Bool)? in
             let path = SearchIndex.fold(entry.path)
             guard terms.allSatisfy(path.contains) else { return nil }
@@ -526,53 +535,8 @@ nonisolated final class ArchiveIndex: Sendable {
 
     /// Folders first, then Finder's order ("File 2" before "File 10").
     static func sort(_ entries: [ArchiveEntry]) -> [ArchiveEntry] {
-        let keyed = entries.map { (entry: $0, key: SortKey($0.name)) }
-        return keyed.sorted { lhs, rhs in
-            if lhs.entry.isNavigable != rhs.entry.isNavigable { return lhs.entry.isNavigable }
-            return lhs.key < rhs.key
-        }.map(\.entry)
-    }
-}
-
-/// A precomputed Finder-style sort key: case- and accent-insensitive, digits compared as numbers.
-/// Comparing these is far cheaper than `localizedStandardCompare` on every comparison.
-nonisolated struct SortKey: Comparable, Sendable {
-    private enum Part: Comparable {
-        case number(Double, Int)
-        case text(String)
-    }
-    private let parts: [Part]
-    private let tiebreak: String
-
-    init(_ name: String) {
-        tiebreak = name
-        let folded = name.folding(options: [.caseInsensitive, .diacriticInsensitive, .widthInsensitive], locale: nil)
-        var parts: [Part] = []
-        var digits = "", text = ""
-        for character in folded {
-            if character.isASCII, character.isNumber {
-                if !text.isEmpty { parts.append(.text(text)); text = "" }
-                digits.append(character)
-            } else {
-                if !digits.isEmpty { parts.append(.number(Double(digits) ?? 0, digits.count)); digits = "" }
-                text.append(character)
-            }
-        }
-        if !digits.isEmpty { parts.append(.number(Double(digits) ?? 0, digits.count)) }
-        if !text.isEmpty { parts.append(.text(text)) }
-        self.parts = parts
-    }
-
-    static func < (lhs: SortKey, rhs: SortKey) -> Bool {
-        for (left, right) in zip(lhs.parts, rhs.parts) where left != right {
-            switch (left, right) {
-            case (.number, .text): return true
-            case (.text, .number): return false
-            default: return left < right
-            }
-        }
-        if lhs.parts.count != rhs.parts.count { return lhs.parts.count < rhs.parts.count }
-        return lhs.tiebreak < rhs.tiebreak
+        let ordered = NameOrder.order(of: entries.map(\.name)).map { (entry: entries[$0], isFolder: entries[$0].isNavigable) }
+        return ordered.filter(\.isFolder).map(\.entry) + ordered.filter { !$0.isFolder }.map(\.entry)
     }
 }
 

@@ -90,6 +90,7 @@ final class BrowserModel {
     var folder = "" { didSet { if folder != oldValue { refresh() } } }
     var selection: Set<ArchiveEntry.ID> = [] {
         didSet {
+            selected = nil
             if isSearching, !selection.isEmpty, selection != oldValue { pendingSearchRestore = nil }
         }
     }
@@ -103,10 +104,7 @@ final class BrowserModel {
     /// Per archive window, retained when switching between the Browser and Glance.
     var glanceViewMode: SettingsKeys.GlanceViewMode {
         didSet {
-            guard glanceViewMode != oldValue else { return }
-            presentationChanged()
-            scrollTarget = cursor.flatMap { selection.contains($0) ? $0 : nil }
-                ?? selection.min { (positions[$0] ?? .max) < (positions[$1] ?? .max) }
+            if glanceViewMode != oldValue { presentationChanged() }
         }
     }
     var query = "" {
@@ -115,6 +113,9 @@ final class BrowserModel {
             pendingSearchRestore = nil
             searchScrollAnchor = nil
             historyScrollTarget = nil
+            shownQuery = ""
+            // The file being renamed may not be among the results: a name that can't be used is dropped.
+            if isSearching, !finishRename() { renamingPath = nil }
             runSearch()
         }
     }
@@ -160,6 +161,8 @@ final class BrowserModel {
     /// The first visible match from a prior visit, aligned at the top when the view returns.
     var historyScrollTarget: ArchiveEntry.ID?
     private var searchScrollAnchor: ArchiveEntry.ID?
+    /// The search whose results are on show.
+    @ObservationIgnored private var shownQuery = ""
     private var pendingSearchRestore: Location?
     /// Columns in the icon grid right now, for Up and Down.
     var gridColumns = 1
@@ -337,8 +340,11 @@ final class BrowserModel {
         listedCount = archive.source?.listing?.entries.count ?? archive.entries.count
         connectEdits(root)
         folder = oldFolder.isEmpty || archive.entry(at: oldFolder) != nil ? oldFolder : archive.volumeRoot
-        history = [Location(levels: levels, folder: folder)]
-        historyIndex = 0
+        // Where someone went while the listing came in is still behind them (or ahead) when it ends.
+        history = history.map {
+            Location(levels: levels, folder: $0.folder, query: $0.query, selection: $0.selection, scrollAnchor: $0.scrollAnchor)
+        }
+        history[historyIndex].folder = folder
         selection = oldSelection.filter { archive.entry(at: $0) != nil }
         refresh()
         if complete {
@@ -672,6 +678,21 @@ final class BrowserModel {
         if let reason = editSession.refusal(for: [entry.path]) { editSession.message = reason; return }
         renamingPath = entry.path
         renameText = entry.name
+    }
+
+    /// What was typed takes hold, as Tab makes it, before something else has the keyboard or the files
+    /// change place. False when the name can't be used: the field stays, and the window says why.
+    /// `clicked` is what the click that ended it selected; nothing, or the file itself, keeps the file
+    /// selected under its new name. Other files that were selected all along stay so.
+    @discardableResult func finishRename(selecting clicked: Set<ArchiveEntry.ID> = []) -> Bool {
+        guard let path = renamingPath else { return true }
+        let kept = clicked.isEmpty && !selection.contains(path) ? selection : clicked
+        commitRename()
+        guard renamingPath == nil else { return false }
+        if !kept.isEmpty, kept != [path], let renamed = selection.first {
+            select(Set(kept.map { PathParts.rest(of: $0, after: path).map { renamed + $0 } ?? $0 }))
+        }
+        return true
     }
 
     func commitRename() {
@@ -1064,13 +1085,33 @@ final class BrowserModel {
     func focusSearch() { searchFocusRequest += 1 }
 
     /// Selected entries in path order (looked up, not filtered: the list may hold 100,000 rows).
-    var selectedEntries: [ArchiveEntry] {
-        selection.compactMap(archive.entry(at:)).sorted { $0.path < $1.path }
-    }
+    var selectedEntries: [ArchiveEntry] { selectedNow.all }
 
     /// What an action on the selection works on: a file selected along with the folder it's in
     /// goes with the folder, once.
-    var actionEntries: [ArchiveEntry] { selectedEntries.outermost }
+    var actionEntries: [ArchiveEntry] { selectedNow.outermost }
+
+    /// A row by its ID: an entry of this archive, or a search result inside an inner one.
+    func listed(_ id: ArchiveEntry.ID) -> ArchiveEntry? { archive.entry(at: id) ?? nestedHits[id]?.entry }
+
+    /// What a file's menu works on: everything selected when the file is part of that.
+    func menuEntries(for entry: ArchiveEntry) -> [ArchiveEntry] {
+        selection.count > 1 && selection.contains(entry.id) ? actionEntries : [entry]
+    }
+
+    /// Both of those, worked out once for each selection: Details, Actions, the menus and Quick Look
+    /// all ask, and after ⌘A among 100,000 files each answer took a moment of its own.
+    @ObservationIgnored private var selected: (archive: Archive.ID, all: [ArchiveEntry], outermost: [ArchiveEntry])?
+
+    private var selectedNow: (archive: Archive.ID, all: [ArchiveEntry], outermost: [ArchiveEntry]) {
+        // Read either way, so whoever shows them hears when they change.
+        let selection = selection, archive = archive
+        if let selected, selected.archive == archive.id { return selected }
+        let all = selection.compactMap(archive.entry(at:)).sorted { $0.path < $1.path }
+        let now = (archive.id, all, all.outermost)
+        selected = now
+        return now
+    }
 
     /// Whether a folder that's also selected brings this entry along.
     func isInsideSelectedFolder(_ entry: ArchiveEntry) -> Bool {
@@ -1101,7 +1142,7 @@ final class BrowserModel {
             parts.append(level.archive.name)
             let inside = index == levels.count - 1 ? folder
                 : ((levels[index + 1].entryPath ?? "") as NSString).deletingLastPathComponent
-            parts += inside.split(separator: "/").map(String.init)
+            parts += PathParts.names(in: inside).map(String.init)
         }
         return parts.joined(separator: " › ")
     }
@@ -1109,12 +1150,12 @@ final class BrowserModel {
     /// A search result's place under its name: its folders inside this archive ("Showcase › Docs"),
     /// or the archive's name for its top level, never an abstract "Top level".
     func searchLocation(of entry: ArchiveEntry) -> String {
-        entry.parent.isEmpty ? archive.name : entry.parent.split(separator: "/").joined(separator: " › ")
+        entry.parent.isEmpty ? archive.name : PathParts.names(in: entry.parent).joined(separator: " › ")
     }
 
     /// A search result inside an inner archive: the way to that archive, then the folders inside it.
     func location(of hit: NestedHit) -> String {
-        ([location(ofFolder: hit.container.parent), hit.container.name] + hit.inner.parent.split(separator: "/").map(String.init))
+        ([location(ofFolder: hit.container.parent), hit.container.name] + PathParts.names(in: hit.inner.parent).map(String.init))
             .joined(separator: " › ")
     }
 
@@ -1206,7 +1247,7 @@ final class BrowserModel {
             let parents = Set(inside.map(ArchiveEntry.parent(of:)))
             if inside.count == selection.count, parents.count == 1, let parent = parents.first {
                 if inside.count == 1, let entry = inside.first.flatMap(archive.entry(at:)) { columnSelect(entry) }
-                else { folder = parent }
+                else { folder = parent; scrollToSelection() }
                 return
             }
             if selection.count == 1, let entry = selection.first.flatMap(archive.entry(at:)),
@@ -1216,6 +1257,21 @@ final class BrowserModel {
             }
         }
         keepSelectionOnShow(scroll: true)
+        scrollToSelection()
+    }
+
+    /// Changing views keeps the place: the new one would start at its top. It scrolls to the file the
+    /// keyboard is on, or the first one selected.
+    private func scrollToSelection() {
+        historyScrollTarget = nil
+        scrollTarget = cursor.flatMap { selection.contains($0) ? $0 : nil }
+            ?? selection.min { (positions[$0] ?? .max) < (positions[$1] ?? .max) }
+    }
+
+    /// Other files in the same view stay scrolled to where the last ones were: a folder opened from
+    /// far down a long one began in its middle. Columns have a view for each folder.
+    private func scrollToTop() {
+        if shownAs != .columns { historyScrollTarget = visibleEntries.first?.id }
     }
 
     // MARK: - Folders open in place
@@ -1253,7 +1309,7 @@ final class BrowserModel {
 
     /// Opens or closes folders under their rows. Folders inside a closed one keep their own state.
     func setOpenInPlace(_ isOpen: Bool, _ entries: [ArchiveEntry]) {
-        guard opensFoldersInPlace else { return }
+        guard opensFoldersInPlace, finishRename() else { return }
         let paths = entries.filter { isOpenInPlace($0) != isOpen && (!isOpen || canOpenInPlace($0)) }.map(\.path)
         guard !paths.isEmpty else { return }
         if isOpen { level.expanded.formUnion(paths) } else { level.expanded.subtract(paths) }
@@ -1321,12 +1377,18 @@ final class BrowserModel {
     }
 
     private func runSearch() {
-        guard !isListing else { return }
+        // Nothing is searched until every name is known, but what's typed still decides what shows.
+        guard !isListing else { refresh(); return }
         searchTask?.cancel()
         guard isSearching else {
+            let hadResults = !searchResults.isEmpty
             searchResults = []
             nestedHits = [:]
             refresh()
+            if hadResults {
+                scrollToSelection()
+                if scrollTarget == nil { scrollToTop() }
+            }
             return
         }
         prepareSearch()
@@ -1344,6 +1406,9 @@ final class BrowserModel {
             self.nestedHits = Dictionary(hits.map { ($0.entry.id, $0) }, uniquingKeysWith: { first, _ in first })
             self.searchResults = results + hits.map(\.entry)
             self.refresh()
+            // Best matches first, for each new search; not again as its results grow.
+            if self.shownQuery != query { self.scrollToTop() }
+            self.shownQuery = query
             if let restore = self.pendingSearchRestore {
                 // A restored target may be missing from a partial index. Resolve the whole
                 // snapshot once indexing and nested inspection finish.
@@ -1431,6 +1496,7 @@ final class BrowserModel {
     /// Shows `folder` (in `levels`, default the current chain), selecting `selecting`.
     func navigate(to folder: String, levels newLevels: [Level]? = nil, selecting: Set<ArchiveEntry.ID> = [],
                   record: Bool = true) {
+        guard finishRename() else { return }
         let from = location
         let target = Location(levels: newLevels ?? levels, folder: folder,
                               selection: selecting.isEmpty ? nil : selecting)
@@ -1483,10 +1549,12 @@ final class BrowserModel {
         } else {
             let ids = reachesTarget ? target.selection ?? fallbackSelection : []
             select(ids.filter { positions[$0] != nil }, scroll: true)
+            if scrollTarget == nil { scrollToTop() }
         }
     }
 
     private func visitHistory(_ index: Int) {
+        guard finishRename() else { return }
         let from = location
         rememberLocation()
         historyIndex = index
@@ -1535,10 +1603,8 @@ final class BrowserModel {
     }
 
     private func childOnTheWay(to path: String, from folder: String) -> String? {
-        let prefix = folder.isEmpty ? "" : folder + "/"
-        guard path.hasPrefix(prefix), path.count > prefix.count else { return nil }
-        let rest = path.dropFirst(prefix.count)
-        return prefix + (rest.split(separator: "/").first.map(String.init) ?? "")
+        guard let first = ArchiveEntry.path(of: path, inside: folder).flatMap(PathParts.first) else { return nil }
+        return folder.isEmpty ? String(first) : folder + "/" + first
     }
 
     /// The path bar: each archive in the chain, then the folders inside it.
@@ -1559,9 +1625,9 @@ final class BrowserModel {
             let inside = index == levels.count - 1 ? folder
                 : ((levels[index + 1].entryPath ?? "") as NSString).deletingLastPathComponent
             var path = ""
-            for component in inside.split(separator: "/") {
-                path = path.isEmpty ? String(component) : path + "/" + component
-                segments.append(PathSegment(id: "\(index):\(path)", title: String(component), isArchive: false,
+            for component in PathParts.names(in: inside).map(String.init) {
+                path = path.isEmpty ? component : path + "/" + component
+                segments.append(PathSegment(id: "\(index):\(path)", title: component, isArchive: false,
                                             levelCount: index + 1, folder: path, format: nil))
             }
         }
@@ -1583,6 +1649,27 @@ final class BrowserModel {
         anchor = first
         cursor = first
         if scroll { scrollTarget = first }
+    }
+
+    /// A click on a file in icons or columns. False leaves the keyboard where it is: `inName` places
+    /// the cursor in the name being edited, and a name that can't be used keeps its field.
+    func clickFile(_ entry: ArchiveEntry, modifiers: NSEvent.ModifierFlags = [], inName: Bool = false, inColumns: Bool = false) -> Bool {
+        guard renamingPath != entry.path || !inName, finishRename() else { return false }
+        // Its own name may be the one that just changed: it stays selected.
+        guard let entry = archive.entry(at: entry.path) ?? nestedHits[entry.id]?.entry else { return true }
+        if inColumns { columnSelect(entry, modifiers: modifiers) } else { click(entry, modifiers: modifiers) }
+        return true
+    }
+
+    /// A click beside the files finishes a rename, with the file still selected, or selects nothing.
+    /// In columns it's in the column of `folder`, which becomes the last one.
+    func clickEmptySpace(inColumn folder: String? = nil) -> Bool {
+        let wasRenaming = renamingPath != nil
+        guard finishRename() else { return false }
+        guard !wasRenaming else { return true }
+        if let folder { self.folder = folder }
+        select([])
+        return true
     }
 
     /// A click, with Finder's modifiers: ⌘ toggles, ⇧ extends from the anchor.
@@ -1618,10 +1705,21 @@ final class BrowserModel {
         anchor = first
     }
 
+    /// How the files show right now. Glance has rows or icons of its own, and a search in Columns is a
+    /// list of matches. Whoever moves the selection without being one of those views goes by it: the
+    /// Quick Look panel's arrow keys followed the Browser's view in Glance, and ended a search.
+    private var shownAs: ViewMode {
+        if isInGlance { return glanceViewMode == .list ? .list : .grid }
+        return viewMode == .columns && isSearching ? .list : viewMode
+    }
+
+    /// A table is what's on show, a search in Columns included.
+    var isListOnShow: Bool { shownAs == .list && !showsInstallerCanvas }
+
     /// Edit > Select All: everything in the folder; in columns, everything in the column the
     /// selection is in.
     func selectAll(in presentation: ViewMode? = nil) {
-        guard (presentation ?? viewMode) == .columns, query.isEmpty,
+        guard (presentation ?? shownAs) == .columns,
               let current = cursor.flatMap(archive.entry(at:)) else {
             selection = Set(visibleEntries.map(\.id))
             return
@@ -1632,12 +1730,13 @@ final class BrowserModel {
 
     /// Arrow keys: in the grid by rows and columns, in the list by rows. ⇧ extends.
     func move(_ direction: Direction, extending: Bool = false, in presentation: ViewMode? = nil) {
-        guard !visibleEntries.isEmpty else { return }
-        let viewMode = presentation ?? self.viewMode
+        let viewMode = presentation ?? shownAs
         if viewMode == .columns {
-            moveInColumns(direction)
+            // The folder on show may be empty: the keyboard is in the column it was picked from.
+            moveInColumns(direction, extending: extending)
             return
         }
+        guard !visibleEntries.isEmpty else { return }
         let step: Int
         switch (viewMode, direction) {
         case (.grid, .left): step = -1
@@ -1647,7 +1746,12 @@ final class BrowserModel {
         default: return
         }
         let current = cursor.flatMap { positions[$0] }
-        let next = current.map { max(0, min(visibleEntries.count - 1, $0 + step)) } ?? (step > 0 ? 0 : visibleEntries.count - 1)
+        let last = visibleEntries.count - 1
+        var next = current.map { max(0, min(last, $0 + step)) } ?? (step > 0 ? 0 : last)
+        // Up from the first row of icons and Down from the last have nowhere to go. Down onto a short
+        // last row, where nothing is right below, goes to its end.
+        if viewMode == .grid, direction == .up || direction == .down, let current,
+           current / gridColumns == (step < 0 ? 0 : last / gridColumns) { next = current }
         let id = visibleEntries[next].id
         if extending, let anchor, let from = positions[anchor] {
             selection = Set(visibleEntries[min(from, next)...max(from, next)].map(\.id))
@@ -1661,7 +1765,7 @@ final class BrowserModel {
     }
 
     /// Column view: Up/Down within the column, Right into a folder, Left back to its parent.
-    private func moveInColumns(_ direction: Direction) {
+    private func moveInColumns(_ direction: Direction, extending: Bool) {
         guard let current = cursor.flatMap(archive.entry(at:)) ?? visibleEntries.first else { return }
         let siblings = archive.children(of: current.parent, includingHelpers: showHelperItems)
         guard cursor != nil else {
@@ -1672,7 +1776,8 @@ final class BrowserModel {
         case .up, .down:
             guard let index = siblings.firstIndex(where: { $0.id == current.id }) else { return }
             let next = max(0, min(siblings.count - 1, index + (direction == .down ? 1 : -1)))
-            columnSelect(siblings[next])
+            columnSelect(siblings[next], modifiers: extending ? .shift : [])
+            scrollTarget = siblings[next].id
         case .right:
             if current.isNavigable, let first = archive.children(of: current.path, includingHelpers: showHelperItems).first {
                 columnSelect(first)
@@ -1706,7 +1811,7 @@ final class BrowserModel {
 
     /// Typing a name's first letters selects it.
     func typeSelect(_ text: String, in presentation: ViewMode? = nil) {
-        let viewMode = presentation ?? self.viewMode
+        let viewMode = presentation ?? shownAs
         let now = Date.now
         typeahead.text = now.timeIntervalSince(typeahead.at) > 1 ? text : typeahead.text + text
         typeahead.at = now
@@ -2448,9 +2553,10 @@ final class BrowserModel {
     /// Sample archives have nothing on disk: Pack… shows the sentence for the selection's names and sizes.
     private func packSample(_ entries: [ArchiveEntry]) {
         let files = entries.flatMap { entry in
-            let base = entry.parent.isEmpty ? "" : entry.parent + "/"
-            let inside = archive.files.filter { $0.path.hasPrefix(entry.path + "/") }
-            return ([entry] + inside).map { PackFile(path: String($0.path.dropFirst(base.count)), size: $0.size, isFolder: $0.isFolder) }
+            let inside = archive.files.filter { PathParts.path(of: $0.path, inside: entry.path) != nil }
+            return ([entry] + inside).map {
+                PackFile(path: ArchiveEntry.path(of: $0.path, inside: entry.parent) ?? $0.path, size: $0.size, isFolder: $0.isFolder)
+            }
         }
         onPack?(PackRequest(files: files))
     }

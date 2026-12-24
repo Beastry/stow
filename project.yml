@@ -341,6 +341,7 @@ targets:
       - path: App/Model/Checkup.swift
       - path: App/Model/NameEncoding.swift
       - path: App/Model/ArchiveComment.swift
+      - path: App/Model/NameOrder.swift
       - path: App/Model/SearchIndex.swift
       - path: App/Model/DiskImage.swift
       - path: App/Engine/ArchiveEngine.swift

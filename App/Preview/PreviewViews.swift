@@ -123,7 +123,7 @@ struct RichPreviewView: View {
                     } else {
                         // Code and logs keep their lines: long ones run off the edge instead of wrapping.
                         VStack(alignment: .leading, spacing: 2) {
-                            ForEach(Array(text.split(separator: "\n", omittingEmptySubsequences: false).prefix(40).enumerated()),
+                            ForEach(Array(text.split(omittingEmptySubsequences: false, whereSeparator: \.isNewline).prefix(40).enumerated()),
                                     id: \.offset) { _, line in
                                 Text(line.isEmpty ? " " : String(line).replacingOccurrences(of: "\t", with: "    "))
                                     .lineLimit(1)
@@ -328,7 +328,7 @@ struct RichPreviewView: View {
     /// Enough Markdown for a glance: headings, bullets and inline styles, line by line.
     static func markdown(_ text: String) -> AttributedString {
         var result = AttributedString()
-        for (index, line) in text.split(separator: "\n", omittingEmptySubsequences: false).prefix(60).enumerated() {
+        for (index, line) in text.split(omittingEmptySubsequences: false, whereSeparator: \.isNewline).prefix(60).enumerated() {
             if index > 0 { result += AttributedString("\n") }
             var body = String(line)
             var heading = 0

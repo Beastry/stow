@@ -189,7 +189,7 @@ struct KeyboardFocusTests {
 /// A window that counts as the key window for the views in it, without being shown or activated.
 @MainActor
 final class TestWindow {
-    enum Key: Equatable { case down, up, right, tab, backTab, enter, escape, space, character(Character) }
+    enum Key: Equatable { case down, up, left, right, home, end, pageUp, pageDown, tab, backTab, enter, escape, space, character(Character) }
 
     private final class KeyWindow: NSWindow {
         override var isKeyWindow: Bool { true }
@@ -222,6 +222,28 @@ final class TestWindow {
         return list.convert(list.bounds, to: nil).contains(focused.convert(focused.bounds, to: nil))
     }
     func makeFirstResponder(_ view: NSView) { window.makeFirstResponder(view) }
+    /// Everything in the window.
+    var root: NSView { window.contentView?.superview ?? host.view }
+
+    /// Through the app's own event queue, as a real click comes, so what watches clicks sees it.
+    /// `point` is in window coordinates.
+    func click(_ point: NSPoint, count: Int = 1, _ flags: NSEvent.ModifierFlags = []) async throws {
+        for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
+            NSApp.postEvent(try #require(NSEvent.mouseEvent(with: type, location: point, modifierFlags: flags,
+                                                            timestamp: ProcessInfo.processInfo.systemUptime,
+                                                            windowNumber: window.windowNumber, context: nil, eventNumber: 0,
+                                                            clickCount: count, pressure: type == .leftMouseDown ? 1 : 0)), atStart: false)
+            try await Task.sleep(for: .milliseconds(50))
+        }
+        try await settle()
+    }
+
+    /// One update of the views and their layout, without waiting for anything else.
+    func draw() async {
+        await Task.yield()
+        host.view.layoutSubtreeIfNeeded()
+        host.view.displayIfNeeded()
+    }
 
     /// In the content or the title bar.
     func descendant<V: NSView>(_ type: V.Type, where matches: @escaping (V) -> Bool = { _ in true }) -> V? {
@@ -238,6 +260,11 @@ final class TestWindow {
         case .down: (125, "\u{F701}", [.function, .numericPad])
         case .up: (126, "\u{F700}", [.function, .numericPad])
         case .right: (124, "\u{F703}", [.function, .numericPad])
+        case .left: (123, "\u{F702}", [.function, .numericPad])
+        case .home: (115, "\u{F729}", .function)
+        case .end: (119, "\u{F72B}", .function)
+        case .pageUp: (116, "\u{F72C}", .function)
+        case .pageDown: (121, "\u{F72D}", .function)
         case .tab: (48, "\t", [])
         case .backTab: (48, "\u{19}", .shift)
         case .enter: (36, "\r", [])

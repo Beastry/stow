@@ -65,6 +65,7 @@ struct ContentGrid: View {
     var isSearchFocused: Binding<Bool>
     var density: GridMetrics.Density = .regular
     @State private var hover = HoverPreviewModel()
+    @State private var scroller = FileScroller()
     @State private var marquee: (start: CGPoint, current: CGPoint, base: Set<ArchiveEntry.ID>, toggling: Bool)?
     @FocusState private var isFocused: Bool
 
@@ -72,7 +73,7 @@ struct ContentGrid: View {
         GeometryReader { proxy in
             let metrics = GridMetrics(width: proxy.size.width, density: density)
             let entries = model.visibleEntries
-            ScrollViewReader { scroller in
+            ScrollViewReader { rows in
                 ScrollView {
                     LazyVStack(alignment: .leading, spacing: metrics.spacing) {
                         ForEach(0..<metrics.rows(for: entries.count), id: \.self) { row in
@@ -90,6 +91,7 @@ struct ContentGrid: View {
                     .background { marqueeSurface(metrics, count: entries.count) }
                     .overlay(alignment: .topLeading) { marqueeRectangle }
                     .coordinateSpace(.named("grid"))
+                    .scrolls(with: scroller)
                 }
                 .onScrollGeometryChange(for: Int.self) { geometry in
                     let offset = geometry.visibleRect.minY - metrics.inset
@@ -98,16 +100,16 @@ struct ContentGrid: View {
                     let index = row * metrics.columns
                     if entries.indices.contains(index) { model.recordSearchScrollAnchor(entries[index].id) }
                 }
-                .onChange(of: model.historyScrollTarget, initial: true) { _, target in
-                    guard let target, let index = model.position(of: target) else { return }
-                    scroller.scrollTo(index / metrics.columns, anchor: .top)
-                    model.historyScrollTarget = nil
+                .onTarget(\.historyScrollTarget, of: model) { target in
+                    guard let index = model.position(of: target) else { return false }
+                    rows.scrollTo(index / metrics.columns, anchor: .top)
+                    return true
                 }
-                .onChange(of: model.scrollTarget, initial: true) { _, target in
-                    guard let target, let index = model.position(of: target) else { return }
+                .onTarget(\.scrollTarget, of: model) { target in
+                    guard let index = model.position(of: target) else { return false }
                     // Keyboard-driven: no animation.
-                    scroller.scrollTo(index / metrics.columns)
-                    model.scrollTarget = nil
+                    rows.scrollTo(index / metrics.columns)
+                    return true
                 }
             }
             .onAppear { model.gridColumns = metrics.columns }
@@ -121,6 +123,7 @@ struct ContentGrid: View {
         // and when the window first opens, so arrow keys work straight away.
         .filesTakeKeyboard($isFocused, isSearchFocused: isSearchFocused)
         .browserKeys(model, in: .grid)
+        .scrollKeys(scroller)
         .onChange(of: model.demoHover, initial: true) { if let id = model.demoHover { hover.present(id) } }
     }
 
@@ -131,9 +134,7 @@ struct ContentGrid: View {
             .onTapGesture(count: 2) { model.open(entry) }
             // Select immediately — don't make single clicks wait for double-click detection.
             .simultaneousGesture(TapGesture().onEnded {
-                guard model.renamingPath == nil else { return }
-                isFocused = true
-                model.click(entry, modifiers: NSEvent.modifierFlags)
+                if model.clickFile(entry, modifiers: NSEvent.modifierFlags, inName: RenameField.isUnderPointer) { isFocused = true }
             })
             .hoverPreview(for: entry, model: hover, browser: model)
             .contextMenu { EntryMenu(model: model, entry: entry) }
@@ -142,17 +143,18 @@ struct ContentGrid: View {
             .archiveDrop(model: model, folder: entry.path, isEnabled: entry.isNavigable)
     }
 
-    /// Clicking empty space clears the selection; dragging across it draws the marquee.
+    /// Clicking empty space finishes a rename, or clears the selection; dragging across it draws the
+    /// marquee.
     private func marqueeSurface(_ metrics: GridMetrics, count: Int) -> some View {
         Color.clear
             .contentShape(.rect)
             .onTapGesture {
-                isFocused = true
-                model.select([])
+                if model.clickEmptySpace() { isFocused = true }
             }
             .gesture(
                 DragGesture(minimumDistance: 3, coordinateSpace: .named("grid"))
                     .onChanged { drag in
+                        guard marquee != nil || model.finishRename() else { return }
                         isFocused = true
                         if marquee == nil {
                             let flags = NSEvent.modifierFlags
@@ -291,9 +293,8 @@ extension View {
             }
             .onKeyPress(.return) { [weak model] in
                 guard let model, model.renamingPath == nil else { return .ignored }
-                let selected = model.selectedEntries
-                guard selected.count == 1 else { return .ignored }
-                model.open(selected[0])
+                guard model.selection.count == 1, let entry = model.selection.first.flatMap(model.listed) else { return .ignored }
+                model.open(entry)
                 return .handled
             }
     }
@@ -327,7 +328,9 @@ struct ContentList: View {
     @FocusState private var isFocused: Bool
 
     var body: some View {
-        ScrollViewReader { scroller in
+        // The reader keeps a new `listGeneration` to the table. Without it that made the watcher in the
+        // table's background again too, which remembers where the list was; the watcher does the scrolling.
+        ScrollViewReader { _ in
             Table(of: ArchiveEntry.self, selection: $model.selection) {
                 TableColumn(String(localized: "Name")) { entry in
                     HStack(spacing: Space.s) {
@@ -390,11 +393,11 @@ struct ContentList: View {
             }
             .id(model.listGeneration)
             .contextMenu(forSelectionType: ArchiveEntry.ID.self) { ids in
-                if let id = ids.first, let entry = model.archive.entry(at: id) {
+                if let id = ids.first, let entry = model.listed(id) {
                     EntryMenu(model: model, entry: entry)
                 }
             } primaryAction: { ids in
-                if ids.count == 1, let id = ids.first, let entry = model.archive.entry(at: id) {
+                if ids.count == 1, let id = ids.first, let entry = model.listed(id) {
                     model.open(entry)
                 }
             }
@@ -412,25 +415,27 @@ struct ContentList: View {
             .quickLookKeys(model)
             .onChange(of: model.selection) { model.selectionDidChange() }
             .onChange(of: model.demoHover, initial: true) { if let id = model.demoHover { hover.present(id) } }
-            .onChange(of: model.historyScrollTarget, initial: true) { _, target in
-                guard let target else { return }
-                scroller.scrollTo(target, anchor: .top)
-                model.historyScrollTarget = nil
-            }
-            .onChange(of: model.scrollTarget) { _, target in
-                guard let target else { return }
-                scroller.scrollTo(target)
-                model.scrollTarget = nil
-            }
         }
     }
 }
 
 extension View {
-    /// A plain click on one row of a multi-selection selects just that row, as in the grid (#169).
-    /// Applied to a `Table` of `model.visibleEntries`.
+    /// A plain click on one row of a multi-selection selects just that row, as in the grid (#169),
+    /// a click anywhere in the list finishes a rename, and the row the model points at scrolls into
+    /// view. Applied to a `Table` of `model.visibleEntries`.
     func collapsesSelectionOnClick(_ model: BrowserModel, onFocus: (() -> Void)? = nil) -> some View {
-        background(TableClickSelection(model: model, generation: model.listGeneration, onFocus: onFocus))
+        background { TableWatch(model: model, onFocus: onFocus) }
+    }
+}
+
+/// Reads what the watcher needs in a view of its own, so a new scroll target doesn't update the table.
+private struct TableWatch: View {
+    let model: BrowserModel
+    var onFocus: (() -> Void)?
+
+    var body: some View {
+        TableClickSelection(model: model, generation: model.listGeneration,
+                            target: model.historyScrollTarget ?? model.scrollTarget, onFocus: onFocus)
     }
 }
 
@@ -443,6 +448,8 @@ struct TableClickSelection: NSViewRepresentable {
     let model: BrowserModel
     /// `BrowserModel.listGeneration`, so a list built again updates this view too.
     var generation = 0
+    /// The row to bring into view, if there is one; a new one updates this view.
+    var target: ArchiveEntry.ID?
     var onFocus: (() -> Void)?
 
     func makeNSView(context: Context) -> Watcher { Watcher(model: model, onFocus: onFocus) }
@@ -452,6 +459,8 @@ struct TableClickSelection: NSViewRepresentable {
         watcher.installDragSource()
         // The new table comes with the layout that follows.
         if watcher.generation != generation { watcher.needsLayout = true }
+        // A list on its way out isn't touched: the target is for the view that takes its place.
+        if model.isListOnShow { watcher.show(target) }
     }
 
     final class Watcher: NSView {
@@ -473,6 +482,10 @@ struct TableClickSelection: NSViewRepresentable {
         private var awaitsInset = false
         /// The selected row a plain press landed on, while it can still become a click.
         private var press: (row: Int, point: NSPoint)?
+        /// A press in the list, outside the name being edited, which ends with it: on this row, or
+        /// on none.
+        private var endsRename: (row: ArchiveEntry.ID?, extends: Bool)?
+        private var showing: Task<Void, Never>?
 
         init(model: BrowserModel, onFocus: (() -> Void)? = nil) {
             self.model = model
@@ -583,7 +596,60 @@ struct TableClickSelection: NSViewRepresentable {
             }
         }
 
+        // MARK: Showing a row
+
+        /// Scrolls to the row the model points at. `ScrollViewReader` found no row in a long list, nor
+        /// in one just built, so this waits for the table to hold the model's rows and moves it itself.
+        func show(_ target: ArchiveEntry.ID?) {
+            guard target != nil else { return }
+            showing?.cancel()
+            showing = Task { [weak self] in
+                var placed: CGFloat?, still = 0
+                // The rows and the room for what floats over them come with the next layouts.
+                for pass in 0..<40 {
+                    guard !Task.isCancelled, let self, self.model.isListOnShow else { return }
+                    guard let id = self.model.historyScrollTarget ?? self.model.scrollTarget,
+                          self.model.position(of: id) != nil else { break }
+                    if let y = self.scroll(to: id, atTop: self.model.historyScrollTarget != nil) {
+                        still = placed == y ? still + 1 : 0
+                        if still == 3 { break }
+                        placed = y
+                    }
+                    try? await Task.sleep(for: .milliseconds(pass < 5 ? 10 : 50))
+                }
+                guard !Task.isCancelled, let self else { return }
+                self.model.scrollTarget = nil
+                self.model.historyScrollTarget = nil
+            }
+        }
+
+        /// Where the list is scrolled to once the row shows, or nil while the table isn't ready.
+        private func scroll(to id: ArchiveEntry.ID, atTop: Bool) -> CGFloat? {
+            installDragSource()
+            guard generation == model.listGeneration, let table = dragTable, let row = model.position(of: id),
+                  table.numberOfRows == model.visibleEntries.count, let scroll = table.enclosingScrollView else { return nil }
+            // The place kept from before the list was built again gives way to the row.
+            place = nil
+            awaitsInset = false
+            let clip = scroll.contentView, insets = scroll.contentInsets
+            let frame = table.rect(ofRow: row)
+            var y = clip.bounds.minY
+            if atTop || frame.minY < y + insets.top {
+                y = frame.minY - insets.top
+            } else if frame.maxY > clip.bounds.maxY - insets.bottom {
+                y = frame.maxY + insets.bottom - clip.bounds.height
+            }
+            let bottom = max(-insets.top, table.frame.height + insets.bottom - clip.bounds.height)
+            y = min(max(y, -insets.top), bottom)
+            if y != clip.bounds.minY {
+                clip.scroll(to: NSPoint(x: clip.bounds.minX, y: y))
+                scroll.reflectScrolledClipView(clip)
+            }
+            return clip.bounds.minY
+        }
+
         isolated deinit {
+            showing?.cancel()
             if let monitor { NSEvent.removeMonitor(monitor) }
             if let dragTable { ArchiveTableDragSource.uninstall(from: dragTable) }
             if let boundsMonitor { NotificationCenter.default.removeObserver(boundsMonitor) }
@@ -599,6 +665,15 @@ struct TableClickSelection: NSViewRepresentable {
                 guard event.windowNumber == window.windowNumber else { return }
             }
             guard event.type == .leftMouseDown else {
+                if let endsRename {
+                    self.endsRename = nil
+                    // Once the table is done with this mouse-up. The model hears of a new selection
+                    // later than that, so a plain click goes by the row it was on.
+                    DispatchQueue.main.async { [weak self] in
+                        guard let self else { return }
+                        finishRename(selecting: endsRename.extends ? model.selection : Set([endsRename.row].compactMap(\.self)))
+                    }
+                }
                 guard let press else { return }
                 self.press = nil
                 // A drag (out of the window or across rows) isn't a click.
@@ -616,9 +691,18 @@ struct TableClickSelection: NSViewRepresentable {
                 return
             }
             press = nil
+            endsRename = nil
             let entries = model.visibleEntries
-            guard model.renamingPath == nil,
-                  let table = table(at: event.locationInWindow, in: window) else { return }
+            guard let table = table(at: event.locationInWindow, in: window) else { return }
+            guard model.renamingPath == nil else {
+                let row = table.row(at: table.convert(event.locationInWindow, from: nil))
+                if RenameField.field(at: event.locationInWindow, in: window) == nil,
+                   let scroll = table.enclosingScrollView, scroll.bounds.contains(scroll.convert(event.locationInWindow, from: nil)) {
+                    endsRename = (entries.indices.contains(row) ? entries[row].id : nil,
+                                  !event.modifierFlags.isDisjoint(with: [.command, .shift]))
+                }
+                return
+            }
             // Prefer the table's own bounds: the background representable can still be zero-sized
             // when tests drive `handle` before SwiftUI finishes laying out the watcher.
             let local = table.convert(event.locationInWindow, from: nil)
@@ -641,6 +725,18 @@ struct TableClickSelection: NSViewRepresentable {
                       table.selectedRowIndexes.contains(row) else { return }
             }
             press = (row, event.locationInWindow)
+        }
+
+        private func finishRename(selecting clicked: Set<ArchiveEntry.ID>) {
+            guard let path = model.renamingPath else { return }
+            if model.finishRename(selecting: clicked) { return }
+            // The name can't be used: the field stays, with the keyboard.
+            model.select([path])
+            guard let window, let table = nearbyTable() else { return }
+            func field(in view: NSView) -> RenameTextField? {
+                (view as? RenameTextField) ?? view.subviews.lazy.compactMap(field).first
+            }
+            if let field = field(in: table) { window.makeFirstResponder(field) }
         }
 
         private func table(at point: NSPoint, in window: NSWindow) -> NSTableView? {
@@ -686,9 +782,12 @@ private struct TableEventBox: @unchecked Sendable {
     let event: NSEvent
 }
 
+/// A file's menu. On one of several selected files it works on all of them, as in Finder; what only
+/// makes sense for one is off then, as it is in the menu bar.
 struct EntryMenu: View {
     let model: BrowserModel
     let entry: ArchiveEntry
+    private var entries: [ArchiveEntry] { model.menuEntries(for: entry) }
 
     var body: some View {
         if let hit = model.nestedHits[entry.id] {
@@ -707,25 +806,26 @@ struct EntryMenu: View {
     }
 
     @ViewBuilder private var actions: some View {
+        let entries = entries, isOne = entries == [entry]
         // From a row inside a folder that's open in place, into that folder.
-        Button("Add Files…") { model.chooseAddFiles(into: model.depth(of: entry) > 0 ? entry.parent : nil) }
+        Button("Add Files…") { model.chooseAddFiles(into: isOne && model.depth(of: entry) > 0 ? entry.parent : nil) }
             .disabled(model.editSession.format == nil || model.editSession.isSaving)
             .help(model.editSession.format == nil ? model.editSession.readOnlyReason : String(localized: "Add Files…"))
         Button("Rename") { model.beginRename(entry) }
-            .disabled(model.editSession.format == nil || model.editSession.isSaving || model.editSession.refusal(for: [entry.path]) != nil)
+            .disabled(!isOne || model.editSession.format == nil || model.editSession.isSaving || model.editSession.refusal(for: [entry.path]) != nil)
             .help(model.editSession.refusal(for: [entry.path]) ?? (model.editSession.format == nil ? model.editSession.readOnlyReason : String(localized: "Rename")))
         Button("Replace…") { model.chooseReplacement(entry) }
-            .disabled(entry.isFolder || model.editSession.format == nil || model.editSession.isSaving)
+            .disabled(!isOne || entry.isFolder || model.editSession.format == nil || model.editSession.isSaving)
         Button("Delete") { model.editSession.delete(model.selection.contains(entry.id) ? Array(model.selection) : [entry.path]) }
             .disabled(model.editSession.format == nil || model.editSession.isSaving || model.editSession.refusal(for: [entry.path]) != nil)
             .help(model.editSession.refusal(for: [entry.path]) ?? (model.editSession.format == nil ? model.editSession.readOnlyReason : String(localized: "Delete")))
         Divider()
         let real = model.archive.source != nil
-        if real, !entry.isFolder, entry.kind != .archive {
-            Button("Open", systemImage: "arrow.up.forward.app") { model.openWithDefaultApp([entry]) }
-            if entry.kind != .app, entry.kind != .installer { EditInAppMenu(model: model, entry: entry) }
+        if real, entries.allSatisfy({ !$0.isFolder && $0.kind != .archive }) {
+            Button("Open", systemImage: "arrow.up.forward.app") { model.openWithDefaultApp(entries) }
+            if isOne, entry.kind != .app, entry.kind != .installer { EditInAppMenu(model: model, entry: entry) }
         }
-        if real, entry.isPackage || entry.kind == .archive || Self.zippedDocuments.contains((entry.name as NSString).pathExtension.lowercased()) {
+        if real, isOne, entry.isPackage || entry.kind == .archive || Self.zippedDocuments.contains((entry.name as NSString).pathExtension.lowercased()) {
             Button(entry.kind == .archive ? String(localized: "Open Inside") : String(localized: "Show Package Contents"), systemImage: "shippingbox") {
                 model.showPackageContents(entry)
             }
@@ -738,17 +838,17 @@ struct EntryMenu: View {
             }
             Divider()
         }
-        let steps = NextStep.suggestions(for: [entry], dropTargets: model.archive.dropTargets).filter { !real || ($0 != .quickLook && $0 != .openInside) }
+        let steps = NextStep.suggestions(for: entries, dropTargets: model.archive.dropTargets).filter { !real || ($0 != .quickLook && $0 != .openInside) }
         ForEach(steps) { step in
-            Button(step.title, systemImage: step.symbol) { model.run(step, on: [entry]) }
+            Button(step.title, systemImage: step.symbol) { model.run(step, on: entries) }
                 .disabled(model.isRunningStep && step != .quickLook)
         }
         Divider()
         Button("Copy Name", systemImage: "doc.on.doc") {
             NSPasteboard.general.clearContents()
-            NSPasteboard.general.setString(entry.name, forType: .string)
+            NSPasteboard.general.setString(entries.map(\.name).joined(separator: "\n"), forType: .string)
         }
-        if model.isSearching {
+        if model.isSearching, isOne {
             Button("Show in Enclosing Folder", systemImage: "folder") {
                 model.navigate(to: entry.parent, selecting: [entry.id])
             }

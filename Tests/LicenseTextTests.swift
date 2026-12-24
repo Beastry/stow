@@ -29,4 +29,18 @@ struct LicenseTextTests {
         #expect(view.frame.width >= needed)
         #expect(scroll.contentView.bounds.origin == .zero)
     }
+
+    /// Tab stops at the text, so it says so; a click to select a few words is no reason to.
+    @Test func saysWhenTabBringsTheKeyboard() throws {
+        let scroll = LicenseText.makeScrollView()
+        let window = NSWindow(contentRect: CGRect(x: 0, y: 0, width: 500, height: 500), styleMask: [.titled], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        window.contentView = scroll
+        let view = try #require(scroll.documentView as? LicenseText.TextView)
+        var said: [Bool] = []
+        view.onKeyboard = { said.append($0) }
+        window.makeFirstResponder(view)
+        window.makeFirstResponder(nil)
+        #expect(said == [true, false])
+    }
 }

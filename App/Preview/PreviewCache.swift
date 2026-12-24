@@ -132,11 +132,20 @@ final class PreviewCache {
 
         if !missing.isEmpty {
             let batch = Task { () -> Result<[String: URL], EngineError> in
-                do throws(EngineError) {
-                    return .success(try await extract(missing, from: archive, password: password, onProgress: onProgress))
-                } catch {
-                    return .failure(error)
+                var placed: [String: URL] = [:], failure: EngineError?
+                for round in Self.apart(missing) {
+                    do throws(EngineError) {
+                        placed.merge(try await extract(round, keeping: Set(missing.map(\.key)), from: archive, password: password,
+                                                       onProgress: onProgress)) { _, new in new }
+                    } catch {
+                        // One damaged file doesn't keep its namesake from showing; the rest would only
+                        // fail again, or ask again.
+                        failure = error
+                        if error.failure != .failed { break }
+                    }
                 }
+                if placed.isEmpty, let failure { return .failure(failure) }
+                return .success(placed)
             }
             var started: [Task<Result<URL?, EngineError>, Never>] = []
             for (entry, key) in missing {
@@ -181,7 +190,22 @@ final class PreviewCache {
 
     // MARK: - Extraction
 
-    private func extract(_ wanted: [(entry: ArchiveEntry, key: String)], from archive: Archive, password: String?,
+    /// Files whose names differ only in case land on each other on a Mac's disk, and one was shown as
+    /// the other. They're read one after another; everything else goes together.
+    private static func apart(_ wanted: [(entry: ArchiveEntry, key: String)]) -> [[(entry: ArchiveEntry, key: String)]] {
+        var rounds: [[(entry: ArchiveEntry, key: String)]] = [], seen: [String: Int] = [:]
+        for item in wanted {
+            let name = item.entry.path.lowercased()
+            let round = seen[name, default: 0]
+            seen[name] = round + 1
+            if round == rounds.count { rounds.append([]) }
+            rounds[round].append(item)
+        }
+        return rounds
+    }
+
+    private func extract(_ wanted: [(entry: ArchiveEntry, key: String)], keeping fresh: Set<String>,
+                         from archive: Archive, password: String?,
                          onProgress: (@Sendable (Double) -> Void)?) async throws(EngineError) -> [String: URL] {
         guard let source = archive.source else { throw EngineError(.failed, String(localized: "This archive isn’t on disk.")) }
         // The first stored name is enough to show a file; a package needs everything inside it.
@@ -220,7 +244,7 @@ final class PreviewCache {
             items[key] = Item(url: to, size: max(entry.size, 1), lastUse: .now)
             placed[entry.path] = to
         }
-        evict(keeping: Set(wanted.map(\.key)))
+        evict(keeping: fresh)
         return placed
     }
 
