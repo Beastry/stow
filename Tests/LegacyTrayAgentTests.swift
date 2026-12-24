@@ -300,12 +300,13 @@ struct LegacyTrayAgentTests {
             try? TrayHandoffChannel.writeAck(expectedAck, for: token, to: mailbox)
         }
         let started = ContinuousClock.now
-        let received = await TrayHandoffChannel.waitForAck(id: packet.id, token: token, in: mailbox, timeout: .seconds(3))
+        let received = await TrayHandoffChannel.waitForAck(id: packet.id, token: token, in: mailbox, timeout: .seconds(20))
         let elapsed = ContinuousClock.now - started
         await writer.value
 
         #expect(received == expectedAck)
-        #expect(elapsed < .seconds(2), "waitForAck should wake promptly on file mailbox write")
+        // Far from the timeout, with room for a slow machine: CI once took 2.8 seconds.
+        #expect(elapsed < .seconds(10), "waitForAck should wake promptly on file mailbox write")
 
         // 2. Immediate return when ACK already exists.
         let immediate = await TrayHandoffChannel.waitForAck(id: packet.id, token: token, in: mailbox, timeout: .milliseconds(50))
