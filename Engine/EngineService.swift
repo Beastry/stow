@@ -73,7 +73,8 @@ final class EngineService: NSObject, EngineXPCProtocol, Sendable {
                 do {
                     let input = try input(archive, named: name, operation: id, parts: decoded.parts)
                     let listing = try await Self.sevenZip().list(input, password: decoded.password,
-                                                                 recovering: decoded.recovering == true) {
+                                                                 recovering: decoded.recovering == true,
+                                                                 isPart: decoded.isPart == true) {
                         client.listChunk(id, $0)
                     }
                     if Task.isCancelled { throw EngineError(.cancelled) }

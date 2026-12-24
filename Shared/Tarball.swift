@@ -6,17 +6,14 @@ import Foundation
 /// reads the tar from standard input. Nothing is written to disk on the way. For LZ4, which 7-Zip
 /// can't read, Stow's own reader (`LZ4`) takes the first one's place.
 nonisolated extension SevenZip {
-    private static let tarSuffixes = [".tar.gz", ".tgz", ".tar.xz", ".txz", ".tar.bz2", ".tbz", ".tbz2", ".tb2",
-                                      ".tar.zst", ".tzst", ".tar.lz", ".tar.lzma", ".tlz", ".tar.z", ".taz",
-                                      ".tar.lz4", ".tlz4"]
-
     /// Decided by name, the same way for listing and extracting, so what's shown is what extracts.
-    static func isTarball(name: String) -> Bool { tarSuffix(of: name) != nil }
+    /// Numbered parts go by the name of the archive they were cut from.
+    static func isTarball(name: String) -> Bool { tarSuffix(of: SplitArchive.baseName(name) ?? name) != nil }
 
     /// ".tar.zst" for "logs.tar.zst"; nil for a name that isn't a compressed TAR's.
     static func tarSuffix(of name: String) -> String? {
         let lower = name.lowercased()
-        return tarSuffixes.first { lower.hasSuffix($0) }
+        return ArchiveTypes.compressedTarEndings.first { lower.hasSuffix($0) }
     }
 
     /// The tar's entries; nil when the stream doesn't hold a tar after all.

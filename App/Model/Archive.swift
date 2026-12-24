@@ -70,7 +70,7 @@ nonisolated enum ArchiveFormat: String, CaseIterable, Identifiable, Sendable {
     var supportsPassword: Bool { self == .zip || self == .sevenZip }
 
     static func infer(fromName name: String) -> ArchiveFormat? {
-        let lower = name.lowercased()
+        let lower = (SplitArchive.baseName(name) ?? name).lowercased()
         if lower.hasSuffix(".tar.gz") || lower.hasSuffix(".tgz") { return .tarGz }
         if lower.hasSuffix(".tar.xz") || lower.hasSuffix(".txz") { return .tarXz }
         if lower.hasSuffix(".tar.zst") || lower.hasSuffix(".tzst") { return .tarZst }

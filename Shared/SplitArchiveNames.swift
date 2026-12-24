@@ -3,16 +3,21 @@ import Foundation
 /// Which files are parts of one split archive, by name alone: nothing here looks at the disk. Apart
 /// from the rest of `SplitArchive` because the Finder extension needs it and never opens a file.
 nonisolated enum SplitArchive {
+    /// What can be cut into numbered parts: everything Pack splits, and TARs packed in other ways that
+    /// 7-Zip reads. LZ4 isn't there: Stow's own reader takes one file.
+    private static let endings = [".zip", ".7z", ".tar"] + ArchiveTypes.compressedTarEndings.filter { !$0.hasSuffix("lz4") }
+
+    /// "name.tar.gz" for "name.tar.gz.002"; nil for a name that isn't a numbered part's.
     static func baseName(_ name: String) -> String? {
         let suffix = (name as NSString).pathExtension
         guard suffix.count >= 3, suffix.utf8.allSatisfy({ $0 >= 48 && $0 <= 57 }),
               Int(suffix) != nil else { return nil }
         let base = (name as NSString).deletingPathExtension
-        guard ["zip", "7z"].contains((base as NSString).pathExtension.lowercased()) else { return nil }
+        guard endings.contains(where: base.lowercased().hasSuffix) else { return nil }
         return base
     }
 
-    /// `name.zip.001` or `name.7z.001`: the part a split archive opens through. `name.z01` and
+    /// `name.zip.001`, `name.7z.001` or `name.tar.gz.001`: the part a split archive opens through. `name.z01` and
     /// `name.r00` come first in a folder too, though those sets open through another part.
     static func isFirstPart(_ url: URL) -> Bool {
         if let part = LinkedPart(url.lastPathComponent) { return part.kind != .numberedRAR && part.number == 1 }

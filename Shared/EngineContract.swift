@@ -85,6 +85,8 @@ nonisolated struct ListRequest: Codable, Sendable {
     var recovering: Bool? = nil
     /// How many parts were sent with `addPart`; nil for an archive in one file.
     var parts: Int? = nil
+    /// The file is numbered as a part, though it's the only one there.
+    var isPart: Bool? = nil
 }
 
 nonisolated struct ListedEntry: Codable, Hashable, Sendable {

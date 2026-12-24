@@ -1,7 +1,7 @@
 import Foundation
 import Darwin
 
-/// Stow writes byte-split archives (`name.zip.001`, `name.7z.001`). Only explicitly readable
+/// Stow writes byte-split archives (`name.zip.001`, `name.7z.001`, `name.tar.gz.001`). Only explicitly readable
 /// siblings are opened, one by one; the engine never gets a directory capability.
 /// How the parts are named is in SplitArchiveNames.swift.
 nonisolated extension SplitArchive {
@@ -83,22 +83,31 @@ nonisolated extension SplitArchive {
         }
     }
 
-    static func parts(for first: URL) throws -> [URL] {
-        guard let base = baseName(first.lastPathComponent), Int(first.pathExtension) == 1 else {
-            throw EngineError(.missingVolume)
-        }
-        let folder = first.deletingLastPathComponent()
+    /// Every part of the archive `part` is one of, in order, whichever of them that is. A gap is named;
+    /// parts missing at the end aren't known here: the archive just ends early.
+    static func parts(for part: URL) throws -> [URL] {
+        guard let base = baseName(part.lastPathComponent) else { throw EngineError(.missingVolume) }
+        let folder = part.deletingLastPathComponent()
         let siblings = try FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)
         let parts = siblings.filter { baseName($0.lastPathComponent) == base }
-            .sorted { (Int($0.pathExtension) ?? 0) < (Int($1.pathExtension) ?? 0) }
-        guard !parts.isEmpty else { throw EngineError(.missingVolume) }
-        for (index, part) in parts.enumerated() {
-            guard Int(part.pathExtension) == index + 1,
-                  part.lastPathComponent == base + "." + String(format: "%0*d", first.pathExtension.count, index + 1) else {
-                throw EngineError(.missingVolume)
-            }
+            .map { (url: $0, number: Int($0.pathExtension) ?? 0) }.sorted { $0.number < $1.number }
+        guard let last = parts.last, let width = parts.map(\.url.pathExtension.count).min() else { throw EngineError(.missingVolume) }
+        func name(_ number: Int) -> String { base + "." + String(format: "%0*d", width, number) }
+        let found = Set(parts.map(\.number))
+        // As many as the message has room for: a number can be anything, a date too.
+        let missing = Array((1...max(last.number, 1)).lazy.filter { !found.contains($0) }.prefix(5))
+        guard missing.isEmpty else { throw EngineError.missingParts(missing.map(name)) }
+        for (index, part) in parts.enumerated() where part.number != index + 1 || part.url.lastPathComponent != name(index + 1) {
+            throw EngineError(.missingVolume)
         }
-        return parts
+        return parts.map(\.url)
+    }
+
+    /// The names the first part of a numbered archive can have, given any of them: "a.zip.1000" follows
+    /// "a.zip.001" in one archive and "a.zip.0001" in another.
+    static func firstNames(for name: String) -> [String] {
+        guard let base = baseName(name) else { return [] }
+        return stride(from: (name as NSString).pathExtension.count, through: 3, by: -1).map { base + "." + String(format: "%0*d", $0, 1) }
     }
 
     /// One part, to be read: a file with something in it, not a link to one somewhere else.

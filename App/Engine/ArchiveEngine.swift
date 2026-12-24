@@ -27,8 +27,9 @@ final class ArchiveEngine {
         let source = try await Self.open(archive)
         defer { try? source.file.handle.close() }
         // One part of a split archive is never the whole of it, however intact its files are.
-        let recovering = recovering && SplitArchive.baseName(archive.lastPathComponent) == nil && source.parts == nil
-        let request = try encode(ListRequest(operationID: id, password: password, recovering: recovering, parts: source.parts))
+        let isPart = SplitArchive.baseName(archive.lastPathComponent) != nil
+        let recovering = recovering && !isPart && source.parts == nil
+        let request = try encode(ListRequest(operationID: id, password: password, recovering: recovering, parts: source.parts, isPart: isPart))
         progress.registerList(id, onChunk)
         defer { progress.removeList(id) }
         let connection = XPCConnection(try await verifiedConnection())

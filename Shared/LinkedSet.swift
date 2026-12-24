@@ -84,12 +84,16 @@ nonisolated struct LinkedSet: Sendable {
     @concurrent
     static func find(_ archive: URL) async throws -> LinkedSet? { try containing(archive) }
 
-    /// The file to open for a set, given any part: `Name.zip` for `Name.z02`. The part itself when
-    /// that file isn't there, so opening it can say so.
+    /// The file to open for a set, given any part: `Name.zip` for `Name.z02`, `Name.zip.001` for
+    /// `Name.zip.002`. The part itself when that file isn't there, so opening it can say so.
     static func main(of url: URL) -> URL {
-        guard let part = LinkedPart(url.lastPathComponent), !part.isMain, !isWhole(url) else { return url }
+        var names = SplitArchive.firstNames(for: url.lastPathComponent)
+        if names.isEmpty {
+            guard let part = LinkedPart(url.lastPathComponent), !part.isMain, !isWhole(url) else { return url }
+            names = part.mainNames
+        } else if Int(url.pathExtension) == 1 { return url }
         let folder = url.deletingLastPathComponent()
-        return part.mainNames.map { folder.appending(path: $0) }.first { Reach($0) != .missing } ?? url
+        return names.map { folder.appending(path: $0) }.first { Reach($0) != .missing } ?? url
     }
 
     /// A RAR named like a part that says it's complete. False when it can't be read, or only by
@@ -176,7 +180,7 @@ nonisolated struct LinkedSet: Sendable {
 
 nonisolated extension SplitArchive {
     /// The archives to open for files chosen together: `onePerArchive`, with a look at the files.
-    /// A linked set is opened through its main file even when only another part was chosen.
+    /// An archive in parts is opened through its main file even when only another part was chosen.
     static func archives(from urls: [URL]) -> [URL] {
         onePerArchive(urls, isWhole: LinkedSet.isWhole).map(LinkedSet.main(of:))
     }

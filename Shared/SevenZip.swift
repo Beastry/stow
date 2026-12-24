@@ -31,18 +31,20 @@ nonisolated struct SevenZip: Sendable {
     /// the way Stow did before, for the benchmark in PerformanceTests. `recovering` lists what can be
     /// proven of a ZIP whose list of files is damaged (`ZipRecovery`); entries handed over on the way
     /// are provisional then, as they are for any listing that hasn't finished.
+    /// `isPart`: the archive is all there is of a numbered set, so when it ends early, parts are missing.
     func list(_ archive: ArchiveInput, password: String? = nil, streamed: Bool = true, recovering: Bool = false,
-              onEntries: (@Sendable ([ListedEntry]) -> Void)? = nil) async throws(EngineError) -> ArchiveListing {
+              isPart: Bool = false, onEntries: (@Sendable ([ListedEntry]) -> Void)? = nil) async throws(EngineError) -> ArchiveListing {
         try await reading(archive) { input throws(EngineError) in
-            try await list(input, password: password, streamed: streamed, recovering: recovering, onEntries: onEntries)
+            try await list(input, password: password, streamed: streamed, recovering: recovering,
+                           isPart: isPart || input.isNumbered, onEntries: onEntries)
         }
     }
 
-    private func list(_ input: Prepared, password: String?, streamed: Bool, recovering: Bool,
+    private func list(_ input: Prepared, password: String?, streamed: Bool, recovering: Bool, isPart: Bool,
                       onEntries: (@Sendable ([ListedEntry]) -> Void)?) async throws(EngineError) -> ArchiveListing {
         if input.isLZ4 {
             let listing = try Self.listLZ4(input.path)
-            if let tarball = try await tarballListing(listing, input: input, onEntries: onEntries) { return tarball }
+            if let tarball = try await tarballListing(listing, input: input, isPart: isPart, onEntries: onEntries) { return tarball }
             onEntries?(listing.entries)
             return listing
         }
@@ -86,7 +88,7 @@ nonisolated struct SevenZip: Sendable {
         if listing.type == "zip", recovered == nil {
             listing.comment = input.zipComment(tailSize: listing.tailSize ?? 0)
         }
-        if let tarball = try await tarballListing(listing, input: input, onEntries: onEntries) { return tarball }
+        if let tarball = try await tarballListing(listing, input: input, isPart: isPart, onEntries: onEntries) { return tarball }
         if let onEntries, recovered == nil {
             let remaining = streamed && fast != nil ? stream.takeEntries() : listing.entries
             if !remaining.isEmpty { onEntries(remaining) }
@@ -118,10 +120,17 @@ nonisolated struct SevenZip: Sendable {
     }
 
     /// The tar inside a compressed stream's listing; nil when the name or the contents say it isn't one.
-    private func tarballListing(_ stream: ArchiveListing, input: Prepared,
+    /// A damaged stream then shows as the one file it is, except in numbered parts: there a part is missing.
+    private func tarballListing(_ stream: ArchiveListing, input: Prepared, isPart: Bool,
                                 onEntries: (@Sendable ([ListedEntry]) -> Void)?) async throws(EngineError) -> ArchiveListing? {
         guard Self.isTarball(name: (input.path as NSString).lastPathComponent) else { return nil }
-        let entries = try? await tarballEntries(input)
+        let entries: [ListedEntry]?
+        do {
+            entries = try await tarballEntries(input)
+        } catch {
+            if isPart { throw error }
+            entries = nil
+        }
         if Task.isCancelled { throw EngineError(.cancelled) }
         guard let entries else { return nil }
         var listing = stream // still "gzip", "xz"…: the format reads as TAR.GZ, TAR.XZ
