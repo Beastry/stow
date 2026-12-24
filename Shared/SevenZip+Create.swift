@@ -214,7 +214,7 @@ extension SevenZip {
     /// "Project" stays; anything that could leave the output folder becomes "Archive".
     nonisolated static func safeName(_ name: String) -> String {
         let last = (name as NSString).lastPathComponent
-        return last.isEmpty || last == "." || last == ".." || name.contains("/") ? "Archive" : last
+        return last.isEmpty || last == "." || last == ".." || PathParts.hasSlash(name) ? "Archive" : last
     }
 
     /// 7-Zip exits 1 for warnings, e.g. a file it couldn't read. A partial archive isn't a success.

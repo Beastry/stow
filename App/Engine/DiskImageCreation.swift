@@ -49,11 +49,7 @@ enum DiskImageCreation {
         guard roots.count == 1, let root = roots.first, items.contains(where: { $0.path != root && PathParts.contains($0.path, in: root) }) else {
             return items.map { ($0, $0.path) }
         }
-        return items.compactMap { item in
-            PathParts.rest(of: item.path, after: root).flatMap { rest in
-                rest.isEmpty ? nil : (item, String(rest[rest.utf8.index(after: rest.startIndex)...]))
-            }
-        }
+        return items.compactMap { item in PathParts.path(of: item.path, inside: root).map { (item, $0) } }
     }
 
     /// True when staging already has something named Applications (file, folder, or link).

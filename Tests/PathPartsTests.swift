@@ -26,6 +26,7 @@ struct PathPartsTests {
         #expect(PathParts.rest(of: "a/b", after: "a/b") == "")
         #expect(PathParts.rest(of: "a/bc", after: "a/b") == nil && PathParts.rest(of: "a", after: "a/b") == nil)
         #expect(PathParts.rest(of: "b/b/c", after: "a/b") == nil && PathParts.rest(of: "a", after: "") == nil)
+        #expect(PathParts.path(of: "a/\u{301}c", inside: "a") == "\u{301}c" && PathParts.path(of: "a", inside: "a") == nil)
         // "é" as one character and as two is one name on a Mac's disk.
         #expect(PathParts.rest(of: "e\u{301}/x", after: "\u{E9}") == "/x")
         // This one joins what comes after it instead.
@@ -140,6 +141,8 @@ struct PathPartsTests {
         let folder = try TemporaryFolder()
         defer { folder.cleanUp() }
         let session = try await session(["a.txt"], in: folder.url)
+        #expect(throws: EngineError.self) { try ArchiveSaver.renameArchive(at: session.url!, to: "b/" + mark) }
+        #expect(ArchiveEntry.name(of: "b/" + mark) == mark, "what a copy to edit in another app is called")
         session.rename("a.txt", to: "b/" + mark)
         #expect(!session.isEdited && session.message != nil)
         for name in ["../" + mark, "/" + mark, "b\r\nc"] {

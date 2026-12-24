@@ -31,6 +31,12 @@ nonisolated enum PathParts {
         return String(result)
     }
 
+    /// Where `path` is inside `root`, seen from there; nil for `root` itself and for a path elsewhere.
+    static func path(of path: String, inside root: String) -> String? {
+        guard let rest = rest(of: path, after: root), !rest.isEmpty else { return nil }
+        return String(rest[rest.utf8.index(after: rest.startIndex)...])
+    }
+
     /// Whether `path` is `root` or somewhere in it.
     static func contains(_ path: String, in root: String) -> Bool { rest(of: path, after: root) != nil }
 

@@ -744,8 +744,8 @@ final class EditSession {
             case let .importItems(folder, items, replacing):
                 for item in items {
                     let root = folder.isEmpty ? item.name : folder + "/" + item.name
-                    if let rest = PathParts.rest(of: current, after: root), let source = staged[item.source] {
-                        return rest.isEmpty ? source : source.appending(path: String(rest))
+                    if Self.contains(current, in: root), let source = staged[item.source] {
+                        return PathParts.path(of: current, inside: root).map { source.appending(path: $0) } ?? source
                     }
                 }
                 if replacing.contains(where: { Self.contains(current, in: $0) }) { return nil }
@@ -754,8 +754,8 @@ final class EditSession {
             case let .add(folder, items):
                 for item in items {
                     let root = folder.isEmpty ? item : folder + "/" + item
-                    if let rest = PathParts.rest(of: current, after: root), let source = staged[item] {
-                        return rest.isEmpty ? source : source.appending(path: String(rest))
+                    if Self.contains(current, in: root), let source = staged[item] {
+                        return PathParts.path(of: current, inside: root).map { source.appending(path: $0) } ?? source
                     }
                 }
             default: break

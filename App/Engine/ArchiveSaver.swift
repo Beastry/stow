@@ -206,7 +206,7 @@ enum ArchiveSaver {
     /// (see `FolderAccess`). Keeps the same volume; used for File › Rename Archive… including SMB/NAS.
     static func renameArchive(at url: URL, to newName: String) throws(EngineError) -> URL {
         let trimmed = newName.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty, !trimmed.contains("/"), trimmed != ".", trimmed != ".." else {
+        guard !trimmed.isEmpty, !PathParts.hasSlash(trimmed), trimmed != ".", trimmed != ".." else {
             throw EngineError(.failed, String(localized: "Enter a name without a slash."))
         }
         let destination = url.deletingLastPathComponent().appending(path: trimmed)
