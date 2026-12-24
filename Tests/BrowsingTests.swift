@@ -156,6 +156,23 @@ struct LegacyNameTests {
         #expect(NameEncoding.bestGuess(for: [try bytes("会议记录.txt", gbk), try bytes("项目资料.txt", gbk), Data([0xFF, 0x2E])])?.id == "gbk")
     }
 
+    /// #38: what the encoding sheet shows for "Automatic" is what the archive shows and extracts.
+    @Test func previewedNamesAreTheArchivesNames() async throws {
+        let folder = try TemporaryFolder()
+        defer { folder.cleanUp() }
+        let zip = folder.url.appending(path: "reports.zip")
+        let names = ["会议记录.txt", "夜班.txt", "项目资料.txt"]
+        try ZipFixture(entries: names.map { .legacy($0, encoding: gbk.encoding, "") }).write(to: zip)
+        let listing = try await ArchiveEngine.shared.list(zip)
+        for chosen in [nil, gbk, NameEncoding.named("cp874")] {
+            let archive = Archive(listing: listing, url: zip, nameEncoding: chosen)
+            let source = try #require(archive.source)
+            #expect(source.usualEncoding == gbk)
+            #expect(Set(source.legacyNames.map { source.reading(of: $0, as: chosen) }) == Set(archive.files.map(\.path)))
+            #expect(Set(source.legacyNames.map { source.reading(of: $0, as: nil) }) == Set(names))
+        }
+    }
+
     /// #38: ZIP asks for "/", but some Windows tools write "\\". A Mac's "\\" is part of the name.
     @Test func backslashesFromWindowsAreFolders() async throws {
         let folder = try TemporaryFolder()

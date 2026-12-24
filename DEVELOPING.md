@@ -26,8 +26,13 @@ refusal and payload/source integrity, and rejects failed, skipped or missing tes
 result bundles are retained in the printed `build/packing-stress.*` directory.
 
 Full-disk stress (#38): `scripts/stress-full-disk.sh` packs, extracts, checks and edits with every
-amount of free space on small disk images it makes and detaches, in a minute or two. For longer runs of
-`ArchiveStressTests`, set `TEST_RUNNER_STOW_STRESS_ROUNDS` and `TEST_RUNNER_STOW_STRESS_SEED`.
+amount of free space on small disk images it makes and detaches, in a minute or two. Pass it the zstd
+package's checkout (`build/SourcePackages/checkouts/zstd` after a build) to cover TAR.ZST too.
+
+`ArchiveStressTests` runs a little of everything in CI, against the sandboxed engine. For longer runs, set
+`TEST_RUNNER_STOW_STRESS_ROUNDS` (1,500 rounds of the locked, split archives take about five minutes) and
+`TEST_RUNNER_STOW_STRESS_SEED`; for files past 4 GiB, `TEST_RUNNER_STOW_STRESS_BYTES=4594967296`, with
+10 GB free.
 
 Memory (#441): `scripts/measure-memory.sh [Stow.app]` measures a Release build (default
 `build/Build/Products/Release/Stow.app`, from `xcodebuild … -configuration Release`) over one fixed

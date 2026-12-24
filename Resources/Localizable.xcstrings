@@ -116,7 +116,7 @@
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "Stow 无法用此归档的密码添加文件。加密 ZIP 时，密码最多 99 个字符，只能使用不带重音的英文字母、数字和符号。"
+            "value": "Stow 无法用此压缩包的密码添加文件。加密 ZIP 时，密码最多 99 个字符，只能使用不带重音的英文字母、数字和符号。"
           }
         }
       }
@@ -11230,6 +11230,16 @@
         }
       }
     },
+    "There isn’t enough space on “%@”. Free up some space, then try again. The original archive was kept.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "“%@”上的空间不足。请释放一些空间，然后重试。原压缩包已保留。"
+          }
+        }
+      }
+    },
     "There’s no signature, so there’s no way to tell who made it or whether it was changed. macOS may block it when you open it, depending on its download history and your Mac’s security settings.": {
       "localizations": {
         "zh-Hans": {
@@ -12704,16 +12714,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "无法编辑此压缩包格式。"
-          }
-        }
-      }
-    },
-    "Names beginning with @ cannot be edited safely.": {
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "无法安全编辑名称以 @ 开头的项目。"
           }
         }
       }

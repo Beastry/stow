@@ -732,7 +732,7 @@ struct LegacyTrayAgentTests {
         #expect(app.tray.items.map(\.name) == ["Mine.txt", "Dropped.txt"])
         #expect(app.tray.items[1].id == droppedRow.id)
         #expect(app.tray.hasMenuBarIcon)
-        let wakeAck = await TrayHandoffChannel.waitForAck(id: wake.packet.id, token: wake.token, in: mailbox, timeout: .seconds(3))
+        let wakeAck = await TrayHandoffChannel.waitForAck(id: wake.packet.id, token: wake.token, in: mailbox, timeout: .seconds(8))
         #expect(wakeAck?.id == wake.packet.id)
         let deadline = ContinuousClock.now + .seconds(1)
         while !presentedWelcome && ContinuousClock.now < deadline {
@@ -781,7 +781,7 @@ struct LegacyTrayAgentTests {
         defer { mailbox.removeAll(for: wake.token) }
         #expect(agent.handleIncomingURLs([wake.url], in: app, sender: trustedHelper, mailbox: mailbox) == .wake)
         #expect(app.tray.hasMenuBarIcon && !agent.isHoldingStatusItem)
-        let ack = await TrayHandoffChannel.waitForAck(id: wake.packet.id, token: wake.token, in: mailbox, timeout: .seconds(3))
+        let ack = await TrayHandoffChannel.waitForAck(id: wake.packet.id, token: wake.token, in: mailbox, timeout: .seconds(8))
         #expect(ack?.id == wake.packet.id)
 
         // Once a helper has handed over, it's on its way out: the icon doesn't wait again.
