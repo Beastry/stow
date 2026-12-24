@@ -319,7 +319,5 @@ final class WorkingCopy: Identifiable {
 }
 
 extension ArchiveEntry {
-    nonisolated static func name(of path: String) -> String {
-        path.lastIndex(of: "/").map { String(path[path.index(after: $0)...]) } ?? path
-    }
+    nonisolated static func name(of path: String) -> String { PathParts.name(of: path) }
 }

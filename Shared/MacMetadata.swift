@@ -9,6 +9,27 @@ nonisolated enum MacMetadata {
     ]
 
     static let folderName = "__MACOSX"
+    /// Stands in for `folderName` while 7-Zip writes a ZIP: it sorts after any name people use.
+    static let lastFolderName = "\u{10FFFD}MACOSX"
+
+    /// macOS's own tools (Archive Utility, `ditto`) read a ZIP from front to back, and give an item its
+    /// details only when they come after it. 7-Zip sorts what it adds to a ZIP and what stays in one by
+    /// name, so "__MACOSX" is after "Photos" but before "photos" and "写真", whose tags would be lost.
+    /// Then it goes by `lastFolderName` until the ZIP is written; renaming keeps the order.
+    static func mustSortLast(among names: some Sequence<String>) -> Bool {
+        names.contains { folderName.unicodeScalars.lexicographicallyPrecedes($0.unicodeScalars) }
+    }
+
+    /// Renames what `sequester` made in `root` when it has to sort last; false when it's fine as it is.
+    static func sortLast(in root: URL) throws(EngineError) -> Bool {
+        let manager = FileManager.default
+        do {
+            let names = try manager.contentsOfDirectory(atPath: root.path)
+            guard names.contains(folderName), mustSortLast(among: names) else { return false }
+            try manager.moveItem(at: root.appending(path: folderName), to: root.appending(path: lastFolderName))
+            return true
+        } catch { throw EngineError(error) }
+    }
 
     private static let quarantine = "com.apple.quarantine"
     /// Set on the engine's copy of a file whose original is quarantined. The engine's sandbox marks
@@ -49,7 +70,7 @@ nonisolated enum MacMetadata {
         guard let walker = fileManager.enumerator(atPath: root.path) else { return }
         var pending: [(path: String, ignored: Set<String>)] = []
         for case let path as String in walker {
-            if path == folderName || path.hasPrefix(folderName + "/") {
+            if PathParts.contains(path, in: folderName) {
                 walker.skipDescendants()
                 continue
             }
@@ -62,8 +83,12 @@ nonisolated enum MacMetadata {
         }
         for (path, ignored) in pending {
             let parent = (path as NSString).deletingLastPathComponent
+            let companion = "._" + (path as NSString).lastPathComponent
+            // The longest names (255 UTF-16 units) leave no room for the prefix. Such a file goes without
+            // its details: every download has some, and one long name mustn't stop the whole archive.
+            guard companion.utf16.count <= Int(NAME_MAX) else { continue }
             let folder = root.appending(path: folderName).appending(path: parent, directoryHint: .isDirectory)
-            let double = folder.appending(path: "._" + (path as NSString).lastPathComponent)
+            let double = folder.appending(path: companion)
             do {
                 try fileManager.createDirectory(at: folder, withIntermediateDirectories: true)
             } catch {

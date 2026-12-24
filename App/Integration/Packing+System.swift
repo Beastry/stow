@@ -35,7 +35,8 @@ enum QuickCompress {
             let name = items[0].lastPathComponent
             let hasDirectory = items[0].hasDirectoryPath
             let base = hasDirectory ? name : (name as NSString).deletingPathExtension
-            stem = base.isEmpty ? name : base
+            // Leaves room for the extension and a number.
+            stem = (base.isEmpty ? name : base).truncated(toBytes: PackNameTemplate.maximumBytes)
         } else {
             stem = "Archive"
         }

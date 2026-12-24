@@ -120,7 +120,7 @@ nonisolated final class WorkingCopyStore: Sendable {
     /// Puts `source` in the copy's folder as its document. Returns its permissions and digest.
     @concurrent
     func place(_ source: URL, as name: String, in id: UUID, quarantinedLike archive: URL) async throws -> (permissions: Int, digest: String) {
-        guard !name.isEmpty, name != ".", name != "..", !name.contains("/") else { throw CocoaError(.fileWriteInvalidFileName) }
+        guard !name.isEmpty, name != ".", name != "..", !PathParts.hasSlash(name) else { throw CocoaError(.fileWriteInvalidFileName) }
         let document = documentFolder(id).appending(path: name, directoryHint: .notDirectory)
         try copyFile(source, document)
         guard FileSignature(document) != nil else { throw CocoaError(.fileReadUnknown) }
@@ -182,7 +182,7 @@ nonisolated final class WorkingCopyStore: Sendable {
     }
 
     /// Whether `url` is a version in this store, so it may be deleted.
-    private func owns(_ url: URL) -> Bool { url.path.hasPrefix(root.path + "/") }
+    private func owns(_ url: URL) -> Bool { PathParts.path(of: url.path, inside: root.path) != nil }
 
     // MARK: - Records
 

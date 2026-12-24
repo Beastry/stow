@@ -45,18 +45,16 @@ enum DiskImageCreation {
     /// Where each item goes on the disk. With one folder chosen, its contents sit at the top;
     /// otherwise the items keep their own names.
     nonisolated static func layout(_ items: [TreeStream.Item]) -> [(item: TreeStream.Item, path: String)] {
-        let roots = Set(items.map { $0.path.split(separator: "/", maxSplits: 1).first.map(String.init) ?? $0.path })
-        guard roots.count == 1, let root = roots.first, items.contains(where: { $0.path.hasPrefix(root + "/") }) else {
+        let roots = Set(items.map { PathParts.first(of: $0.path).map(String.init) ?? $0.path })
+        guard roots.count == 1, let root = roots.first, items.contains(where: { $0.path != root && PathParts.contains($0.path, in: root) }) else {
             return items.map { ($0, $0.path) }
         }
-        return items.compactMap { item in
-            item.path == root ? nil : (item, String(item.path.dropFirst(root.count + 1)))
-        }
+        return items.compactMap { item in PathParts.path(of: item.path, inside: root).map { (item, $0) } }
     }
 
     /// True when staging already has something named Applications (file, folder, or link).
     nonisolated static func applicationsNameTaken(in stagedPaths: [String]) -> Bool {
-        stagedPaths.contains { ($0 as NSString).lastPathComponent == "Applications" && !$0.contains("/") }
+        stagedPaths.contains { ($0 as NSString).lastPathComponent == "Applications" && !PathParts.hasSlash($0) }
             || stagedPaths.contains("Applications")
     }
 
@@ -70,10 +68,10 @@ enum DiskImageCreation {
         } catch {
             throw EngineError(error)
         }
-        defer { try? FileManager.default.removeItem(at: staging) }
+        defer { remove(staging) }
         let password = request.password.flatMap { $0.isEmpty ? nil : $0 }
         let work = password == nil ? staging : try privateFolder()
-        defer { if password != nil { try? FileManager.default.removeItem(at: work) } }
+        defer { if password != nil { remove(work) } }
         let volume = work.appending(path: "Volume", directoryHint: .isDirectory)
         let raw = work.appending(path: "raw.dmg")
         let image = staging.appending(path: "image.dmg")
@@ -134,6 +132,19 @@ enum DiskImageCreation {
                                       report: CreateReport(files: placed.map(\.lastPathComponent), size: size, verified: verified))
     }
 
+    /// Deletes a staging folder. A read-only folder in it has to be writable to be emptied.
+    nonisolated static func remove(_ folder: URL) {
+        let manager = FileManager.default
+        if let walker = manager.enumerator(atPath: folder.path) {
+            for case let path as String in walker {
+                let full = folder.appending(path: path).path
+                var info = stat()
+                if lstat(full, &info) == 0, info.st_mode & S_IFMT == S_IFDIR { chmod(full, info.st_mode | 0o700) }
+            }
+        }
+        try? manager.removeItem(at: folder)
+    }
+
     /// Clones (APFS) or copies each item into `folder` at its place on the disk. Links stay links,
     /// folders keep their permissions, files their attributes. Optional Applications shortcut last.
     @concurrent
@@ -146,19 +157,29 @@ enum DiskImageCreation {
             for (item, path) in placed {
                 if Task.isCancelled { throw EngineError(.cancelled) }
                 let target = folder.appending(path: path)
+                let source = item.source.path
+                var info = stat()
+                guard lstat(source, &info) == 0 else {
+                    throw EngineError(.failed, String(localized: "Couldn’t read “\(item.source.lastPathComponent)”: \(String(cString: strerror(errno)))."))
+                }
+                let kind = info.st_mode & S_IFMT
+                // Sockets, devices and pipes hold nothing to pack, as in every other format.
+                guard [S_IFREG, S_IFDIR, S_IFLNK].contains(kind) else { continue }
+                guard kind == S_IFLNK || TreeStream.isReadable(source, folder: kind == S_IFDIR) else {
+                    throw EngineError.unreadable(item.source.lastPathComponent)
+                }
                 try manager.createDirectory(at: target.deletingLastPathComponent(), withIntermediateDirectories: true)
-                let values = try item.source.resourceValues(forKeys: [.isDirectoryKey, .isSymbolicLinkKey])
-                if values.isSymbolicLink == true {
-                    let destination = try manager.destinationOfSymbolicLink(atPath: item.source.path)
+                if kind == S_IFLNK {
+                    let destination = try manager.destinationOfSymbolicLink(atPath: source)
                     try manager.createSymbolicLink(atPath: target.path, withDestinationPath: destination)
-                } else if values.isDirectory == true {
+                } else if kind == S_IFDIR {
                     try manager.createDirectory(at: target, withIntermediateDirectories: true)
-                    if let mode = try manager.attributesOfItem(atPath: item.source.path)[.posixPermissions] {
-                        try manager.setAttributes([.posixPermissions: mode], ofItemAtPath: target.path)
-                    }
                 } else {
                     try manager.copyItem(at: item.source, to: target)
                 }
+            }
+            for (item, path) in placed {
+                TreeStream.copyFolderDetails(from: item.source.path, to: folder.appending(path: path).path)
             }
             if applicationsLink, !applicationsNameTaken(in: placed.map(\.path)) {
                 let link = folder.appending(path: "Applications")
@@ -211,7 +232,7 @@ enum DiskImageCreation {
     }
 
     /// At launch: a crash or a power cut while packing leaves the files it was about to encrypt.
-    nonisolated static func removeLeftovers() { try? FileManager.default.removeItem(at: privateParent) }
+    nonisolated static func removeLeftovers() { remove(privateParent) }
 
     /// Runs hdiutil, which reads `input` from its standard input. Cancelling the task stops it.
     private static func run(_ executable: URL, _ arguments: [String], input: String? = nil) async throws(EngineError) {

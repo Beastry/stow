@@ -65,14 +65,13 @@ struct DraftDetails: View {
     /// What a planned item holds: itself, or a folder and everything inside it.
     static func contents(of file: PackFile, in files: [PackFile]) -> (items: Int, bytes: Int64) {
         guard file.isFolder else { return (1, file.size) }
-        let prefix = file.path + "/"
-        let inside = files.filter { $0.path.hasPrefix(prefix) }
+        let inside = files.filter { $0.path != file.path && PathParts.contains($0.path, in: file.path) }
         return (inside.count, inside.reduce(Int64(0)) { $0 + ($1.isFolder ? 0 : $1.size) })
     }
 
     /// Where an item will sit in the archive: "Harbor Handoff.zip › Site Photos".
     static func location(of file: PackFile, archiveName: String) -> String {
-        let folders = file.path.split(separator: "/").dropLast().map(String.init)
+        let folders = PathParts.names(in: file.path).dropLast().map(String.init)
         return ([archiveName] + folders).joined(separator: " › ")
     }
 }
@@ -136,7 +135,7 @@ private struct DraftItemDetail: View {
     var body: some View {
         let facts = DraftFacts.of(file)
         let contents = DraftDetails.contents(of: file, in: draft.files)
-        let name = file.path.split(separator: "/").last.map(String.init) ?? file.path
+        let name = PathParts.name(of: file.path)
         VStack(alignment: .leading, spacing: Space.l) {
             DraftPreview(file: file)
                 .frame(maxWidth: .infinity)
@@ -165,7 +164,7 @@ private struct DraftSelectionDetail: View {
         // A folder and something inside it count once.
         let paths = Set(files.map(\.path))
         let outer = files.filter { file in
-            !paths.contains { file.path.hasPrefix($0 + "/") }
+            !paths.contains { $0 != file.path && PathParts.contains(file.path, in: $0) }
         }
         let bytes = outer.reduce(Int64(0)) { $0 + DraftDetails.contents(of: $1, in: draft.files).bytes }
         VStack(alignment: .leading, spacing: Space.l) {

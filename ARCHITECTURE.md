@@ -405,6 +405,29 @@ come back.
 **Limits.** Stow can't see changes an editor hasn't saved, nor whether it still shows the file; it only knows
 whether the app is running. Editing a file in a signed JAR gives the same warning at Save as any other edit.
 
+## What an archive keeps
+
+- **Mac ZIPs** store tags and other attributes as AppleDouble files under `__MACOSX`
+  (`MacMetadata.sequester`). `ditto` and Archive Utility read a ZIP from front to back and give an item
+  its details only when they come after it, but 7-Zip sorts by name, and "__MACOSX" comes before
+  "photos". So the folder goes by `MacMetadata.lastFolderName`, which sorts last, until the ZIP is
+  written, and one `7zz rn` puts the name back without moving anything. Such a ZIP is cut into parts
+  afterwards, by Stow. `EditPlan.steps` does the same around an edit that deletes or adds.
+- **Editing a Mac ZIP** takes an item's details along (`EditPlan.companions`): renamed with it, deleted
+  with it. Details beside a file as `._name`, as in a TAR, stay: they may be somebody's own file.
+- **The longest names:** a file whose name leaves no room for "._" before it (255 UTF-16 units on APFS) is
+  packed without its details.
+- **Capitals:** the engine and the disk image staging work on a disk that takes "a.txt" and "A.txt" for
+  one file, so names that differ only in that are numbered for every purpose, Linux included.
+- **Nothing is left out quietly:** a chosen item that's gone, or a file or folder Stow may not read,
+  stops the pack and is named (`EngineError.unreadableItem`, `PCK-101`, `PCK-103`). Only the folders
+  macOS keeps for itself at the top of a disk (`.Trashes`, `.Spotlight-V100` and the like) are skipped when
+  they can't be read, and pipes, sockets and devices, which hold nothing to pack.
+- **Folders** get their permissions and dates once everything is in them, in disk image staging and for
+  what's added to an archive (`TreeStream.copyFolderDetails`).
+- **Extract and repack** keeps the unpacked files while Try Again is offered, and removes them when the
+  failure is dismissed or something else is packed.
+
 ## New archives and the sample
 
 Welcome and File > New Archive (Command-N) open an unsaved archive draft. Add/remove sources,

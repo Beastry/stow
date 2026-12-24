@@ -715,6 +715,28 @@ final class BrowserModel {
             && level === target && target.archive.id == archiveID
     }
 
+    /// False when the question is cancelled.
+    private func askForPassword(toSave target: Level, refused: Set<String> = []) async -> Bool {
+        let question = PasswordHook.Question(archiveName: archive.name, purpose: .extract, isRetry: !refused.isEmpty,
+                                             vaultURL: target.savedArchive.source?.url, refused: refused)
+        guard let answer = await passwords.answer(question) else { return false }
+        target.password = answer.password
+        return true
+    }
+
+    /// Only the engine can tell whether a password typed for `write` is right. One it refuses isn't
+    /// kept, or every later save would fail with it: the question comes back.
+    private func writing(_ target: Level, asksAgain: Bool, _ write: () async -> Bool) async -> Bool {
+        var refused: Set<String> = []
+        while !(await write()) {
+            guard asksAgain, target.edits.refusedPassword, let password = target.password else { return false }
+            target.password = nil
+            refused.insert(password)
+            guard await askForPassword(toSave: target, refused: refused) else { return false }
+        }
+        return true
+    }
+
     @discardableResult func saveEdits(present: (Prompt, NSWindow?) async -> Prompt.Answer = Prompts.present) async -> Bool {
         if renamingPath != nil {
             commitRename()
@@ -725,14 +747,12 @@ final class BrowserModel {
         if target === levels.first { await externalEdits.catchUp() }
         if target.edits.canSave,
            !(await confirmJARSave(for: target, title: String(localized: "Save"), present: present)) { return false }
-        if target.savedArchive.isEncrypted, target.password == nil {
-            let question = PasswordHook.Question(archiveName: archive.name, purpose: .extract, isRetry: false,
-                                                 vaultURL: target.savedArchive.source?.url)
-            guard let answer = await passwords.answer(question) else { return false }
-            target.password = answer.password
-        }
+        let asksForPassword = target.savedArchive.isEncrypted && target.password == nil
+        if asksForPassword, !(await askForPassword(toSave: target)) { return false }
         let oldFolder = folder, oldSelection = selection, oldHistory = history
-        guard await target.edits.save(password: target.password) else { return false }
+        guard await writing(target, asksAgain: asksForPassword, {
+            await target.edits.save(password: target.password, asksAgain: asksForPassword)
+        }) else { return false }
         func mapped(_ path: String) -> String {
             EditSession.nearestExistingParent(path, in: target.edits.base)
         }
@@ -871,12 +891,8 @@ final class BrowserModel {
         let target = level
         guard target.edits.canSaveCopy,
               await confirmJARSave(for: target, title: String(localized: "Save a Copy"), present: present) else { return false }
-        if target.savedArchive.isEncrypted, target.password == nil {
-            let question = PasswordHook.Question(archiveName: archive.name, purpose: .extract, isRetry: false,
-                                                 vaultURL: target.savedArchive.source?.url)
-            guard let answer = await passwords.answer(question) else { return false }
-            target.password = answer.password
-        }
+        let asksForPassword = target.savedArchive.isEncrypted && target.password == nil
+        if asksForPassword, !(await askForPassword(toSave: target)) { return false }
         let panel = NSSavePanel()
         panel.canCreateDirectories = true
         let ext = source.pathExtension
@@ -887,7 +903,10 @@ final class BrowserModel {
         let response = if let window = editingWindow { await panel.beginSheetModal(for: window) } else { panel.runModal() }
         guard response == .OK, let destination = panel.url else { return false }
         let oldFolder = folder, oldSelection = selection, oldHistory = history
-        guard await target.edits.saveCopy(to: destination, password: target.password) else { return false }
+        guard await writing(target, asksAgain: asksForPassword, {
+            // The panel asked before it returned the name of a file that's already there.
+            await target.edits.saveCopy(to: destination, password: target.password, asksAgain: asksForPassword, replacing: true)
+        }) else { return false }
         adoptArchiveURL(destination, on: target)
         folder = EditSession.nearestExistingParent(oldFolder, in: target.edits.base)
         selection = Set(oldSelection.filter { target.archive.entry(at: $0) != nil })

@@ -5,7 +5,7 @@ import Foundation
 struct Failure: Equatable, Sendable {
     enum Kind: Equatable, Sendable {
         case notAnArchive, missingParts, damaged, needsPassword, diskFull, noWriteAccess, noReadAccess, engine, appRunning,
-             sourceMissing, unsupportedMethod, changedMeanwhile, other
+             sourceMissing, sourceUnreadable, unsupportedMethod, changedMeanwhile, other
     }
 
     /// The one next step a failure offers, besides dismissing it.
@@ -89,6 +89,7 @@ struct Failure: Equatable, Sendable {
         case .engine: title
         case .appRunning: String(localized: "Quit the app, then install again")
         case .sourceMissing: String(localized: "A file in it was moved or deleted")
+        case .sourceUnreadable: String(localized: "Stow may not read a file in it")
         case .unsupportedMethod: String(localized: "Packed in a way Stow can’t read")
         case .changedMeanwhile: String(localized: "Changed while Stow was reading it")
         case .other: String(localized: "Didn’t finish — try again")
@@ -119,7 +120,7 @@ struct Failure: Equatable, Sendable {
         case .damaged: .damagedData
         case .needsPassword: .passwordRequired
         case .diskFull: .diskFull
-        case .noReadAccess: .noReadAccess
+        case .noReadAccess, .sourceUnreadable: .noReadAccess
         case .noWriteAccess: .noWriteAccess
         case .engine: .engineStopped
         case .appRunning: .appRunning
@@ -177,6 +178,15 @@ struct Failure: Equatable, Sendable {
             return
         }
         let engine = EngineError(error)
+        if let item = engine.unreadableItem {
+            // Before looking for a cause: the folder being written to has nothing to do with it.
+            self.init(kind: .sourceUnreadable, title: String(localized: "Stow can’t read “\(item)”"),
+                      advice: String(localized: "You don’t have permission to read it, so nothing was written. Change its permissions in Finder, or pack again without it."),
+                      action: .tryAgain, code: ErrorCode(operation.area, .noReadAccess))
+            diagnostic = ErrorReport.diagnostic(for: error, message: engine.message)
+            facts = ProblemFacts(error, message: engine.message, fileName: name)
+            return
+        }
         let cause = Self.cause(of: error, message: engine.message, destination: destination)
         self.init(explaining: engine, cause: cause, operation, name: name, destination: destination, needs: bytes)
         code = ErrorCode(operation.area, Self.reason(failure: engine.failure, cause: cause, message: engine.message))
