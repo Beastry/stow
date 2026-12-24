@@ -255,7 +255,9 @@ Quick Look · Extract All capsule.
 **One step at a time (#161).** While a step runs, its capsule stands where Actions was, and only
 Stop ends it part-way. Another extraction, Pack, an install or an archive inside this one waits:
 its row-menu item is dimmed, and a double-click beeps. Opening a file and dragging one out go on
-beside the running step without a capsule of their own. Try Again repeats exactly what failed.
+beside the running step without a capsule of their own. Try Again repeats exactly what failed,
+whatever was previewed or opened since; after a failed drag it extracts that file and asks where
+to, as the drop is over.
 
 **Who has the keyboard (#215, #161).** The files do, in the window, Glance and New Archive, from
 the moment the window opens, so the arrow keys, ⌘A and typing a name work in every view. Search, a name being

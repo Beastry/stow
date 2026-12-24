@@ -69,17 +69,21 @@ struct RunningActionTests {
     @Test func packWithoutThePasswordIsPutAway() async throws {
         let folder = try TemporaryFolder()
         defer { folder.cleanUp() }
-        let input = folder.url.appending(path: "Files"), output = folder.url.appending(path: "Output"), work = folder.url.appending(path: "Work")
-        for url in [input, output, work] { try FileManager.default.createDirectory(at: url, withIntermediateDirectories: false) }
-        try Data("note".utf8).write(to: input.appending(path: "note.txt"))
-        let request = CreateRequest(operationID: UUID().uuidString, archiveName: "Locked", format: .zip, password: "swordfish", verify: false)
-        _ = try await #require(SevenZip.bundled()).create(request, from: input, into: output, work: work) { _ in }
-        let url = output.appending(path: "Locked.zip")
+        let url = try await Self.lockedArchive(in: folder.url)
         let model = BrowserModel(archive: Archive(listing: try await ArchiveEngine.shared.list(url), url: url))
         model.passwords = PasswordHook { _, _ in nil }
         model.run(.pack, on: [try #require(model.archive.files.first { !$0.isFolder })])
         #expect(model.activity?.step == .pack)
         try await Run.until("it's put away") { model.activity == nil }
+    }
+
+    private static func lockedArchive(in folder: URL) async throws -> URL {
+        let input = folder.appending(path: "Files"), output = folder.appending(path: "Output"), work = folder.appending(path: "Work")
+        for url in [input, output, work] { try FileManager.default.createDirectory(at: url, withIntermediateDirectories: false) }
+        try Data("note".utf8).write(to: input.appending(path: "note.txt"))
+        let request = CreateRequest(operationID: UUID().uuidString, archiveName: "Locked", format: .zip, password: "swordfish", verify: false)
+        _ = try await #require(SevenZip.bundled()).create(request, from: input, into: output, work: work) { _ in }
+        return output.appending(path: "Locked.zip")
     }
 
     /// Try Again after an archive inside this one didn't open repeated an earlier extraction.
@@ -89,14 +93,112 @@ struct RunningActionTests {
         let model = run.model
         try await run.start()
         try await run.finish()
-        try FileManager.default.removeItem(at: run.output)
-        try FileManager.default.createDirectory(at: run.output, withIntermediateDirectories: true)
+        try run.clearOutput()
         model.openInside(try #require(model.archive.entry(at: "fake.zip")))
         try await Run.until("opening failed") { model.activity?.step == .openInside && run.failed }
         model.follow(.tryAgain)
         try await Run.until("it was tried again") { model.activity?.step == .openInside }
         try await Run.until("it failed again") { run.failed }
         #expect(run.extracted == 0)
+    }
+
+    /// A preview is no step to repeat, whether it's opened while the extraction runs or once it has failed.
+    @Test(arguments: [false, true])
+    func aPreviewLeavesTryAgainAlone(onceFailed: Bool) async throws {
+        let run = try await Run()
+        defer { run.close() }
+        let model = run.model, note = try #require(model.archive.entry(at: "broken.txt"))
+        try await run.start()
+        if !onceFailed { model.run(.quickLook, on: [note]) }
+        try run.blockOutput()
+        try await Run.until("the extraction failed") { model.activity?.step == .extract && run.failed }
+        if onceFailed { model.run(.quickLook, on: [note]) }
+        try run.openOutput()
+        model.follow(.tryAgain)
+        try await Run.until("it's extracting again") { run.running && run.isExtraction }
+        try await run.finish()
+        #expect(run.extracted == Run.count)
+    }
+
+    /// Opening a small file to edit shows nothing of its own, so a failed extraction stays on show.
+    @Test func editingAFileLeavesTryAgainAlone() async throws {
+        let run = try await Run()
+        defer { run.close() }
+        var opened = 0
+        let store = WorkingCopyStore(root: run.folder.url.appending(path: "Copies", directoryHint: .isDirectory))
+        let library = WorkingCopies(store: store, openDocument: { _, _ in
+            opened += 1
+            return .init(name: "Editor", bundleIdentifier: "example.editor", processIdentifier: 1)
+        }, isRunning: { _ in true })
+        let model = BrowserModel(archive: run.model.archive, workingCopies: library)
+        defer { model.isClosed = true }
+        model.externalEdits.hasWindow = { true }
+        try run.blockOutput()
+        model.run(.extract, on: [try #require(model.archive.entry(at: "files/0.txt"))])
+        try await Run.until("the extraction failed") { model.activity?.phase.isFailed == true }
+        model.editExternally(try #require(model.archive.entry(at: "files/1.txt")))
+        try await Run.until("the file was opened") { opened == 1 }
+        #expect(model.activity?.step == .extract && model.activity?.phase.isFailed == true)
+        try run.openOutput()
+        model.follow(.tryAgain)
+        try await Run.until("it was extracted") { run.extracted == 1 }
+        #expect(opened == 1)
+    }
+
+    /// Finder's drop is over by then, so the same file is extracted to a folder chosen for it.
+    @Test func tryAgainAfterAFailedDragExtractsThatFile() async throws {
+        let run = try await Run()
+        defer { run.close() }
+        let model = run.model
+        try await run.extractOne("files/1.txt")
+        let blocked = run.folder.url.appending(path: "blocked")
+        try Data().write(to: blocked)
+        let dragged = try #require(model.archive.entry(at: "files/0.txt"))
+        await #expect(throws: EngineError.self) { try await model.extractForDrop(dragged, to: blocked.appending(path: "0.txt")) }
+        #expect(run.failed)
+        model.follow(.tryAgain)
+        try await Run.until("a file was extracted") { model.activity?.phase == .done }
+        #expect(run.names == ["0.txt"])
+    }
+
+    /// Dropping files from another archive that couldn't be read: Try Again adds them, not an
+    /// extraction from before.
+    @Test func tryAgainAfterAFailedTransferAddsTheFiles() async throws {
+        let run = try await Run()
+        defer { run.close() }
+        let source = run.model, url = run.folder.url.appending(path: "Target.zip")
+        try ZipFixture(entries: [.file("own.txt", "own")]).write(to: url)
+        let target = BrowserModel(archive: Archive(listing: try await ArchiveEngine.shared.list(url), url: url))
+        defer { target.isClosed = true }
+        target.run(.extract, on: target.archive.files)
+        try await Run.until("the first extraction is done") { target.activity?.phase == .done }
+        try run.clearOutput()
+        let broken = try #require(source.archive.entry(at: "broken.txt"))
+        target.receiveTransfer(ArchiveTransfer(source: source, entries: [broken]), into: "", level: target.level)
+        try await Run.until("the transfer failed") { target.activity?.phase.isFailed == true && !target.isTransferring }
+        target.follow(.tryAgain)
+        #expect(target.isTransferring)
+        try await Run.until("it failed again") { target.activity?.phase.isFailed == true && !target.isTransferring }
+        #expect(run.extracted == 0)
+    }
+
+    /// Unlocking that failed for another reason than the password asks for it again.
+    @Test func tryAgainAfterAFailedUnlockAsksAgain() async throws {
+        let folder = try TemporaryFolder()
+        defer { folder.cleanUp() }
+        let url = try await Self.lockedArchive(in: folder.url), away = folder.url.appending(path: "Away.zip")
+        let model = BrowserModel(archive: Archive(listing: try await ArchiveEngine.shared.list(url), url: url))
+        defer { model.isClosed = true }
+        var asked = 0
+        model.passwords = PasswordHook { _, _ in asked += 1; return "swordfish" }
+        try FileManager.default.moveItem(at: url, to: away)
+        model.unlockArchive()
+        try await Run.until("unlocking failed") { model.activity?.phase.isFailed == true }
+        #expect(asked == 1)
+        try FileManager.default.moveItem(at: away, to: url)
+        model.follow(.tryAgain)
+        try await Run.until("it's unlocked") { model.level.password == "swordfish" }
+        #expect(asked == 2)
     }
 
     /// The window and Glance show the same step; going from one to the other leaves it running.
@@ -151,18 +253,38 @@ private final class Run {
         UserDefaults.standard.setVolatileDomain(values, forName: UserDefaults.argumentDomain)
     }
 
-    var extracted: Int {
-        (FileManager.default.enumerator(atPath: output.path)?.allObjects as? [String] ?? []).count { $0.hasSuffix(".txt") }
+    var names: [String] {
+        (FileManager.default.enumerator(atPath: output.path)?.allObjects as? [String] ?? [])
+            .filter { $0.hasSuffix(".txt") }.map { ($0 as NSString).lastPathComponent }
     }
+    var extracted: Int { names.count }
     var running: Bool { if case .running = model.activity?.phase { true } else { false } }
-    var failed: Bool { if case .failed = model.activity?.phase { true } else { false } }
+    var failed: Bool { model.activity?.phase.isFailed == true }
+
+    /// A file where the folder was: whatever is extracted there fails.
+    func blockOutput() throws {
+        try FileManager.default.removeItem(at: output)
+        try Data().write(to: output)
+    }
+    func openOutput() throws {
+        try FileManager.default.removeItem(at: output)
+        try FileManager.default.createDirectory(at: output, withIntermediateDirectories: true)
+    }
+    func clearOutput() throws { try openOutput() }
+
+    /// Something extracted before, for Try Again to mix up.
+    func extractOne(_ path: String) async throws {
+        model.run(.extract, on: [try #require(model.archive.entry(at: path))])
+        try await Self.until("\(path) is extracted") { self.model.activity?.phase == .done }
+        try clearOutput()
+    }
 
     /// The numbered files and the good inner archive: two items, told from the others' one by that.
     func start() async throws {
         model.run(.extract, on: [try #require(model.archive.entry(at: "files")), try #require(model.archive.entry(at: "inner.zip"))])
         try await Self.until("the extraction is running") { self.running && self.isExtraction }
     }
-    private var isExtraction: Bool { model.activity?.step == .extract && model.activity?.itemCount == 2 }
+    var isExtraction: Bool { model.activity?.step == .extract && model.activity?.itemCount == 2 }
 
     /// The step on show stays until it's done.
     func finish(sourceLocation: SourceLocation = #_sourceLocation) async throws {
@@ -182,4 +304,8 @@ private final class Run {
         UserDefaults.standard.setVolatileDomain(arguments, forName: UserDefaults.argumentDomain)
         folder.cleanUp()
     }
+}
+
+private extension BrowserModel.Activity.Phase {
+    var isFailed: Bool { if case .failed = self { true } else { false } }
 }
