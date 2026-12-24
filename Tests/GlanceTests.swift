@@ -359,8 +359,9 @@ struct GlanceTests {
     func finderOpensInGlanceWhenAskedTo(_ glanceSetting: Bool) async throws {
         let harness = Harness()
         let app = harness.app
-        UserDefaults.standard.set(glanceSetting, forKey: SettingsKeys.openInGlance)
-        defer { UserDefaults.standard.removeObject(forKey: SettingsKeys.openInGlance) }
+        let mode: SettingsKeys.ArchiveWindowMode = glanceSetting ? .glance : .browser
+        let settings = TestSettings([SettingsKeys.archiveWindowMode: mode.rawValue])
+        defer { settings.close() }
         let missing = FileManager.default.temporaryDirectory.appending(path: "Glance \(UUID().uuidString).zip")
 
         app.receive([missing])

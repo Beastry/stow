@@ -5,7 +5,7 @@ import AppKit
 enum ExtractDestination {
     static func choose(for archive: Archive) async -> URL? {
         // Design review and verification runs pick the folder up front (`-StowExtractFolder <path>`).
-        if let path = UserDefaults.standard.string(forKey: "StowExtractFolder") { return URL(filePath: path, directoryHint: .isDirectory) }
+        if let folder = LaunchArguments.folder("StowExtractFolder") { return folder }
         let panel = NSOpenPanel()
         panel.canChooseFiles = false
         panel.canChooseDirectories = true
@@ -32,9 +32,8 @@ enum ExtractDestination {
     static func chooseBatch(count: Int, near first: URL?, sheet: Bool = true) async -> BatchChoice? {
         let defaults = UserDefaults.standard
         // Verification runs pick both up front (`-StowExtractFolder <path> -StowCollectInFolder YES`).
-        if let path = defaults.string(forKey: "StowExtractFolder") {
-            return BatchChoice(folder: URL(filePath: path, directoryHint: .isDirectory),
-                               collects: count > 1 && defaults.bool(forKey: "StowCollectInFolder"))
+        if let folder = LaunchArguments.folder("StowExtractFolder") {
+            return BatchChoice(folder: folder, collects: count > 1 && LaunchArguments.bool("StowCollectInFolder"))
         }
         let panel = batchPanel(count: count, near: first)
         let collect = count > 1 ? CollectOption(remembered: defaults.bool(forKey: ResultFolder.rememberKey)) : nil

@@ -91,22 +91,21 @@ private final class Scene {
     let app = AppState()
     var prompt: PasswordPrompt { app.passwords }
     var unlocksAutomatically = true {
-        didSet { UserDefaults.standard.set(unlocksAutomatically, forKey: SettingsKeys.automaticallyUnlockArchives) }
+        didSet { settings.set(unlocksAutomatically, for: SettingsKeys.automaticallyUnlockArchives) }
     }
 
     private let previousStore = ArchivePasswordVault.store
-    private static let keys = [SettingsKeys.rememberPasswords, SettingsKeys.automaticallyUnlockArchives, "StowExtractFolder"]
-    private let previousSettings = keys.map { UserDefaults.standard.object(forKey: $0) }
-    private var out: URL { folder.url.appending(path: "Out", directoryHint: .isDirectory) }
+    let settings: TestSettings
+    private let out: URL
 
     init(_ path: VaultTests.PasswordPathTests.Path) throws {
         folder = try VaultableFolder()
         archive = folder.url.appending(path: path.fileName)
         window = HostedWindow(Color.clear.passwordSheet(app.passwords), size: CGSize(width: 640, height: 480))
+        out = folder.url.appending(path: "Out", directoryHint: .isDirectory)
+        settings = TestSettings([SettingsKeys.rememberPasswords: true, SettingsKeys.automaticallyUnlockArchives: true,
+                                 "StowExtractFolder": out.path])
         ArchivePasswordVault.store = MemoryArchivePasswordStore()
-        UserDefaults.standard.set(true, forKey: SettingsKeys.rememberPasswords)
-        UserDefaults.standard.set(true, forKey: SettingsKeys.automaticallyUnlockArchives)
-        UserDefaults.standard.set(out.path, forKey: "StowExtractFolder")
 
         let docs = folder.url.appending(path: "Docs")
         for url in [docs, out] { try FileManager.default.createDirectory(at: url, withIntermediateDirectories: false) }
@@ -126,9 +125,7 @@ private final class Scene {
         app.browser?.cancelActivity()
         window.close()
         ArchivePasswordVault.store = previousStore
-        for (key, value) in zip(Self.keys, previousSettings) {
-            if let value { UserDefaults.standard.set(value, forKey: key) } else { UserDefaults.standard.removeObject(forKey: key) }
-        }
+        settings.close()
         folder.cleanUp()
     }
 
@@ -203,16 +200,12 @@ extension VaultTests {
         /// Runs `read` through `loop` over a store of its own, and hands the test the archive.
         private func with(_ body: (URL, PasswordPrompt) async throws -> Void) async throws {
             let folder = try VaultableFolder()
-            let keys = [SettingsKeys.rememberPasswords, SettingsKeys.automaticallyUnlockArchives]
-            let prior = keys.map { UserDefaults.standard.object(forKey: $0) }
+            let settings = TestSettings([SettingsKeys.rememberPasswords: true, SettingsKeys.automaticallyUnlockArchives: true])
             let previous = ArchivePasswordVault.store
             ArchivePasswordVault.store = MemoryArchivePasswordStore()
-            for key in keys { UserDefaults.standard.set(true, forKey: key) }
             defer {
                 ArchivePasswordVault.store = previous
-                for (key, value) in zip(keys, prior) {
-                    if let value { UserDefaults.standard.set(value, forKey: key) } else { UserDefaults.standard.removeObject(forKey: key) }
-                }
+                settings.close()
                 folder.cleanUp()
             }
             let archive = folder.url.appending(path: "locked.7z")
