@@ -36,6 +36,7 @@ struct AssociationsView: View {
                 }
             }
             .formStyle(.grouped)
+            .keepsTabOrderWhileScrolling()
 
             if let waiting = model.waitingFor {
                 Label("Confirm in the macOS dialog: \(waiting)", systemImage: "hand.raised")

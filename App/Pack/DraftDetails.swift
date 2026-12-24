@@ -38,6 +38,7 @@ struct DraftDetails: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
             .scrollEdgeEffectStyle(.soft, for: .top)
+            .keepsTabOrderWhileScrolling()
         }
         .frame(minWidth: 0, idealWidth: DetailsPane.idealWidth, maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         .detailsPanel()

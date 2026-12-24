@@ -251,7 +251,7 @@ private struct GridTile: View {
 
 extension View {
     /// The browser's keyboard, shared by the icon grid and column view (the list's table brings
-    /// its own arrows): arrows move (⇧ extends), Space is Quick Look, Return opens, letters jump.
+    /// its own arrows and ⌘A): arrows move (⇧ extends), Space is Quick Look, Return opens, letters jump.
     /// The handlers hold the model weakly: a closed window's title bar can keep them (#441).
     func browserKeys(_ model: BrowserModel, in presentation: BrowserModel.ViewMode? = nil) -> some View {
         self
@@ -273,6 +273,7 @@ extension View {
                 model.typeSelect(press.characters, in: presentation)
                 return .handled
             }
+            .onCommand(#selector(NSResponder.selectAll(_:))) { [weak model] in model?.selectAll(in: presentation) }
     }
 
     /// Space and Return, for every view mode.
@@ -728,6 +729,7 @@ struct EntryMenu: View {
             Button(entry.kind == .archive ? String(localized: "Open Inside") : String(localized: "Show Package Contents"), systemImage: "shippingbox") {
                 model.showPackageContents(entry)
             }
+            .disabled(!entry.isFolder && model.isRunningStep)
         }
         if real {
             Button("Quick Look", systemImage: "eye") {
@@ -739,6 +741,7 @@ struct EntryMenu: View {
         let steps = NextStep.suggestions(for: [entry], dropTargets: model.archive.dropTargets).filter { !real || ($0 != .quickLook && $0 != .openInside) }
         ForEach(steps) { step in
             Button(step.title, systemImage: step.symbol) { model.run(step, on: [entry]) }
+                .disabled(model.isRunningStep && step != .quickLook)
         }
         Divider()
         Button("Copy Name", systemImage: "doc.on.doc") {

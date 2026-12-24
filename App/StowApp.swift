@@ -1097,6 +1097,8 @@ struct StowCommands: Commands {
     let app: AppState
 
     var body: some Commands {
+        // Says when another window comes to the front, for Close Archive; see `GlanceCommands`.
+        let _ = EditingUndoCommandsModel.shared.snapshot
         let app = self.app.commandSession
         // Sparkle (#35). Read here, in the Commands body, so the item enables once the updater starts.
         CommandGroup(after: .appInfo) {

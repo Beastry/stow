@@ -16,6 +16,7 @@ final class DraftBrowsing {
     var scrollTarget: String?
     private var cursor: String?
     private var anchor: String?
+    @ObservationIgnored private var typeahead = (text: "", at: Date.distantPast)
     /// Bumped by ⌘F, like the Browser's `searchFocusRequest`.
     var searchFocusRequest = 0
     private(set) var back: [String] = []
@@ -88,6 +89,24 @@ final class DraftBrowsing {
     var selectablePaths: Set<String> {
         guard viewMode == .columns, !isSearching else { return Set(visible.map(\.id)) }
         return Set(([""] + segments.map(\.path)).flatMap { children(of: $0).map(\.id) })
+    }
+
+    /// Typing a name's first letters selects it, as in the Browser: in Columns, among the items beside
+    /// the selected one. Nil when no name starts that way.
+    func typeSelect(_ text: String, selection: Set<String>) -> Set<String>? {
+        let now = Date.now
+        typeahead.text = now.timeIntervalSince(typeahead.at) > 1 ? text : typeahead.text + text
+        typeahead.at = now
+        let prefix = SearchIndex.fold(typeahead.text)
+        let inColumns = viewMode == .columns && !isSearching
+        let current = cursor.flatMap { selection.contains($0) ? $0 : nil } ?? selection.sorted().first
+        let pool = inColumns ? children(of: current.map { ArchiveEntry.parent(of: $0) } ?? folder) : visible
+        guard let match = pool.first(where: { SearchIndex.fold($0.name).hasPrefix(prefix) }) else { return nil }
+        if inColumns { go(to: match.file.isFolder ? match.id : ArchiveEntry.parent(of: match.id)) }
+        cursor = match.id
+        anchor = match.id
+        scrollTarget = match.id
+        return [match.id]
     }
 
     func move(_ direction: BrowserModel.Direction, selection: Set<String>, extending: Bool) -> Set<String> {
@@ -559,6 +578,12 @@ extension View {
                 }
                 draft.selection = draft.browsing.move(direction, selection: draft.selection,
                                                        extending: press.modifiers.contains(.shift))
+                return .handled
+            }
+            .onKeyPress(characters: .alphanumerics.union(.punctuationCharacters), phases: .down) { [weak draft] press in
+                guard let draft, handlesArrows, !draft.isImporting, !draft.isSaving,
+                      press.modifiers.isDisjoint(with: [.command, .option, .control]) else { return .ignored }
+                if let match = draft.browsing.typeSelect(press.characters, selection: draft.selection) { draft.selection = match }
                 return .handled
             }
             .onKeyPress(.return) { [weak draft] in

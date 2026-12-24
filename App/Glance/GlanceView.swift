@@ -543,6 +543,8 @@ private struct GlanceList: View {
             .scrollContentBackground(.hidden)
             .focused($isFocused)
             .onAppear { isFocused = true }
+            // Back to the rows after a rename or the password card, as in the Browser.
+            .filesTakeKeyboard($isFocused, isSearchFocused: .constant(false))
             .collapsesSelectionOnClick(model)
             .safeAreaPadding(.bottom, 56)
             .disclosureKeys(model)
@@ -587,6 +589,9 @@ struct GlanceCommands: Commands {
     let app: AppState
 
     var body: some Commands {
+        // Which window is in front isn't observed; this says when it changes. Without it Switch to
+        // Glance stayed off after an archive opened (#161).
+        let _ = EditingUndoCommandsModel.shared.snapshot
         let app = self.app.commandSession
         let glance = app.glance
         CommandGroup(after: .windowArrangement) {
