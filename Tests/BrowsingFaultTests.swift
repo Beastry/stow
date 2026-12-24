@@ -417,7 +417,7 @@ struct BrowsingFaultTests {
         do {
             _ = try await model.previews.file(for: b, in: model.archive)
             Issue.record("read a file from an archive that isn't there")
-        } catch { #expect(error.failure == .failed) }
+        } catch { #expect(error.failure == .fileGone) }
     }
 
     /// Two windows on one archive share nothing but the file.

@@ -33,6 +33,8 @@ Codes are `<area>-<reason>`. Numbers are never reused or renumbered; new reasons
 | `102` | Archive parts are missing or inconsistent. Numbered parts, TARs included: collect all of them and open any one; a gap is named. RAR and `.z01` sets: the message names the missing part (#502) | split-volume discovery or engine recovery (`missingVolume`) |
 | `103` | A file being packed was moved or deleted after it was chosen; packing the same list again can't succeed, so there's no Try Again | Stow's check of the pack's sources after a failure (`ENOENT`) |
 | `104` | Packed with a compression method Stow has no decoder for; that isn't damage | 7-Zip "Unsupported Method" |
+| `105` | The archive was moved, renamed or deleted, or its disk isn't connected | Stow's look at the file before opening it (`fileGone`: `ENOENT`, `ENOTDIR`) |
+| `106` | The archive is an empty file, usually an unfinished download or copy | Stow's look at the file before opening it (`fileEmpty`) |
 | `110` | Needs a password, or more than one to be checked | engine (`passwordRequired`, `severalPasswords`) |
 | `111` | Wrong password | engine (`wrongPassword`) |
 | `120` | Damaged data (a file's data or checksum doesn't match, or its data ends early) | 7-Zip "Data Error", "CRC Failed", "Unexpected end of data" |

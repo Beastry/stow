@@ -256,10 +256,7 @@ final class FolderAccess {
     }
 
     /// Whether nothing is at `file`. A folder Stow may not look into doesn't count as empty.
-    static func isGone(_ file: URL) -> Bool {
-        var info = stat()
-        return lstat(file.path, &info) != 0 && (errno == ENOENT || errno == ENOTDIR)
-    }
+    static func isGone(_ file: URL) -> Bool { ArchiveFile.isGone(file) }
 
     /// Whether Stow can see something at `file`, a link that leads nowhere included.
     static func isThere(_ file: URL) -> Bool {

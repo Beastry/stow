@@ -349,6 +349,8 @@ final class ArchiveEngine {
     /// The files an archive is made of: every part of a split one, in order, readable. Asks for the
     /// folder when the parts can't be read without it.
     static func parts(of archive: URL) async throws(EngineError) -> [URL] {
+        // First of all: no folder has to be asked for to find that out.
+        try await ArchiveFile.check(archive)
         if let set = try await linkedSet(of: archive) { return set.urls }
         guard SplitArchive.baseName(archive.lastPathComponent) != nil else { return [archive] }
         let folder = archive.deletingLastPathComponent()
@@ -402,6 +404,7 @@ final class ArchiveEngine {
     }
 
     private static func open(_ archive: URL) async throws(EngineError) -> Source {
+        try await ArchiveFile.check(archive)
         if let set = try await linkedSet(of: archive) {
             return Source(file: SendableHandle(try await openPart(set.main.url)), name: set.main.name, others: set.others)
         }

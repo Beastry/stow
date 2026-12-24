@@ -5,7 +5,7 @@ import Foundation
 struct Failure: Equatable, Sendable {
     enum Kind: Equatable, Sendable {
         case notAnArchive, missingParts, damaged, needsPassword, diskFull, noWriteAccess, noReadAccess, engine, appRunning,
-             sourceMissing, sourceUnreadable, unsupportedMethod, changedMeanwhile, other
+             sourceMissing, sourceUnreadable, unsupportedMethod, changedMeanwhile, fileGone, fileEmpty, other
     }
 
     /// The one next step a failure offers, besides dismissing it.
@@ -92,6 +92,8 @@ struct Failure: Equatable, Sendable {
         case .sourceUnreadable: String(localized: "Stow may not read a file in it")
         case .unsupportedMethod: String(localized: "Packed in a way Stow can’t read")
         case .changedMeanwhile: String(localized: "Changed while Stow was reading it")
+        case .fileGone: String(localized: "Moved or deleted")
+        case .fileEmpty: String(localized: "Empty file")
         case .other: String(localized: "Didn’t finish — try again")
         }
     }
@@ -127,6 +129,8 @@ struct Failure: Equatable, Sendable {
         case .sourceMissing: .sourceMissing
         case .unsupportedMethod: .unsupportedMethod
         case .changedMeanwhile: .changedOnDisk
+        case .fileGone: .fileGone
+        case .fileEmpty: .fileEmpty
         case .other: .unknown
         }
     }
@@ -206,7 +210,7 @@ struct Failure: Equatable, Sendable {
         switch (failure, cause) {
         case (.missingVolume, _), (.notAnArchive, _), (.passwordRequired, _), (.wrongPassword, _), (.engineMissing, _),
              (.incompatibleVersion, _), (.connectionLost, _), (.cancelled, _), (.changedOnDisk, _),
-             (.severalPasswords, _):
+             (.severalPasswords, _), (.fileGone, _), (.fileEmpty, _):
             return ErrorCode.reason(for: failure)
         case (_, .damaged(let file)):
             return file == nil && !message.contains("Data Error") && !message.contains("CRC Failed") ? .damagedStructure : .damagedData
@@ -221,6 +225,15 @@ struct Failure: Equatable, Sendable {
     private init(explaining engine: EngineError, cause: Cause?, _ operation: Operation, name: String,
                  destination: URL?, needs bytes: Int64) {
         switch (engine.failure, cause) {
+        case (.fileGone, _):
+            self.init(kind: .fileGone, title: String(localized: "“\(name)” is no longer there"),
+                      advice: String(localized: "It was moved, renamed or deleted, or its disk isn’t connected. Put it back or connect the disk, then try again."),
+                      action: .tryAgain)
+        case (.fileEmpty, _):
+            self.init(kind: .fileEmpty, title: String(localized: "“\(name)” is empty"),
+                      advice: String(localized: "There’s nothing in the file, so it probably didn’t finish downloading or copying.") + " "
+                          + String(localized: "Download it again, or ask the sender for a fresh copy."),
+                      action: .showInFinder)
         case (.missingVolume, _):
             self.init(kind: .missingParts,
                       title: String(localized: "“\(name)” needs all its archive parts"),

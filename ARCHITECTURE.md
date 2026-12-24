@@ -44,6 +44,8 @@ a Zstd-in-7Z decoder registration, and TAR pax reading fixes for archives made b
   where they would actually be written, plus listing-time Checkup findings. A size the archive doesn't
   store (BZIP2, Z, streamed RAR or LZ4) is `isSizeUnknown`, with `size` 0: totals say "At least", and nothing
   is worked out from it.
+- **Before opening:** `ArchiveFile.check` tells a file that's gone (105) or empty (106) from a damaged one,
+  before any folder is asked for.
 - **Embedded ZIP compatibility:** after an unrecognized-input failure, listing, extraction and
   verification retry with explicit ZIP scanning bounded by the archive's size (`-tzip:s<size>b`).
   Recognized damaged archives and password errors are not retried. Checkup retains prefix/tail

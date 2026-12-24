@@ -91,7 +91,7 @@ nonisolated extension SplitArchive {
         let siblings = try FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)
         let parts = siblings.filter { baseName($0.lastPathComponent) == base }
             .map { (url: $0, number: Int($0.pathExtension) ?? 0) }.sorted { $0.number < $1.number }
-        guard let last = parts.last, let width = parts.map(\.url.pathExtension.count).min() else { throw EngineError(.missingVolume) }
+        guard let last = parts.last, let width = parts.map(\.url.pathExtension.count).min() else { throw EngineError(.fileGone) }
         func name(_ number: Int) -> String { base + "." + String(format: "%0*d", width, number) }
         let found = Set(parts.map(\.number))
         // As many as the message has room for: a number can be anything, a date too.
