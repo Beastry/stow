@@ -182,18 +182,23 @@ nonisolated extension StringProtocol where UTF8View: BidirectionalCollection {
     var pathParts: [String] { utf8.split(separator: UInt8(ascii: "/")).map { String(decoding: $0, as: UTF8.self) } }
 
     /// Whether this path is somewhere in `folder`; "" is the top level.
-    func isInside(_ folder: String) -> Bool {
-        guard !folder.isEmpty else { return !isEmpty }
-        let folder = folder.utf8
-        guard utf8.starts(with: folder) else { return false }
-        let rest = utf8.dropFirst(folder.count)
-        return rest.first == UInt8(ascii: "/") && rest.count > 1
-    }
+    func isInside(_ folder: String) -> Bool { start(inside: folder) != nil }
 
     /// This path from inside `folder` on, or nil when it's somewhere else.
-    func path(inside folder: String) -> String? {
-        guard isInside(folder) else { return nil }
-        return String(decoding: utf8.dropFirst(folder.isEmpty ? 0 : folder.utf8.count + 1), as: UTF8.self)
+    func path(inside folder: String) -> String? { start(inside: folder).map { String(self[$0...]) } }
+
+    /// The part as deep as `folder` is compared as names are, so one folder stored with "é" as one
+    /// character here and two there is still one folder.
+    private func start(inside folder: String) -> String.Index? {
+        guard !folder.isEmpty else { return isEmpty ? nil : startIndex }
+        let slash = UInt8(ascii: "/")
+        var depth = folder.utf8.count { $0 == slash }, end = utf8.firstIndex(of: slash)
+        while depth > 0, let index = end {
+            end = utf8[utf8.index(after: index)...].firstIndex(of: slash)
+            depth -= 1
+        }
+        guard let end, case let inside = utf8.index(after: end), inside < endIndex, self[..<end] == folder else { return nil }
+        return inside
     }
 }
 

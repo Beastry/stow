@@ -187,6 +187,15 @@ struct BrowsingFaultTests {
         }
     }
 
+    @Test func aPathIsInsideItsFolder() {
+        #expect("a/b/c".isInside("a") && "a/b/c".isInside("a/b") && "a".isInside(""))
+        #expect(!"a/b".isInside("a/b") && !"ab/c".isInside("a") && !"a/bc/d".isInside("a/b") && !"a/".isInside("a") && !"b/b/c".isInside("a/b"))
+        #expect("a/b/c".path(inside: "a") == "b/c" && "a/\u{301}b".path(inside: "a") == "\u{301}b" && "x".path(inside: "") == "x")
+        // One folder, its accent stored two ways.
+        #expect("e\u{301}/a".isInside("\u{E9}") && "\u{E9}/e\u{301}/a".path(inside: "e\u{301}/\u{E9}") == "a")
+        #expect("a//b/".pathParts == ["a", "b"] && "a/\u{200D}b".pathParts == ["a", "\u{200D}b"])
+    }
+
     @Test func aFileAndAFolderOfOneNameAreOneRow() {
         let archive = listed(["a", "a/b.txt", "c.txt"])
         #expect(archive.children(of: "").map(\.path) == ["a", "c.txt"])
