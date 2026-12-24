@@ -100,7 +100,9 @@ struct BrowserView: View {
             // Details is part of the window, not an option: no toggle, no close button.
             .inspector(isPresented: .constant(true)) {
                 DetailsPane(model: model)
-                    .arriving(arrival)
+                    // The opening window's empty panel stays over it until the files fade in. Hiding
+                    // Details itself, as the files are, showed the column's bare grey meanwhile (#497).
+                    .overlay { if !arrival.showsFiles { DetailsPlaceholder() } }
                     .accessibilityElement(children: .contain)
                     .accessibilitySortPriority(1)
                     .inspectorColumnWidth(min: 250, ideal: DetailsPane.idealWidth, max: 400)
@@ -295,12 +297,14 @@ struct BrowserView: View {
     /// selection's Actions just before it, easing out of it. Here there's room for the whole
     /// stack, ⋯ and the edges of the other actions behind the front one. One prominent action at
     /// a time: Extract All carries the accent until Actions shows, for a selection or, with
-    /// nothing selected, to install an archive that's one app.
+    /// nothing selected, to install an archive that's one app. While there are changes to save, the
+    /// title bar's Save (or the bar's Save a Copy…) is the one; an empty archive has none.
     @ViewBuilder
     private var floatingControls: some View {
         let installsArchive = showsNextSteps && NextStepsSettings(hidden: NextStepsSettings.decode(hiddenSteps))
             .archiveLayout(installable: model.archiveTarget).front != nil
         let showsActions = (!model.selection.isEmpty && showsNextSteps) || model.activity != nil || installsArchive
+        let extractsProminently = !showsActions && model.leadsWithExtractAll
         HStack(alignment: .bottom, spacing: Space.s) {
             ArchiveWindowSwitch { app.glance.collapse() }
                 .accessibilitySortPriority(0.6)
@@ -315,10 +319,10 @@ struct BrowserView: View {
             }
             // Eases out for a click, quicker back in; none for arrow keys, ⌘A or Esc.
             .animation(Motion.presence(showsActions, reduceMotion: reduceMotion), value: showsActions)
-            ArchiveActions(model: model, prominent: !showsActions)
-                // The accent passes to the stack as a status change; a key press just swaps it.
+            ArchiveActions(model: model, prominent: extractsProminently)
+                // The accent passes to the stack or Save as a status change; a key press just swaps it.
                 .animation(Motion.byKeyboard ? nil : Motion.resolved(Motion.status, reduceMotion: reduceMotion),
-                           value: showsActions)
+                           value: extractsProminently)
                 .accessibilitySortPriority(0.4)
         }
         // The same distance from the window's edges as the path above and Details beside (#242).
@@ -394,6 +398,16 @@ struct BrowserView: View {
             ArchiveEditingControls(model: model)
         }
         .overflowPriority(keepsVisible: true)
+    }
+}
+
+/// Details before there's anything to tell: its panel, empty, exactly where the real one will be,
+/// so only the words arrive with the archive.
+struct DetailsPlaceholder: View {
+    var body: some View {
+        Color.clear
+            .detailsPanel()
+            .accessibilityHidden(true)
     }
 }
 

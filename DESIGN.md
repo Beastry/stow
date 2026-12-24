@@ -282,7 +282,9 @@ Extract All still leaves it out; choosing one on purpose extracts it. File-syste
 
 One prominent action at a time: Extract All carries the accent while Actions is down; once
 Actions is up, for a selection or an archive's app, the stack's front does and Extract All stays
-put, unaccented (in Glance it keeps its weight and only the fill fades; see Glance layout). Archive facts live in one place, Archive Info, reached from Details with nothing
+put, unaccented (in Glance it keeps its weight and only the fill fades; see Glance layout). While
+changes are pending or being saved, Save (or Save a Copy…) is the one, and both give up the accent
+in either window. An empty archive has none (#497). Archive facts live in one place, Archive Info, reached from Details with nothing
 selected and the title menu. Everything floating shares one family: glass
 capsules, buttons concentric inside them (button radius + inset = capsule radius), all 38 pt tall.
 Details is a solid reading surface with the same light rim, brighter along its top edge.
@@ -332,10 +334,11 @@ always the Browser, or always Glance, as Settings › Glance says. The welcome n
 launching Stow without an archive still shows it, and design snapshots never change the remembered
 window. The Browser comes up already in its own shape: its title bar's height with the bar hidden,
 the traffic lights where they'll stay, and the archive's name and kind ("ZIP archive") where its
-title menu will be. The files, the path and Details arrive with the listing, which only adds the
-chevron and the file count to the title. A read that takes longer than 0.4 s fades in a small spinner
-and *Opening “Harbor.zip”…* in the middle, with Cancel (Esc); Glance shows the same words above its
-window controls, and its Close stops it. A quick open shows neither.
+title menu will be. Details' panel is already there, empty (#497). The files, the path and what
+Details says arrive with the listing, which only adds the chevron and the file count to the title. A
+read that takes longer than 0.4 s fades in a small spinner and *Opening “Harbor.zip”…* in the middle,
+with Cancel (Esc); Glance shows the same words above its window controls, and its Close stops it. A
+quick open shows neither.
 
 ## Tray dismissal — direction confirmed 2026-11-04
 
@@ -404,11 +407,11 @@ and retain the archive level and Browser view preference.
 | Icons | Compact tiles, not the Browser's: 100–132 pt wide, 124 pt tall with a 60 pt thumbnail, 12 pt apart and a 16 pt margin, so a 440 pt Glance shows three across where the Browser's tiles fit two |
 | Files | Name and size, straight on the window's one surface: Liquid Glass with a wash of the window colour for legibility, or classic frosted (Settings › Glance); solid under Reduce Transparency. No card, no frame. The badge and the list's disclosure column share the 16 pt margin; folders open in place as in the Browser |
 | Window controls, floating bottom leading | **Close** · **Pin on Top** · **Open in Full Window** in one glass capsule of icon buttons, like the navigation capsule's. Pinned: the pin fills in the accent with a ring round it |
-| Archive capsule, floating bottom trailing | **Quick Look** (eye, icon only) · **Extract All**, in one glass capsule that never moves or changes (user's call, 2026-11-07, after ArcZip's Mini, whose Preview · Extract All capsule stays put and dims Preview with nothing selected). Quick Look is dimmed until items of this archive are selected; its help tag names them. Extract All carries the accent until a selection's action shows, or while changes are pending or saving (the bar's Save is then the one); it stays semibold either way, so only the fill fades and the capsule keeps its width. Without room for its words, Extract All keeps its icon alone. File › Extract All is ⇧⌘E (#249) |
+| Archive capsule, floating bottom trailing | **Quick Look** (eye, icon only) · **Extract All**, in one glass capsule that never moves or changes (user's call, 2026-11-07, after ArcZip's Mini, whose Preview · Extract All capsule stays put and dims Preview with nothing selected). Quick Look is dimmed until items of this archive are selected; its help tag names them. Extract All carries the accent until a selection's action shows; while changes are pending or saving, the bar's Save has it instead; it stays semibold either way, so only the fill fades and the capsule keeps its width. Without room for its words, Extract All keeps its icon alone. File › Extract All is ⇧⌘E (#249) |
 | Selection's action, just before the capsule | The front action alone — **⚡ Extract**, or Install App for an app — easing out of the capsule; no stack edges and no ⋯ (no room beside the capsule at 440 pt): a row's right-click menu and File › Actions list every action. Supersedes #248's one extraction button at a time: with Extract's bolt, Extract and Extract All no longer read as the same button. With nothing selected, an archive that's one app shows Install App here. A step's progress takes this place |
 | Under the files | The full window's unsaved-changes and changed-on-disk bars, and the one for a file edited in another app |
 
-**Colourful window controls** (Settings › Glance) fill the same three buttons, in the same
+**Colorful window controls** (Settings › Glance) fill the same three buttons, in the same
 capsule, with the traffic lights' colours: red Close, yellow Pin on Top and green Open in Full
 Window, their symbols always showing, dark as the traffic lights' are (white wouldn't read on
 yellow). Nothing moves or changes size when the setting changes. Pinned adds a darker ring round
@@ -595,7 +598,8 @@ display/motion preferences.
 
 **One archive or one per item (#366).** Said in the Pack sentence and, since the user couldn't
 find it there (2026-12-21), also by a segmented **One Archive / One per Item** at the end of the
-Save as row, where the name or names it leads to are listed. Both set the same choice. In the
+Save as row, where the name or names it leads to are listed. Its chosen side is grey, so the accent
+stays with *Pack…* (#497). Both set the same choice. In the
 sentence, with several items the subject is a token, “Pack **7 items** as a ZIP…” (the default, one archive)
 or “Pack **each of the 7 items** as a ZIP…” (zh “将**这 7 个项目分别**压缩为…”); its menu says
 *All in One Archive* / *Each in Its Own Archive*. Separate packing has no one name to type, so the

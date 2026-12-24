@@ -14,6 +14,9 @@ struct NextStepsMoreMenu: View {
             Image(systemName: "ellipsis")
                 .font(.body.weight(.semibold))
                 .foregroundStyle(.primary)
+                // Dimmed with the buttons beside it until the archive is listed, the symbol alone:
+                // the menu still opens, for Customize Actions.
+                .opacity(model.actionsUnavailableReason == nil ? 1 : 0.4)
                 .frame(width: ActionButtonStyle.height + 2 * ActionButtonStyle.inset,
                        height: ActionButtonStyle.height + 2 * ActionButtonStyle.inset)
                 .accessibleGlass(in: .circle, interactive: true)
