@@ -41,10 +41,24 @@ struct EditingTag: View {
     }
 }
 
-private struct RenameField: NSViewRepresentable {
+struct RenameField: NSViewRepresentable {
     @Binding var text: String
     let commit: () -> Void
     let cancel: () -> Void
+
+    /// The click being handled landed in a name's field: it places the cursor there, and isn't a
+    /// click on the files.
+    static var isUnderPointer: Bool {
+        guard let event = NSApp.currentEvent, let window = event.window ?? NSApp.window(withWindowNumber: event.windowNumber) else { return false }
+        return field(at: event.locationInWindow, in: window) != nil
+    }
+
+    static func field(at point: NSPoint, in window: NSWindow) -> NSTextField? {
+        // The frame view has no superview, so window coordinates are its hit-test coordinates.
+        var view = (window.contentView?.superview ?? window.contentView)?.hitTest(point)
+        while let current = view, !(current is RenameTextField) { view = current.superview }
+        return view as? RenameTextField
+    }
 
     func makeCoordinator() -> Coordinator { Coordinator(self) }
     func makeNSView(context: Context) -> NSTextField {
@@ -75,7 +89,7 @@ private struct RenameField: NSViewRepresentable {
 
 /// Table cells can be created before they join a window. Request focus after attachment,
 /// rather than losing the only request while SwiftUI is still building a detached cell.
-private final class RenameTextField: NSTextField {
+final class RenameTextField: NSTextField {
     private var tookInitialFocus = false
 
     override func viewDidMoveToWindow() {

@@ -262,7 +262,21 @@ final class PreviewService {
         for trim in 0...3 {
             if let text = String(data: data.dropLast(trim), encoding: .utf8) { return text }
         }
-        return String(data: data, encoding: .windowsCP1252)
+        return legacyText(data) ?? String(data: data, encoding: .windowsCP1252)
+    }
+
+    /// Text from before UTF-8, read the way legacy names in a ZIP are: in the encoding that makes the
+    /// most sense of its lines.
+    nonisolated private static func legacyText(_ data: Data) -> String? {
+        // The last line may be cut in the middle of a character.
+        let lines = data.split(whereSeparator: { $0 == 0x0A || $0 == 0x0D })
+        let telling = (lines.count > 1 ? lines.dropLast() : lines[...]).lazy
+            .filter { $0.contains { $0 >= 0x80 } }.prefix(40).map { Data($0.filter { $0 >= 0x20 }) }
+        guard let encoding = NameEncoding.bestGuess(for: Array(telling)) else { return nil }
+        for trim in 0...3 {
+            if let text = encoding.decode(data.dropLast(trim)) { return text }
+        }
+        return nil
     }
 
     nonisolated static func table(_ url: URL, tabs: Bool) -> [[String]]? {

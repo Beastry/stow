@@ -21,9 +21,11 @@ nonisolated final class SearchIndex: Sendable {
     var indexed: Int { keys.withLock { $0.count } }
     var isComplete: Bool { indexed >= total }
 
-    /// Folds `entries` into keys, `chunk` at a time, reporting how many are ready after each.
+    /// Folds `entries` into keys, `chunk` at a time, reporting how many are ready after each. In path
+    /// order from the start, so results come out in order and each search has nothing to sort.
     @concurrent
     func build(_ entries: [ArchiveEntry], chunk: Int = 4_000, progress: @Sendable (Int) async -> Void) async {
+        let entries = NameOrder.order(ofPaths: entries.map(\.path)).map { entries[$0] }
         var start = 0
         while start < entries.count, !Task.isCancelled {
             let end = min(start + chunk, entries.count)
@@ -54,7 +56,7 @@ nonisolated final class SearchIndex: Sendable {
 
     static func key(_ entry: ArchiveEntry) -> Key {
         let path = fold(entry.path)
-        let name = path.lastIndex(of: "/").map { path[path.index(after: $0)...] } ?? path[...]
+        let name = path.lastSlash.map { path[path.utf8.index(after: $0)...] } ?? path[...]
         return Key(entry: entry, path: path, name: name)
     }
 
@@ -68,10 +70,8 @@ nonisolated final class SearchIndex: Sendable {
         query.split(whereSeparator: \.isWhitespace).map { fold(String($0)) }
     }
 
-    /// Entries whose name matched come first, then path-only matches; each group in path order.
+    /// Entries whose name matched come first, then path-only matches; each group as it came.
     static func ranked(_ matches: [(ArchiveEntry, Bool)]) -> [ArchiveEntry] {
-        let byName = matches.filter(\.1).map(\.0)
-        let byPath = matches.filter { !$0.1 }.map(\.0)
-        return byName.sorted { $0.path < $1.path } + byPath.sorted { $0.path < $1.path }
+        matches.filter(\.1).map(\.0) + matches.filter { !$0.1 }.map(\.0)
     }
 }

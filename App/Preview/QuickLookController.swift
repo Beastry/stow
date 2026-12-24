@@ -1,5 +1,6 @@
 import AppKit
 import Quartz
+import UniformTypeIdentifiers
 
 /// Drives the system Quick Look panel for a browser window. It sits in the window's responder
 /// chain, so the panel finds it as its controller; items are extracted on demand. Until a file
@@ -14,7 +15,14 @@ final class QuickLookController: NSResponder, QLPreviewPanelDataSource, QLPrevie
     private weak var window: NSWindow?
     private var items: [Item] = []
     private var loads: Task<Void, Never>?
+    /// Files still to read, the next one first, and the one being read.
+    private var queue: [Item] = []
+    private var reading: Item?
     private var pinned: [URL] = []
+    /// How many files are read before anyone looks at them, and twice that many are kept. The rest of
+    /// a big selection is read as the panel comes to it: ⌘A and Space on 600 files used to draw 600
+    /// waiting pages, in 13 GB of memory, and then extract every file.
+    static let ahead = 8
     private var presentationRequested = false
     private var warmup: Task<Void, Never>?
     private var warmupKey: String?
@@ -97,7 +105,7 @@ final class QuickLookController: NSResponder, QLPreviewPanelDataSource, QLPrevie
     nonisolated final class Item: NSObject, QLPreviewItem, @unchecked Sendable {
         let entry: ArchiveEntry
         var url: URL?
-        /// Showing a status page while the real file is extracted.
+        /// Showing a status page while the real file is extracted, or not looked at yet.
         var isPending: Bool
         init(entry: ArchiveEntry, url: URL?, isPending: Bool = false) {
             self.entry = entry
@@ -142,7 +150,7 @@ final class QuickLookController: NSResponder, QLPreviewPanelDataSource, QLPrevie
         let openingPanel = !isVisible
         reload(startLoading: false, openingPanel: openingPanel)
         guard !items.isEmpty else { close(); return }
-        let pending = items.filter(\.isPending)
+        let pending = items.prefix(Self.ahead).filter(\.isPending)
         let prepareBeforeOpening = !pending.isEmpty && ((openingPanel && items.count == 1) || model?.archive.isEncrypted == true)
         // Give Quick Look the actual file type on first presentation. An HTML placeholder
         // can keep its web renderer even after the extracted audio is ready.
@@ -176,8 +184,7 @@ final class QuickLookController: NSResponder, QLPreviewPanelDataSource, QLPrevie
         cancelWarmup()
         preparation.end()
         presentationRequested = false
-        loads?.cancel()
-        loads = nil
+        stopReading()
         if QLPreviewPanel.sharedPreviewPanelExists(), panel?.dataSource === self { panel?.orderOut(nil) }
         releasePins()
     }
@@ -191,47 +198,91 @@ final class QuickLookController: NSResponder, QLPreviewPanelDataSource, QLPrevie
     /// Rebuilds the items from the browser's selection and starts extracting what isn't on disk yet.
     func reload(startLoading: Bool = true, openingPanel: Bool = false) {
         guard let model else { return }
-        loads?.cancel()
+        stopReading()
         preparation.end()
         releasePins()
-        var selected = model.selectedEntries
-        if selected.count > 1 {
-            let order = Dictionary(model.visibleEntries.enumerated().map { ($1.id, $0) }, uniquingKeysWith: { a, _ in a })
-            selected.sort { (order[$0.id] ?? .max, $0.path) < (order[$1.id] ?? .max, $1.path) }
-        }
-        let archive = model.archive
-        let cache = model.previews.cache
-        items = selected.map { entry in
-            if let url = cache.cachedFile(for: entry, in: archive) {
-                cache.pin(url)
-                pinned.append(url)
-                return Item(entry: entry, url: url)
-            }
-            if entry.isNavigable { return Item(entry: entry, url: Self.folderPlaceholder(for: entry)) }
-            // The sample archive is only a listing: its real files are in the app (Resources/Sample),
-            // and an entry without one says so rather than opening blank.
-            if archive.source == nil {
-                return Item(entry: entry, url: SampleContent.previewFile(for: entry)
-                    ?? Self.statusPage(for: entry, status: String(localized: "This sample file has no content to preview.")))
-            }
-            let waitsForFile = openingPanel && (selected.count == 1 || archive.isEncrypted)
-            return Item(entry: entry, url: waitsForFile ? nil : Self.statusPage(for: entry, status: String(localized: "Extracting…")), isPending: true)
-        }
+        // In on-screen order; looked up once each, for a selection of 100,000.
+        items = model.selectedEntries.map { (entry: $0, position: model.position(of: $0.id) ?? .max) }
+            .sorted { $0.position == $1.position ? $0.entry.path < $1.entry.path : $0.position < $1.position }
+            .map { Item(entry: $0.entry, url: nil, isPending: true) }
+        let waitsForFile = openingPanel && (items.count == 1 || model.archive.isEncrypted)
+        for item in items.prefix(Self.ahead) { fill(item, waitsForFile: waitsForFile) }
         if startLoading { loadPendingItems() }
     }
 
-    private func loadPendingItems(presentAfterLoading: Bool = false) {
+    /// Gives an item something to show: its file if that's been read, otherwise a page that says why not.
+    private func fill(_ item: Item, waitsForFile: Bool = false) {
+        guard let model, item.isPending, item.url == nil else { return }
+        let entry = item.entry, archive = model.archive
+        if let url = model.previews.cache.cachedFile(for: entry, in: archive) {
+            keep(url)
+            item.url = url
+            item.isPending = false
+        } else if entry.isNavigable {
+            item.url = Self.folderPlaceholder(for: entry)
+            item.isPending = false
+        } else if archive.source == nil {
+            // The sample archive is only a listing: its real files are in the app (Resources/Sample),
+            // and an entry without one says so rather than opening blank.
+            item.url = SampleContent.previewFile(for: entry)
+                ?? Self.statusPage(for: entry, status: String(localized: "This sample file has no content to preview."))
+            item.isPending = false
+        } else if !waitsForFile {
+            item.url = Self.statusPage(for: entry, status: String(localized: "Extracting…"))
+        }
+    }
+
+    /// What the panel is about to show, read if it hasn't been, or was and has since made room.
+    func item(at index: Int) -> Item? {
+        guard items.indices.contains(index) else { return nil }
+        if let url = items[index].url, !items[index].isPending, !FileManager.default.fileExists(atPath: url.path) {
+            items[index] = Item(entry: items[index].entry, url: nil, isPending: true)
+        }
+        let item = items[index]
+        fill(item)
+        if item.isPending, item !== reading {
+            queue.removeAll { $0 === item }
+            queue.insert(item, at: 0)
+            read()
+        }
+        return item
+    }
+
+    /// Keeps a file through eviction while it's likely to be looked at again.
+    private func keep(_ url: URL) {
         guard let model else { return }
+        model.previews.cache.pin(url)
+        pinned.append(url)
+        if pinned.count > Self.ahead * 2 { model.previews.cache.unpin(pinned.removeFirst()) }
+    }
+
+    private func stopReading() {
+        loads?.cancel()
+        loads = nil
+        queue = []
+        reading = nil
+    }
+
+    private func loadPendingItems(presentAfterLoading: Bool = false) {
+        for item in items.prefix(Self.ahead) where item.isPending && item !== reading && !queue.contains(where: { $0 === item }) {
+            queue.append(item)
+        }
+        read(presentAfterLoading: presentAfterLoading)
+    }
+
+    private func read(presentAfterLoading: Bool = false) {
+        guard let model, loads == nil, !queue.isEmpty else { return }
         let archive = model.archive
-        let wanted = items.filter(\.isPending)
-        guard !wanted.isEmpty else { return }
+        let count = queue.count
         loads = Task { [weak self, weak model] in
             // The one being looked at first, then the rest.
-            for (index, item) in wanted.enumerated() {
-                guard let model, !Task.isCancelled else { return }
+            var index = 0
+            while !Task.isCancelled, let item = self?.nextToRead() {
+                defer { index += 1 }
+                guard let model else { return }
                 let url: URL
                 // Only the window's preparing capsule shows it; with the panel up, its page does.
-                let progress = presentAfterLoading ? self?.preparation.reporter(file: index, of: wanted.count) : nil
+                let progress = presentAfterLoading ? self?.preparation.reporter(file: index, of: count) : nil
                 do throws(EngineError) {
                     url = try await model.previewFile(for: item.entry, in: archive, onProgress: progress)
                 } catch {
@@ -246,18 +297,22 @@ final class QuickLookController: NSResponder, QLPreviewPanelDataSource, QLPrevie
                     continue
                 }
                 guard !Task.isCancelled, let self else { return }
-                model.previews.cache.pin(url)
-                pinned.append(url)
+                keep(url)
                 item.url = url
                 item.isPending = false
                 if !presentAfterLoading { refreshPreview(item) }
             }
-            guard !Task.isCancelled, presentAfterLoading, let self, presentationRequested else { return }
             // Releasing the loading task before panel handoff keeps endPreviewPanelControl
             // from cancelling a completed password/read operation.
+            guard !Task.isCancelled, let self else { return }
             loads = nil
-            presentPanel()
+            if presentAfterLoading, presentationRequested { presentPanel() }
         }
+    }
+
+    private func nextToRead() -> Item? {
+        reading = queue.isEmpty ? nil : queue.removeFirst()
+        return reading
     }
 
     private func refreshPreview(_ item: Item) {
@@ -299,12 +354,26 @@ final class QuickLookController: NSResponder, QLPreviewPanelDataSource, QLPrevie
         let folder = placeholders.appending(path: UUID().uuidString, directoryHint: .isDirectory)
         let url = folder.appending(path: "Preview.html")
         try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-        let icon = NSWorkspace.shared.icon(for: entry.contentType)
-        icon.size = NSSize(width: 128, height: 128)
-        let png = icon.tiffRepresentation.flatMap { NSBitmapImageRep(data: $0)?.representation(using: .png, properties: [:]) }
+        let png = iconPNG(for: entry.contentType)
         try? Data(statusHTML(name: entry.name, detail: "\(entry.kindDescription) · \(entry.size.bytes)",
                              status: status, iconPNG: png).utf8).write(to: url)
         return url
+    }
+
+    /// The type's icon at the size the page shows it, on a Retina display. The system's icon holds every
+    /// size up to 1024 pixels, 20 MB written out.
+    private static func iconPNG(for type: UTType) -> Data? {
+        autoreleasepool {
+            let pixels = 256
+            guard let bitmap = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: pixels, pixelsHigh: pixels, bitsPerSample: 8,
+                                                samplesPerPixel: 4, hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB,
+                                                bytesPerRow: 0, bitsPerPixel: 0) else { return nil }
+            NSGraphicsContext.saveGraphicsState()
+            NSGraphicsContext.current = NSGraphicsContext(bitmapImageRep: bitmap)
+            NSWorkspace.shared.icon(for: type).draw(in: NSRect(x: 0, y: 0, width: pixels, height: pixels))
+            NSGraphicsContext.restoreGraphicsState()
+            return bitmap.representation(using: .png, properties: [:])
+        }
     }
 
     static func statusHTML(name: String, detail: String, status: String, iconPNG: Data?) -> String {
@@ -344,7 +413,7 @@ final class QuickLookController: NSResponder, QLPreviewPanelDataSource, QLPrevie
         MainActor.assumeIsolated {
             presentationRequested = false
             preparation.end()
-            loads?.cancel()
+            stopReading()
             releasePins()
             if let panel = panel.panel, panel.dataSource === self {
                 panel.dataSource = nil
@@ -360,7 +429,7 @@ final class QuickLookController: NSResponder, QLPreviewPanelDataSource, QLPrevie
     }
 
     nonisolated func previewPanel(_ panel: QLPreviewPanel!, previewItemAt index: Int) -> (any QLPreviewItem)! {
-        MainActor.assumeIsolated { ItemBox(item: items.indices.contains(index) ? items[index] : nil) }.item
+        MainActor.assumeIsolated { ItemBox(item: item(at: index)) }.item
     }
 
     // MARK: - QLPreviewPanelDelegate

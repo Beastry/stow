@@ -27,12 +27,21 @@ struct LicensesView: View {
         }
     }
     @State private var document = Document.stow
+    @State private var textHasKeyboard = false
     var body: some View {
         Form {
             Picker("License", selection: $document) {
                 ForEach(Document.allCases) { item in Text(item.title).tag(item) }
             }
-            LicenseText(text: document.text)
+            LicenseText(text: document.text) { textHasKeyboard = $0 }
+                // Tab stops here for the arrow and page keys, and nothing else said so.
+                .overlay {
+                    if textHasKeyboard {
+                        RoundedRectangle(cornerRadius: Radius.chip)
+                            .strokeBorder(Color(nsColor: .keyboardFocusIndicatorColor), lineWidth: 3)
+                            .allowsHitTesting(false)
+                    }
+                }
                 // The rest of the page below the picker, so only the text scrolls.
                 .containerRelativeFrame(.vertical) { height, _ in max(320, height - 100) }
         }
@@ -45,13 +54,34 @@ struct LicensesView: View {
 /// A text view draws only what's on screen.
 struct LicenseText: NSViewRepresentable {
     let text: String
+    /// Tab brought the keyboard here, or it went elsewhere. A click to select some words doesn't count.
+    var onKeyboard: (Bool) -> Void = { _ in }
 
     func makeNSView(context: Context) -> NSScrollView { Self.makeScrollView() }
 
-    func updateNSView(_ scroll: NSScrollView, context: Context) { Self.show(text, in: scroll) }
+    func updateNSView(_ scroll: NSScrollView, context: Context) {
+        (scroll.documentView as? TextView)?.onKeyboard = onKeyboard
+        Self.show(text, in: scroll)
+    }
+
+    final class TextView: NSTextView {
+        var onKeyboard: ((Bool) -> Void)?
+
+        override func becomeFirstResponder() -> Bool {
+            guard super.becomeFirstResponder() else { return false }
+            if NSApp.currentEvent?.type != .leftMouseDown { onKeyboard?(true) }
+            return true
+        }
+
+        override func resignFirstResponder() -> Bool {
+            guard super.resignFirstResponder() else { return false }
+            onKeyboard?(false)
+            return true
+        }
+    }
 
     static func makeScrollView() -> NSScrollView {
-        let scroll = NSTextView.scrollableTextView()
+        let scroll = TextView.scrollableTextView()
         scroll.drawsBackground = false
         scroll.hasHorizontalScroller = true
         scroll.autohidesScrollers = true

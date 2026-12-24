@@ -173,6 +173,30 @@ nonisolated enum EntryKind: Sendable {
     }
 }
 
+/// Paths by their slashes, byte by byte. To Swift a slash and an accent or joiner after it are one
+/// character, so a name that begins with one wasn't seen as a name of its own.
+nonisolated extension StringProtocol {
+    var lastSlash: String.Index? { utf8.lastIndex(of: UInt8(ascii: "/")) }
+
+    /// The names a path is made of.
+    var pathParts: [String] { utf8.split(separator: UInt8(ascii: "/")).map { String(decoding: $0, as: UTF8.self) } }
+
+    /// Whether this path is somewhere in `folder`; "" is the top level.
+    func isInside(_ folder: String) -> Bool {
+        guard !folder.isEmpty else { return !isEmpty }
+        let folder = folder.utf8
+        guard utf8.starts(with: folder) else { return false }
+        let rest = utf8.dropFirst(folder.count)
+        return rest.first == UInt8(ascii: "/") && rest.count > 1
+    }
+
+    /// This path from inside `folder` on, or nil when it's somewhere else.
+    func path(inside folder: String) -> String? {
+        guard isInside(folder) else { return nil }
+        return String(decoding: utf8.dropFirst(folder.isEmpty ? 0 : folder.utf8.count + 1), as: UTF8.self)
+    }
+}
+
 nonisolated struct ArchiveEntry: Identifiable, Hashable, Sendable {
     let path: String
     let isFolder: Bool
@@ -184,13 +208,13 @@ nonisolated struct ArchiveEntry: Identifiable, Hashable, Sendable {
     var isHelper = false
 
     var id: String { path }
-    var name: String { path.lastIndex(of: "/").map { String(path[path.index(after: $0)...]) } ?? path }
+    var name: String { path.lastSlash.map { String(path[path.utf8.index(after: $0)...]) } ?? path }
     var parent: String { Self.parent(of: path) }
 
     /// Paths here are already contained (no leading, trailing or doubled `/`), so this is plain
     /// string work — no bridging, which matters across 100,000 entries.
     static func parent(of path: String) -> String {
-        path.lastIndex(of: "/").map { String(path[..<$0]) } ?? ""
+        path.lastSlash.map { String(path[..<$0]) } ?? ""
     }
     var kind: EntryKind { isFolder && !isPackage ? .folder : EntryKind.infer(fromName: name) }
 
@@ -355,7 +379,9 @@ nonisolated struct Archive: Identifiable, Sendable {
                 parent = ArchiveEntry.parent(of: parent)
             }
         }
-        var visible = files.filter { !$0.isFolder || folders[$0.path] == nil }
+        // One row for each path. Some tools store a folder as an empty file, and an archive can hold a
+        // file named like one of its folders: the folder shows, since what's in it is only there.
+        var visible = files.filter { folders[$0.path] == nil }
         visible += folders.map { path, info in
             ArchiveEntry(path: path, isFolder: true, size: info.size, packedSize: info.packed, modified: info.modified)
         }
@@ -414,7 +440,8 @@ nonisolated struct Archive: Identifiable, Sendable {
     func search(_ query: String, includingHelpers: Bool = false) -> [ArchiveEntry] {
         let terms = SearchIndex.terms(in: query)
         guard !terms.isEmpty else { return [] }
-        let pool = includingHelpers ? index.visible + index.helpers : index.visible
+        let all = includingHelpers ? index.visible + index.helpers : index.visible
+        let pool = NameOrder.order(ofPaths: all.map(\.path)).map { all[$0] }
         let matches = pool.compactMap { entry -> (ArchiveEntry, Bool)? in
             let path = SearchIndex.fold(entry.path)
             guard terms.allSatisfy(path.contains) else { return nil }
@@ -519,53 +546,8 @@ nonisolated final class ArchiveIndex: Sendable {
 
     /// Folders first, then Finder's order ("File 2" before "File 10").
     static func sort(_ entries: [ArchiveEntry]) -> [ArchiveEntry] {
-        let keyed = entries.map { (entry: $0, key: SortKey($0.name)) }
-        return keyed.sorted { lhs, rhs in
-            if lhs.entry.isNavigable != rhs.entry.isNavigable { return lhs.entry.isNavigable }
-            return lhs.key < rhs.key
-        }.map(\.entry)
-    }
-}
-
-/// A precomputed Finder-style sort key: case- and accent-insensitive, digits compared as numbers.
-/// Comparing these is far cheaper than `localizedStandardCompare` on every comparison.
-nonisolated struct SortKey: Comparable, Sendable {
-    private enum Part: Comparable {
-        case number(Double, Int)
-        case text(String)
-    }
-    private let parts: [Part]
-    private let tiebreak: String
-
-    init(_ name: String) {
-        tiebreak = name
-        let folded = name.folding(options: [.caseInsensitive, .diacriticInsensitive, .widthInsensitive], locale: nil)
-        var parts: [Part] = []
-        var digits = "", text = ""
-        for character in folded {
-            if character.isASCII, character.isNumber {
-                if !text.isEmpty { parts.append(.text(text)); text = "" }
-                digits.append(character)
-            } else {
-                if !digits.isEmpty { parts.append(.number(Double(digits) ?? 0, digits.count)); digits = "" }
-                text.append(character)
-            }
-        }
-        if !digits.isEmpty { parts.append(.number(Double(digits) ?? 0, digits.count)) }
-        if !text.isEmpty { parts.append(.text(text)) }
-        self.parts = parts
-    }
-
-    static func < (lhs: SortKey, rhs: SortKey) -> Bool {
-        for (left, right) in zip(lhs.parts, rhs.parts) where left != right {
-            switch (left, right) {
-            case (.number, .text): return true
-            case (.text, .number): return false
-            default: return left < right
-            }
-        }
-        if lhs.parts.count != rhs.parts.count { return lhs.parts.count < rhs.parts.count }
-        return lhs.tiebreak < rhs.tiebreak
+        let ordered = NameOrder.order(of: entries.map(\.name)).map { (entry: entries[$0], isFolder: entries[$0].isNavigable) }
+        return ordered.filter(\.isFolder).map(\.entry) + ordered.filter { !$0.isFolder }.map(\.entry)
     }
 }
 

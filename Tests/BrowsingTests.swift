@@ -62,11 +62,11 @@ struct ArchiveIndexTests {
         #expect(results.map(\.path) == ["Folder 42/Item 4250.txt"])
     }
 
-    @Test func sortKeysCompareLikeFinder() {
-        #expect(SortKey("img2") < SortKey("img10"))
-        #expect(SortKey("a") < SortKey("B"))
-        #expect(SortKey("Écran") < SortKey("f"))
-        #expect(!(SortKey("x") < SortKey("x")))
+    @Test func namesCompareLikeFinder() {
+        #expect(NameOrder.order(of: ["img10", "img2"]) == [1, 0])
+        #expect(NameOrder.order(of: ["B", "a"]) == [1, 0])
+        #expect(NameOrder.order(of: ["f", "Écran"]) == [1, 0])
+        #expect(NameOrder.order(of: ["x", "x"]) == [0, 1])
     }
 }
 

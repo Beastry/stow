@@ -260,11 +260,20 @@ beside the running step without a capsule of their own. Try Again repeats exactl
 **Who has the keyboard (#215, #161).** The files do, in the window, Glance and New Archive, from
 the moment the window opens, so the arrow keys, ⌘A and typing a name work in every view. Search, a name being
 edited or a password field takes it only while it's in use: when any of them is done or gone, by
-Return, Esc or Tab, the files have it back. Tab out of a rename keeps the name, as Return does.
+Return, Esc or Tab, the files have it back. Tab out of a rename keeps the name, as Return does, and
+so does a click anywhere else in the files or going to another folder: on empty space the renamed file
+stays selected, on another file that one is. A name that can't be used keeps its field. Page Up, Page
+Down, Home and End scroll the files and leave the selection alone, as in Finder; ⇧ with an arrow key
+extends the selection in all three views, and an arrow key with nowhere to go does nothing.
 With macOS's keyboard navigation on, the start window begins on Create Archive, Tab goes through a
 whole scrolling list before the buttons around it, and whatever it reaches scrolls into view. A list
 in Settings draws the ring while no row is selected to show that it has the keyboard; the files,
-which have it by default, don't.
+which have it by default, don't. The licence text in Settings draws it when Tab brings the keyboard.
+
+**Order and place.** Files are in Finder's own order for the Mac's language, folders first, and so are
+search results: names that match, then paths that do. A file's menu on one of several selected files works
+on all of them. Changing between Icons, List and Columns keeps the selected file in view. Back and Forward
+keep the places visited while a big archive was still being listed.
 
 **A disk image's own window (#344).** An image whose author laid out its Finder window opens on
 that window in Icons, at the volume's top: the author's artwork, the apps' own icons and the
@@ -463,7 +472,8 @@ files…*) with Actions' ring, turning until the engine measures something, then
 percentage beside it, and **×** to stop (so does Esc, as before). It waits 0.4 s before showing, and
 the wait starts again after a password is typed, so a quick read never flashes it; it stays hidden
 while the password is asked for. It isn't a step: it takes nothing from Actions' place, and Extract
-All stays ready.
+All stays ready. With many files selected, the first eight are read ahead and the rest as the panel
+comes to them, each with its *Extracting…* page until then.
 
 ## Settings layout (#162)
 

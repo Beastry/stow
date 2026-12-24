@@ -10,6 +10,8 @@ nonisolated enum Checkup {
         var installerExtras = 0
         var encryptedFiles = 0
         var caseCollisions: [[String]] = []
+        /// Files with something in them that have the same path as a folder: only the folder is listed.
+        var filesNamedLikeFolders: [String] = []
         var totalSize: Int64 = 0
         var archiveSize: Int64 = 0
         /// What the name says and what 7-Zip found inside.
@@ -130,6 +132,14 @@ nonisolated enum Checkup {
                 severity: .caution,
                 title: String(localized: "\(scan.caseCollisions.count) names differ only by capital letters"),
                 detail: String(localized: "“\(collision[0])” and “\(collision[1])” can’t sit side by side on this Mac. Both are kept; the second gets a number added.")
+            ))
+        }
+
+        if let first = scan.filesNamedLikeFolders.first {
+            findings.append(CheckupFinding(
+                severity: .caution,
+                title: String(localized: "A file has the same name as a folder"),
+                detail: String(localized: "“\(first)” is also a folder here, so only the folder is listed. They can’t both be extracted to the same place.")
             ))
         }
 
@@ -409,6 +419,7 @@ nonisolated extension Archive {
         }
 
         scan.totalSize = files.values.reduce(0) { $0 + $1.size }
+        scan.filesNamedLikeFolders = files.values.filter { $0.size > 0 && ancestors.contains($0.path) }.map(\.path).sorted()
         scan.caseCollisions = Dictionary(grouping: files.keys) { $0.lowercased() }
             .values.filter { $0.count > 1 }.map { $0.sorted() }.sorted { $0[0] < $1[0] }
 
@@ -443,8 +454,7 @@ nonisolated extension Archive {
         for entry in selection {
             paths += source.storedPaths[entry.path] ?? []
             if entry.isFolder {
-                let prefix = entry.path + "/"
-                for (path, stored) in source.storedPaths where path.hasPrefix(prefix) && (MacHelperFiles.isInsideHelper(entry.path) || !MacHelperFiles.matches(path)) {
+                for (path, stored) in source.storedPaths where path.isInside(entry.path) && (MacHelperFiles.isInsideHelper(entry.path) || !MacHelperFiles.matches(path)) {
                     paths += stored
                 }
             }

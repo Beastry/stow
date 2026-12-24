@@ -8,16 +8,17 @@ struct ContentColumns: View {
     @Bindable var model: BrowserModel
     var isSearchFocused: Binding<Bool>
     @FocusState private var isFocused: Bool
+    @State private var scroller = FileScroller()
 
     static let columnWidth: CGFloat = 240
 
     var body: some View {
         let parents = columnParents
-        ScrollViewReader { scroller in
+        ScrollViewReader { columns in
             ScrollView(.horizontal) {
                 HStack(spacing: 0) {
                     ForEach(parents, id: \.self) { parent in
-                        Column(model: model, parent: parent, onTap: { isFocused = true })
+                        Column(model: model, parent: parent, scroller: scroller, onTap: { isFocused = true })
                             .frame(width: Self.columnWidth)
                         Divider()
                     }
@@ -30,7 +31,7 @@ struct ContentColumns: View {
             .defaultScrollAnchor(.trailing, for: .initialOffset)
             .onChange(of: parents.count) {
                 // Keep the newest column in view; keyboard-speed, so no animation.
-                scroller.scrollTo(parents.last, anchor: .trailing)
+                columns.scrollTo(parents.last, anchor: .trailing)
             }
         }
         .focusable()
@@ -40,15 +41,20 @@ struct ContentColumns: View {
         // Search hands the keyboard back to the files when it lets go (Esc, or a click away),
         // and when the window first opens, so arrow keys work straight away.
         .filesTakeKeyboard($isFocused, isSearchFocused: isSearchFocused)
-        .browserKeys(model)
+        .browserKeys(model, in: .columns)
+        // The column the selection is in, or the last one with nothing selected.
+        .scrollKeys(scroller) { [weak model] in
+            guard let model else { return "" }
+            return model.cursor.flatMap(model.archive.entry(at:))?.parent ?? model.folder
+        }
     }
 
     /// The root and each folder down to the current one.
     private var columnParents: [String] {
         var parents = [""]
         var path = ""
-        for component in model.folder.split(separator: "/") {
-            path = path.isEmpty ? String(component) : path + "/" + component
+        for component in model.folder.pathParts {
+            path = path.isEmpty ? component : path + "/" + component
             parents.append(path)
         }
         return parents
@@ -58,14 +64,14 @@ struct ContentColumns: View {
 private struct Column: View {
     let model: BrowserModel
     let parent: String
+    let scroller: FileScroller
     let onTap: () -> Void
-    @State private var hover = HoverPreviewModel()
 
     var body: some View {
         let entries = model.archive.children(of: parent, includingHelpers: model.showHelperItems)
         // The folder this column leads to (shown in grey) and whether this column has the keyboard.
         let onTheWay = Self.child(of: parent, toward: model.folder)
-        ScrollViewReader { scroller in
+        ScrollViewReader { rows in
             ScrollView {
                 LazyVStack(spacing: 0) {
                     ForEach(entries) { entry in
@@ -74,9 +80,11 @@ private struct Column: View {
                             .id(entry.id)
                             .onTapGesture(count: 2) { model.open(entry) }
                             .simultaneousGesture(TapGesture().onEnded {
-                                guard model.renamingPath == nil else { return }
+                                guard model.renamingPath != entry.path || !RenameField.isUnderPointer, model.finishRename() else { return }
                                 onTap()
-                                model.columnSelect(entry, modifiers: NSEvent.modifierFlags)
+                                if let entry = model.archive.entry(at: entry.path) {
+                                    model.columnSelect(entry, modifiers: NSEvent.modifierFlags)
+                                }
                             })
                             .onHover { inside in
                                 if inside {
@@ -91,30 +99,36 @@ private struct Column: View {
                     }
                 }
                 .padding(.vertical, Space.xs)
+                .scrolls(with: scroller, area: parent)
             }
             .archiveDrop(model: model, folder: parent)
             .background {
-                // Empty space in a column: nothing selected, this column is the last one.
+                // Empty space in a column: a rename is finished, or nothing's selected and this
+                // column is the last one.
                 Color.clear
                     .contentShape(.rect)
                     .onTapGesture {
+                        let wasRenaming = model.renamingPath != nil
+                        guard model.finishRename() else { return }
                         onTap()
+                        guard !wasRenaming else { return }
                         model.folder = parent
                         model.select([])
                     }
             }
-            .onChange(of: model.scrollTarget) { _, target in
-                guard let target, entries.contains(where: { $0.id == target }) else { return }
-                scroller.scrollTo(target)
+            // A column that opens on something selected starts there.
+            .onChange(of: model.scrollTarget, initial: true) { _, target in
+                guard let target, ArchiveEntry.parent(of: target) == parent,
+                      entries.contains(where: { $0.id == target }) else { return }
+                rows.scrollTo(target)
                 model.scrollTarget = nil
             }
         }
     }
 
     static func child(of parent: String, toward folder: String) -> String? {
-        let prefix = parent.isEmpty ? "" : parent + "/"
-        guard folder.hasPrefix(prefix), folder.count > prefix.count else { return nil }
-        return prefix + (folder.dropFirst(prefix.count).split(separator: "/").first.map(String.init) ?? "")
+        guard let first = folder.path(inside: parent)?.pathParts.first else { return nil }
+        return parent.isEmpty ? first : parent + "/" + first
     }
 }
 
