@@ -175,7 +175,7 @@ final class DraftBrowsing {
     var segments: [(title: String, path: String)] {
         var result: [(String, String)] = []
         var path = ""
-        for component in folder.split(separator: "/") {
+        for component in PathParts.names(in: folder) {
             path = path.isEmpty ? String(component) : path + "/" + component
             result.append((String(component), path))
         }
@@ -488,9 +488,9 @@ struct DraftColumns: View {
     }
 
     static func child(of parent: String, toward folder: String) -> String? {
-        let prefix = parent.isEmpty ? "" : parent + "/"
-        guard folder.hasPrefix(prefix), folder.count > prefix.count else { return nil }
-        return prefix + (folder.dropFirst(prefix.count).split(separator: "/").first.map(String.init) ?? "")
+        guard let rest = parent.isEmpty ? folder[...] : PathParts.rest(of: folder, after: parent),
+              let name = PathParts.first(of: rest) else { return nil }
+        return parent.isEmpty ? String(name) : parent + "/" + name
     }
 }
 

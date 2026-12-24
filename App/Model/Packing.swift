@@ -46,7 +46,7 @@ nonisolated struct PackRequest: Identifiable, Sendable {
     init(files: [PackFile]) {
         self.files = files
         var seen = Set<String>()
-        roots = files.compactMap { $0.path.split(separator: "/").first.map(String.init) }.filter { seen.insert($0).inserted }
+        roots = files.compactMap { PathParts.first(of: $0.path).map(String.init) }.filter { seen.insert($0).inserted }
     }
 
     init(files: [PackFile], roots: [String], directory: URL?) {
@@ -61,7 +61,7 @@ nonisolated struct PackRequest: Identifiable, Sendable {
     var suggestedName: String {
         if let suggestedNameOverride { return suggestedNameOverride }
         guard roots.count == 1, let root = roots.first else { return "Archive" }
-        let isFolder = files.first { $0.path == root }?.isFolder ?? files.contains { $0.path.hasPrefix(root + "/") }
+        let isFolder = files.first { $0.path == root }?.isFolder ?? files.contains { $0.path != root && PathParts.contains($0.path, in: root) }
         let stem = (root as NSString).deletingPathExtension
         return isFolder || stem.isEmpty ? root : stem
     }
@@ -103,7 +103,7 @@ nonisolated struct PackRequest: Identifiable, Sendable {
     /// Each top-level input keeps its own tree and gets its own compatibility pass.
     func separateReports(options: PackOptions, password: String, overrides: [String: String],
                          naming: PackNaming = .plain) -> [(String, PackReport)] {
-        func root(of path: String) -> String { path.split(separator: "/", maxSplits: 1).first.map(String.init) ?? "" }
+        func root(of path: String) -> String { PathParts.first(of: path).map(String.init) ?? "" }
         let grouped = Dictionary(grouping: files) { root(of: $0.path) }
         let groupedLeftOut = Dictionary(grouping: leftOut) { root(of: $0.file.path) }
         return roots.enumerated().map { index, root in
@@ -784,8 +784,8 @@ nonisolated enum Compatibility {
     }
 
     static func windowsSafePath(_ path: String) -> String {
-        path.split(separator: "/", omittingEmptySubsequences: false)
-            .map { windowsSafeComponent(String($0)) }
+        path.utf8.split(separator: PathParts.slash, omittingEmptySubsequences: false)
+            .map { windowsSafeComponent(String(Substring($0))) }
             .joined(separator: "/")
     }
 
@@ -793,7 +793,7 @@ nonisolated enum Compatibility {
     static func component(_ name: String, for audience: Audience) -> String {
         if audience.normalizesNames { return windowsSafeComponent(name) }
         let composed = audience.composesNames ? name.precomposedStringWithCanonicalMapping : name
-        let clean = composed.replacingOccurrences(of: "/", with: "-")
+        let clean = PathParts.replacing("/", in: composed, with: "-")
         // The last two mean a folder, not a name.
         return ["", ".", ".."].contains(clean) ? "_" : clean
     }
@@ -803,7 +803,7 @@ nonisolated enum Compatibility {
         let trimmed = name.trimmingCharacters(in: .whitespaces)
         guard !trimmed.isEmpty else { return "Archive" }
         // As when packing one by one: leave room for the extension, a part number and " 2".
-        return component(trimmed, for: audience).replacingOccurrences(of: ":", with: "-")
+        return PathParts.replacing(":", in: component(trimmed, for: audience), with: "-")
             .truncated(toBytes: PackNameTemplate.maximumBytes)
     }
 
@@ -911,10 +911,10 @@ nonisolated enum Compatibility {
     /// looked empty before, so it doesn't count.
     private static func emptied(_ kept: [PackFile], leftOut: [PackRequest.LeftOut]) -> [String] {
         guard !leftOut.isEmpty else { return [] }
-        func root(_ path: String) -> String { path.split(separator: "/", maxSplits: 1).first.map(String.init) ?? path }
-        let filled = Set(kept.filter { $0.path.contains("/") }.map { root($0.path) })
+        func root(_ path: String) -> String { PathParts.first(of: path).map(String.init) ?? path }
+        let filled = Set(kept.filter { PathParts.hasSlash($0.path) }.map { root($0.path) })
         let reduced = Set(leftOut.filter { $0.file.isAppleDoubleLookalike || !isMacHelperFile($0.file.path) }.map { root($0.file.path) })
-        return kept.filter { $0.isFolder && !$0.path.contains("/") && reduced.contains($0.path) && !filled.contains($0.path) }.map(\.path)
+        return kept.filter { $0.isFolder && !PathParts.hasSlash($0.path) && reduced.contains($0.path) && !filled.contains($0.path) }.map(\.path)
     }
 
     /// What a split archive comes out as (#153): its numbered names, and what opening it takes.
@@ -966,7 +966,7 @@ nonisolated enum Compatibility {
     /// `lookalikes` are paths known not to be.
     private static func isUnderHelperFile(_ path: String, except lookalikes: Set<String>) -> Bool {
         var prefix = ""
-        for component in path.split(separator: "/") {
+        for component in PathParts.names(in: path) {
             prefix = prefix.isEmpty ? String(component) : prefix + "/" + component
             if isMacHelperFile(prefix), !lookalikes.contains(prefix) { return true }
         }

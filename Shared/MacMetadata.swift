@@ -70,7 +70,7 @@ nonisolated enum MacMetadata {
         guard let walker = fileManager.enumerator(atPath: root.path) else { return }
         var pending: [(path: String, ignored: Set<String>)] = []
         for case let path as String in walker {
-            if path == folderName || path.hasPrefix(folderName + "/") {
+            if PathParts.contains(path, in: folderName) {
                 walker.skipDescendants()
                 continue
             }

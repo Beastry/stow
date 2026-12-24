@@ -142,12 +142,10 @@ nonisolated enum EditPlan {
     }
 
     private static func refuse(_ message: String) -> EngineError { EngineError(.failed, message) }
-    private static func inside(_ path: String, _ root: String) -> Bool {
-        path == root || path.hasPrefix(root + "/")
-    }
+    private static func inside(_ path: String, _ root: String) -> Bool { PathParts.contains(path, in: root) }
     /// The folder `path` is in; empty at the top.
     private static func folder(of path: String) -> String {
-        path.utf8.lastIndex(of: UInt8(ascii: "/")).map { String(path[..<$0]) } ?? ""
+        path.utf8.lastIndex(of: PathParts.slash).map { String(path[..<$0]) } ?? ""
     }
     /// The folders `path` is in, nearest first.
     private static func folders(of path: String) -> UnfoldFirstSequence<String> {
@@ -163,13 +161,13 @@ nonisolated enum EditPlan {
         let root = MacMetadata.folderName
         guard !inside(path, root) else { return [] }
         let folder = folder(of: path)
-        let name = folder.isEmpty ? path : String(path.dropFirst(folder.count + 1))
-        return [root + "/" + (folder.isEmpty ? "" : folder + "/") + "._" + name, root + "/" + path]
+        return [root + "/" + (folder.isEmpty ? "" : folder + "/") + "._" + PathParts.name(of: path), root + "/" + path]
     }
-    private static func depth(_ path: String) -> Int { path.utf8.count { $0 == UInt8(ascii: "/") } }
+    private static func depth(_ path: String) -> Int { path.utf8.count { $0 == PathParts.slash } }
 
     private static func validate(_ path: String) throws(EngineError) {
-        guard !path.isEmpty, !path.contains("\0"), !path.contains("\n"), !path.contains("\r"),
+        // By byte: "\r\n" is one character, and neither of the two.
+        guard !path.isEmpty, !path.utf8.contains(where: { [0, UInt8(ascii: "\n"), UInt8(ascii: "\r")].contains($0) }),
               !PathContainment.escapes(path), PathContainment.containedPath(for: path) == path else {
             throw refuse(String(localized: "An edit path is outside the archive or is not a clean relative path."))
         }
@@ -188,7 +186,7 @@ nonisolated enum EditPlan {
     }
 
     private static func apply(_ ops: [EditOperation], to tree: inout Tree, sources: [ListedEntry]) throws(EngineError) {
-        let staged = Dictionary(grouping: sources) { String($0.path.prefix { $0 != "/" }) }
+        let staged = Dictionary(grouping: sources) { String(PathParts.first(of: $0.path) ?? "") }
         func parentIsSafe(_ path: String) -> Bool {
             !folders(of: path).lazy.prefix { !$0.isEmpty }.contains { folder in
                 tree.nodes[folder].map { !$0.entry.isFolder || $0.entry.isSymlink } ?? false
@@ -215,7 +213,7 @@ nonisolated enum EditPlan {
         func append(_ item: EditOperation.ImportItem, to folder: String) throws(EngineError) {
             try validate(item.source)
             try validate(item.name)
-            guard !item.source.contains("/"), !item.name.contains("/") else {
+            guard !PathParts.hasSlash(item.source), !PathParts.hasSlash(item.name) else {
                 throw refuse(String(localized: "Added items must have top-level staging names."))
             }
             let path = folder.isEmpty ? item.name : folder + "/" + item.name
@@ -228,7 +226,7 @@ nonisolated enum EditPlan {
             }
             for source in sources {
                 var entry = source
-                entry.path = path + source.path.dropFirst(item.source.count)
+                entry.path = path + (PathParts.rest(of: source.path, after: item.source) ?? "")
                 try validate(entry.path)
                 tree.insert(Node(entry: entry, item: source.path))
             }
@@ -251,7 +249,7 @@ nonisolated enum EditPlan {
                 guard node.entry.rawPath == nil else {
                     throw refuse(String(localized: "This name uses an unknown text encoding, so Stow can’t rename or delete it safely."))
                 }
-                let source = staged[String(item.prefix { $0 != "/" })]?.first { $0.path == item }
+                let source = staged[String(PathParts.first(of: item) ?? "")]?.first { $0.path == item }
                 guard source?.isFolder != true, source?.isSymlink != true else {
                     throw refuse(String(localized: "Only an existing regular file can be replaced."))
                 }
@@ -279,7 +277,7 @@ nonisolated enum EditPlan {
                     let moved = tree.all(at: from)
                     tree.remove(from)
                     for var node in moved {
-                        node.entry.path = to + node.entry.path.dropFirst(from.count)
+                        node.entry.path = to + (PathParts.rest(of: node.entry.path, after: from) ?? "")
                         tree.insert(node, order: node.order)
                     }
                 }
@@ -330,7 +328,7 @@ nonisolated enum EditPlan {
         var renamed: [String: String] = [:]
         for (from, to) in targets.sorted(by: { depth($0.from) < depth($1.from) }) {
             let folder = folders(of: from).lazy.prefix { !$0.isEmpty }.first { renamed[$0] != nil }
-            let moved = folder.map { renamed[$0]! + from.dropFirst($0.count) } ?? from
+            let moved = folder.map { renamed[$0]! + (PathParts.rest(of: from, after: $0) ?? "") } ?? from
             if moved != to { renamed[from] = to }
         }
 
@@ -356,8 +354,8 @@ nonisolated enum EditPlan {
         let details = MacMetadata.folderName, last = MacMetadata.lastFolderName
         if format == .zip, result.contains(where: { $0.arguments.first != "rn" }),
            before.nodes[details] != nil, after.nodes[details] != nil, before.nodes[last] == nil, after.nodes[last] == nil,
-           MacMetadata.mustSortLast(among: after.nodes.keys.lazy.filter { !$0.contains("/") }) {
-            func sorted(_ path: String) -> String { inside(path, details) ? last + path.dropFirst(details.count) : path }
+           MacMetadata.mustSortLast(among: after.nodes.keys.lazy.filter { !PathParts.hasSlash($0) }) {
+            func sorted(_ path: String) -> String { PathParts.rest(of: path, after: details).map { last + $0 } ?? path }
             for index in result.indices {
                 result[index].names = result[index].names.map(sorted)
                 for source in result[index].sources.indices {

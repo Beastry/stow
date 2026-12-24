@@ -130,7 +130,7 @@ nonisolated enum AppleDouble {
                 guard let data = try? Data(contentsOf: url) else { continue }
                 let explicitlySelected = paths.contains {
                     let selected = PathContainment.containedPath(for: $0)
-                    return companion == selected || companion.hasPrefix(selected + "/")
+                    return PathParts.contains(companion, in: selected)
                 }
                 if !explicitlySelected { try? fileManager.removeItem(at: url) }
                 guard var attributes = attributes(in: data) else { continue }

@@ -45,18 +45,20 @@ enum DiskImageCreation {
     /// Where each item goes on the disk. With one folder chosen, its contents sit at the top;
     /// otherwise the items keep their own names.
     nonisolated static func layout(_ items: [TreeStream.Item]) -> [(item: TreeStream.Item, path: String)] {
-        let roots = Set(items.map { $0.path.split(separator: "/", maxSplits: 1).first.map(String.init) ?? $0.path })
-        guard roots.count == 1, let root = roots.first, items.contains(where: { $0.path.hasPrefix(root + "/") }) else {
+        let roots = Set(items.map { PathParts.first(of: $0.path).map(String.init) ?? $0.path })
+        guard roots.count == 1, let root = roots.first, items.contains(where: { $0.path != root && PathParts.contains($0.path, in: root) }) else {
             return items.map { ($0, $0.path) }
         }
         return items.compactMap { item in
-            item.path == root ? nil : (item, String(item.path.dropFirst(root.count + 1)))
+            PathParts.rest(of: item.path, after: root).flatMap { rest in
+                rest.isEmpty ? nil : (item, String(rest[rest.utf8.index(after: rest.startIndex)...]))
+            }
         }
     }
 
     /// True when staging already has something named Applications (file, folder, or link).
     nonisolated static func applicationsNameTaken(in stagedPaths: [String]) -> Bool {
-        stagedPaths.contains { ($0 as NSString).lastPathComponent == "Applications" && !$0.contains("/") }
+        stagedPaths.contains { ($0 as NSString).lastPathComponent == "Applications" && !PathParts.hasSlash($0) }
             || stagedPaths.contains("Applications")
     }
 

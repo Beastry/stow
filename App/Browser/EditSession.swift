@@ -125,7 +125,7 @@ final class EditSession {
         guard format == .zip, isWAR || (name as NSString).pathExtension.lowercased() == "jar" else { return false }
         let names = Set(base.entries.compactMap { entry -> String? in
             guard !entry.isFolder, !entry.isSymlink else { return nil }
-            let components = entry.path.uppercased().split(separator: "/")
+            let components = PathParts.names(in: entry.path.uppercased())
             guard components.count == 2, components[0] == "META-INF" else { return nil }
             return String(components[1])
         })
@@ -256,8 +256,9 @@ final class EditSession {
     private func importRoots(in folder: String) -> [String: Set<String>] {
         let prefix = folder.isEmpty ? "" : folder + "/"
         var roots: [String: Set<String>] = [:]
-        for entry in pending.entries where entry.path.hasPrefix(prefix) {
-            guard let name = entry.path.dropFirst(prefix.count).split(separator: "/").first else { continue }
+        for entry in pending.entries {
+            guard let inside = folder.isEmpty ? entry.path[...] : PathParts.rest(of: entry.path, after: folder),
+                  let name = PathParts.first(of: inside) else { continue }
             roots[Self.nameKey(String(name)), default: []].insert(prefix + name)
         }
         return roots
@@ -307,7 +308,7 @@ final class EditSession {
             }
         }
         if clashing.count == 1, let clash = clashing.first, let path = roots[clash.key]?.first {
-            let inside = pending.entries.filter { $0.path.hasPrefix(path + "/") }
+            let inside = pending.entries.filter { $0.path != path && Self.contains($0.path, in: path) }
             let entry = pending.entries.first { $0.path == path }
             if entry != nil || !inside.isEmpty {
                 let newestInside: Date = inside.compactMap(\.modified).max() ?? .distantPast
@@ -333,7 +334,7 @@ final class EditSession {
         guard resolution != .cancel, !Task.isCancelled, requireEditable(), !urls.isEmpty else { return false }
         let prefix = folder.isEmpty ? "" : folder + "/"
         guard folder.isEmpty || pending.entries.contains(where: {
-            $0.path.hasPrefix(prefix) || ($0.path == folder && $0.isFolder && !$0.isSymlink)
+            $0.path == folder ? $0.isFolder && !$0.isSymlink : Self.contains($0.path, in: folder)
         }) else { return false }
 
         let roots = importRoots(in: folder)
@@ -474,7 +475,7 @@ final class EditSession {
         }
         let files = source.files.map { file in
             var file = file
-            file.path = item + file.path.dropFirst(name.count)
+            file.path = item + (PathParts.rest(of: file.path, after: name) ?? "")
             return file
         }
         staged[item] = url
@@ -506,7 +507,7 @@ final class EditSession {
     func rename(_ path: String, to newName: String) {
         guard requireEditable() else { return }
         if let reason = refusal(for: [path]) { message = reason; return }
-        guard !newName.isEmpty, !newName.contains("/"), newName != ".", newName != ".." else {
+        guard !newName.isEmpty, !PathParts.hasSlash(newName), newName != ".", newName != ".." else {
             message = String(localized: "Enter a name without a slash."); return
         }
         let parent = ArchiveEntry.parent(of: path)
@@ -738,14 +739,13 @@ final class EditSession {
         var current = path
         for operation in operations.reversed() {
             switch operation {
-            case let .rename(from, to): if Self.contains(current, in: to) { current = from + current.dropFirst(to.count) }
+            case let .rename(from, to): if let rest = PathParts.rest(of: current, after: to) { current = from + rest }
             case let .replace(target, item): if current == target { return staged[item] }
             case let .importItems(folder, items, replacing):
                 for item in items {
                     let root = folder.isEmpty ? item.name : folder + "/" + item.name
-                    if Self.contains(current, in: root), let source = staged[item.source] {
-                        let suffix = current.dropFirst(root.count)
-                        return suffix.isEmpty ? source : source.appending(path: String(suffix.dropFirst()))
+                    if let rest = PathParts.rest(of: current, after: root), let source = staged[item.source] {
+                        return rest.isEmpty ? source : source.appending(path: String(rest))
                     }
                 }
                 if replacing.contains(where: { Self.contains(current, in: $0) }) { return nil }
@@ -754,9 +754,8 @@ final class EditSession {
             case let .add(folder, items):
                 for item in items {
                     let root = folder.isEmpty ? item : folder + "/" + item
-                    if Self.contains(current, in: root), let source = staged[item] {
-                        let suffix = String(current.dropFirst(root.count)).trimmingCharacters(in: CharacterSet(charactersIn: "/"))
-                        return suffix.isEmpty ? source : source.appending(path: suffix)
+                    if let rest = PathParts.rest(of: current, after: root), let source = staged[item] {
+                        return rest.isEmpty ? source : source.appending(path: String(rest))
                     }
                 }
             default: break
@@ -770,14 +769,14 @@ final class EditSession {
             guard case let .rename(from, to) = operation else { return path }
             // The item, or its Finder details, which went along.
             let moved = zip([to] + EditPlan.companions(of: to), [from] + EditPlan.companions(of: from))
-            return moved.first { Self.contains(path, in: $0.0) }.map { $0.1 + path.dropFirst($0.0.count) } ?? path
+            return moved.lazy.compactMap { now, before in PathParts.rest(of: path, after: now).map { before + $0 } }.first ?? path
         }
     }
 
-    nonisolated static func contains(_ path: String, in root: String) -> Bool { path == root || path.hasPrefix(root + "/") }
+    nonisolated static func contains(_ path: String, in root: String) -> Bool { PathParts.contains(path, in: root) }
     nonisolated static func map(path: String, through operations: [EditOperation]) -> String {
         operations.reduce(path) { path, operation in
-            if case let .rename(from, to) = operation, contains(path, in: from) { return to + path.dropFirst(from.count) }
+            if case let .rename(from, to) = operation, let rest = PathParts.rest(of: path, after: from) { return to + rest }
             return path
         }
     }

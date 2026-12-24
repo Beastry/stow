@@ -300,7 +300,7 @@ struct PackingUnusualFilesTests {
     }
 
     /// `/var` is a link to `/private/var`: a broken link's place was measured against the other name.
-    @Test func aBrokenLinkInATemporaryFolderStaysInPlace() throws {
+    @Test func aBrokenLinkInATemporaryFolderStaysInPlace() async throws {
         // The app's own temporary folder is in its container; of what it may write to, this is in `/var`.
         var buffer = [CChar](repeating: 0, count: Int(PATH_MAX))
         try #require(confstr(_CS_DARWIN_USER_CACHE_DIR, &buffer, buffer.count) > 0)
@@ -313,6 +313,10 @@ struct PackingUnusualFilesTests {
         try FileManager.default.createSymbolicLink(atPath: project.appending(path: "broken").path, withDestinationPath: "nowhere")
         #expect(PackRequest.collect([project]).files.map(\.path).sorted() == ["Project", "Project/broken"])
         #expect(PackRequest.collectForEditing(project, named: "Added")?.map(\.path).sorted() == ["Added", "Added/broken"])
+        let draft = ArchiveDraft(rules: { PackExclusions() })
+        defer { draft.close() }
+        await draft.add([project])
+        #expect(draft.problem == nil && draft.files.map(\.path).sorted() == ["Project", "Project/broken"])
     }
 
     // MARK: Stop and Try Again

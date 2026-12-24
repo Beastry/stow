@@ -1,0 +1,49 @@
+import Foundation
+
+/// Paths taken apart at their slashes, byte by byte. To Swift a slash and a mark after it are one
+/// character, so `split`, `hasPrefix` and `contains` miss the slash before a name that begins with an
+/// accent or a joiner. The names themselves are compared as text, as a Mac's disk does: "é" is one
+/// name, however it's stored.
+nonisolated enum PathParts {
+    static let slash = UInt8(ascii: "/")
+
+    /// The names a path is made of; doubled, leading and trailing slashes add none.
+    static func names(in path: some StringProtocol) -> [Substring] {
+        Substring(path).utf8.split(separator: slash).map(Substring.init)
+    }
+
+    /// The first of them: the top-level item a path belongs to.
+    static func first(of path: some StringProtocol) -> Substring? {
+        Substring(path).utf8.split(separator: slash, maxSplits: 1).first.map(Substring.init)
+    }
+
+    /// What follows the last slash, or all of it.
+    static func name(of path: String) -> String {
+        path.utf8.lastIndex(of: slash).map { String(path[path.utf8.index(after: $0)...]) } ?? path
+    }
+
+    static func hasSlash(_ text: String) -> Bool { text.utf8.contains(slash) }
+    static func isAbsolute(_ path: String) -> Bool { path.utf8.first == slash }
+
+    static func replacing(_ mark: Unicode.Scalar, in name: String, with other: Unicode.Scalar) -> String {
+        var result = String.UnicodeScalarView()
+        for scalar in name.unicodeScalars { result.append(scalar == mark ? other : scalar) }
+        return String(result)
+    }
+
+    /// Whether `path` is `root` or somewhere in it.
+    static func contains(_ path: String, in root: String) -> Bool { rest(of: path, after: root) != nil }
+
+    /// What comes after `root`, from the slash on: empty for `root` itself, nil for a path elsewhere.
+    static func rest(of path: String, after root: String) -> Substring? {
+        let bytes = path.utf8
+        var end = bytes.firstIndex(of: slash)
+        // As deep as `root`: with "é" stored in two ways, the same name can have more or fewer bytes.
+        for _ in 0..<root.utf8.count(where: { $0 == slash }) {
+            guard let index = end else { return nil }
+            end = bytes[bytes.index(after: index)...].firstIndex(of: slash)
+        }
+        let cut = end ?? path.endIndex
+        return path[..<cut] == root ? path[cut...] : nil
+    }
+}
