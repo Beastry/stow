@@ -8,6 +8,8 @@ struct PackPassword: Equatable {
     enum Note: Equatable {
         case unreadable
         case removed(archive: String)
+        /// The one a preset uses is gone. The preset doesn't know its name.
+        case removedFromPreset
     }
 
     private(set) var value = ""
@@ -62,13 +64,33 @@ struct PackPassword: Equatable {
         use(password, of: entry)
     }
 
-    /// Catches up with the saved passwords: a picked one that was replaced is used as it's saved now,
-    /// and one that was removed is cleared, with a note that says so. False if it was removed.
+    /// A preset was picked, or put away (#324): the saved password it uses is picked with it, and the
+    /// last preset's goes with that one. What somebody typed or picked stays when the new one has none.
+    mutating func follow(preset reference: String?, after previous: String?, from saved: SavedPasswords) {
+        guard let reference else {
+            if note == .removedFromPreset || (previous != nil && picked?.id == previous) { clear() }
+            return
+        }
+        clear()
+        saved.load()
+        if let entry = saved[reference] {
+            pick(entry, from: saved)
+        } else {
+            note = saved.isReadable ? .removedFromPreset : .unreadable
+        }
+    }
+
+    /// Catches up with the saved passwords: a picked one that was replaced or renamed is used as it's
+    /// saved now, and one that was removed is cleared, with a note that says so. False if it was removed.
     mutating func follow(_ saved: SavedPasswords) -> Bool {
-        guard let picked else { return true }
+        guard var picked else { return true }
         if saved.hasLost(picked) {
             drop(picked)
             return false
+        }
+        if let current = saved[picked.id], current != picked {
+            picked = current
+            self.picked = current
         }
         if let current = ArchivePasswordVault.passwordForPacking(from: picked), current != value { use(current, of: picked) }
         return true
@@ -98,10 +120,15 @@ struct PackPassword: Equatable {
     }
 
     private mutating func drop(_ entry: ArchivePasswordEntry) {
+        clear()
+        note = .removed(archive: entry.displayName)
+    }
+
+    private mutating func clear() {
         value = ""
         seen = nil
         confirmation = ""
         picked = nil
-        note = .removed(archive: entry.displayName)
+        note = nil
     }
 }

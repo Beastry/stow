@@ -34,7 +34,7 @@ nonisolated final class ContainedLinkRestoration {
         while !pending.isEmpty {
             var changed = false
             pending.removeAll { link in
-                guard !link.target.isEmpty, !link.target.hasPrefix("/"), !link.target.contains("\0"),
+                guard !link.target.isEmpty, !PathParts.isAbsolute(link.target), !link.target.contains("\0"),
                       !PathContainment.linkEscapes(linkPath: link.path, target: link.target),
                       let parent = parent(of: link.path) else { return false }
                 defer { close(parent.descriptor) }
@@ -73,7 +73,7 @@ nonisolated final class ContainedLinkRestoration {
     private func parent(of path: String) -> Parent? {
         guard !path.isEmpty, !path.contains("\0"), !path.contains(where: \.isNewline),
               path.utf8.count <= 4_096, PathContainment.containedPath(for: path) == path else { return nil }
-        let parts = path.split(separator: "/").map(String.init)
+        let parts = PathParts.names(in: path).map(String.init)
         guard let name = parts.last else { return nil }
         var parent = fcntl(descriptor, F_DUPFD_CLOEXEC, 0)
         guard parent >= 0 else { return nil }
@@ -97,8 +97,8 @@ nonisolated final class ContainedLinkRestoration {
     /// Resolve every component through directory handles, including components before `..`.
     /// Absolute links, escaping prefixes, missing targets, devices and cycles are rejected.
     private func targetExists(_ link: RemovedLink, unavailable: Set<String>) -> Bool {
-        var queue = link.path.split(separator: "/").dropLast().map(String.init)
-        queue += link.target.split(separator: "/").map(String.init)
+        var queue = PathParts.names(in: link.path).dropLast().map(String.init)
+        queue += PathParts.names(in: link.target).map(String.init)
         var handles = [descriptor]
         var names: [String] = []
         defer { handles.dropFirst().forEach { close($0) } }
@@ -127,8 +127,8 @@ nonisolated final class ContainedLinkRestoration {
                 let count = readlinkat(parent, component, &bytes, bytes.count)
                 guard count > 0, count <= 4_096,
                       let target = String(bytes: bytes.prefix(count), encoding: .utf8),
-                      !target.hasPrefix("/"), !target.contains("\0") else { return false }
-                queue = target.split(separator: "/").map(String.init) + queue
+                      !PathParts.isAbsolute(target), !target.contains("\0") else { return false }
+                queue = PathParts.names(in: target).map(String.init) + queue
             case S_IFDIR:
                 let next = openat(parent, component, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC)
                 guard next >= 0 else { return false }

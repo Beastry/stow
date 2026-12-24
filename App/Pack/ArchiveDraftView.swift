@@ -474,8 +474,8 @@ struct ArchiveDraftView: View {
     /// New top-level rows, from an add or from Undo putting a removal back. The ring comes at once
     /// and fades after 1.2 s (DESIGN.md › Motion, as the Tray's rows do).
     private func noteArrivals(old: [PackFile], new: [PackFile]) {
-        let before = Set(old.lazy.filter { !$0.path.contains("/") }.map(\.path))
-        let added = Set(new.lazy.filter { !$0.path.contains("/") }.map(\.path)).subtracting(before)
+        let before = Set(old.lazy.filter { !PathParts.hasSlash($0.path) }.map(\.path))
+        let added = Set(new.lazy.filter { !PathParts.hasSlash($0.path) }.map(\.path)).subtracting(before)
         guard !added.isEmpty else { return }
         // Adds land at the top of the archive: go there so they're seen arriving.
         if !browsing.folder.isEmpty || browsing.isSearching {
@@ -678,7 +678,7 @@ struct DraftNode: Identifiable {
     /// The originals' size before compression: a file's own, or everything inside a folder.
     var bytes: Int64 = 0
     var id: String { file.path }
-    var name: String { file.path.split(separator: "/").last.map(String.init) ?? file.path }
+    var name: String { PathParts.name(of: file.path) }
 
     /// Folders come before what's in them (the draft lists them that way); top-level items keep
     /// the order they were added in, and the inside of a folder sorts as Finder does by name.
@@ -701,7 +701,7 @@ struct DraftNode: Identifiable {
         for file in files {
             let builder = Builder(file)
             byPath[file.path] = builder
-            if let slash = file.path.lastIndex(of: "/"), let parent = byPath[String(file.path[..<slash])] {
+            if let slash = file.path.utf8.lastIndex(of: PathParts.slash), let parent = byPath[String(file.path[..<slash])] {
                 parent.children.append(builder)
             } else {
                 roots.append(builder)

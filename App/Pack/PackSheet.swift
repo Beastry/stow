@@ -246,6 +246,16 @@ struct PackSheet: View {
         var original = options
         preset.settings.apply(to: &original)
         return PackPreset.Settings(options) != PackPreset.Settings(original) || folder?.path != preset.destination?.path
+            || passwordReference(for: preset) != preset.passwordReference
+    }
+
+    /// The saved password in use, as a preset would keep it.
+    private var passwordReference: String? { options.usesPassword ? password.picked?.id : nil }
+
+    /// What `preset` would keep of it. One that asks each time goes on asking, as a saved password was
+    /// only this archive's answer. An empty field changes nothing: that may be a Keychain that's locked.
+    private func passwordReference(for preset: PackPreset) -> String? {
+        preset.passwordReference == nil || password.value.isEmpty ? preset.passwordReference : passwordReference
     }
 
     private var canSavePreset: Bool { cpuLimit.isValid(available: availableCores) }
@@ -253,11 +263,12 @@ struct PackSheet: View {
     /// This archive's choices, for people to name.
     private var newPreset: PackPreset {
         PackPreset(name: preset.map { presets.availableName(basedOn: $0.name) } ?? "", settings: .init(options),
-                   nameTemplate: preset?.nameTemplate, destination: folder)
+                   nameTemplate: preset?.nameTemplate, destination: folder, passwordReference: passwordReference)
     }
 
     /// Everything the preset says, or without one, how the Pack window starts.
     private func choose(_ chosen: PackPreset?) {
+        password.follow(preset: chosen?.passwordReference, after: preset?.passwordReference, from: savedPasswords)
         preset = chosen
         presetProblem = nil
         if let chosen {
@@ -287,9 +298,10 @@ struct PackSheet: View {
     private func updatePreset() {
         guard let preset, canSavePreset else { return }
         let settings = PackPreset.Settings(options), folder = folder
+        let password = passwordReference(for: preset)
         do throws(PackPresets.Problem) {
             self.preset = try PackPresets.edit { presets throws(PackPresets.Problem) in
-                try presets.update(preset.id, settings: settings, destination: folder)
+                try presets.update(preset.id, settings: settings, destination: folder, passwordReference: password)
             }
             presetProblem = nil
         } catch {
@@ -551,10 +563,12 @@ struct PackSheet: View {
                 .revealsKeyboardFocus()
                 .padding(.leading, 18 + Space.s)
             if !savedPasswords.entries.isEmpty {
-                Menu("Use Saved Password") {
+                // Dots don't say which one it is, and a preset may have picked it.
+                Menu(password.picked.map { String(localized: "Saved Password: \($0.displayName.shortened(to: 32))") }
+                     ?? String(localized: "Use Saved Password")) {
                     ForEach(savedPasswords.entries) { entry in
-                        let ambiguous = savedPasswords.entries.contains { $0.id != entry.id && $0.displayName == entry.displayName }
-                        Button(ambiguous ? entry.identity.path : entry.displayName) { useSavedPassword(entry) }
+                        Toggle(savedPasswords.title(of: entry), isOn: Binding(get: { password.picked?.id == entry.id },
+                                                                              set: { _ in useSavedPassword(entry) }))
                             .help(entry.identity.path)
                             .accessibilityHint(entry.identity.path)
                     }
@@ -567,6 +581,7 @@ struct PackSheet: View {
                     switch note {
                     case .unreadable: Text("Couldn’t read that password from Keychain.")
                     case .removed(let archive): Text("The saved password for “\(archive)” was removed. Enter a password to use instead.")
+                    case .removedFromPreset: Text("The saved password this preset uses was removed. Enter a password to use instead.")
                     }
                 } icon: {
                     Image(systemName: "exclamationmark.triangle.fill").symbolRenderingMode(.multicolor)
@@ -1320,13 +1335,15 @@ struct PackSheet: View {
             overrides = configuration.overrides
             archiveComment = configuration.archiveComment
             password.reveal(SettingsKeys.flag(SettingsKeys.showPassword))
+            password.follow(preset: preset?.passwordReference, after: nil, from: savedPasswords)
             return
         }
         nameField = PackNameField(for: request)
         options = PackPreferences.options(initialFormat: request.initialFormat)
-        if let id = request.preset { start(with: id) }
         // Settings › Passwords: visible by default also lets Chinese and Japanese input methods work.
+        // Before the preset, whose saved password isn't put on screen by it.
         password.reveal(SettingsKeys.flag(SettingsKeys.showPassword))
+        if let id = request.preset { start(with: id) }
         // Design review: -StowPackDetails YES opens both disclosures.
         if UserDefaults.standard.bool(forKey: "StowPackDetails") { showDetails = true; showLeftOut = true; showMore = true }
         // Design review: -StowPackPassword YES starts with "with a password" (formats that allow one).
@@ -1410,7 +1427,7 @@ struct PackSheet: View {
             if let directory = request.cleanupDirectory {
                 let source = directory.resolvingSymlinksInPath().standardizedFileURL.path
                 let target = destination.resolvingSymlinksInPath().standardizedFileURL.path
-                guard target != source, !target.hasPrefix(source + "/") else {
+                guard !PathParts.contains(target, in: source) else {
                     _ = await Prompts.explain(Failure(
                         String(localized: "Choose a folder outside the temporary source."),
                         advice: String(localized: "The temporary source is removed after packing."),

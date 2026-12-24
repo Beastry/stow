@@ -394,6 +394,29 @@ come back.
 **Limits.** Stow can't see changes an editor hasn't saved, nor whether it still shows the file; it only knows
 whether the app is running. Editing a file in a signed JAR gives the same warning at Save as any other edit.
 
+## What an archive keeps
+
+- **Mac ZIPs** store tags and other attributes as AppleDouble files under `__MACOSX`
+  (`MacMetadata.sequester`). `ditto` and Archive Utility read a ZIP from front to back and give an item
+  its details only when they come after it, but 7-Zip sorts by name, and "__MACOSX" comes before
+  "photos". So the folder goes by `MacMetadata.lastFolderName`, which sorts last, until the ZIP is
+  written, and one `7zz rn` puts the name back without moving anything. Such a ZIP is cut into parts
+  afterwards, by Stow. `EditPlan.steps` does the same around an edit that deletes or adds.
+- **Editing a Mac ZIP** takes an item's details along (`EditPlan.companions`): renamed with it, deleted
+  with it. Details beside a file as `._name`, as in a TAR, stay: they may be somebody's own file.
+- **The longest names:** a file whose name leaves no room for "._" before it (255 UTF-16 units on APFS) is
+  packed without its details.
+- **Capitals:** the engine and the disk image staging work on a disk that takes "a.txt" and "A.txt" for
+  one file, so names that differ only in that are numbered for every purpose, Linux included.
+- **Nothing is left out quietly:** a chosen item that's gone, or a file or folder Stow may not read,
+  stops the pack and is named (`EngineError.unreadableItem`, `PCK-101`, `PCK-103`). Only the folders
+  macOS keeps for itself at the top of a disk (`.Trashes`, `.Spotlight-V100` and the like) are skipped when
+  they can't be read, and pipes, sockets and devices, which hold nothing to pack.
+- **Folders** get their permissions and dates once everything is in them, in disk image staging and for
+  what's added to an archive (`TreeStream.copyFolderDetails`).
+- **Extract and repack** keeps the unpacked files while Try Again is offered, and removes them when the
+  failure is dismissed or something else is packed.
+
 ## New archives and the sample
 
 Welcome and File > New Archive (Command-N) open an unsaved archive draft. Add/remove sources,
@@ -407,6 +430,31 @@ Help > Download Sample Archive (also in Welcome to Stow) is an explicit browser 
 and license directory. Open the downloaded ZIP normally. No sample is fetched at launch, no
 network code is added for sample downloads, and a missing fixture never becomes a fabricated production archive.
 
+## Saved passwords
+
+`App/Password/ArchivePasswordVault.swift` keeps one generic password in the login Keychain for each archive
+(#76), and `SavedPasswords` is the list every window shows (#324). Both are off limits to the engine and the
+Finder extension.
+
+| Keychain attribute | What it holds |
+| --- | --- |
+| Account | SHA-256 of the archive's path, size and modification date: what opening an archive looks up |
+| Comment | The archive's path, to show where it is |
+| Name (label) | The name somebody gave the entry, or the archive's file name. It counts as a name when it isn't the file name in the path |
+| Generic | The entry's `id` once it no longer is the account. Absent in most entries, and in all from before #324 |
+
+- **No migration.** Entries from earlier versions mean the same as before, and an earlier Stow shows a name
+  where it showed the file's.
+- **An entry outlives its archive's identity.** Saving edits makes the archive a new file, and the entry moves to
+  its account and keeps its `id` (`follow`). When another app changed the file, the entry moves once
+  the same password is saved for that path again. Earlier versions could leave an entry for each version of the file.
+  Windows and presets hold on to the `id`, never to the account.
+- **What people did in Settings wins.** A password Stow still knew never replaces a different saved one. An
+  entry with a name or an `id` of its own is never deleted or overwritten because an archive refused it: it moves
+  to an account that no archive has, where only packing finds it.
+- **Changes are one `SecItemUpdate`**, so an entry is never missing in between, and one that fails leaves it as it was.
+- A new password typed in Settings is for the file that's at the path now, if Stow can see it.
+
 ## Packing presets
 
 A preset (#448) is a set of packing choices under a name, picked for one job at a time in the Pack window
@@ -417,8 +465,10 @@ folder.
 **What it holds.** An `id` that never changes, a name, what the Pack sentence and More Options hold
 (`PackPreset.Settings`), and optionally a name template and a folder. Settings are kept in one form only, so
 two that pack alike are equal; that's how the sheet knows whether anything was changed. Not in a preset:
-- **A password.** It can only say that one is wanted (`asksForPassword`); the Pack window asks each time,
-  and saved archive passwords stay in the Keychain as before.
+- **A password.** It can say that one is wanted (`asksForPassword`) and, optionally, which saved one
+  (`passwordReference`, #324): the `id` of an entry in the Keychain, a UUID or a SHA-256 in hex, and nothing else
+  is accepted there. The Pack window looks the entry up when the preset is picked and asks if it's gone. A
+  Stow from before that ignores the reference and asks each time.
 - **Exclusion rules.** It turns the list in Settings › Packing on or off for its jobs and has no copy.
 - The ZIP comment, renamed files, and One per Item, which belong to the items of one job.
 
