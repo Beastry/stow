@@ -1,69 +1,93 @@
 import Foundation
 
-/// How browsing asks for a password — opening an encrypted archive inside another, extracting or
-/// previewing encrypted contents. The browser doesn't build its own prompt: whoever creates it
-/// injects `ask` (the app wires it to its password sheet). Without one, the engine's "needs a
-/// password" is reported. Optional `vaultURL` recalls / saves through `ArchivePasswordVault` (#76).
+/// How browsing, batches and checks ask for a password: opening an encrypted archive inside another,
+/// extracting or previewing encrypted contents. None of them builds its own prompt: whoever creates
+/// them injects `ask` (the app wires it to its password sheet). Without one, the engine's "needs a
+/// password" is reported. A question that names its archive can also be answered by the password
+/// saved for it in `ArchivePasswordVault` (#76), by this window or meanwhile by another (#324).
 struct PasswordHook {
-    typealias Purpose = PasswordPrompt.Question.Purpose
+    typealias Question = PasswordPrompt.Question
+    typealias Purpose = Question.Purpose
 
-    /// Asks for `archiveName`'s password; `isRetry` when the last one was rejected. Nil: cancelled.
-    var ask: (_ archiveName: String, _ purpose: Purpose, _ isRetry: Bool) async -> String?
+    /// Puts the question to someone. Nil: cancelled. `answer(_:)` asks only when it has to.
+    var ask: (Question) async -> String?
     let isWired: Bool
     private var pendingQuestion: () -> Bool = { false }
     var isAsking: Bool { pendingQuestion() }
 
     init(ask: @escaping (_ archiveName: String, _ isRetry: Bool) async -> String?) {
-        self.ask = { name, _, retry in await ask(name, retry) }
+        self.ask = { await ask($0.archiveName, $0.isRetry) }
         isWired = true
     }
 
     /// Asks through the app's password sheet, worded for what the password is for.
     init(prompt: PasswordPrompt, prepare: @escaping () -> Void = {}) {
         pendingQuestion = { prompt.question != nil }
-        ask = { name, purpose, retry in
+        ask = { question in
             prepare()
-            return await prompt.ask(.init(archiveName: name, purpose: purpose, isRetry: retry))
+            return await prompt.ask(question)
         }
         isWired = true
     }
 
     private init() {
-        ask = { _, _, _ in nil }
+        ask = { _ in nil }
         isWired = false
     }
 
     static let none = PasswordHook()
 
-    /// Runs `operation` with `known` first (then a Keychain recall when `vaultURL` is set and the
-    /// vault is on), then asks each time the engine wants a password. Returns the value with the
-    /// password that worked. A successful unlock saves into the vault when it is on.
+    struct Answer {
+        let password: String
+        /// It's the one saved for this archive, not one somebody typed.
+        let isSaved: Bool
+    }
+
+    /// The archive's saved password, if it was saved since the archive was first tried, and otherwise
+    /// what the person says. Nil: cancelled.
+    func answer(_ question: Question) async -> Answer? {
+        if let saved = question.savedPassword { return Answer(password: saved, isSaved: true) }
+        guard let password = await ask(question) else { return nil }
+        // The sheet also answers with one that another window saves while it's up.
+        return Answer(password: password, isSaved: password == question.savedPassword)
+    }
+
+    /// Runs `operation` with `known` first (or the password saved for `vaultURL`, where Stow unlocks
+    /// automatically), then asks each time the engine wants another. Returns the value with the
+    /// password that worked, nil if none was needed. Cancelling a question throws `.cancelled`.
+    /// A password that worked is saved when the vault is on.
     func retrying<T>(_ archiveName: String, for purpose: Purpose = .open, known: String? = nil,
                      vaultURL: URL? = nil,
                      _ operation: (String?) async throws -> T) async throws(EngineError) -> (value: T, password: String?) {
         var password = known
-        var fromVault = false
+        var refused: Set<String> = []
+        var isSaved = false, isTyped = false
         if password == nil, let vaultURL, let recalled = ArchivePasswordVault.recalled(for: vaultURL) {
             password = recalled
-            fromVault = true
+            isSaved = true
         }
         while true {
             do {
                 let value = try await operation(password)
                 if Task.isCancelled { throw EngineError(.cancelled) }
-                if let password, let vaultURL {
-                    ArchivePasswordVault.remember(password, for: vaultURL)
+                // One that came from the vault is there already, or was removed meanwhile.
+                if let password, let vaultURL, !isSaved {
+                    ArchivePasswordVault.remember(password, for: vaultURL, isTyped: isTyped)
                 }
                 return (value, password)
             } catch {
                 let error = EngineError(error)
                 guard error.needsPassword, isWired else { throw error }
-                if fromVault, let vaultURL {
-                    ArchivePasswordVault.forget(url: vaultURL)
-                    fromVault = false
+                if let password {
+                    refused.insert(password)
+                    if isSaved, let vaultURL { ArchivePasswordVault.forget(password, for: vaultURL) }
                 }
-                guard let next = await ask(archiveName, purpose, password != nil) else { throw EngineError(.cancelled) }
-                password = next
+                let question = Question(archiveName: archiveName, purpose: purpose, isRetry: password != nil,
+                                        vaultURL: vaultURL, refused: refused)
+                guard let answer = await self.answer(question) else { throw EngineError(.cancelled) }
+                password = answer.password
+                isSaved = answer.isSaved
+                isTyped = !answer.isSaved
             }
         }
     }

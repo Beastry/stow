@@ -438,7 +438,7 @@ struct Failure: Equatable, Sendable {
         return regular ?? important
     }
 
-    private static func volumeName(_ url: URL) -> String? {
+    static func volumeName(_ url: URL) -> String? {
         try? url.resourceValues(forKeys: [.volumeLocalizedNameKey]).volumeLocalizedName
     }
 }

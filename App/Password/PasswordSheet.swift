@@ -52,10 +52,10 @@ struct PasswordSheet: View {
                 .disabled(password.isEmpty)
         }
         .onAppear { isFocused = true }
-        // This archive's password was saved in another window: the question answers itself, as it
-        // wouldn't be asked now. Not once someone has started typing: their keys would end up in
-        // whatever is behind it.
-        .onChange(of: savedPasswords.revision) {
+        // This archive's password was saved in another window, perhaps while this one was still opening:
+        // the question answers itself, as it wouldn't be asked now. Not once someone has started typing:
+        // their keys would end up in whatever is behind it.
+        .onChange(of: savedPasswords.revision, initial: true) {
             guard password.isEmpty, let saved = question.savedPassword else { return }
             answer(saved)
         }

@@ -85,18 +85,25 @@ nonisolated enum ArchivePasswordVault {
         return password
     }
 
+    /// Archives whose saved password somebody removed since Stow started, by path, as saving edits
+    /// changes the rest of an identity.
+    @MainActor private static var removed: Set<String> = []
+
     /// Saves after a password unlocked the archive, when the vault is on. No-op when off or when
-    /// `url` isn't vaultable. Never logs the password.
-    @MainActor static func remember(_ password: String, for url: URL, in settings: UserDefaults = .standard) {
+    /// `url` isn't vaultable. Never logs the password. `isTyped` false is a password Stow still knew:
+    /// a window that has the archive open keeps using a removed one, but only typing it saves it again.
+    @MainActor static func remember(_ password: String, for url: URL, isTyped: Bool = true, in settings: UserDefaults = .standard) {
         guard SettingsKeys.flag(SettingsKeys.rememberPasswords, in: settings), !password.isEmpty, let identity = ArchivePasswordIdentity.make(url: url) else { return }
+        if isTyped { removed.remove(identity.path) } else if removed.contains(identity.path) { return }
         try? store.save(password, for: identity, displayName: url.lastPathComponent)
         // Told even if it failed: replacing starts by removing the old one.
         SavedPasswords.shared.changed()
     }
 
-    /// Drops a saved entry after a recalled password was rejected (file changed, or wrong entry).
-    @MainActor static func forget(url: URL) {
-        guard let identity = ArchivePasswordIdentity.make(url: url) else { return }
+    /// Drops the saved password after the archive rejected it (file changed, or wrong entry), unless
+    /// another window has saved a different one since.
+    @MainActor static func forget(_ rejected: String, for url: URL) {
+        guard let identity = ArchivePasswordIdentity.make(url: url), store.password(for: identity) == rejected else { return }
         try? store.forget(identity)
         SavedPasswords.shared.changed()
     }
@@ -109,6 +116,7 @@ nonisolated enum ArchivePasswordVault {
         return entries.filter { entry in
             do {
                 try store.forget(entry.identity)
+                removed.insert(entry.identity.path)
                 return false
             } catch {
                 return true
@@ -119,9 +127,10 @@ nonisolated enum ArchivePasswordVault {
     /// Removes every saved password and returns the ones that couldn't be removed.
     @MainActor @discardableResult
     static func wipe() -> [ArchivePasswordEntry] {
+        let all = (try? entries()) ?? SavedPasswords.shared.entries
         try? store.wipe()
         // Whatever is still there gets a try of its own, so one stuck item doesn't keep the others.
-        return remove((try? entries()) ?? SavedPasswords.shared.entries)
+        return remove(all)
     }
 
     static func entries() throws -> [ArchivePasswordEntry] {
