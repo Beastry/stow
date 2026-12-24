@@ -589,7 +589,7 @@ struct PreparedInputTests {
         try FileManager.default.removeItem(at: source)
         let input = try SevenZip.Prepared(.descriptor(handle, name: "inner.zip"))
         defer { input.cleanUp() }
-        #expect(try input.copyParts())
+        _ = try input.copyParts() // It may have been copied already (`Prepared`).
         #expect(try Data(contentsOf: URL(filePath: input.path)) == bytes)
         #expect(try handle.offset() == 17)
         #expect(try URL(filePath: input.path).resourceValues(forKeys: [.isSymbolicLinkKey]).isSymbolicLink == false)

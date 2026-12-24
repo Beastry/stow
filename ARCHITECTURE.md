@@ -16,9 +16,11 @@ a Zstd-in-7Z decoder registration, and TAR pax reading fixes for archives made b
 - **Reading in place** (#508, `Shared/ArchiveInput.swift`): the engine gives 7zz a private folder with a
   link to `/dev/fd/N`, named like the archive, and the descriptor itself. Nothing is copied, so opening and
   checking need no free space, and extracting only what the files take. Three things follow from it:
-  - *A copy when it has to be.* Some versions of macOS refused 7zz such a link to a file in Stow's own
-    container (#112). `SevenZip.refusesInput` recognizes that, the file is copied in the link's place, and
-    7zz runs again. A ZIP whose names Stow writes for 7-Zip (`ZipNames`) is always copied first, as is an
+  - *A copy when it has to be.* macOS can refuse such a link to a file in Stow's own container, where archives
+    inside archives are unpacked (#112): its System Policy "failed to identify container root for /dev/fd/N".
+    Seen on 27.3 with a development build on a Mac whose container belongs to the released Stow; a small app
+    in a container of its own got the link. `Prepared` tries the first link itself, `SevenZip.refusesInput`
+    recognizes 7zz's refusals, and the files are copied in the links' place. A file elsewhere isn't refused. A ZIP whose names Stow writes for 7-Zip (`ZipNames`) is always copied first, as is an
     archive being edited: nothing ever writes to the file that was opened.
   - *Numbers of their own.* All programs share `/dev/fd`. While one looks at its number 12 (`stat`), macOS
     27.3 can tell another that its own 12 doesn't exist, or describe the first one's file; opening is safe.

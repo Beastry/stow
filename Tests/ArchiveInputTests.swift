@@ -75,22 +75,54 @@ struct ArchiveInputTests {
 
     // MARK: No copies
 
-    @Test func filesAreLinkedNotCopied() async throws {
-        let fixture = try Fixture(kilobytes: 40)
-        defer { fixture.folder.cleanUp() }
-        for (files, count) in [(try await fixture.pack("a.zip", []), 1), (try await fixture.pack("b.7z", ["-v20k"]), 3)] {
-            #expect(files.count >= count)
-            let input = try SevenZip.Prepared(try fixture.open(files))
-            defer { input.cleanUp() }
-            let links = try Self.links(in: input)
-            #expect(links.keys.sorted() == files.map(\.lastPathComponent) && links.values.allSatisfy { $0?.hasPrefix("/dev/fd/") == true })
-            #expect(input.isNumbered == (files.count > 1))
-            // Under numbers of their own, which programs that open a few files don't get to.
-            #expect(input.parts.allSatisfy { $0.handle.fileDescriptor >= OPEN_MAX / 4 })
-            #expect(try input.size == files.reduce(0) { try $0 + Int64(Data(contentsOf: $1).count) })
-            input.cleanUp()
-            #expect(!FileManager.default.fileExists(atPath: URL(filePath: input.path).deletingLastPathComponent().path))
+    /// The test bundle's own files, since macOS refuses links to files in Stow's container when that
+    /// belongs to a Stow signed by somebody else, as on a Mac with the released one (`Prepared`).
+    private static func bundled(_ paths: [String]) throws -> ArchiveInput {
+        let fixtures = try SplitFixture.folder().deletingLastPathComponent()
+        let parts = try paths.map { path in
+            let url = fixtures.appending(path: path), handle = try FileHandle(forReadingFrom: url)
+            try handle.seek(toOffset: 5)
+            return ArchiveInput.Part(handle: handle, name: url.lastPathComponent)
         }
+        return parts.count == 1 ? .descriptor(parts[0].handle, name: parts[0].name) : .parts(parts)
+    }
+
+    @Test(arguments: [
+        ["JAR/Ordinary.jar"], ["LZ4/linked.lz4"], ["LZ4/sample.tar.lz4"], ["Split/Relay.zip.001", "Split/Relay.zip.002", "Split/Relay.zip.003"],
+        ["Split/Harbor.part1.rar", "Split/Harbor.part2.rar", "Split/Harbor.part3.rar", "Split/Harbor.part4.rar"],
+    ])
+    func filesAreLinkedNotCopied(paths: [String]) async throws {
+        let sevenZip = try #require(SevenZip.bundled())
+        let opened = try Self.bundled(paths), names = paths.map { ($0 as NSString).lastPathComponent }
+        let input = try SevenZip.Prepared(opened)
+        defer { input.cleanUp() }
+        #expect(input.isNumbered == names[0].hasSuffix(".001") && input.parts.count == names.count)
+        // Under numbers of their own, which programs that open a few files don't get to.
+        #expect(input.parts.allSatisfy { $0.handle.fileDescriptor >= OPEN_MAX / 4 })
+        let links = Dictionary(uniqueKeysWithValues: zip(names, input.parts.map { "/dev/fd/\($0.handle.fileDescriptor)" }))
+        #expect(try Self.links(in: input) == links)
+        if !names[0].hasSuffix(".lz4") {
+            for _ in 0..<2 { #expect(try await sevenZip.read(["t", input.path], input: input, password: nil).status == 0) }
+            #expect(try Self.links(in: input) == links) // Nor after it was read.
+        }
+        input.cleanUp()
+        #expect(!FileManager.default.fileExists(atPath: URL(filePath: input.path).deletingLastPathComponent().path))
+
+        let folder = try TemporaryFolder()
+        defer { folder.cleanUp() }
+        #expect(try await !sevenZip.list(opened).entries.isEmpty)
+        #expect(try await sevenZip.test(opened) { _ in }.coverage == .all)
+        _ = try await sevenZip.extract(opened, into: folder.url) { _ in }
+        if names[0].hasPrefix("Relay") || names[0].hasPrefix("Harbor") {
+            #expect(try Data(contentsOf: folder.url.appending(path: "notes.txt")) == SplitFixture.notes)
+        }
+    }
+
+    /// Through Stow and its engine as well.
+    @Test func numberedPartsOutsideTheContainerOpen() async throws {
+        let part = try SplitFixture.folder().appending(path: "Relay.zip.001"), engine = ArchiveEngine.shared
+        #expect(try await engine.list(part).entries.count { !$0.isFolder } == 2)
+        #expect(try await engine.verify(part).coverage == .all)
     }
 
     /// Formats 7-Zip reads with several threads, several streams of one file at a time (BCJ2), or

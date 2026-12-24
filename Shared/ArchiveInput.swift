@@ -47,8 +47,8 @@ nonisolated extension SevenZip {
 
     /// What 7-Zip opens: the file at a path, or a private folder with a link to each descriptor. The
     /// child gets the descriptors as well, so nothing is copied, however large the archive is (#508).
-    /// Some versions of macOS kept the child from opening such a link to a file in Stow's own container
-    /// (#112). Then copies take the links' place.
+    /// macOS can refuse such a link when the file is in Stow's own container, where archives inside
+    /// archives are unpacked (#112). Then copies take the links' place.
     struct Prepared: Sendable {
         let path: String
         /// The files `folder` has links to, under the numbers in the links.

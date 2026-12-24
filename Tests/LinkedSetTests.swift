@@ -25,10 +25,14 @@ nonisolated struct SplitFixture: CustomTestStringConvertible, Sendable {
     static let vault = SplitFixture(stem: "Vault", kind: .zip, names: ["Vault.z01", "Vault.z02", "Vault.zip"], main: "Vault.zip", password: "Aspen42")
     static let all = [harbor, locked, meadow, orchard, trip, vault]
 
+    /// In the test bundle, so outside Stow's container.
+    static func folder() throws -> URL {
+        try #require(Bundle(for: SplitFixtureLocator.self).url(forResource: "Fixtures", withExtension: nil)).appending(path: "Split")
+    }
+
     func copy(to folder: URL) throws {
-        let fixtures = try #require(Bundle(for: SplitFixtureLocator.self).url(forResource: "Fixtures", withExtension: nil))
         for name in names {
-            try FileManager.default.copyItem(at: fixtures.appending(path: "Split/" + name), to: folder.appending(path: name))
+            try FileManager.default.copyItem(at: Self.folder().appending(path: name), to: folder.appending(path: name))
         }
     }
 
@@ -350,10 +354,7 @@ struct LinkedSetEngineTests {
 
     /// 7-Zip reads the files where they are: a set can be larger than the free space.
     @Test func partsAreNotCopied() async throws {
-        let folder = try TemporaryFolder()
-        defer { folder.cleanUp() }
-        try SplitFixture.trip.copy(to: folder.url)
-        let input = try SevenZip.Prepared(try input(SplitFixture.trip, in: folder.url))
+        let input = try SevenZip.Prepared(try input(SplitFixture.trip, in: SplitFixture.folder()))
         defer { input.cleanUp() }
         let files = URL(filePath: input.path).deletingLastPathComponent()
         for name in SplitFixture.trip.names {
@@ -365,7 +366,7 @@ struct LinkedSetEngineTests {
         for _ in 0..<2 { #expect(try await sevenZip.read(["t", input.path], input: input, password: nil).status == 0) }
     }
 
-    /// Some versions of macOS kept 7-Zip from opening a descriptor of a private file (#112).
+    /// macOS can keep 7-Zip from opening the descriptor of a file in Stow's container (#112).
     @Test(arguments: [SplitFixture.trip, .harbor])
     func refusedPartsAreCopied(fixture: SplitFixture) async throws {
         let folder = try TemporaryFolder()
