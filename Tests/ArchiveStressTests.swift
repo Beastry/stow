@@ -2,12 +2,13 @@ import CryptoKit
 import Foundation
 import Synchronization
 import Testing
+import zlib
 @testable import Stow
 
 /// The same work many times over, and work that is unusually large (#38). Deterministic: a seed always
 /// gives the same files, passwords, edits and moments to cancel. CI runs a few rounds; for more,
-/// set `STOW_STRESS_ROUNDS` and `STOW_STRESS_SEED`
-/// (passed as `TEST_RUNNER_…`).
+/// set `STOW_STRESS_ROUNDS` and `STOW_STRESS_SEED`; for larger files, `STOW_STRESS_BYTES` (all passed
+/// as `TEST_RUNNER_…`).
 @Suite("Archive stress", .serialized, .enabled(if: SevenZip.bundled() != nil, "7zz isn't bundled — run scripts/fetch-7zip.sh"))
 struct ArchiveStressTests {
     private static func rounds(_ usual: Int) -> Int {
@@ -39,7 +40,7 @@ struct ArchiveStressTests {
         for path in TemporaryFolder.contents(of: root) {
             let url = root.appending(path: path)
             guard try url.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile == true else { continue }
-            result[path] = SHA256.hash(data: try Data(contentsOf: url)).map { String(format: "%02x", $0) }.joined()
+            result[path] = SHA256.hash(data: try Data(contentsOf: url, options: .alwaysMapped)).map { String(format: "%02x", $0) }.joined()
         }
         return result
     }
@@ -48,13 +49,14 @@ struct ArchiveStressTests {
         try await ArchiveCreation.run(items(in: tree), totalBytes: 1, attributes: false, request: request, named: request.archiveName, in: folder) { _ in }.placed
     }
 
-    private func extract(_ archive: URL, password: String?, into folder: URL) async throws -> URL {
+    private func extract(_ archive: URL, password: String?, selecting path: String? = nil, into folder: URL) async throws -> URL {
         var opened = Archive(listing: try await ArchiveEngine.shared.list(archive, password: password), url: archive)
         opened.source?.password = password
         var options = Extraction.Options()
         options.allFolder = .always
         options.skipSystemFiles = false
-        let result = try await Extraction.run(opened, selection: nil, to: folder, options: options) { _ in }
+        let selection = try path.map { [try #require(opened.entry(at: $0))] }
+        let result = try await Extraction.run(opened, selection: selection, to: folder, options: options) { _ in }
         #expect(result.isComplete)
         return try #require(result.placed.first)
     }
@@ -117,7 +119,7 @@ struct ArchiveStressTests {
         let temporary = try TemporaryFolder()
         defer { temporary.cleanUp() }
         var noise = Noise(state: Self.seed)
-        let names = ["a", "b", "folder", "folder2", " lead", "trail ", "\"q\"", "名字", "-dash", "star*", ".hid", "[1]"]
+        let names = ["a", "b", "@list", "folder", "folder2", " lead", "trail ", "\"q\"", "名字", "-dash", "star*", ".hid", "[1]"]
         func any<T>(_ list: [T]) -> T { list[Int(noise.next() % UInt64(list.count))] }
         func inside(_ path: String, _ root: String) -> Bool { path == root || path.hasPrefix(root + "/") }
 
@@ -211,6 +213,81 @@ struct ArchiveStressTests {
         let saved = try await ArchiveSaver.save(archive: archive, operations: operations,
                                                 items: [.init(source: added, path: "added")] + items(in: added).map { .init(source: $0.source, path: "added/" + $0.path) })
         #expect(Dictionary(grouping: saved.entries.filter { !$0.isFolder }) { $0.path.prefix { $0 != "/" } }.mapValues(\.count) == ["moved": 3_000, "added": 5_000])
+    }
+
+    /// Sizes and places past 4 GiB have fields of their own in a ZIP. CI fills them in for small files;
+    /// `STOW_STRESS_BYTES=4594967296` needs them, and twice that much space on the disk.
+    @Test(.timeLimit(.minutes(15)))
+    func filesPastFourGigabytes() async throws {
+        let temporary = try TemporaryFolder()
+        defer { temporary.cleanUp() }
+        let size = ProcessInfo.processInfo.environment["STOW_STRESS_BYTES"].flatMap(UInt64.init) ?? 5_000_000
+        let tree = try folder(temporary.url.appending(path: "tree")), packed = try folder(temporary.url.appending(path: "packed"))
+        let large = tree.appending(path: "large.bin")
+        try Data("start".utf8).write(to: large)
+        try #require(truncate(large.path, off_t(size)) == 0) // the hole takes no space
+        try Data("small".utf8).write(to: tree.appending(path: "small.txt"))
+        let expected = try hashes(in: tree)
+        let request = CreateRequest(operationID: UUID().uuidString, archiveName: "large", format: .zip, level: .fastest, verify: true, threads: 4)
+        let archive = try #require(try await pack(tree, request, into: packed).first)
+        try await ArchiveEngine.shared.verify(archive)
+        let one = try await extract(archive, password: nil, selecting: "small.txt", into: try folder(temporary.url.appending(path: "one")))
+        #expect(try String(contentsOf: one, encoding: .utf8) == "small")
+        let all = try await extract(archive, password: nil, into: try folder(temporary.url.appending(path: "all")))
+        #expect(try hashes(in: all) == expected)
+        for used in [tree, packed, temporary.url.appending(path: "all")] { try FileManager.default.removeItem(at: used) }
+
+        // Uncompressed, so what follows the large file begins past 4 GiB as well.
+        let stored = temporary.url.appending(path: "stored.zip")
+        try writeStored(hole: size, then: ["after.txt": "after", "folder/last.txt": "last"], to: stored)
+        let listing = try await ArchiveEngine.shared.list(stored)
+        #expect(listing.entries.first { $0.path == "hole.bin" }?.size == Int64(size))
+        for (path, text) in ["after.txt": "after", "folder/last.txt": "last"] {
+            let file = try await extract(stored, password: nil, selecting: path, into: try folder(temporary.url.appending(path: "one")))
+            #expect(try String(contentsOf: file, encoding: .utf8) == text)
+        }
+        try await ArchiveEngine.shared.verify(stored)
+    }
+
+    /// A ZIP that uses the 64-bit fields for every entry: "hole.bin", all zeros, and then `files`.
+    private func writeStored(hole size: UInt64, then files: KeyValuePairs<String, String>, to url: URL) throws {
+        func bytes(_ values: any FixedWidthInteger...) -> Data {
+            values.reduce(into: Data()) { data, value in
+                func append(_ value: some FixedWidthInteger) { withUnsafeBytes(of: value.littleEndian) { data.append(contentsOf: $0) } }
+                append(value)
+            }
+        }
+        let zeros = Data(count: 1 << 20)
+        var checksum: uLong = 0, left = size
+        while left > 0 {
+            let count = min(left, UInt64(zeros.count))
+            checksum = zeros.withUnsafeBytes { crc32(checksum, $0.bindMemory(to: Bytef.self).baseAddress, uInt(count)) }
+            left -= count
+        }
+        try Data().write(to: url)
+        let file = try FileHandle(forWritingTo: url)
+        defer { try? file.close() }
+        let none = UInt32.max
+        var directory = Data()
+        func add(_ name: String, _ data: Data?, size: UInt64, checksum: UInt32) throws {
+            let offset = try file.offset(), name = Data(name.utf8)
+            let common = bytes(UInt16(45), UInt16(0x0800), UInt16(0), UInt16(0), UInt16(0x5D54), checksum, none, none, UInt16(name.count))
+            try file.write(contentsOf: bytes(UInt32(0x0403_4B50)) + common + bytes(UInt16(20)) + name + bytes(UInt16(1), UInt16(16), size, size))
+            if let data { try file.write(contentsOf: data) } else { try file.seek(toOffset: try file.offset() + size) }
+            directory += bytes(UInt32(0x0201_4B50), UInt16(3 << 8 | 45)) + common
+                + bytes(UInt16(28), UInt16(0), UInt16(0), UInt16(0), UInt32(0o100644 << 16), none) + name
+                + bytes(UInt16(1), UInt16(24), size, size, offset)
+        }
+        try add("hole.bin", nil, size: size, checksum: UInt32(checksum))
+        for (name, text) in files {
+            let data = Data(text.utf8)
+            try add(name, data, size: UInt64(data.count), checksum: UInt32(data.withUnsafeBytes { crc32(0, $0.bindMemory(to: Bytef.self).baseAddress, uInt(data.count)) }))
+        }
+        let start = try file.offset(), count = UInt64(files.count + 1)
+        try file.write(contentsOf: directory)
+        try file.write(contentsOf: bytes(UInt32(0x0606_4B50), UInt64(44), UInt16(3 << 8 | 45), UInt16(45), UInt32(0), UInt32(0), count, count, UInt64(directory.count), start)
+            + bytes(UInt32(0x0706_4B50), UInt32(0), start + UInt64(directory.count), UInt32(1))
+            + bytes(UInt32(0x0605_4B50), UInt16(0), UInt16(0), UInt16.max, UInt16.max, none, none, UInt16(0)))
     }
 
     /// What is read from a file in pieces is let go of piece by piece. It used to pile up: packing a

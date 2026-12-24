@@ -11,6 +11,12 @@ enum DiskImageCreation {
     }
 }
 
+/// Nothing is sandboxed here.
+final class FolderAccess {
+    static let shared = FolderAccess()
+    func readableParts(in folder: URL) async -> Bool { true }
+}
+
 struct PasswordHook {
     enum Purpose { case open, zipEntry }
     struct Question {

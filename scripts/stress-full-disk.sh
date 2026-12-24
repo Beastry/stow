@@ -2,7 +2,10 @@
 # Packs, extracts, checks and edits with every amount of free space, on small disk images (#38).
 # The app's tests can't do this: their sandbox doesn't allow hdiutil. So this builds the app's and the
 # engine's own sources into a command line tool, with the engine behind an XPC connection in the same
-# process. TAR.ZST isn't covered, since the encoder is a package. Takes about a minute.
+# process. Takes a minute or two.
+#
+# TAR.ZST needs the encoder, a package Xcode downloads: pass its checkout to cover that too, such as
+# build/SourcePackages/checkouts/zstd.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
@@ -17,7 +20,16 @@ cleanup() {
 }
 trap cleanup EXIT
 
-flags=(-j4 -swift-version 6 -Onone -suppress-warnings -D STOW_NO_ZSTD
+if [[ -n "${1:-}" ]]; then
+  mkdir "$work/zstd"
+  zstd=$(cd "$1/lib" && pwd)
+  (cd "$work/zstd" && xcrun clang -O2 -DZSTD_DISABLE_ASM -c "$zstd"/{common,compress,decompress}/*.c && ar -rc ../libzstd.a ./*.o)
+  encoder=(-I "$zstd" -L "$work" -lzstd)
+else
+  echo "TAR.ZST isn't covered: no zstd checkout given"
+  encoder=(-D STOW_NO_ZSTD)
+fi
+flags=(-j4 -swift-version 6 -Onone -suppress-warnings "${encoder[@]}"
        -enable-upcoming-feature NonisolatedNonsendingByDefault -enable-upcoming-feature InferIsolatedConformances)
 swiftc "${flags[@]}" -module-name EngineKit -emit-library -static -emit-module \
   -emit-module-path "$work/EngineKit.swiftmodule" -o "$work/libEngineKit.a" \
@@ -29,7 +41,7 @@ grep -qF "$service" App/Engine/ArchiveEngine.swift || { echo "ArchiveEngine.swif
 swiftc "${flags[@]}" -default-isolation MainActor -module-name FullDiskCheck -I "$work" -L "$work" -lEngineKit \
   -o "$work/check" Shared/*.swift "$work/ArchiveEngine.swift" \
   App/Engine/{ArchiveCreation,ArchiveSaver,ExclusivePublication,Extraction,LegacyNames,Placement,PublicationRecovery}.swift \
-  App/Model/{Archive,ArchiveComment,Checkup,DiskImage,NameEncoding,SearchIndex,Preferences}.swift \
+  App/Model/{Archive,ArchiveComment,Checkup,DiskImage,NameEncoding,SearchIndex,Preferences,ZipCommentSave}.swift \
   scripts/stress-full-disk/{Main,Stubs,Temporary}.swift
 cp Vendor/7zip/7zz "$work/7zz"
 
