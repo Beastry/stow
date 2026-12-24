@@ -9,7 +9,8 @@ nonisolated struct ArchivePreviewModel: Sendable {
         let depth: Int
         let isFolder: Bool
         let hasChildren: Bool
-        let size: Int64
+        /// "2.4 MB", or that the archive doesn't say.
+        let size: String
     }
 
     var name: String
@@ -17,6 +18,8 @@ nonisolated struct ArchivePreviewModel: Sendable {
     var fileCount: Int
     var folderCount: Int
     var totalSize: Int64
+    /// The archive doesn't give every file's size.
+    var isTotalSizePartial: Bool
     var packedSize: Int64?
     var isEncrypted: Bool
     var headline: CheckupFinding?
@@ -39,6 +42,7 @@ nonisolated struct ArchivePreviewModel: Sendable {
         fileCount = files.count
         folderCount = archive.entries.count - files.count
         totalSize = archive.totalSize
+        isTotalSizePartial = archive.isTotalSizePartial
         packedSize = archive.packedSize
         isEncrypted = archive.isEncrypted
         headline = Self.headline(of: archive.checkup)
@@ -100,7 +104,7 @@ nonisolated struct ArchivePreviewModel: Sendable {
             let entry = frame.entries[slot]
             let descendants = entry.isFolder ? children[entry.path] : nil
             result.rows.append(Row(id: entry.path, name: entry.name, depth: frame.depth,
-                                   isFolder: entry.isFolder, hasChildren: descendants != nil, size: entry.size))
+                                   isFolder: entry.isFolder, hasChildren: descendants != nil, size: entry.sizeText))
             frame.produced += 1
             frame.index += 1
             let childBudget = allowance - 1
@@ -213,7 +217,7 @@ nonisolated struct ArchivePreviewModel: Sendable {
     var summary: String {
         var parts = [String(localized: "\(fileCount) files")]
         if folderCount > 0 { parts.append(String(localized: "\(folderCount) folders")) }
-        parts.append(totalSize.bytes)
+        if !isTotalSizePartial || totalSize > 0 { parts.append(totalSize.bytes(isPartial: isTotalSizePartial)) }
         return parts.joined(separator: " · ")
     }
 }

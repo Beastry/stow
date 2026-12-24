@@ -41,7 +41,9 @@ a Zstd-in-7Z decoder registration, and TAR pax reading fixes for archives made b
   `LinkedSet` works out which files belong together from what they say, not only from their names. A RAR's
   last part says it's the last and a ZIP's says how many there are, so a missing part has a name.
 - **Listing:** `7zz l -slt`, parsed into `ArchiveListing`, mapped into `Archive` with names shown
-  where they would actually be written, plus listing-time Checkup findings.
+  where they would actually be written, plus listing-time Checkup findings. A size the archive doesn't
+  store (BZIP2, Z, streamed RAR or LZ4) is `isSizeUnknown`, with `size` 0: totals say "At least", and nothing
+  is worked out from it.
 - **Embedded ZIP compatibility:** after an unrecognized-input failure, listing, extraction and
   verification retry with explicit ZIP scanning bounded by the archive's size (`-tzip:s<size>b`).
   Recognized damaged archives and password errors are not retried. Checkup retains prefix/tail

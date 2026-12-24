@@ -96,7 +96,7 @@ nonisolated struct ListedEntry: Codable, Hashable, Sendable {
     var isSymlink: Bool = false
     var linkTarget: String?
     var size: Int64
-    /// Missing for files that share a solid block with an earlier file.
+    /// Missing for files that share a solid block with an earlier file, and without a size to compare with.
     var packedSize: Int64?
     var modified: Date?
     var isEncrypted: Bool = false
@@ -108,6 +108,8 @@ nonisolated struct ListedEntry: Codable, Hashable, Sendable {
     /// there. Some tools write it although ZIP asks for "/". Decode the name before replacing them:
     /// in Shift JIS and Big5 the same byte can be the second half of a character.
     var hasBackslashes: Bool? = nil
+    /// The archive doesn't say how big the file is, as BZIP2 never does: `size` is 0 then.
+    var isSizeUnknown: Bool? = nil
 }
 
 nonisolated struct ArchiveListing: Codable, Sendable {

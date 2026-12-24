@@ -355,7 +355,7 @@ final class QuickLookController: NSResponder, QLPreviewPanelDataSource, QLPrevie
         let url = folder.appending(path: "Preview.html")
         try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         let png = iconPNG(for: entry.contentType)
-        try? Data(statusHTML(name: entry.name, detail: "\(entry.kindDescription) · \(entry.size.bytes)",
+        try? Data(statusHTML(name: entry.name, detail: "\(entry.kindDescription) · \(entry.sizeText)",
                              status: status, iconPNG: png).utf8).write(to: url)
         return url
     }

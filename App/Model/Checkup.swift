@@ -401,7 +401,7 @@ nonisolated extension Archive {
             } else {
                 files[path] = ArchiveEntry(path: path, isFolder: false, size: item.size,
                                            packedSize: item.packedSize,
-                                           modified: item.modified ?? fallbackDate)
+                                           modified: item.modified ?? fallbackDate, isSizeUnknown: item.isSizeUnknown == true)
             }
         }
 

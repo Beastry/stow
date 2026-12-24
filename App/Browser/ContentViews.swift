@@ -243,7 +243,7 @@ private struct GridTile: View {
 
     /// Size (or where, while searching), then a staged edit's tag: "3.9 MB · Renamed".
     private var detail: Text {
-        let base = Text(showsPath ? model.searchLocation(of: entry) : entry.size.bytes)
+        let base = Text(showsPath ? model.searchLocation(of: entry) : entry.sizeText)
         guard let state = model.editSession.state(for: entry.path) else { return base }
         return Text("\(base) · \(Text(state).foregroundStyle(EditingTag.style(for: state)))")
     }
@@ -365,7 +365,7 @@ struct ContentList: View {
                 .width(min: 130, ideal: 320)
 
                 TableColumn(String(localized: "Size")) { entry in
-                    Text(entry.size.bytes)
+                    Text(entry.sizeFigure)
                         .monospacedDigit()
                         .foregroundStyle(.secondary)
                 }

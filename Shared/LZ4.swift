@@ -510,7 +510,7 @@ nonisolated extension SevenZip {
         let size: Int64?
         do throws(LZ4.Failure) { size = try LZ4.declaredSize(atPath: path) } catch { throw error.engineError(for: name) }
         return ArchiveListing(type: LZ4.type, physicalSize: Prepared.size(atPath: path),
-                              entries: [ListedEntry(path: name, isFolder: false, size: size ?? 0)])
+                              entries: [ListedEntry(path: name, isFolder: false, size: size ?? 0, isSizeUnknown: size == nil ? true : nil)])
     }
 
     static func extractLZ4(_ path: String, into directory: URL, paths: [String],

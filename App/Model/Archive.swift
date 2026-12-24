@@ -182,6 +182,8 @@ nonisolated struct ArchiveEntry: Identifiable, Hashable, Sendable {
     let modified: Date
     /// Finder metadata (`.DS_Store`, `._*`, `__MACOSX`): hidden unless people ask to see it.
     var isHelper = false
+    /// The archive doesn't say how big it is, or some file in it: `size` is only what's known.
+    var isSizeUnknown = false
 
     var id: String { path }
     var name: String { PathParts.name(of: path) }
@@ -357,6 +359,7 @@ nonisolated struct Archive: Identifiable, Sendable {
         self.isEncrypted = isEncrypted
         self.checkup = checkup
 
+        let unmeasured = Set(files.filter(\.isSizeUnknown).flatMap { PathParts.folders(of: $0.path) })
         var folders: [String: (size: Int64, packed: Int64?, modified: Date)] = [:]
         for file in files {
             var parent = file.parent
@@ -372,7 +375,8 @@ nonisolated struct Archive: Identifiable, Sendable {
         // file named like one of its folders: the folder shows, since what's in it is only there.
         var visible = files.filter { folders[$0.path] == nil }
         visible += folders.map { path, info in
-            ArchiveEntry(path: path, isFolder: true, size: info.size, packedSize: info.packed, modified: info.modified)
+            ArchiveEntry(path: path, isFolder: true, size: info.size, packedSize: info.packed, modified: info.modified,
+                         isSizeUnknown: unmeasured.contains(path))
         }
         // Helper items may sit in folders of their own (`__MACOSX/…`); those folders are helpers too.
         // They add up what's in them, as other folders do.
@@ -406,6 +410,8 @@ nonisolated struct Archive: Identifiable, Sendable {
 
     var files: [ArchiveEntry] { index.files }
     var totalSize: Int64 { index.totalSize }
+    /// `totalSize` leaves out files whose size the archive doesn't say.
+    var isTotalSizePartial: Bool { index.isTotalSizePartial }
     var packedSize: Int64? { index.packedSize }
     var packedSizeIncludesContainer: Bool { index.containerPackedSize != nil }
     var hasHelpers: Bool { !index.helpers.isEmpty }
@@ -473,6 +479,7 @@ nonisolated final class ArchiveIndex: Sendable {
     let helpers: [ArchiveEntry]
     let files: [ArchiveEntry]
     let totalSize: Int64
+    let isTotalSizePartial: Bool
     let packedSize: Int64?
     let containerPackedSize: Int64?
     private let byPath: [String: ArchiveEntry]
@@ -486,6 +493,7 @@ nonisolated final class ArchiveIndex: Sendable {
         self.containerPackedSize = containerPackedSize
         files = visible.filter { !$0.isFolder }
         totalSize = files.reduce(0) { $0 + $1.size }
+        isTotalSizePartial = files.contains(where: \.isSizeUnknown)
         packedSize = containerPackedSize ?? files.reduce(Optional<Int64>(0)) { total, file in
             total.flatMap { value in file.packedSize.map { value + $0 } }
         }
@@ -543,4 +551,19 @@ nonisolated final class ArchiveIndex: Sendable {
 nonisolated extension Int64 {
     /// "4.2 MB"; an empty file is "Zero bytes", as Finder says, not "Zero KB".
     var bytes: String { self == 0 ? formatted(.byteCount(style: .file, allowedUnits: .bytes)) : formatted(.byteCount(style: .file)) }
+}
+
+nonisolated extension Int64 {
+    /// `bytes` for a sum or a size that may not be all: "At least 4.2 MB", or "Unknown".
+    func bytes(isPartial: Bool) -> String {
+        guard isPartial else { return bytes }
+        return self == 0 ? String(localized: "Unknown") : String(localized: "At least \(bytes)")
+    }
+}
+
+nonisolated extension ArchiveEntry {
+    /// Its size where a label or a column says that's what it is.
+    var sizeFigure: String { size.bytes(isPartial: isSizeUnknown) }
+    /// The same among other words.
+    var sizeText: String { isSizeUnknown && size == 0 ? String(localized: "Unknown size") : sizeFigure }
 }

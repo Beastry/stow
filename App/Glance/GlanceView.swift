@@ -515,7 +515,7 @@ private struct GlanceList: View {
                 }
 
                 TableColumn(String(localized: "Size")) { entry in
-                    Text(entry.size.bytes)
+                    Text(entry.sizeFigure)
                         .monospacedDigit()
                         .foregroundStyle(.secondary)
                 }

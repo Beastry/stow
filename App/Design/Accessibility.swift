@@ -5,7 +5,7 @@ enum AccessibilityText {
     /// "report.pdf, PDF document, 2.4 MB"; a folder says how many items it holds; a search result
     /// inside an inner archive says which one ("…, in Photos.zip").
     static func entry(_ entry: ArchiveEntry, itemCount: Int? = nil, container: String? = nil) -> String {
-        let detail = entry.isNavigable ? itemCount.map { String(localized: "\($0) items") } : entry.size.bytes
+        let detail = entry.isNavigable ? itemCount.map { String(localized: "\($0) items") } : entry.sizeText
         let place = container.map { String(localized: "in \($0)") }
         return [entry.name, entry.kindDescription, detail, place].compactMap { $0 }.joined(separator: ", ")
     }
@@ -14,7 +14,8 @@ enum AccessibilityText {
     static func selectionSummary(_ entries: [ArchiveEntry]) -> String {
         let size = entries.reduce(Int64(0)) { $0 + $1.size }
         let what = entries.count == 1 ? entries[0].name : String(localized: "\(entries.count) items")
-        return [what, size.bytes].joined(separator: ", ")
+        let isPartial = entries.contains(where: \.isSizeUnknown)
+        return [what, isPartial && size == 0 ? String(localized: "Unknown size") : size.bytes(isPartial: isPartial)].joined(separator: ", ")
     }
 
     static func progress(_ fraction: Double) -> String {

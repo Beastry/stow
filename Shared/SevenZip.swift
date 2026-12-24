@@ -402,16 +402,19 @@ nonisolated struct SevenZip: Sendable {
         let mode = fields["Mode"] ?? attributes.split(separator: " ").last.map(String.init) ?? ""
         let isFolder = fields["Folder"] == "+" || attributes.hasPrefix("D") || mode.hasPrefix("d")
         let link = fields["Symbolic Link"].flatMap { $0.isEmpty ? nil : $0 }
+        let isSymlink = link != nil || (mode.count == 10 && mode.hasPrefix("l"))
+        let size = fields["Size"].flatMap { Int64($0) }, isUnknown = size == nil && !isFolder && !isSymlink
         return ListedEntry(
             path: path,
             isFolder: isFolder,
-            isSymlink: link != nil || (mode.count == 10 && mode.hasPrefix("l")),
+            isSymlink: isSymlink,
             linkTarget: link,
-            size: fields["Size"].flatMap { Int64($0) } ?? 0,
-            packedSize: fields["Packed Size"].flatMap { Int64($0) },
+            size: size ?? 0,
+            packedSize: isUnknown ? nil : fields["Packed Size"].flatMap { Int64($0) },
             modified: fields["Modified"].flatMap(parseDate),
             isEncrypted: fields["Encrypted"] == "+",
-            hasBackslashes: hasBackslashes(path, hostOS: fields["Host OS"])
+            hasBackslashes: hasBackslashes(path, hostOS: fields["Host OS"]),
+            isSizeUnknown: isUnknown ? true : nil
         )
     }
 
