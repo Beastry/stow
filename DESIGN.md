@@ -399,7 +399,8 @@ Shown… short.
 **Save To (#319).** The command is listed in More and the context menu only while one temporary
 result is the target; it isn't a dimmed line for ordinary files. While it copies, the footer shows
 the progress ring, “Saving Tray result…” and Cancel in place of the summary; afterwards the note
-reads **Saved in “Folder”** with Show in Finder, like the note after Collect. In a batch, the
+reads **Saved in “Folder”** with Show in Finder, like the note after Collect. Collect shows the same
+footer with “Collecting files…” once copying has taken 0.3 s. In a batch, the
 password sheet's Cancel becomes **Skip Archive**, and its two sentences each fit one line.
 
 ## Glance layout (#159)

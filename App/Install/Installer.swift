@@ -49,7 +49,8 @@ enum Installer {
     // MARK: - Apps
 
     static func installApp(_ entry: ArchiveEntry, from archive: Archive, into folder: URL, removeQuarantine: Bool,
-                           ask: Ask, onProgress: @escaping @Sendable (Double) -> Void) async throws -> AppOutcome {
+                           ask: Ask, isRunning: @MainActor (URL) -> Bool = { Installer.isRunning($0) },
+                           onProgress: @escaping @Sendable (Double) -> Void) async throws -> AppOutcome {
         // Files may be missing from it, and its links and permissions with them.
         guard archive.source?.recovery == nil else {
             throw EngineError(.failed, String(localized: "The archive is damaged, so “\(entry.name)” may be incomplete. Download it again before installing it."))
@@ -67,9 +68,7 @@ enum Installer {
         let target = folder.appending(path: entry.name)
         let replacing = Extraction.exists(target)
         if replacing {
-            if isRunning(target) {
-                throw RunningApp(name: displayName(entry.name))
-            }
+            if isRunning(target) { throw RunningApp(name: displayName(entry.name)) }
             let answer = await ask(.replaceApp(app: entry.name, installed: version(of: target), incoming: version(of: bundle)))
             if answer == .cancel { throw EngineError(.cancelled) }
             if answer == .alternate {
@@ -79,6 +78,8 @@ enum Installer {
                                  source: archive.source?.url, removeQuarantine: removeQuarantine,
                                  isComplete: Extraction.Result(placed: placement.placed, report: staged.report, placement: placement).isComplete)
             }
+            // The question can stay open long enough for the app to be opened.
+            if isRunning(target) { throw RunningApp(name: displayName(entry.name)) }
         }
         let placement = try await Placement.place([(bundle, entry.name)], in: folder) { _ in .replace }
         guard let app = placement.placed.first else { throw EngineError(.failed, String(localized: "Nothing was installed.")) }
@@ -103,7 +104,7 @@ enum Installer {
         CodeSignature.assess(bundle)
     }
 
-    private static func isRunning(_ app: URL) -> Bool {
+    static func isRunning(_ app: URL) -> Bool {
         let path = app.standardizedFileURL.resolvingSymlinksInPath().path
         return NSWorkspace.shared.runningApplications.contains {
             $0.bundleURL?.standardizedFileURL.resolvingSymlinksInPath().path == path
@@ -136,22 +137,34 @@ enum Installer {
                 : String(localized: "None of these are fonts macOS can install."))
         }
 
+        fonts = await withoutCopies(fonts)
         let taken = fonts.map(\.1).filter { Extraction.exists(folder.appending(path: $0)) }
         var resolution = Placement.Resolution.replace
         if !taken.isEmpty {
-            switch await ask(.replaceFonts(taken)) {
+            switch await ask(.replaceFonts(taken.reduce(into: []) { if !$0.contains($1) { $0.append($1) } })) {
             case .proceed: resolution = .replace
             case .alternate: resolution = .skip
             case .cancel: throw EngineError(.cancelled)
             }
         }
-        let placement = try await Placement.place(fonts, in: folder) { _ in resolution }
+        // Two folders of an archive can hold different fonts under one file name: both go in.
+        let placement = try await Placement.place(fonts, in: folder) { $0.isOwnResult ? .keepBoth : resolution }
         outcome.installed = placement.placed
         outcome.replaced = placement.replaced
         outcome.skipped = resolution == .skip ? taken : []
         outcome.isComplete = !outcome.installed.isEmpty && outcome.unusable.isEmpty
             && Extraction.Result(placed: placement.placed, report: staged.report, placement: placement).isComplete
         return outcome
+    }
+
+    /// The same font in two folders of the archive is installed once.
+    @concurrent
+    private static func withoutCopies(_ fonts: [(URL, String)]) async -> [(URL, String)] {
+        var kept: [(URL, String)] = []
+        for (url, name) in fonts where !kept.contains(where: {
+            $0.1 == name && FileManager.default.contentsEqual(atPath: $0.0.path, andPath: url.path)
+        }) { kept.append((url, name)) }
+        return kept
     }
 
     /// OpenType, TrueType and collections Core Text can read; web fonts (WOFF2) are not installable.
@@ -174,7 +187,7 @@ enum Installer {
             try await PackageHandoff.open(package)
             return package
         } catch {
-            try? FileManager.default.removeItem(at: folder)
+            PackageHandoff.discard(folder)
             throw EngineError(error)
         }
     }
@@ -267,7 +280,16 @@ enum Quarantine {
 /// Packages waiting in Installer, each in a hidden folder beside its archive.
 enum PackageHandoff {
     /// Each copy with the (security-scoped) folder it sits in, held open until the copy is removed.
-    private static var waiting: [(folder: URL, scope: URL, scoped: Bool)] = []
+    @Observable
+    final class Copies {
+        fileprivate var waiting: [(folder: URL, scope: URL, scoped: Bool)] = []
+    }
+    private static let copies = Copies()
+    /// Stow doesn't quit by itself while Installer may still read one.
+    static var isWaiting: Bool { !copies.waiting.isEmpty }
+    static var isInstallerOpen: Bool {
+        !NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.installer").isEmpty
+    }
     private static var observer: NSObjectProtocol?
 
     static func makeFolder(in location: URL) throws(EngineError) -> URL {
@@ -277,7 +299,8 @@ enum PackageHandoff {
         } catch {
             throw EngineError(.failed, String(localized: "Couldn’t prepare the installer: \(error.localizedDescription)"))
         }
-        waiting.append((folder, location, location.startAccessingSecurityScopedResource()))
+        WorkFolders.shared.note(folder)
+        copies.waiting.append((folder, location, location.startAccessingSecurityScopedResource()))
         return folder
     }
 
@@ -294,13 +317,23 @@ enum PackageHandoff {
         }
     }
 
-    /// Removes the copies once Installer quits, and when Stow quits.
+    /// Removes the copies once Installer quits.
     static func removeAll() {
-        for (folder, scope, scoped) in waiting {
-            try? FileManager.default.removeItem(at: folder)
-            if scoped { scope.stopAccessingSecurityScopedResource() }
-        }
-        waiting.removeAll()
+        for copy in copies.waiting { discard(copy.folder) }
+    }
+
+    /// Removes one copy, which Installer never got or is done with.
+    static func discard(_ folder: URL) {
+        guard let index = copies.waiting.firstIndex(where: { $0.folder == folder }) else { return }
+        let copy = copies.waiting.remove(at: index)
+        WorkFolders.shared.remove(copy.folder)
+        if copy.scoped { copy.scope.stopAccessingSecurityScopedResource() }
+    }
+
+    /// Someone may still be reading the package's introduction in Installer, which opens it again to
+    /// install: then the copies go when Stow is next opened.
+    static func stowQuits(isInstallerOpen: Bool = isInstallerOpen) {
+        if !isInstallerOpen { removeAll() }
     }
 
     private static func watchInstaller() {

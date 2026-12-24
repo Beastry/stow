@@ -42,6 +42,8 @@ final class BatchQueue {
     /// Opens an archive in Stow's window (set by `AppState`), where its password can be entered.
     var onOpen: ((URL) -> Void)?
     var passwords = PasswordHook.none
+    /// A drain's answers to names already taken; tests put their own in.
+    var conflicts: () -> ConflictPolicy = { ConflictPolicy() }
     /// Production aftercare remains preference-driven. Tests inject a recorder instead of Trash.
     var aftercare: ([ArchiveAftercare.Source], String) async -> Void = { sources, action in
         _ = await ArchiveAftercare.apply(Preferences.current.afterExtractAll, key: Preferences.Key.afterExtractAll,
@@ -178,7 +180,7 @@ final class BatchQueue {
     }
 
     private func drain() async {
-        let policy = ConflictPolicy()
+        let policy = conflicts()
         let session = BatchPasswordSession()
         var extracted: [ArchiveAftercare.Source] = []
         while let next = jobs.first(where: { $0.phase == .waiting }) {
@@ -244,6 +246,7 @@ final class BatchQueue {
         defer { running[job.id] = nil }
         do {
             let result = try await task.value
+            policy.didPlace(result.placement.added)
             let partial = result.isComplete ? nil : Failure(
                 String(localized: "Some items were not extracted."),
                 advice: Extraction.partialAdvice(result),

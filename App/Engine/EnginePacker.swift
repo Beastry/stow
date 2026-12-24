@@ -3,8 +3,9 @@ import Foundation
 /// Finder's Quick Compress and the Services menu, through the same creation engine as the Pack
 /// sentence: the supplied defaults snapshot, recipient-specific names and helper-file policy.
 struct EnginePacker: ArchivePacking {
+    @discardableResult
     func pack(_ items: [URL], options: PackOptions, to archive: URL,
-              onProgress: @escaping @Sendable (Double) -> Void) async throws(EngineError) {
+              onProgress: @escaping @Sendable (Double) -> Void) async throws(EngineError) -> [URL] {
         // Nothing is on screen to say so first, so rules that can't be read stop this (#446).
         guard options.exclusions.isReadable else {
             throw EngineError(.failed, String(localized: "Stow can’t read your rules for what to leave out. Check them in Settings › Packing."))
@@ -27,9 +28,9 @@ struct EnginePacker: ArchivePacking {
                                    keepsMacMetadata: keepsMetadata, verify: options.verify,
                                    threads: options.effectiveThreads(global: PackPreferences.threads))
         create.encryptFilenames = options.format == .sevenZip && options.encryptFilenames
-        _ = try await ArchiveCreation.run(report.items, totalBytes: report.totalBytes, attributes: keepsMetadata,
-                                          request: create, named: name, in: archive.deletingLastPathComponent(),
-                                          onProgress: onProgress)
+        return try await ArchiveCreation.run(report.items, totalBytes: report.totalBytes, attributes: keepsMetadata,
+                                             request: create, named: name, in: archive.deletingLastPathComponent(),
+                                             onProgress: onProgress).placed
     }
 
     /// Remove the complete format suffix, including compound extensions such as .tar.xz.

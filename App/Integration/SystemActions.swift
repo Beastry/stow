@@ -8,6 +8,15 @@ import OSLog
 final class SystemActions {
     weak var app: AppState?
     var packer: any ArchivePacking = Packers.current
+    // What asks, cleans up and shows the result; tests put their own in.
+    @ObservationIgnored var access = FolderAccess.shared
+    @ObservationIgnored var conflicts: () -> ConflictPolicy = { ConflictPolicy() }
+    @ObservationIgnored var aftercare: (Preferences.AfterwardsArchive, [ArchiveAftercare.Source], String) async -> Void = {
+        _ = await ArchiveAftercare.apply($0, key: Preferences.Key.afterExtractAll, sources: $1, action: $2)
+    }
+    @ObservationIgnored var reveal: ([URL]) -> Void = { NSWorkspace.shared.activateFileViewerSelecting($0) }
+    @ObservationIgnored var explainer: (Failure, ProblemRecord.Place) async -> Failure.Action? = { await Prompts.explain($0, in: $1) }
+    @ObservationIgnored var chooseFolder: (String) async -> URL? = { await PackDestination.choose(for: $0, startingAt: nil) }
     /// What runs with no window of Stow's, on the Dock icon and in the panel (#419).
     private let jobs: BackgroundJobs
     private(set) var pendingRequests = 0
@@ -103,7 +112,7 @@ final class SystemActions {
         let parts = urls.filter { LinkedPart($0.lastPathComponent)?.kind == .numberedRAR }
         if parts.count > 1 {
             for part in parts {
-                guard await FolderAccess.shared.readable(part, for: .extract(part.lastPathComponent)) else { return [] }
+                guard await access.readable(part, for: .extract(part.lastPathComponent)) else { return [] }
             }
         }
         return SplitArchive.archives(from: urls)
@@ -164,7 +173,7 @@ final class SystemActions {
         var placed: [URL] = []
         var completed: [ArchiveAftercare.Source] = []
         // Share conflict answers across this request, as the batch queue does.
-        let policy = ConflictPolicy()
+        let policy = conflicts()
         let options = Extraction.Options.current(resolve: policy.resolver)
         let session = BatchPasswordSession()
         defer { session.clear() }
@@ -187,11 +196,12 @@ final class SystemActions {
             let scoped = url.startAccessingSecurityScopedResource()
             defer { if scoped { url.stopAccessingSecurityScopedResource() } }
             var folder = destination ?? url.deletingLastPathComponent()
-            if destination == nil {
-                guard let writable = await FolderAccess.shared.writableFolder(folder, for: .extract(url.lastPathComponent)) else { return }
+            // Declining ends the request too. An archive that's gone needs no access: reading it says so.
+            if destination == nil, !FolderAccess.isGone(url) {
+                guard let writable = await access.writableFolder(folder, for: .extract(url.lastPathComponent)) else { break }
                 folder = writable
             }
-            guard await FolderAccess.shared.readable(url, for: .extract(url.lastPathComponent)) else { return }
+            guard await access.readable(url, for: .extract(url.lastPathComponent)) else { break }
             do {
                 var source: ArchiveAftercare.Source?
                 let result = try await jobs.run(job, name: url.lastPathComponent, position: index + 1) { report in
@@ -208,12 +218,13 @@ final class SystemActions {
                     }
                 }
                 placed += result.placed
+                policy.didPlace(result.placement.added)
                 if result.isComplete, let source { completed.append(source) }
                 if !result.isComplete {
-                    _ = await Prompts.explain(Failure(
+                    _ = await explainer(Failure(
                         String(localized: "Some items were not extracted."),
                         advice: Extraction.partialAdvice(result),
-                        code: ErrorCode(.extract, .unknown)))
+                        code: ErrorCode(.extract, .unknown)), .finder)
                 }
             } catch {
                 await explain(EngineError(error), archive: url, destination: folder, afterwards: afterwards)
@@ -222,34 +233,58 @@ final class SystemActions {
         session.clear()
         // The row makes way for the result, selected in Finder.
         jobs.end(job)
-        _ = await ArchiveAftercare.apply(afterwards ?? Preferences.current.afterExtractAll, key: Preferences.Key.afterExtractAll,
-                                         sources: completed, action: String(localized: "It was extracted."))
+        await aftercare(afterwards ?? Preferences.current.afterExtractAll, completed,
+                        completed.count == 1 ? String(localized: "It was extracted.") : String(localized: "All \(completed.count) were extracted."))
         Self.log.info("Extracted \(archives.count) archives into \(placed.count) items")
-        if !placed.isEmpty { NSWorkspace.shared.activateFileViewerSelecting(placed) }
+        if !placed.isEmpty { reveal(placed) }
     }
 
-    private func quickCompress(_ items: [URL]) async {
-        // Destination and engine must use the same snapshot if Settings changes during authorization.
-        let options = QuickCompress.options
-        let folder = items[0].deletingLastPathComponent()
-        guard let writable = await FolderAccess.shared.writableFolder(folder, for: .compress) else { return }
+    /// `chosen`: where to write when an earlier try failed, instead of beside the items.
+    private func quickCompress(_ items: [URL], options: PackOptions = QuickCompress.options, to chosen: URL? = nil) async {
+        // Destination and engine must use the same snapshot if Settings changes during authorization,
+        // and so must another try.
+        let folder = chosen ?? items[0].deletingLastPathComponent()
+        // Never an archive that quietly lacks something people selected.
+        if items.contains(where: FolderAccess.isGone) {
+            _ = await explain(EngineError(CocoaError(.fileReadNoSuchFile)), packing: items, in: folder)
+            return
+        }
+        // A folder that was asked for already isn't asked for again: when it fails, the alert says why.
+        let allowed = if chosen == nil { await access.writableFolder(folder, for: .compress) } else { chosen }
+        guard let writable = allowed else { return }
         guard await canRead(items, asking: { String(localized: "Stow needs to read “\($0)” to compress it.") }) else { return }
-        let target = QuickCompress.destination(for: items.map { writable.appending(path: $0.lastPathComponent) }, format: options.format) {
+        // A folder's dot belongs to its name, and a path alone doesn't say what is a folder.
+        let named = items.map {
+            writable.appending(path: $0.lastPathComponent, directoryHint: Self.isDirectory($0) ? .isDirectory : .notDirectory)
+        }
+        let target = QuickCompress.destination(for: named, format: options.format) {
             FileManager.default.fileExists(atPath: $0.path)
         }
         let job = jobs.begin(.compress, name: target.lastPathComponent)
         defer { jobs.end(job) }
         do {
             let packer = packer
-            try await jobs.run(job, name: target.lastPathComponent) { report in
+            let made = try await jobs.run(job, name: target.lastPathComponent) { report in
                 try await packer.pack(items, options: options, to: target, onProgress: report)
             }
             jobs.end(job)
-            NSWorkspace.shared.activateFileViewerSelecting([target])
+            reveal(made)
         } catch {
             jobs.end(job)
-            await explain(EngineError(error), archive: nil, destination: target.deletingLastPathComponent())
+            switch await explain(EngineError(error), packing: items, in: writable) {
+            case .tryAgain:
+                await quickCompress(items, options: options, to: writable)
+            case .chooseFolder:
+                guard let other = await chooseFolder(target.lastPathComponent) else { return }
+                await quickCompress(items, options: options, to: other)
+            case .showInFinder, .openInStow, .openInFinder, nil:
+                break
+            }
         }
+    }
+
+    private static func isDirectory(_ url: URL) -> Bool {
+        (try? URL(filePath: url.path).resourceValues(forKeys: [.isDirectoryKey]))?.isDirectory == true
     }
 
     /// The Tray comes out over Finder, which stays in front.
@@ -276,22 +311,23 @@ final class SystemActions {
         for url in urls {
             // A link is taken as itself, wherever it leads.
             if (try? url.resourceValues(forKeys: [.isSymbolicLinkKey]).isSymbolicLink) == true { continue }
-            guard await FolderAccess.shared.readable(url, for: .explained(reason(url.lastPathComponent))) else { return false }
+            guard await access.readable(url, for: .explained(reason(url.lastPathComponent))) else { return false }
         }
         return true
     }
 
     // MARK: - Feedback
 
-    private func explain(_ error: EngineError, archive: URL?, destination: URL? = nil,
+    private func explain(_ error: EngineError, packing items: [URL], in folder: URL) async -> Failure.Action? {
+        guard error.failure != .cancelled else { return nil }
+        return await explainer(.packing(error, name: String(localized: "the selection"), destination: folder, sources: items), .finder)
+    }
+
+    private func explain(_ error: EngineError, archive: URL, destination: URL? = nil,
                          afterwards: Preferences.AfterwardsArchive? = nil) async {
         guard error.failure != .cancelled else { return }
-        let failure = if let archive {
-            Failure(error, .extract, name: archive.lastPathComponent, destination: destination ?? archive.deletingLastPathComponent())
-        } else {
-            Failure(error, .pack, name: String(localized: "the selection"), destination: destination)
-        }
-        guard let action = await Prompts.explain(failure, in: .finder), let archive else { return }
+        let failure = Failure(error, .extract, name: archive.lastPathComponent, destination: destination ?? archive.deletingLastPathComponent())
+        guard let action = await explainer(failure, .finder) else { return }
         switch action {
         case .openInStow:
             app?.openInBrowser(archive)

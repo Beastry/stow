@@ -227,9 +227,10 @@ struct BackgroundJobsTests {
 
     private struct StuckPacker: ArchivePacking {
         func pack(_ items: [URL], options: PackOptions, to archive: URL,
-                  onProgress: @escaping @Sendable (Double) -> Void) async throws(EngineError) {
+                  onProgress: @escaping @Sendable (Double) -> Void) async throws(EngineError) -> [URL] {
             onProgress(0.3)
             do { try await Task.sleep(for: .seconds(60)) } catch { throw EngineError(.cancelled) }
+            return []
         }
     }
 

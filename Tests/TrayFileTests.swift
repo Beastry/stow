@@ -1,0 +1,278 @@
+import Foundation
+import Synchronization
+import Testing
+@testable import Stow
+
+/// Every file dropped on the Tray is one row of its own, and Collect brings each along under its own name.
+@Suite("Tray files")
+@MainActor
+struct TrayFileTests {
+    private func write(_ text: String, to url: URL) throws { try Data(text.utf8).write(to: url) }
+
+    private func subfolder(_ name: String, in folder: URL) throws -> URL {
+        let url = folder.appending(path: name, directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
+        return url
+    }
+
+    @Test func collectedFilesWithOneNameKeepTheirExtension() throws {
+        let folder = try TemporaryFolder()
+        defer { folder.cleanUp() }
+        let one = try subfolder("one", in: folder.url), two = try subfolder("two", in: folder.url)
+        let dotted = try (subfolder("one/v1.2", in: folder.url), subfolder("two/v1.2", in: folder.url))
+        try write("1", to: one.appending(path: "same.txt"))
+        try write("2", to: two.appending(path: "same.txt"))
+        let made = try TrayCollection.copy([one.appending(path: "same.txt"), two.appending(path: "same.txt"), dotted.0, dotted.1],
+                                           named: "All", into: folder.url)
+        #expect(TemporaryFolder.contents(of: made) == ["same 2.txt", "same.txt", "v1.2", "v1.2 2"])
+        #expect(try Data(contentsOf: made.appending(path: "same 2.txt")) == Data("2".utf8))
+    }
+
+    /// Two names for one file on disk are two files to people, and to an archive.
+    @Test func hardLinksAreTwoRows() async throws {
+        let folder = try TemporaryFolder()
+        defer { folder.cleanUp() }
+        let a = folder.url.appending(path: "a.txt"), b = folder.url.appending(path: "b.txt"), c = folder.url.appending(path: "c.txt")
+        try write("same", to: a)
+        #expect(link(a.path, b.path) == 0 && link(a.path, c.path) == 0)
+        let tray = TrayController(monitorsSystemEvents: false)
+        var packed: [URL] = []
+        tray.startPack = { urls, _ in packed = urls }
+        tray.add([a, b])
+        #expect(tray.items.map(\.name) == ["a.txt", "b.txt"])
+        tray.add([c])
+        #expect(tray.items.map(\.name) == ["a.txt", "b.txt", "c.txt"])
+        for path in [b, c, a] {
+            // macOS answers with the name it looked up last.
+            var info = stat()
+            _ = lstat(path.path, &info)
+            await tray.refreshAvailability()
+            #expect(tray.items.map(\.name) == ["a.txt", "b.txt", "c.txt"])
+        }
+        tray.pack()
+        #expect(packed.map(\.lastPathComponent) == ["a.txt", "b.txt", "c.txt"])
+    }
+
+    @Test func aDeletedFileWhoseNameAnotherRowTookIsMissing() async throws {
+        let folder = try TemporaryFolder()
+        defer { folder.cleanUp() }
+        let a = folder.url.appending(path: "a.txt"), b = folder.url.appending(path: "b.txt")
+        try write("a", to: a)
+        try write("bb", to: b)
+        let tray = TrayController(monitorsSystemEvents: false)
+        tray.add([a, b])
+        try FileManager.default.removeItem(at: a)
+        try FileManager.default.moveItem(at: b, to: a)
+        await tray.refreshAvailability()
+        #expect(tray.items.map(\.availability) == [.missing, .available])
+        #expect(tray.targetURLs.map(\.lastPathComponent) == ["a.txt"])
+        // Again: the answer stays the same.
+        await tray.refreshAvailability()
+        #expect(tray.items.map(\.availability) == [.missing, .available])
+    }
+
+    @Test func undoDoesNotDoubleARenamedFile() async throws {
+        let folder = try TemporaryFolder()
+        defer { folder.cleanUp() }
+        let a = folder.url.appending(path: "a.txt"), renamed = folder.url.appending(path: "renamed.txt")
+        try write("a", to: a)
+        let tray = TrayController(monitorsSystemEvents: false)
+        tray.add([a])
+        tray.remove(tray.items[0])
+        try FileManager.default.moveItem(at: a, to: renamed)
+        tray.add([renamed])
+        tray.undoManager.undo()
+        await tray.refreshAvailability()
+        #expect(tray.items.map(\.name) == ["renamed.txt"])
+    }
+
+    /// A folder on a disk that isn't connected right now is still allowed when the disk is back.
+    @Test func accessToAFolderOnAnEjectedDiskIsKept() throws {
+        let name = "Stow.Access.\(UUID().uuidString)"
+        let defaults = try #require(UserDefaults(suiteName: name))
+        defer { defaults.removePersistentDomain(forName: name) }
+        let disk = URL(filePath: "/Volumes/Backup/Archives"), local = URL(filePath: "/Users/example/Downloads")
+        var connected = true
+        var operations = FolderAccess.Bookmarks(resolve: { data in
+            let path = String(decoding: data, as: UTF8.self)
+            if !connected, path.hasPrefix("/Volumes") { throw CocoaError(.fileNoSuchFile) }
+            return (URL(filePath: path), false)
+        }, create: { Data($0.path.utf8) }, start: { _ in true }, stop: { _ in })
+        operations.offline = { data in
+            let path = String(decoding: data, as: UTF8.self)
+            return !connected && path.hasPrefix("/Volumes") ? URL(filePath: path) : nil
+        }
+        try FolderAccess(defaults: defaults, bookmarks: operations).rememberSourceFolder(disk)
+        connected = false
+        let without = FolderAccess(defaults: defaults, bookmarks: operations)
+        #expect(without.grants.isEmpty)
+        #expect(without.displayedGrants == [disk], "still listed, so it can be forgotten")
+        // Allowing another folder meanwhile writes the list again.
+        try without.rememberSourceFolder(local)
+        #expect(without.grants == [local])
+        without.reconnect()
+        #expect(without.grants == [local])
+        connected = true
+        without.reconnect()
+        #expect(without.covers(disk), "back without a relaunch")
+        #expect(Set(FolderAccess(defaults: defaults, bookmarks: operations).grants) == [local, disk])
+
+        // Forgotten while its disk is away: it doesn't come back with the disk.
+        connected = false
+        let forgetful = FolderAccess(defaults: defaults, bookmarks: operations)
+        forgetful.revoke(disk)
+        connected = true
+        #expect(FolderAccess(defaults: defaults, bookmarks: operations).grants == [local])
+    }
+
+    // MARK: Collect
+
+    /// A disk that can't clone files takes as long as they are big: Stow goes on meanwhile, the rows
+    /// stay as they are, and Cancel keeps the question.
+    @Test func collectingLeavesStowUsable() async throws {
+        let folder = try TemporaryFolder()
+        defer { folder.cleanUp() }
+        let a = folder.url.appending(path: "a.txt"), b = folder.url.appending(path: "b.txt")
+        try write("a", to: a)
+        try write("b", to: b)
+        let app = AppState(), tray = app.tray
+        tray.clear()
+        tray.add([a, b])
+        tray.beginCollecting(remembered: nil)
+        tray.chooseCollectDestination(folder.url)
+        tray.collectingName = "Both"
+        let started = Flag()
+        let copying = Task {
+            await tray.collectIntoFolder { urls, name, parent in
+                started.set()
+                while true { try await Task.sleep(for: .milliseconds(5)) }
+            }
+        }
+        for _ in 0..<2_000 where !started.isSet { try await Task.sleep(for: .milliseconds(5)) }
+        #expect(tray.isCollecting && tray.isCopying && app.isBusy)
+        tray.clear()
+        tray.remove(tray.items[0])
+        #expect(tray.items.count == 2, "rows being copied stay")
+        for _ in 0..<2_000 where !tray.showsCollecting { try await Task.sleep(for: .milliseconds(5)) }
+        #expect(tray.showsCollecting, "a copy that takes a moment says so")
+        tray.cancelCollecting()
+        await copying.value
+        #expect(!tray.isCopying && !tray.showsCollecting && tray.failure == nil)
+        #expect(tray.collectingName == "Both" && tray.items.map(\.name) == ["a.txt", "b.txt"])
+        #expect(folder.contents() == ["a.txt", "b.txt"])
+
+        await tray.collectIntoFolder()
+        #expect(tray.items.map(\.name) == ["Both"] && tray.collected != nil)
+        #expect(folder.contents() == ["Both", "Both/a.txt", "Both/b.txt", "a.txt", "b.txt"])
+        tray.clear()
+    }
+
+    @Test func collectingManyFilesLeavesTheMainActorFree() async throws {
+        let folder = try TemporaryFolder()
+        defer { folder.cleanUp() }
+        let many = try subfolder("many", in: folder.url)
+        for index in 0..<3_000 { try write("x", to: many.appending(path: "\(index).txt")) }
+        let tray = TrayController(monitorsSystemEvents: false)
+        tray.add([many])
+        tray.beginCollecting(remembered: nil)
+        tray.chooseCollectDestination(folder.url)
+        tray.collectingName = "All"
+        var turns = 0
+        let ticking = Task {
+            while !Task.isCancelled {
+                try await Task.sleep(for: .milliseconds(1))
+                turns += 1
+            }
+        }
+        await tray.collectIntoFolder()
+        ticking.cancel()
+        #expect(tray.items.map(\.name) == ["All"])
+        #expect(turns > 10, "the main actor got \(turns) turns")
+    }
+
+    private nonisolated final class Flag: Sendable {
+        private let value = Mutex(false)
+        var isSet: Bool { value.withLock { $0 } }
+        func set() { value.withLock { $0 = true } }
+    }
+}
+
+/// Hidden folders Stow works in beside people's files go with the work, or when Stow is next opened.
+@Suite("Work folders")
+struct WorkFolderTests {
+    private func make(_ names: [String], in folder: URL) throws -> [URL] {
+        try names.map {
+            let url = folder.appending(path: $0, directoryHint: .isDirectory)
+            try FileManager.default.createDirectory(at: url, withIntermediateDirectories: false)
+            try Data("copy".utf8).write(to: url.appending(path: "file"))
+            return url
+        }
+    }
+
+    @Test func whatACrashLeftIsRemovedAndNothingElse() async throws {
+        let folder = try TemporaryFolder(), notes = try TemporaryFolder()
+        defer {
+            folder.cleanUp()
+            notes.cleanUp()
+        }
+        let made = try make([".stow-staging-A", ".stow-collect-B", ".stow-installer-C", ".stow-staging-D", "Mine"], in: folder.url)
+        let crashed = WorkFolders(notes: notes.url, process: 99_999_999)
+        for url in made { crashed.note(url) }
+        // Published by renaming, a moment before the crash: the bookmark follows it there.
+        try FileManager.default.moveItem(at: made[1], to: folder.url.appending(path: "Collected"))
+        crashed.remove(made[3])
+        #expect(notes.contents().count == 4)
+
+        await WorkFolders(notes: notes.url, isRunning: { _ in true }).sweep(keepingPackages: false).value
+        #expect(folder.contents().contains(".stow-staging-A/file"), "that Stow is still at work")
+
+        await WorkFolders(notes: notes.url).sweep(keepingPackages: false).value
+        #expect(folder.contents() == ["Collected", "Collected/file", "Mine", "Mine/file"])
+        #expect(notes.contents().isEmpty)
+    }
+
+    /// Finder can launch Stow with a request, which starts while the sweep is still going.
+    @Test func workStartedDuringTheSweepIsLeftAlone() async throws {
+        let folder = try TemporaryFolder(), notes = try TemporaryFolder()
+        defer {
+            folder.cleanUp()
+            notes.cleanUp()
+        }
+        let made = try make([".stow-staging-A", ".stow-staging-B"], in: folder.url)
+        WorkFolders(notes: notes.url, process: 99_999_999).note(made[0])
+        let now = WorkFolders(notes: notes.url)
+        let sweep = now.sweep(keepingPackages: false)
+        now.note(made[1])
+        await sweep.value
+        #expect(folder.contents() == [".stow-staging-B", ".stow-staging-B/file"])
+    }
+
+    @Test func aPackageInstallerStillReadsWaits() async throws {
+        let folder = try TemporaryFolder(), notes = try TemporaryFolder()
+        defer {
+            folder.cleanUp()
+            notes.cleanUp()
+        }
+        let quit = WorkFolders(notes: notes.url, process: 99_999_999)
+        for url in try make([".stow-installer-A", ".stow-staging-B"], in: folder.url) { quit.note(url) }
+        await WorkFolders(notes: notes.url).sweep(keepingPackages: true).value
+        #expect(folder.contents() == [".stow-installer-A", ".stow-installer-A/file"])
+        await WorkFolders(notes: notes.url).sweep(keepingPackages: false).value
+        #expect(folder.contents().isEmpty && notes.contents().isEmpty)
+    }
+
+    @Test @MainActor func quittingLeavesInstallerItsPackage() throws {
+        let folder = try TemporaryFolder()
+        defer { folder.cleanUp() }
+        #expect(!PackageHandoff.isWaiting)
+        let copy = try PackageHandoff.makeFolder(in: folder.url)
+        #expect(PackageHandoff.isWaiting, "Stow doesn't quit by itself now")
+        PackageHandoff.stowQuits(isInstallerOpen: true)
+        #expect(FileManager.default.fileExists(atPath: copy.path))
+        PackageHandoff.stowQuits(isInstallerOpen: false)
+        #expect(!FileManager.default.fileExists(atPath: copy.path) && !PackageHandoff.isWaiting)
+        // One that never reached Installer goes at once.
+        PackageHandoff.discard(try PackageHandoff.makeFolder(in: folder.url))
+        #expect(!PackageHandoff.isWaiting && folder.contents().isEmpty)
+    }
+}

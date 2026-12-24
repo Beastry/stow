@@ -137,11 +137,12 @@ nonisolated enum TrayLocator {
         }
         switch result {
         case .found(let path):
-            // Still where it was, spelled as the row has it ("/tmp" rather than "/private/tmp").
-            let current = canonical(path) == canonical(url.path) ? url
+            // Still where it was, spelled as the row has it ("/tmp" rather than "/private/tmp"). A file
+            // with several names answers with any of them: the row keeps its own while that's there.
+            let current = canonical(path) == canonical(url.path) || isHardLink(url, to: identity) ? url
                 : URL(filePath: path, directoryHint: url.hasDirectoryPath ? .isDirectory : .notDirectory)
             if isInTrash(current) { return .unavailable(.inTrash, at: current) }
-            if isReadable(path) { return found(current, identity: identity) }
+            if isReadable(current.path) { return found(current, identity: identity) }
             // Moved where the drop's grant doesn't reach: the bookmark may still carry one.
             if let bookmark, let scope = scopedAccess(bookmark, to: identity) {
                 return found(current, identity: identity, scope: scope)
@@ -207,6 +208,14 @@ nonisolated enum TrayLocator {
 
     private static func volumeUUID(at path: String) -> String? {
         try? URL(filePath: path, directoryHint: .isDirectory).resourceValues(forKeys: [.volumeUUIDStringKey]).volumeUUIDString
+    }
+
+    /// Whether `url` is one of several names (hard links) of the file with this identity.
+    static func isHardLink(_ url: URL, to identity: TrayFileIdentity) -> Bool {
+        var info = stat()
+        guard lstat(url.path, &info) == 0, info.st_mode & S_IFMT == S_IFREG, info.st_nlink > 1,
+              UInt64(info.st_ino) == identity.inode else { return false }
+        return TrayFileIdentity(of: url)?.isSame(as: identity) == true
     }
 
     /// The Trash on any volume: `~/.Trash`, or `.Trashes` at a volume's root.

@@ -681,6 +681,17 @@
         }
       }
     },
+    "Collecting files…": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "正在收集文件…"
+          }
+        }
+      }
+    },
     "Not chosen": {
       "comment": "VoiceOver value of Collect into a Folder's Where menu before a folder is chosen.",
       "localizations": {
@@ -1100,6 +1111,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "不可用"
+          }
+        }
+      }
+    },
+    "Stow couldn’t read the files. Check their permissions in Finder, then try again. Your files weren’t changed.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Stow 无法读取这些文件。请在访达中检查文件权限，然后重试。你的文件未被更改。"
           }
         }
       }

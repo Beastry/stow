@@ -146,7 +146,7 @@ final class AppState {
         TemporaryOpen.removeAll()
         OtherAppFiles.removeReceived()
         NotificationCenter.default.addObserver(forName: NSApplication.willTerminateNotification, object: nil,
-                                               queue: .main) { _ in MainActor.assumeIsolated { PackageHandoff.removeAll() } }
+                                               queue: .main) { _ in MainActor.assumeIsolated { PackageHandoff.stowQuits() } }
     }
 
     isolated deinit {
@@ -159,7 +159,7 @@ final class AppState {
     /// Settings holds off cleaning temporary files.
     var isBusy: Bool {
         if additionalSessions.contains(where: \.isBusy) { return true }
-        if tray.isSavingTemporaryResult { return true }
+        if tray.isCopying { return true }
         if archiveDraft?.isImporting == true || archiveDraft?.isSaving == true { return true }
         if pendingCommands > 0 || system.pendingRequests > 0
             || finishingBrowsers.contains(where: { if $0.model.isTransferring { true } else if case .running = $0.model.activity?.phase { true } else { false } }) { return true }
@@ -371,8 +371,16 @@ final class AppState {
             defer { pendingCommands -= 1 }
             // Ownership is explicit: only attach directories that are known temporary groups.
             let owned = cleanupTemporaryGroups.filter { TrayTemporaryGroups.isOwned($0) }
-            guard var request = try? await PackRequest.gather(urls, exclusions: exclusions, groups: owned),
-                  !request.files.isEmpty else { return }
+            guard var request = try? await PackRequest.gather(urls, exclusions: exclusions, groups: owned) else { return }
+            // What can't be read stays on the list, so packing names it. When that's all of it, say so now.
+            guard !request.files.isEmpty, urls.contains(where: FolderAccess.isThere) else {
+                let error = CocoaError(Failure.missingSource(among: urls) == nil ? .fileReadNoPermission : .fileReadNoSuchFile)
+                let failure = Failure.packing(error, name: String(localized: "the selection"), destination: nil, sources: urls)
+                if await system.explainer(failure, .pack) == .tryAgain {
+                    pack(urls, preset: preset, cleanupTemporaryGroups: cleanupTemporaryGroups)
+                }
+                return
+            }
             request.preset = preset
             if owned.count == 1, let folder = owned.first,
                urls.map({ $0.resolvingSymlinksInPath().standardizedFileURL }) == [folder.resolvingSymlinksInPath().standardizedFileURL] {

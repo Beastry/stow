@@ -162,7 +162,7 @@ final class ApplicationLifecycle {
 
     private func residency(of app: AppState) -> (decision: AppLifetime.Decision, canTrim: Bool) {
         let window = app.archiveSessions.contains { $0.glance.isShown } || NSApp.windows.contains(where: Self.countsAsWorkWindow)
-        let work = app.hasLifetimeWork || NSApp.modalWindow != nil
+        let work = app.hasLifetimeWork || PackageHandoff.isWaiting || NSApp.modalWindow != nil
             || NSApp.windows.contains { $0.isVisible && $0.sheetParent != nil }
             || !pendingWindows.isEmpty
         let decision = AppLifetime.decide(hasWindow: window, hasWork: work,

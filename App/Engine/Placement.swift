@@ -12,6 +12,30 @@ enum Placement {
         let incoming: URL
         /// Both are plain folders (not packages like `.app`), so they can be merged.
         let canMerge: Bool
+        /// `existing` was put there by this same placement: another result, not an older version of this one.
+        var isOwnResult = false
+    }
+
+    /// Where things were put, so that a later one of the same name isn't taken for their newer version.
+    struct Placed {
+        private var paths: Set<String> = []
+
+        mutating func insert(_ url: URL) { paths.insert(Self.key(url.standardizedFileURL.path)) }
+
+        /// Whether `url` was put there itself, or came inside a folder that was.
+        func covers(_ url: URL) -> Bool {
+            guard !paths.isEmpty else { return false }
+            var path = Self.key(url.standardizedFileURL.path) as NSString
+            while path.length > 1 {
+                if paths.contains(path as String) { return true }
+                path = path.deletingLastPathComponent as NSString
+            }
+            return false
+        }
+
+        /// "Report.txt" and "report.txt" are one name on most disks. Where they aren't, this only
+        /// ever keeps both.
+        private static func key(_ path: String) -> String { path.precomposedStringWithCanonicalMapping.lowercased() }
     }
 
     /// Asked once per conflict; throwing (`.cancelled`) stops and undoes the whole placement.
@@ -58,7 +82,7 @@ enum Placement {
         if try await run.move(item, to: target) { return target }
 
         let conflict = Conflict(name: name, existing: target, incoming: item,
-                                canMerge: isPlainFolder(item) && isPlainFolder(target))
+                                canMerge: isPlainFolder(item) && isPlainFolder(target), isOwnResult: run.placed.covers(target))
         var resolution = try await run.resolve(conflict)
         if resolution == .merge, !conflict.canMerge { resolution = .keepBoth }
         if Task.isCancelled { throw EngineError(.cancelled) }
@@ -76,8 +100,9 @@ enum Placement {
             }
             return target
         case .keepBoth:
+            let isFolder = isPlainFolder(item)
             for attempt in 2...10_000 {
-                let numbered = folder.appending(path: Extraction.numbered(name, attempt))
+                let numbered = folder.appending(path: Extraction.numbered(name, attempt, isFolder: isFolder))
                 if try await run.move(item, to: numbered) { return numbered }
             }
             throw EngineError(.failed, String(localized: "Couldn’t find a free name for “\(name)”."))
@@ -93,7 +118,7 @@ enum Placement {
     }
 
     /// A real folder — not a link, not a bundle that only looks like one in Finder.
-    static func isPlainFolder(_ url: URL) -> Bool {
+    nonisolated static func isPlainFolder(_ url: URL) -> Bool {
         let values = try? url.resourceValues(forKeys: [.isDirectoryKey, .isSymbolicLinkKey, .isPackageKey])
         return values?.isDirectory == true && values?.isSymbolicLink != true && values?.isPackage != true
     }
@@ -107,6 +132,7 @@ enum Placement {
         let resolve: Resolver
         let publicationOptions: ExclusivePublication.Options
         var result = Result()
+        private(set) var placed = Placed()
         private var steps: [Step] = []
 
         init(resolve: @escaping Resolver, publicationOptions: ExclusivePublication.Options) {
@@ -119,6 +145,7 @@ enum Placement {
             do {
                 let receipt = try await ExclusivePublication.publish(source: item, to: target, options: publicationOptions)
                 steps.append(.published(receipt, target))
+                placed.insert(target)
                 result.usedCopyFallback = result.usedCopyFallback || receipt.usedCopyFallback
                 return true
             } catch ExclusivePublication.Failure.collision {

@@ -61,7 +61,7 @@ enum Prompts {
         if conflict.canMerge {
             prompt = Prompt(symbol: "folder.fill",
                             title: String(localized: "A folder named “\(conflict.name)” is already in “\(folder)”."),
-                            message: String(localized: "Merge puts the extracted contents into it; files already there stay unless you choose to replace them. Keep Both adds this one as “\(Extraction.numbered(conflict.name, 2))”."),
+                            message: String(localized: "Merge puts the extracted contents into it; files already there stay unless you choose to replace them. Keep Both adds this one as “\(Extraction.numbered(conflict.name, 2, isFolder: true))”."),
                             choices: [stop, .init(title: String(localized: "Keep Both")),
                                       .init(title: String(localized: "Merge"), role: .primary)],
                             suppression: String(localized: "Do the same for other folders"))
@@ -69,7 +69,7 @@ enum Prompts {
         } else {
             prompt = Prompt(symbol: "doc.on.doc.fill",
                             title: String(localized: "“\(conflict.name)” is already in “\(folder)”."),
-                            message: String(localized: "Keep Both adds this one as “\(Extraction.numbered(conflict.name, 2))”. Replacing moves the existing one to the Trash."),
+                            message: String(localized: "Keep Both adds this one as “\(Extraction.numbered(conflict.name, 2, isFolder: Placement.isPlainFolder(conflict.incoming)))”. Replacing moves the existing one to the Trash."),
                             details: [(String(localized: "Existing"), describe(conflict.existing)),
                                       (String(localized: "Extracted"), describe(conflict.incoming))],
                             choices: [stop, .init(title: String(localized: "Skip")), .init(title: String(localized: "Replace")),
@@ -105,10 +105,12 @@ enum Prompts {
 }
 
 /// Applies the conflict settings, asks when they say "ask", and remembers "do the same" for the
-/// rest of one extraction (or batch).
+/// rest of one extraction (or batch). Replace is for what was there before: two archives of one
+/// batch that hold the same name both keep theirs.
 final class ConflictPolicy {
     private var folder: Preferences.FolderConflict
     private var file: Preferences.FileConflict
+    private var placed = Placement.Placed()
     private let ask: (Placement.Conflict) async -> (Placement.Resolution, forAll: Bool)?
 
     init(_ values: Preferences.Values = Preferences.current,
@@ -122,6 +124,11 @@ final class ConflictPolicy {
         { conflict throws(EngineError) in try await self.resolve(conflict) }
     }
 
+    /// What an earlier archive of the batch has put in place.
+    func didPlace(_ added: [URL]) {
+        for url in added { placed.insert(url) }
+    }
+
     func resolve(_ conflict: Placement.Conflict) async throws(EngineError) -> Placement.Resolution {
         if conflict.canMerge {
             switch folder {
@@ -131,7 +138,7 @@ final class ConflictPolicy {
             }
         } else {
             switch file {
-            case .replace: return .replace
+            case .replace: return conflict.isOwnResult || placed.covers(conflict.existing) ? .keepBoth : .replace
             case .keepBoth: return .keepBoth
             case .skip: return .skip
             case .ask: break
