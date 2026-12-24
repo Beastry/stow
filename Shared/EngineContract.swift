@@ -17,7 +17,8 @@ nonisolated enum EngineContract {
     /// 3: `edit`, `sendFile`.
     /// 5: streaming list chunks.
     /// 7: `addPart`.
-    static let version = 7
+    /// 8: `addPart` for numbered parts, which used to arrive joined.
+    static let version = 8
 }
 
 @objc(StowEngineProtocol)
@@ -25,7 +26,7 @@ nonisolated protocol EngineXPCProtocol {
     /// Replies with the engine's contract version; the client refuses to talk to a mismatch.
     func handshake(clientVersion: Int, reply: @escaping @Sendable (Int) -> Void)
 
-    /// Sends one part of a set ahead of the operation that reads it (`LinkedSet`), under the name
+    /// Sends one part of a split archive ahead of the operation that reads it, under the name
     /// 7-Zip looks for. The engine keeps them open until that operation ends or `discard` drops them.
     func addPart(_ part: FileHandle, named name: String, operation: String, reply: @escaping @Sendable (NSError?) -> Void)
 

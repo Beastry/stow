@@ -395,9 +395,9 @@ final class ArchiveEngine {
     /// An archive as the engine gets it.
     private struct Source {
         let file: SendableHandle
-        /// What 7-Zip goes by: the name on disk, or the one of the whole for a split archive.
+        /// What 7-Zip goes by: the name on disk, except where 7-Zip looks for the other parts by another.
         let name: String
-        /// Parts that go ahead of `file` (`send`).
+        /// Parts that go ahead of `file` (`send`): every other one of a split archive, numbered or not.
         var others: [LinkedSet.Member] = []
 
         var parts: Int? { others.isEmpty ? nil : others.count }
@@ -408,13 +408,17 @@ final class ArchiveEngine {
             return Source(file: SendableHandle(try await openPart(set.main.url)), name: set.main.name, others: set.others)
         }
         if let whole = SplitArchive.baseName(archive.lastPathComponent) {
-            return Source(file: SendableHandle(try await SplitArchive.open(try await parts(of: archive))), name: whole)
+            // Numbered parts go as they are: 7-Zip reads them as one file. A single one is the whole archive.
+            let parts = try await parts(of: archive)
+            guard let first = parts.first else { throw EngineError(.missingVolume) }
+            return Source(file: SendableHandle(try await openPart(first)), name: parts.count == 1 ? whole : first.lastPathComponent,
+                          others: parts.dropFirst().map { .init(url: $0, name: $0.lastPathComponent) })
         }
         do { return Source(file: SendableHandle(try FileHandle(forReadingFrom: archive)), name: archive.lastPathComponent) }
         catch { throw EngineError(.failed, error.localizedDescription) }
     }
 
-    /// Sends a set's parts to the engine, one after another, for the operation that follows. Whatever
+    /// Sends the other parts to the engine, one after another, for the operation that follows. Whatever
     /// stops it, the engine is told to drop the ones it has.
     private func send(_ others: [LinkedSet.Member], operation id: String, on connection: XPCConnection) async throws(EngineError) {
         guard !others.isEmpty else { return }

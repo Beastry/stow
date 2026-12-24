@@ -1,8 +1,8 @@
 import Foundation
 import Darwin
 
-/// Stow writes byte-split archives (`name.zip.001`, `name.7z.001`). Reassemble only
-/// explicitly readable siblings; never pass a directory capability into the engine.
+/// Stow writes byte-split archives (`name.zip.001`, `name.7z.001`). Only explicitly readable
+/// siblings are opened, one by one; the engine never gets a directory capability.
 /// How the parts are named is in SplitArchiveNames.swift.
 nonisolated extension SplitArchive {
     /// A number of parts people may ask for (#322): three-digit part names end at .999.
@@ -94,42 +94,6 @@ nonisolated extension SplitArchive {
             throw EngineError(.missingVolume)
         }
         return input
-    }
-
-    /// Bounded-memory assembly off the main actor. Unlink immediately: cancellation, errors,
-    /// connection loss and process exit cannot leave a named copy of an encrypted archive.
-    @concurrent
-    static func open(_ parts: [URL]) async throws(EngineError) -> FileHandle {
-        let temporary = FileManager.default.temporaryDirectory.appending(path: "stow-volumes-\(UUID().uuidString)")
-        let fd = Darwin.open(temporary.path, O_RDWR | O_CREAT | O_EXCL | O_CLOEXEC, 0o600)
-        guard fd >= 0 else { throw EngineError(errno: errno).onWorkingDisk }
-        let readFD = Darwin.open(temporary.path, O_RDONLY | O_CLOEXEC | O_NOFOLLOW)
-        let readError = errno
-        unlink(temporary.path)
-        guard readFD >= 0 else {
-            close(fd)
-            throw EngineError(errno: readError).onWorkingDisk
-        }
-        let reader = FileHandle(fileDescriptor: readFD, closeOnDealloc: true)
-        let output = FileHandle(fileDescriptor: fd, closeOnDealloc: true)
-        do {
-            for part in parts {
-                try Task.checkCancellation()
-                let input = try openPart(part)
-                defer { try? input.close() }
-                while let bytes = try input.nextChunk(1024 * 1024), !bytes.isEmpty {
-                    try Task.checkCancellation()
-                    try output.write(contentsOf: bytes)
-                }
-            }
-            try Task.checkCancellation()
-            try output.close()
-            return reader
-        } catch {
-            try? output.close()
-            try? reader.close()
-            throw error is CancellationError ? EngineError(.cancelled) : EngineError(error).onWorkingDisk
-        }
     }
 
     static func recover(_ error: EngineError, name: String) -> EngineError {

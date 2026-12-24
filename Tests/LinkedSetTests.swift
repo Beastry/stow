@@ -221,7 +221,7 @@ struct LinkedSetEngineTests {
             let sizes = try fixture.names.map { try #require(folder.url.appending(path: $0).resourceValues(forKeys: [.fileSizeKey]).fileSize) }
             #expect(listing.physicalSize == Int64(sizes.reduce(0, +)))
             // 7-Zip doesn't list the checksums of encrypted files in a RAR5, in one file or in parts.
-            #expect(try await engine.verify(url, password: fixture.password).coverage == (fixture.main == SplitFixture.locked.main ? .none : .all))
+            #expect(try await engine.verify(url, password: fixture.password).coverage == .all)
             guard index < 2 else { continue }
             let output = try await engine.extract(url, paths: index == 0 ? [] : ["notes.txt"], password: fixture.password) { _ in }
             defer { engine.discard(output) }
@@ -348,8 +348,6 @@ struct LinkedSetEngineTests {
         #expect(TemporaryFolder.contents(of: trash) == ["Trip.z01", "Trip.z02", "Trip.zip"])
     }
 
-    /// TEMPORARY: what the app's sandbox says about files it wasn't given.
-
     /// 7-Zip reads the files where they are: a set can be larger than the free space.
     @Test func partsAreNotCopied() async throws {
         let folder = try TemporaryFolder()
@@ -361,7 +359,7 @@ struct LinkedSetEngineTests {
         for name in SplitFixture.trip.names {
             #expect(try FileManager.default.destinationOfSymbolicLink(atPath: files.appending(path: name).path).hasPrefix("/dev/fd/"))
         }
-        #expect(!input.isPrivate) // What isn't a copy must not be changed.
+        #expect(try input.privateCopy() == nil) // Joined, they aren't an archive.
         let sevenZip = try #require(SevenZip.bundled())
         // More than once, from wherever the last one left off.
         for _ in 0..<2 { #expect(try await sevenZip.read(["t", input.path], input: input, password: nil).status == 0) }
@@ -386,7 +384,7 @@ struct LinkedSetEngineTests {
         }
         let sevenZip = try #require(SevenZip.bundled())
         for command in [["l", "-slt"], ["t"]] {
-            #expect(SevenZip.refusesInput(try await sevenZip.run(command + [input.path], input: nil, password: nil)))
+            #expect(SevenZip.refusesInput(try await sevenZip.run(command + [input.path], input: nil, password: nil), at: input.path))
         }
         #expect(try await sevenZip.read(["t", input.path], input: input, password: nil).status == 0)
         for name in fixture.names {
@@ -398,7 +396,12 @@ struct LinkedSetEngineTests {
     @Test func otherFailuresAreNotRefusals() {
         for errors in ["ERROR: Wrong password : a.txt\n", "Missing volume : a.z01\n", "ERROR: a.zip\nCannot open the file as archive\n",
                        "ERROR: errno=13 : Permission denied : /out/a.txt\n", "ERROR: a.rar : opening : errno=12 : Cannot allocate memory\n"] {
-            #expect(!SevenZip.refusesInput(.init(status: 2, output: "", errors: errors)))
+            #expect(!SevenZip.refusesInput(.init(status: 2, output: "", errors: errors), at: "/in/a.zip"))
+        }
+        // As macOS 27.3 words it when 7-Zip may not even look at the file.
+        for (path, isRefused) in [("/in/a.zip", true), ("/in/b.zip", false)] {
+            let errors = "\nERROR: errno=1 : Operation not permitted\n\(path)\n\n\n\nSystem ERROR:\nerrno=1 : Operation not permitted\n"
+            #expect(SevenZip.refusesInput(.init(status: 2, output: "", errors: errors), at: "/in/a.zip") == isRefused)
         }
     }
 

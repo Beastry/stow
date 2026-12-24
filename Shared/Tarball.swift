@@ -5,17 +5,6 @@ import Foundation
 /// isn't seekable), so two `7zz` run as a pipeline: one decompresses to standard output, the other
 /// reads the tar from standard input. Nothing is written to disk on the way. For LZ4, which 7-Zip
 /// can't read, Stow's own reader (`LZ4`) takes the first one's place.
-nonisolated extension ArchiveInput {
-    /// The archive's file name (the format hint 7-Zip goes by).
-    var name: String {
-        switch self {
-        case .file(let url): url.lastPathComponent
-        case .descriptor(_, let name): (name as NSString).lastPathComponent
-        case .parts(let parts): ((parts.first?.name ?? "") as NSString).lastPathComponent
-        }
-    }
-}
-
 nonisolated extension SevenZip {
     private static let tarSuffixes = [".tar.gz", ".tgz", ".tar.xz", ".txz", ".tar.bz2", ".tbz", ".tbz2", ".tb2",
                                       ".tar.zst", ".tzst", ".tar.lz", ".tar.lzma", ".tlz", ".tar.z", ".taz",
@@ -31,18 +20,15 @@ nonisolated extension SevenZip {
     }
 
     /// The tar's entries; nil when the stream doesn't hold a tar after all.
-    func tarballEntries(path: String, descriptor: Int32?) async throws(EngineError) -> [ListedEntry]? {
-        let result = try await pipeline(path: path, descriptor: descriptor, consumer: ["l", "-slt", "-sccUTF-8", "-si", "-ttar"])
+    func tarballEntries(_ input: Prepared) async throws(EngineError) -> [ListedEntry]? {
+        let result = try await pipeline(input, consumer: ["l", "-slt", "-sccUTF-8", "-si", "-ttar"])
         guard result.status == 0, let listing = Self.parseListing(result.output) else { return nil }
         return listing.entries
     }
 
     /// Extracts from the tar inside, like `extract` (paths empty means everything).
-    func extractTarball(_ archive: ArchiveInput, into directory: URL, paths: [String],
+    func extractTarball(_ input: Prepared, into directory: URL, paths: [String],
                         progress: @escaping @Sendable (Double) -> Void) async throws(EngineError) -> Extracted {
-        let input = try Prepared(archive)
-        defer { input.cleanUp() }
-        let path = input.path, descriptor = input.descriptor
         var arguments = ["x", "-y", "-aou", "-bso0", "-sccUTF-8", "-si", "-ttar", "-o" + directory.path]
         var listFile: URL?
         if !paths.isEmpty {
@@ -57,8 +43,7 @@ nonisolated extension SevenZip {
         }
         defer { if let listFile { try? FileManager.default.removeItem(at: listFile) } }
 
-        let result = try await pipeline(path: path, descriptor: descriptor, consumer: arguments, checksStream: true,
-                                        progress: progress)
+        let result = try await pipeline(input, consumer: arguments, checksStream: true, progress: progress)
         let refused = Self.refusedLinks(in: result.errors)
         for link in refused {
             let placeholder = directory.appending(path: link.path)
@@ -73,10 +58,9 @@ nonisolated extension SevenZip {
     }
 
     /// Reads the whole stream against its checksum and the tar inside to its end, writing nothing.
-    func testTarball(path: String, descriptor: Int32?,
+    func testTarball(_ input: Prepared,
                      progress: @escaping @Sendable (Double) -> Void) async throws(EngineError) -> RunResult {
-        try await pipeline(path: path, descriptor: descriptor, consumer: ["t", "-bso0", "-sccUTF-8", "-si", "-ttar"],
-                           checksStream: true, progress: progress)
+        try await pipeline(input, consumer: ["t", "-bso0", "-sccUTF-8", "-si", "-ttar"], checksStream: true, progress: progress)
     }
 
     /// `7zz x -so <archive> | 7zz <consumer>`. Returns the consumer's result; a producer that
@@ -86,10 +70,10 @@ nonisolated extension SevenZip {
     /// `checksStream`: damage fails the run even when the tar still reads (#423). The checksum is
     /// the stream's, at its end, so only the decompressor can tell that a file's contents are wrong.
     /// Listing does without: a damaged tarball still shows what can be read.
-    private func pipeline(path: String, descriptor: Int32?, consumer: [String], checksStream: Bool = false,
+    private func pipeline(_ input: Prepared, consumer: [String], checksStream: Bool = false,
                           progress onProgress: (@Sendable (Double) -> Void)? = nil) async throws(EngineError) -> RunResult {
-        if LZ4.isStream(atPath: path) {
-            return try await lz4Pipeline(path: path, consumer: consumer, checksStream: checksStream, progress: onProgress)
+        if input.isLZ4 {
+            return try await lz4Pipeline(path: input.path, consumer: consumer, checksStream: checksStream, progress: onProgress)
         }
         let parser = ProgressParser()
         let onProducerProgress = onProgress.map { onProgress in
@@ -102,11 +86,10 @@ nonisolated extension SevenZip {
             throw EngineError(.failed, String(cString: strerror(errno)))
         }
         let devNull = open("/dev/null", O_RDWR)
-        let spare = descriptor.map { fcntl($0, F_DUPFD_CLOEXEC, 10) } ?? -1
         // Without `-bd`, which would silence `-bsp2` as well (#419).
-        let producer = spawn(["x", "-so", "-bsp2", path], stdin: devNull, stdout: stream[1], stderr: progress[1], fd3: spare)
-        let reader = spawn(consumer, stdin: stream[0], stdout: output[1], stderr: errors[1], fd3: -1)
-        for fd in [stream[1], output[1], errors[1], progress[1], spare, devNull] where fd >= 0 { close(fd) }
+        let producer = spawn(["x", "-so", "-bsp2", input.path], stdin: devNull, stdout: stream[1], stderr: progress[1], input: input)
+        let reader = spawn(consumer, stdin: stream[0], stdout: output[1], stderr: errors[1])
+        for fd in [stream[1], output[1], errors[1], progress[1], devNull] where fd >= 0 { close(fd) }
         let streamHandle = FileHandle(fileDescriptor: stream[0], closeOnDealloc: true)
         let outputHandle = FileHandle(fileDescriptor: output[0], closeOnDealloc: true)
         let errorsHandle = FileHandle(fileDescriptor: errors[0], closeOnDealloc: true)
@@ -137,6 +120,10 @@ nonisolated extension SevenZip {
         if Task.isCancelled { throw EngineError(.cancelled) }
         let decompressor = RunResult(status: statuses.0, output: "",
                                      errors: Self.withoutProgress(String(decoding: decompressorErrors, as: UTF8.self)))
+        // As in `read`. Nothing came out of the archive, so nothing was made of it either.
+        if Self.refusesInput(decompressor, at: input.path), try input.copyParts() {
+            return try await pipeline(input, consumer: consumer, checksStream: checksStream, progress: onProgress)
+        }
         let consumed = RunResult(status: statuses.1, output: String(decoding: consumerOutput, as: UTF8.self),
                                  errors: String(decoding: consumerErrors, as: UTF8.self))
         try Self.checkStream(decompressor, consumer: consumed, checksStream: checksStream)
@@ -150,7 +137,7 @@ nonisolated extension SevenZip {
         guard pipe(&stream) == 0, pipe(&output) == 0, pipe(&errors) == 0 else {
             throw EngineError(.failed, String(cString: strerror(errno)))
         }
-        let reader = spawn(consumer, stdin: stream[0], stdout: output[1], stderr: errors[1], fd3: -1)
+        let reader = spawn(consumer, stdin: stream[0], stdout: output[1], stderr: errors[1])
         for fd in [output[1], errors[1]] { close(fd) }
         let writing = stream[1]
         // Once the tar's reader is gone, writing fails with EPIPE instead of ending the engine.
@@ -232,14 +219,14 @@ nonisolated extension SevenZip {
             .joined(separator: "\n")
     }
 
-    func spawn(_ arguments: [String], stdin: Int32, stdout: Int32, stderr: Int32, fd3: Int32) -> pid_t? {
+    func spawn(_ arguments: [String], stdin: Int32, stdout: Int32, stderr: Int32, input: Prepared? = nil) -> pid_t? {
         var actions: posix_spawn_file_actions_t?
         posix_spawn_file_actions_init(&actions)
         defer { posix_spawn_file_actions_destroy(&actions) }
         posix_spawn_file_actions_adddup2(&actions, stdin, 0)
         posix_spawn_file_actions_adddup2(&actions, stdout, 1)
         posix_spawn_file_actions_adddup2(&actions, stderr, 2)
-        if fd3 >= 0 { posix_spawn_file_actions_adddup2(&actions, fd3, 3) }
+        Self.pass(input, to: &actions)
         var attributes = Self.childAttributes()
         defer { posix_spawnattr_destroy(&attributes) }
         let argv = ([executable.path] + arguments).map { strdup($0) } + [nil]

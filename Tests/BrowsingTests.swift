@@ -694,7 +694,7 @@ struct TarballTests {
         let ending = try await Task.detached {
             let null = open("/dev/null", O_RDWR)
             defer { close(null) }
-            let pid = try #require(sevenZip.spawn(["b"], stdin: null, stdout: null, stderr: null, fd3: -1))
+            let pid = try #require(sevenZip.spawn(["b"], stdin: null, stdout: null, stderr: null))
             try await Task.sleep(for: .seconds(1))
             return ContinuousClock().measure {
                 kill(pid, SIGTERM)

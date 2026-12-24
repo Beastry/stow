@@ -425,6 +425,8 @@ nonisolated private extension LZ4 {
 
         init(_ path: String) throws(Failure) {
             guard let file = fopen(path, "re") else { throw .system(errno) }
+            // A link to a descriptor (`SevenZip.Prepared`) opens where its last reader stopped.
+            lseek(fileno(file), 0, SEEK_SET)
             self.file = file
             setvbuf(file, nil, _IOFBF, 1 << 18)
             var info = stat()
@@ -507,8 +509,7 @@ nonisolated extension SevenZip {
         let name = innerName(of: path)
         let size: Int64?
         do throws(LZ4.Failure) { size = try LZ4.declaredSize(atPath: path) } catch { throw error.engineError(for: name) }
-        let packed = (try? URL(filePath: path).resourceValues(forKeys: [.fileSizeKey]))?.fileSize.map(Int64.init)
-        return ArchiveListing(type: LZ4.type, physicalSize: packed,
+        return ArchiveListing(type: LZ4.type, physicalSize: Prepared.size(atPath: path),
                               entries: [ListedEntry(path: name, isFolder: false, size: size ?? 0)])
     }
 
