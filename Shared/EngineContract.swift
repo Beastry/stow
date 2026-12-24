@@ -301,6 +301,8 @@ nonisolated struct EngineError: LocalizedError, Sendable, Equatable {
     let message: String
     /// The files a check found damaged.
     var damage: DamagedFiles?
+    /// The item to pack that Stow may not read, by name.
+    private(set) var unreadableItem: String?
 
     private static let damagedNamesKey = "StowDamagedNames", damagedCountKey = "StowDamagedCount"
 
@@ -312,6 +314,11 @@ nonisolated struct EngineError: LocalizedError, Sendable, Equatable {
     init(_ error: any Error) {
         if let error = error as? EngineError {
             self = error
+            return
+        }
+        // Stop, noticed by Swift before the work began.
+        if error is CancellationError {
+            self.init(.cancelled)
             return
         }
         let error = error as NSError
@@ -329,6 +336,13 @@ nonisolated struct EngineError: LocalizedError, Sendable, Equatable {
     /// A system call's error code. A full disk is told apart; `message` is for everything else.
     init(errno code: Int32, _ message: String? = nil) {
         if code == ENOSPC || code == EDQUOT { self.init(.diskFull) } else { self.init(.failed, message ?? String(cString: strerror(code))) }
+    }
+
+    /// Packing stops at an item it can't read, and says which one.
+    static func unreadable(_ name: String) -> EngineError {
+        var error = EngineError(.failed, String(localized: "You don’t have permission to read “\(name)”."))
+        error.unreadableItem = name
+        return error
     }
 
     /// Whether `error`, or one it was made from, says the disk (or the user's share of it) is full.

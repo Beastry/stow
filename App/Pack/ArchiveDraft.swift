@@ -137,23 +137,22 @@ final class ArchiveDraft: Identifiable {
             let incoming = try await task.value
             try Task.checkCancellation()
             guard token == generation, !isClosed else { return }
-            var taken = Set(files.compactMap { $0.path.split(separator: "/").first.map { String($0).lowercased() } })
+            var taken = Set(files.compactMap { PathParts.first(of: $0.path)?.lowercased() })
             var mapped: [String: String] = [:]
             func placed(_ file: PackFile) -> PackFile {
-                let components = file.path.split(separator: "/", maxSplits: 1)
-                guard let first = components.first else { return file }
-                let root = String(first)
+                guard let root = PathParts.first(of: file.path).map(String.init),
+                      let rest = PathParts.rest(of: file.path, after: root) else { return file }
                 if mapped[root] == nil {
                     var candidate = root
                     var index = 1
                     while !taken.insert(candidate.lowercased()).inserted {
                         index += 1
-                        candidate = Compatibility.numbered(root, index)
+                        candidate = Compatibility.numbered(root, index, of: rest.isEmpty ? file.source : nil)
                     }
                     mapped[root] = candidate
                 }
                 var file = file
-                file.path = mapped[root]! + (components.count == 2 ? "/" + components[1] : "")
+                file.path = mapped[root]! + rest
                 return file
             }
             let added = Contents(files: files + incoming.files.map(placed),
@@ -174,7 +173,7 @@ final class ArchiveDraft: Identifiable {
         let removed = selection
         guard !removed.isEmpty else { return }
         func stays(_ file: PackFile) -> Bool {
-            !removed.contains { file.path == $0 || file.path.hasPrefix($0 + "/") }
+            !removed.contains { PathParts.contains(file.path, in: $0) }
         }
         replaceContents(with: .init(files: files.filter(stays), leftOut: leftOut.filter { stays($0.file) }),
                         action: String(localized: "Remove"))
@@ -218,7 +217,7 @@ final class ArchiveDraft: Identifiable {
                 file.size = Int64(values.fileSize ?? 0)
                 refreshed.append(file)
             }
-            let roots = refreshed.filter { !$0.path.contains("/") }
+            let roots = refreshed.filter { !PathParts.hasSlash($0.path) }
             let origins = roots.compactMap(\.source)
             var request = PackRequest(files: refreshed, roots: roots.map(\.path),
                                       directory: GatherDestination.suggestion(for: origins, remembered: GatherDestination.remembered()))
@@ -300,7 +299,7 @@ final class ArchiveDraft: Identifiable {
             var index = 1
             while !taken.insert(name.lowercased()).inserted {
                 index += 1
-                name = Compatibility.numbered(url.lastPathComponent, index)
+                name = Compatibility.numbered(url.lastPathComponent, index, of: url)
             }
             guard try append(url, path: name) else { continue }
             var failure: Error?
@@ -308,7 +307,6 @@ final class ArchiveDraft: Identifiable {
                 failure = error
                 return false
             }) else { throw CocoaError(.fileReadUnknown, userInfo: [NSFilePathErrorKey: url.path]) }
-            let prefix = url.standardizedFileURL.path + "/"
             var walk = PackExclusionWalk(rules, root: url)
             /// The enumerator doesn't list these (`AppleDouble.lookalikeFiles`).
             func appendLookalikes(in folder: URL, path: String, level: Int) throws {
@@ -318,9 +316,9 @@ final class ArchiveDraft: Identifiable {
             }
             try appendLookalikes(in: url, path: name, level: 1)
             for case let child as URL in enumerator {
-                guard child.standardizedFileURL.path.hasPrefix(prefix) else { throw CocoaError(.fileReadCorruptFile) }
-                let path = name + "/" + String(child.standardizedFileURL.path.dropFirst(prefix.count))
+                // By its place in the walk, as in `PackRequest.read`.
                 let level = enumerator.level
+                let path = name + "/" + child.pathComponents.suffix(level).joined(separator: "/")
                 let kept = result.files.count
                 if try append(child, path: path, unless: { walk.rule(for: $0, level: level) }) {
                     try appendLookalikes(in: child, path: path, level: level + 1)

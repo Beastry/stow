@@ -105,8 +105,7 @@ final class SeparatePackQueue {
         let root = folder.resolvingSymlinksInPath().standardizedFileURL.path
         return jobs.values.contains { job in
             job.items.contains {
-                let path = $0.source.standardizedFileURL.path
-                return path == root || path.hasPrefix(root + "/")
+                PathParts.contains($0.source.standardizedFileURL.path, in: root)
             }
         }
     }

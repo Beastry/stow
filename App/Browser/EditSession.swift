@@ -35,6 +35,8 @@ final class EditSession {
     var message: String?
     var showsReadOnly = false
     private(set) var isSaving = false
+    /// Whether the last save failed for its password, with a caller that asks for another.
+    private(set) var refusedPassword = false
     private(set) var progress = 0.0
     private let rawPaths: [String]
     @ObservationIgnored private var cachedPending: ArchiveListing? { didSet { cachedLinks = nil } }
@@ -123,7 +125,7 @@ final class EditSession {
         guard format == .zip, isWAR || (name as NSString).pathExtension.lowercased() == "jar" else { return false }
         let names = Set(base.entries.compactMap { entry -> String? in
             guard !entry.isFolder, !entry.isSymlink else { return nil }
-            let components = entry.path.uppercased().split(separator: "/")
+            let components = PathParts.names(in: entry.path.uppercased())
             guard components.count == 2, components[0] == "META-INF" else { return nil }
             return String(components[1])
         })
@@ -254,8 +256,9 @@ final class EditSession {
     private func importRoots(in folder: String) -> [String: Set<String>] {
         let prefix = folder.isEmpty ? "" : folder + "/"
         var roots: [String: Set<String>] = [:]
-        for entry in pending.entries where entry.path.hasPrefix(prefix) {
-            guard let name = entry.path.dropFirst(prefix.count).split(separator: "/").first else { continue }
+        for entry in pending.entries {
+            guard let inside = folder.isEmpty ? entry.path[...] : PathParts.rest(of: entry.path, after: folder),
+                  let name = PathParts.first(of: inside) else { continue }
             roots[Self.nameKey(String(name)), default: []].insert(prefix + name)
         }
         return roots
@@ -293,10 +296,10 @@ final class EditSession {
             clashing.append((url, key))
             if reported.insert(key).inserted { result.names.append(url.lastPathComponent) }
             var attempt = 2
-            var name = Compatibility.numbered(url.lastPathComponent, attempt)
+            var name = Compatibility.numbered(url.lastPathComponent, attempt, of: url)
             while taking.contains(Self.nameKey(name)) || reserved.contains(Self.nameKey(name)) {
                 attempt += 1
-                name = Compatibility.numbered(url.lastPathComponent, attempt)
+                name = Compatibility.numbered(url.lastPathComponent, attempt, of: url)
             }
             taking.insert(Self.nameKey(name))
             result.keptNames.append(name)
@@ -305,7 +308,7 @@ final class EditSession {
             }
         }
         if clashing.count == 1, let clash = clashing.first, let path = roots[clash.key]?.first {
-            let inside = pending.entries.filter { $0.path.hasPrefix(path + "/") }
+            let inside = pending.entries.filter { $0.path != path && Self.contains($0.path, in: path) }
             let entry = pending.entries.first { $0.path == path }
             if entry != nil || !inside.isEmpty {
                 let newestInside: Date = inside.compactMap(\.modified).max() ?? .distantPast
@@ -331,7 +334,7 @@ final class EditSession {
         guard resolution != .cancel, !Task.isCancelled, requireEditable(), !urls.isEmpty else { return false }
         let prefix = folder.isEmpty ? "" : folder + "/"
         guard folder.isEmpty || pending.entries.contains(where: {
-            $0.path.hasPrefix(prefix) || ($0.path == folder && $0.isFolder && !$0.isSymlink)
+            $0.path == folder ? $0.isFolder && !$0.isSymlink : Self.contains($0.path, in: folder)
         }) else { return false }
 
         let roots = importRoots(in: folder)
@@ -358,10 +361,10 @@ final class EditSession {
                 replaced.formUnion(roots[incomingNames[index]] ?? [])
             } else if taking.contains(incomingNames[index]) {
                 var attempt = 2
-                name = Compatibility.numbered(original, attempt)
+                name = Compatibility.numbered(original, attempt, of: url)
                 while taking.contains(Self.nameKey(name)) || reserved.contains(Self.nameKey(name)) {
                     attempt += 1
-                    name = Compatibility.numbered(original, attempt)
+                    name = Compatibility.numbered(original, attempt, of: url)
                 }
             }
             taking.insert(Self.nameKey(name))
@@ -472,7 +475,7 @@ final class EditSession {
         }
         let files = source.files.map { file in
             var file = file
-            file.path = item + file.path.dropFirst(name.count)
+            file.path = item + (PathParts.rest(of: file.path, after: name) ?? "")
             return file
         }
         staged[item] = url
@@ -504,13 +507,14 @@ final class EditSession {
     func rename(_ path: String, to newName: String) {
         guard requireEditable() else { return }
         if let reason = refusal(for: [path]) { message = reason; return }
-        guard !newName.isEmpty, !newName.contains("/"), newName != ".", newName != ".." else {
+        guard !newName.isEmpty, !PathParts.hasSlash(newName), newName != ".", newName != ".." else {
             message = String(localized: "Enter a name without a slash."); return
         }
         let parent = ArchiveEntry.parent(of: path)
         let target = parent.isEmpty ? newName : parent + "/" + newName
         guard target != path else { return }
-        guard !pending.entries.contains(where: { $0.path.lowercased() == target.lowercased() }) else {
+        // The item's own name doesn't stand in the way of writing it with other capitals.
+        guard !pending.entries.contains(where: { $0.path != path && $0.path.lowercased() == target.lowercased() }) else {
             message = String(localized: "That name is already taken."); return
         }
         accept(.rename(from: path, to: target), action: String(localized: "Rename"))
@@ -578,7 +582,9 @@ final class EditSession {
         onURLChange?(url)
     }
 
-    func save(password: String?) async -> Bool {
+    /// `asksAgain`: a refused password is left to the caller (`refusedPassword`), without a message.
+    func save(password: String?, asksAgain: Bool = false) async -> Bool {
+        refusedPassword = false
         guard requireEditable(), isEdited, let url else { return false }
         if changedOnDisk {
             message = String(localized: "The archive changed on disk. Reload it or save a copy.")
@@ -612,6 +618,8 @@ final class EditSession {
                 changedOnDisk = true
                 message = String(localized: "The archive changed on disk. Reload it or save a copy.")
                 onChange?()
+            } else if asksAgain, error.needsPassword {
+                refusedPassword = true
             } else {
                 if error.failure != .cancelled {
                     var failure = Failure(error, .pack, name: url.lastPathComponent)
@@ -654,8 +662,11 @@ final class EditSession {
         }
     }
 
-    /// Writes the pending edits to a new file; the original is left byte-identical.
-    @discardableResult func saveCopy(to destination: URL, password: String?) async -> Bool {
+    /// Writes the pending edits to a new file; the original is left byte-identical. `replacing`: people
+    /// agreed to replace a file that's already there.
+    @discardableResult func saveCopy(to destination: URL, password: String?, asksAgain: Bool = false,
+                                     replacing: Bool = false) async -> Bool {
+        refusedPassword = false
         guard requireEditable(), isEdited, let url else { return false }
         progress = 0
         isSaving = true
@@ -664,14 +675,14 @@ final class EditSession {
             let listing = try await ArchiveSaver.saveCopy(
                 from: url, to: destination, operations: operations, items: packItems(),
                 password: password, encryptNewItems: true, identity: identity,
-                ignoreIdentity: changedOnDisk
+                ignoreIdentity: changedOnDisk, replacing: replacing
             ) { [weak self] fraction in
                 Task { @MainActor in self?.progress = fraction }
             }
             clearAfterSuccessfulWrite(listing: listing, at: destination)
             return true
         } catch {
-            message = error.message
+            if asksAgain, error.needsPassword { refusedPassword = true } else { message = error.message }
             return false
         }
     }
@@ -728,14 +739,13 @@ final class EditSession {
         var current = path
         for operation in operations.reversed() {
             switch operation {
-            case let .rename(from, to): if Self.contains(current, in: to) { current = from + current.dropFirst(to.count) }
+            case let .rename(from, to): if let rest = PathParts.rest(of: current, after: to) { current = from + rest }
             case let .replace(target, item): if current == target { return staged[item] }
             case let .importItems(folder, items, replacing):
                 for item in items {
                     let root = folder.isEmpty ? item.name : folder + "/" + item.name
                     if Self.contains(current, in: root), let source = staged[item.source] {
-                        let suffix = current.dropFirst(root.count)
-                        return suffix.isEmpty ? source : source.appending(path: String(suffix.dropFirst()))
+                        return PathParts.path(of: current, inside: root).map { source.appending(path: $0) } ?? source
                     }
                 }
                 if replacing.contains(where: { Self.contains(current, in: $0) }) { return nil }
@@ -745,8 +755,7 @@ final class EditSession {
                 for item in items {
                     let root = folder.isEmpty ? item : folder + "/" + item
                     if Self.contains(current, in: root), let source = staged[item] {
-                        let suffix = String(current.dropFirst(root.count)).trimmingCharacters(in: CharacterSet(charactersIn: "/"))
-                        return suffix.isEmpty ? source : source.appending(path: suffix)
+                        return PathParts.path(of: current, inside: root).map { source.appending(path: $0) } ?? source
                     }
                 }
             default: break
@@ -757,15 +766,17 @@ final class EditSession {
 
     func originalPath(for path: String) -> String {
         operations.reversed().reduce(path) { path, operation in
-            if case let .rename(from, to) = operation, Self.contains(path, in: to) { return from + path.dropFirst(to.count) }
-            return path
+            guard case let .rename(from, to) = operation else { return path }
+            // The item, or its Finder details, which went along.
+            let moved = zip([to] + EditPlan.companions(of: to), [from] + EditPlan.companions(of: from))
+            return moved.lazy.compactMap { now, before in PathParts.rest(of: path, after: now).map { before + $0 } }.first ?? path
         }
     }
 
-    nonisolated static func contains(_ path: String, in root: String) -> Bool { path == root || path.hasPrefix(root + "/") }
+    nonisolated static func contains(_ path: String, in root: String) -> Bool { PathParts.contains(path, in: root) }
     nonisolated static func map(path: String, through operations: [EditOperation]) -> String {
         operations.reduce(path) { path, operation in
-            if case let .rename(from, to) = operation, contains(path, in: from) { return to + path.dropFirst(from.count) }
+            if case let .rename(from, to) = operation, let rest = PathParts.rest(of: path, after: from) { return to + rest }
             return path
         }
     }
