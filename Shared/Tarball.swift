@@ -11,6 +11,7 @@ nonisolated extension ArchiveInput {
         switch self {
         case .file(let url): url.lastPathComponent
         case .descriptor(_, let name): (name as NSString).lastPathComponent
+        case .parts(let parts): ((parts.first?.name ?? "") as NSString).lastPathComponent
         }
     }
 }

@@ -91,20 +91,20 @@ nonisolated enum EngineMessage: String, Codable, CaseIterable, Sendable {
 /// An archive's kind, read from the end of its name and written from Stow's own list of types.
 nonisolated struct ProblemFormat: Codable, Equatable, Sendable, CustomStringConvertible {
     private static let combined = ["tar.gz", "tar.bz2", "tar.xz", "tar.zst", "tar.lzma", "tar.lz", "tar.lz4", "tar.z"]
-    static let known = Set(combined + ArchiveTypes.all.flatMap(\.extensions)).subtracting(["001"])
+    static let known = Set(combined + ArchiveTypes.all.flatMap(\.extensions)).subtracting(["001", "z01", "r00"])
 
     let name: String
     let isSplit: Bool
 
     /// Nil when the name doesn't end in a type Stow knows.
     init?(fileName: String) {
-        let whole = SplitArchive.baseName(fileName)
+        let part = LinkedPart(fileName).flatMap { $0.number > 0 ? $0 : nil }
+        let whole = SplitArchive.baseName(fileName) ?? part.map { $0.kind == .zip ? "\($0.stem).zip" : "\($0.stem).rar" }
         let lower = (whole ?? fileName).lowercased()
-        let isRarPart = lower.firstMatch(of: /\.part[0-9]+\.rar$/) != nil
         let dotted = lower.split(separator: ".").suffix(2).joined(separator: ".")
         guard lower.contains("."), let name = [dotted, (lower as NSString).pathExtension].first(where: Self.known.contains) else { return nil }
         self.name = name
-        isSplit = whole != nil || isRarPart
+        isSplit = whole != nil
     }
 
     init(from decoder: any Decoder) throws {

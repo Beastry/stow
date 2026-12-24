@@ -9,6 +9,8 @@ final class EngineService: NSObject, EngineXPCProtocol, Sendable {
     private let client: ClientProxy
     private let running = Mutex<[String: Task<Void, Never>]>([:])
     private let outputs = Mutex<[String: URL]>([:])
+    /// The parts sent ahead of an operation (`addPart`), still open.
+    private let parts = Mutex<[String: [ArchiveInput.Part]]>([:])
 
     init(connection: NSXPCConnection) {
         client = ClientProxy(connection.remoteObjectProxy as? EngineClientXPCProtocol)
@@ -25,12 +27,37 @@ final class EngineService: NSObject, EngineXPCProtocol, Sendable {
             defer { outputs.removeAll() }
             return Array(outputs.values)
         }
+        parts.withLock { $0.removeAll() }
         running.withLock { $0.values.forEach { $0.cancel() } }
         urls.forEach { Self.remove($0) }
     }
 
     func handshake(clientVersion: Int, reply: @escaping @Sendable (Int) -> Void) {
         reply(EngineContract.version)
+    }
+
+    func addPart(_ part: FileHandle, named name: String, operation id: String,
+                 reply: @escaping @Sendable (NSError?) -> Void) {
+        _ = Self.moreOpenFiles
+        parts.withLock { $0[id, default: []].append(.init(handle: part, name: name)) }
+        reply(nil)
+    }
+
+    /// Room for the longest sets: every part stays open while 7-Zip reads them.
+    private static let moreOpenFiles: Void = {
+        var limit = rlimit()
+        guard getrlimit(RLIMIT_NOFILE, &limit) == 0 else { return }
+        limit.rlim_cur = max(limit.rlim_cur, min(limit.rlim_max, rlim_t(OPEN_MAX)))
+        setrlimit(RLIMIT_NOFILE, &limit)
+    }()
+
+    /// What 7-Zip is given: the archive itself, or with the `count` parts sent ahead of it. An
+    /// engine that was restarted in between doesn't have them.
+    private func input(_ archive: SendableHandle, named name: String, operation id: String, parts count: Int?) throws(EngineError) -> ArchiveInput {
+        guard let count else { return .descriptor(archive.handle, name: name) }
+        let others = parts.withLock { $0.removeValue(forKey: id) } ?? []
+        guard others.count == count else { throw EngineError(.connectionLost) }
+        return .parts([.init(handle: archive.handle, name: name)] + others)
     }
 
     func listArchive(_ archive: FileHandle, named name: String, request: Data,
@@ -52,8 +79,8 @@ final class EngineService: NSObject, EngineXPCProtocol, Sendable {
                     _ = self.running.withLock { $0.removeValue(forKey: id) }
                 }
                 do {
-                    let listing = try await Self.sevenZip().list(.descriptor(archive.handle, name: name),
-                                                                 password: decoded.password,
+                    let input = try input(archive, named: name, operation: id, parts: decoded.parts)
+                    let listing = try await Self.sevenZip().list(input, password: decoded.password,
                                                                  recovering: decoded.recovering == true) {
                         client.listChunk(id, $0)
                     }
@@ -85,9 +112,10 @@ final class EngineService: NSObject, EngineXPCProtocol, Sendable {
                     _ = self.running.withLock { $0.removeValue(forKey: id) }
                 }
                 do {
+                    let input = try input(archive, named: name, operation: id, parts: request.parts)
                     if request.testOnly {
                         let type = name.lowercased().hasSuffix(".dmg") ? "dmg" : nil
-                        let integrity = try await Self.sevenZip().test(.descriptor(archive.handle, name: name), type: type,
+                        let integrity = try await Self.sevenZip().test(input, type: type,
                                                                        password: request.password) {
                             client.progress(id, $0)
                         }
@@ -99,7 +127,7 @@ final class EngineService: NSObject, EngineXPCProtocol, Sendable {
                     try FileManager.default.createDirectory(at: output, withIntermediateDirectories: false)
                     outputs.withLock { $0[id] = output }
                     let extracted = try await Self.sevenZip().extract(
-                        .descriptor(archive.handle, name: name), into: output, paths: request.paths,
+                        input, into: output, paths: request.paths,
                         leavingOut: request.leavingOut, names: request.names ?? [], password: request.password
                     ) { fraction in
                         client.progress(id, fraction)
@@ -409,6 +437,7 @@ final class EngineService: NSObject, EngineXPCProtocol, Sendable {
         if let output = outputs.withLock({ $0.removeValue(forKey: operation) }) {
             Self.remove(output)
         }
+        _ = parts.withLock { $0.removeValue(forKey: operation) }
     }
 
     func cancel(operation: String) {

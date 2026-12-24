@@ -258,7 +258,7 @@ struct WelcomeView: View {
 
     private func handleDrop(_ urls: [URL]) -> Bool {
         guard !urls.isEmpty else { return false }
-        let archives = SplitArchive.onePerArchive(urls)
+        let archives = SplitArchive.archives(from: urls)
         let isArchives = archives.allSatisfy { ArchiveFormat.infer(fromName: $0.lastPathComponent) != nil || SplitArchive.isFirstPart($0) }
         if archives.count == 1, isArchives {
             app.openPreferred(archives[0])

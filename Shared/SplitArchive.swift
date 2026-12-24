@@ -84,6 +84,18 @@ nonisolated extension SplitArchive {
         return parts
     }
 
+    /// One part, to be read: a file with something in it, not a link to one somewhere else.
+    static func openPart(_ part: URL) throws(EngineError) -> FileHandle {
+        let descriptor = Darwin.open(part.path, O_RDONLY | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC)
+        guard descriptor >= 0 else { throw EngineError(.missingVolume) }
+        let input = FileHandle(fileDescriptor: descriptor, closeOnDealloc: true)
+        var info = stat()
+        guard fstat(descriptor, &info) == 0, info.st_mode & S_IFMT == S_IFREG, info.st_size > 0 else {
+            throw EngineError(.missingVolume)
+        }
+        return input
+    }
+
     /// Bounded-memory assembly off the main actor. Unlink immediately: cancellation, errors,
     /// connection loss and process exit cannot leave a named copy of an encrypted archive.
     @concurrent
@@ -103,14 +115,8 @@ nonisolated extension SplitArchive {
         do {
             for part in parts {
                 try Task.checkCancellation()
-                let source = Darwin.open(part.path, O_RDONLY | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC)
-                guard source >= 0 else { throw EngineError(.missingVolume) }
-                let input = FileHandle(fileDescriptor: source, closeOnDealloc: true)
+                let input = try openPart(part)
                 defer { try? input.close() }
-                var info = stat()
-                guard fstat(source, &info) == 0, info.st_mode & S_IFMT == S_IFREG, info.st_size > 0 else {
-                    throw EngineError(.missingVolume)
-                }
                 while let bytes = try input.nextChunk(1024 * 1024), !bytes.isEmpty {
                     try Task.checkCancellation()
                     try output.write(contentsOf: bytes)

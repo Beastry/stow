@@ -675,6 +675,12 @@ the footer with Clear Results stay in view.
 `.002`, … are one archive, read through the lowest part among them, so a list of results has one
 row for it. Dropped on the welcome, `.001` opens as any archive does.
 
+**Any part opens a RAR or `.z01` set (#502).** `Name.part3.rar`, `Name.r01` and `Name.z02` open the
+window of `Name.part1.rar`, `Name.rar` and `Name.zip`: one window, one row in Recent, one saved
+password. A part that isn't there is named in the failure. These archives can't be changed, and like
+other split archives they offer no drag of the saved file. Moving the archive to the Trash after
+extracting moves the parts that were read, all or none.
+
 **Same names when adding files (#367).** The extraction conflict prompt's form, more specific
 than ArcZip's (whose prompt sits behind its paywall). The title names what collides and where
 (““README.md” is already in “Harbor Handoff.zip”.”, two names, or the first and a count). Every

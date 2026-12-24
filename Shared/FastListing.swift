@@ -121,7 +121,8 @@ nonisolated extension SevenZip {
             guard !rejected, let type, SevenZip.fastTypes.contains(type), section == 2 else { return nil }
             return (ArchiveListing(type: type, physicalSize: physicalSize, entries: entries,
                                    startOffset: SevenZip.startOffset(archiveFields),
-                                   tailSize: archiveFields["Tail Size"].flatMap { Int64($0) }), legacy)
+                                   tailSize: archiveFields["Tail Size"].flatMap { Int64($0) },
+                                   volumes: SevenZip.volumes(archiveFields)), legacy)
         }
 
         private mutating func flush() {
@@ -181,7 +182,10 @@ nonisolated extension SevenZip {
                 if blocks.sealed { return }
                 if type == nil, SevenZip.matches(key, "Type") { type = SevenZip.string(value) }
                 if physicalSize == nil, SevenZip.matches(key, "Physical Size") { physicalSize = SevenZip.number(value) }
-                if SevenZip.matches(key, "Offset") || SevenZip.matches(key, "Embedded Stub Size") || SevenZip.matches(key, "Tail Size") || SevenZip.matches(key, "Solid") {
+                // Every part of a set, not only the one it was opened with.
+                if SevenZip.matches(key, "Total Physical Size") { physicalSize = SevenZip.number(value) ?? physicalSize }
+                if SevenZip.matches(key, "Offset") || SevenZip.matches(key, "Embedded Stub Size") || SevenZip.matches(key, "Tail Size")
+                    || SevenZip.matches(key, "Solid") || SevenZip.matches(key, "Volumes") {
                     archiveFields[SevenZip.string(key)] = archiveFields[SevenZip.string(key)] ?? SevenZip.string(value)
                 }
                 return

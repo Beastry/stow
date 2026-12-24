@@ -27,20 +27,19 @@ final class ArchiveEngine {
         calls += 1
         defer { calls -= 1 }
         let id = UUID().uuidString
+        let source = try await Self.open(archive)
+        defer { try? source.file.handle.close() }
         // One part of a split archive is never the whole of it, however intact its files are.
-        let recovering = recovering && SplitArchive.baseName(archive.lastPathComponent) == nil
-        let request = try encode(ListRequest(operationID: id, password: password, recovering: recovering))
-        let handle = try await Self.open(archive)
-        defer { try? handle.close() }
+        let recovering = recovering && SplitArchive.baseName(archive.lastPathComponent) == nil && source.parts == nil
+        let request = try encode(ListRequest(operationID: id, password: password, recovering: recovering, parts: source.parts))
         progress.registerList(id, onChunk)
         defer { progress.removeList(id) }
         let connection = XPCConnection(try await verifiedConnection())
-        let file = SendableHandle(handle)
-        let name = SplitArchive.baseName(archive.lastPathComponent) ?? archive.lastPathComponent
         do {
+            try await send(source.others, operation: id, on: connection)
             let reply = try await withTaskCancellationHandler {
                 try await Self.call(on: connection) { proxy, once in
-                    proxy.listArchive(file.handle, named: name, request: request) { data, error in
+                    proxy.listArchive(source.file.handle, named: source.name, request: request) { data, error in
                         Self.resume(once, data, error)
                     }
                     // The request must precede cancel even when already cancelled at entry.
@@ -68,24 +67,24 @@ final class ArchiveEngine {
         calls += 1
         defer { calls -= 1 }
         let id = UUID().uuidString
+        let source = try await Self.open(archive)
+        defer { try? source.file.handle.close() }
         let request = try encode(ExtractRequest(operationID: id, paths: paths, password: password,
                                                  excludeMacHelperFiles: excludeMacHelperFiles,
                                                  preservedHelperPaths: preservedHelperPaths,
                                                  restoreMacMetadata: restoreMacMetadata,
-                                                 leavingOut: recovery?.leftOut, names: names.isEmpty ? nil : names))
-        let handle = try await Self.open(archive)
-        defer { try? handle.close() }
+                                                 leavingOut: recovery?.leftOut, names: names.isEmpty ? nil : names,
+                                                 parts: source.parts))
         progress.register(id, onProgress)
         defer { progress.remove(id) }
 
         let connection = XPCConnection(try await verifiedConnection())
-        let name = SplitArchive.baseName(archive.lastPathComponent) ?? archive.lastPathComponent
-        let file = SendableHandle(handle)
         let reply: Data
         do {
+            try await send(source.others, operation: id, on: connection)
             reply = try await withTaskCancellationHandler {
                 try await Self.call(on: connection) { proxy, once in
-                    proxy.extract(file.handle, named: name, request: request) { data, error in
+                    proxy.extract(source.file.handle, named: source.name, request: request) { data, error in
                         Self.resume(once, data, error)
                     }
                     // The request must precede cancel even when already cancelled at entry.
@@ -170,10 +169,9 @@ final class ArchiveEngine {
                 onProgress: @escaping @Sendable (Double) -> Void) async throws(EngineError) -> EditReport {
         calls += 1
         defer { calls -= 1 }
-        let handle = try await Self.open(archive)
-        defer { try? handle.close() }
-        let file = SendableHandle(handle)
-        let name = SplitArchive.baseName(archive.lastPathComponent) ?? archive.lastPathComponent
+        let source = try await Self.open(archive)
+        defer { try? source.file.handle.close() }
+        guard source.parts == nil else { throw EngineError(.failed, String(localized: "This archive format cannot be edited.")) }
         let id = request.operationID
         let payload = try encode(request)
         progress.register(id, onProgress)
@@ -191,7 +189,7 @@ final class ArchiveEngine {
         do {
             reply = .success(try await withTaskCancellationHandler {
                 try await Self.call(on: connection) { proxy, once in
-                    proxy.edit(file.handle, named: name, tree: reading.handle, request: payload) { data, error in
+                    proxy.edit(source.file.handle, named: source.name, tree: reading.handle, request: payload) { data, error in
                         Self.resume(once, data, error)
                     }
                     // The request must precede cancel even when already cancelled at entry.
@@ -274,18 +272,17 @@ final class ArchiveEngine {
         calls += 1
         defer { calls -= 1 }
         let id = UUID().uuidString
-        let request = try encode(ExtractRequest(operationID: id, password: password, testOnly: true))
-        let handle = try await Self.open(archive)
-        defer { try? handle.close() }
+        let source = try await Self.open(archive)
+        defer { try? source.file.handle.close() }
+        let request = try encode(ExtractRequest(operationID: id, password: password, testOnly: true, parts: source.parts))
         progress.register(id, onProgress)
         defer { progress.remove(id) }
         let connection = XPCConnection(try await verifiedConnection())
-        let file = SendableHandle(handle)
-        let name = SplitArchive.baseName(archive.lastPathComponent) ?? archive.lastPathComponent
         do {
+            try await send(source.others, operation: id, on: connection)
             let reply = try await withTaskCancellationHandler {
                 try await Self.call(on: connection) { proxy, once in
-                    proxy.extract(file.handle, named: name, request: request) { data, error in
+                    proxy.extract(source.file.handle, named: source.name, request: request) { data, error in
                         Self.resume(once, data, error)
                     }
                     // The request must precede cancel even when already cancelled at entry.
@@ -354,6 +351,7 @@ final class ArchiveEngine {
     /// The files an archive is made of: every part of a split one, in order, readable. Asks for the
     /// folder when the parts can't be read without it.
     static func parts(of archive: URL) async throws(EngineError) -> [URL] {
+        if let set = try await linkedSet(of: archive) { return set.urls }
         guard SplitArchive.baseName(archive.lastPathComponent) != nil else { return [archive] }
         let folder = archive.deletingLastPathComponent()
         #if !STOW_NO_ZSTD
@@ -375,11 +373,77 @@ final class ArchiveEngine {
         } catch { throw EngineError(error) }
     }
 
-    private static func open(_ archive: URL) async throws(EngineError) -> FileHandle {
-        let parts = try await parts(of: archive)
-        if SplitArchive.baseName(archive.lastPathComponent) != nil { return try await SplitArchive.open(parts) }
-        do { return try FileHandle(forReadingFrom: archive) }
+    /// The set of parts that can't be joined which `archive` is one of (#502), with the folder asked
+    /// for like the above. Nil for any other archive.
+    private static func linkedSet(of archive: URL) async throws(EngineError) -> LinkedSet? {
+        do {
+            do {
+                return try await LinkedSet.find(archive)
+            } catch LinkedSet.Problem.noAccess {
+                #if !STOW_NO_ZSTD
+                guard await FolderAccess.shared.readableParts(in: archive.deletingLastPathComponent()) else { throw EngineError(.cancelled) }
+                return try await LinkedSet.find(archive)
+                #else
+                throw LinkedSet.Problem.noAccess
+                #endif
+            }
+        } catch LinkedSet.Problem.noAccess {
+            throw EngineError(.missingVolume, String(localized: "Stow can’t read the archive’s other parts from here."))
+        } catch { throw EngineError(error) }
+    }
+
+    /// An archive as the engine gets it.
+    private struct Source {
+        let file: SendableHandle
+        /// What 7-Zip goes by: the name on disk, or the one of the whole for a split archive.
+        let name: String
+        /// Parts that go ahead of `file` (`send`).
+        var others: [LinkedSet.Member] = []
+
+        var parts: Int? { others.isEmpty ? nil : others.count }
+    }
+
+    private static func open(_ archive: URL) async throws(EngineError) -> Source {
+        if let set = try await linkedSet(of: archive) {
+            return Source(file: SendableHandle(try await openPart(set.main.url)), name: set.main.name, others: set.others)
+        }
+        if let whole = SplitArchive.baseName(archive.lastPathComponent) {
+            return Source(file: SendableHandle(try await SplitArchive.open(try await parts(of: archive))), name: whole)
+        }
+        do { return Source(file: SendableHandle(try FileHandle(forReadingFrom: archive)), name: archive.lastPathComponent) }
         catch { throw EngineError(.failed, error.localizedDescription) }
+    }
+
+    /// Sends a set's parts to the engine, one after another, for the operation that follows. Whatever
+    /// stops it, the engine is told to drop the ones it has.
+    private func send(_ others: [LinkedSet.Member], operation id: String, on connection: XPCConnection) async throws(EngineError) {
+        guard !others.isEmpty else { return }
+        do {
+            for part in others {
+                try Task.checkCancellation()
+                let file = SendableHandle(try await Self.openPart(part.url))
+                defer { try? file.handle.close() }
+                let _: Bool = try await withTaskCancellationHandler {
+                    try await Self.call(on: connection) { (proxy, once: ResumeOnce<Bool>) in
+                        proxy.addPart(file.handle, named: part.name, operation: id) { error in
+                            if let error { once.resume(throwing: EngineError(error)) } else { once.resume(returning: true) }
+                        }
+                        // The request must precede cancel even when already cancelled at entry.
+                        if Task.isCancelled { proxy.cancel(operation: id) }
+                    }
+                } onCancel: { connection.proxy?.cancel(operation: id) }
+            }
+            try Task.checkCancellation()
+        } catch {
+            connection.proxy?.discard(operation: id)
+            throw error is CancellationError ? EngineError(.cancelled) : EngineError(error)
+        }
+    }
+
+    /// Off the main actor: a part that's still in the cloud comes down first.
+    @concurrent
+    private nonisolated static func openPart(_ part: URL) async throws(EngineError) -> FileHandle {
+        try SplitArchive.openPart(part)
     }
 
     private nonisolated static func resume(_ once: ResumeOnce<Data>, _ data: Data?, _ error: NSError?) {

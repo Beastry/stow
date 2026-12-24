@@ -785,7 +785,7 @@ final class BrowserModel {
         }
         let plain = ArchiveComment.plain(draft)
         if plain == (archive.comment ?? "") { return nil }
-        if archive.source?.recovery != nil { return editSession.readOnlyReason }
+        if archive.source?.recovery != nil || archive.source?.volumes != nil { return editSession.readOnlyReason }
         if archive.isEncrypted {
             return String(localized: "This archive is encrypted, so its comment can’t be changed.")
         }
@@ -1941,7 +1941,7 @@ final class BrowserModel {
         activityTask?.cancel()
         activityTask = Task { [weak self] in
             guard let self else { return }
-            let sourceForAftercare = archive.source.flatMap { ArchiveAftercare.Source.capture($0.url) }
+            let sourceForAftercare = archive.source.flatMap { ArchiveAftercare.Source.capture($0.url, volumes: $0.volumes) }
             let finished: Finished
             do {
                 try await prepare?()

@@ -61,7 +61,7 @@ nonisolated enum ArchiveTypes {
         ArchiveType("org.7-zip.7-zip-archive", String(localized: "7-Zip archive"), ["7z"], .everyday),
         // RAR, ZIPX, LZMA, LZIP, LZ4, LHA, RPM and APK aren't declared by macOS: Stow imports them (project.yml).
         ArchiveType("com.rarlab.rar-archive", String(localized: "RAR archive"), ["rar"], .everyday, system: false),
-        ArchiveType("app.stow.split-archive", String(localized: "Split archive part"), ["001"], .everyday, system: false),
+        ArchiveType("app.stow.split-archive", String(localized: "Split archive part"), ["001", "z01", "r00"], .everyday, system: false),
         ArchiveType("public.tar-archive", String(localized: "TAR archive"), ["tar"], .unix),
         ArchiveType("org.gnu.gnu-zip-tar-archive", String(localized: "TAR.GZ archive"), ["tgz"], .unix),
         ArchiveType("public.tar-bzip2-archive", String(localized: "TAR.BZ2 archive"), ["tbz", "tbz2"], .unix),

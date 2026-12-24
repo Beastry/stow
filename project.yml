@@ -188,7 +188,7 @@ targets:
             UTTypeDescription: Split archive part
             UTTypeConformsTo: [public.archive, public.data]
             UTTypeTagSpecification:
-              public.filename-extension: ["001"]
+              public.filename-extension: ["001", z01, r00]
           - UTTypeIdentifier: app.stow.zstd-archive
             UTTypeDescription: Zstandard file
             UTTypeConformsTo: [public.archive, public.data]

@@ -378,9 +378,10 @@ enum Extraction {
         return ext.isEmpty || stem.isEmpty ? "\(name) \(attempt)" : "\(stem) \(attempt).\(ext)"
     }
 
-    /// "Harbor Handoff.zip" → "Harbor Handoff"; "logs.tar.gz" → "logs".
+    /// "Harbor Handoff.zip" → "Harbor Handoff"; "logs.tar.gz" → "logs"; a set's "Trip.part1.rar" → "Trip".
     static func folderName(for archive: Archive) -> String {
         let name = archive.name
+        if archive.source?.volumes != nil, let part = LinkedPart(name) { return part.stem }
         let stem = SevenZip.tarSuffix(of: name).map { String(name.dropLast($0.count)) } ?? (name as NSString).deletingPathExtension
         return stem.isEmpty ? name : stem
     }

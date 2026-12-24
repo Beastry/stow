@@ -41,6 +41,28 @@ struct ArchiveAftercareTests {
         #expect(ArchiveAftercare.Source.capture(link) == nil)
     }
 
+    /// A linked set goes with the parts 7-Zip read (#502): not with one that only has the next name.
+    @Test(arguments: [SplitFixture.harbor, .orchard, .trip])
+    func linkedSetsGoWithThePartsThatWereRead(fixture: SplitFixture) throws {
+        let folder = try TemporaryFolder()
+        defer { folder.cleanUp() }
+        try fixture.copy(to: folder.url)
+        let main = folder.url.appending(path: fixture.main)
+        for bystander in ["Harbor.part5.rar", "Orchard.r03", "Trip.z03", "notes.txt"] {
+            try Data([1]).write(to: folder.url.appending(path: bystander))
+        }
+        // Not extracted, or not known from how many files: nothing is moved.
+        #expect(ArchiveAftercare.Source.capture(main) == nil)
+        #expect(ArchiveAftercare.Source.capture(main, volumes: 9) == nil)
+        let source = try #require(ArchiveAftercare.Source.capture(main, volumes: fixture.names.count))
+        #expect(source.files.map(\.url.lastPathComponent) == fixture.names && source.isUnchanged)
+        var moved: [String] = []
+        try ArchiveAftercare.moveToTrash(source, trash: { url in moved.append(url.lastPathComponent); return url })
+        #expect(moved == fixture.names)
+        try FileManager.default.removeItem(at: folder.url.appending(path: fixture.names[1]))
+        #expect(!source.isUnchanged)
+    }
+
     @Test func changedOrNewPartsPreventEveryTrashOperation() throws {
         let folder = try TemporaryFolder()
         defer { folder.cleanUp() }
