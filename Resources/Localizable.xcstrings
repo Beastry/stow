@@ -13630,6 +13630,216 @@
         }
       }
     },
+    "Edit…": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "编辑…"
+          }
+        }
+      }
+    },
+    "Edit": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "编辑"
+          }
+        }
+      }
+    },
+    "Change the selected password or its name": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "更改所选的密码或其名称"
+          }
+        }
+      }
+    },
+    "Search saved passwords": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "搜索已保存的密码"
+          }
+        }
+      }
+    },
+    "No saved passwords match “%@”": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "没有与“%@”匹配的已保存密码"
+          }
+        }
+      }
+    },
+    "Edit Saved Password…": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "编辑已保存的密码…"
+          }
+        }
+      }
+    },
+    "Edit Saved Password": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "编辑已保存的密码"
+          }
+        }
+      }
+    },
+    "New Password": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "新密码"
+          }
+        }
+      }
+    },
+    "Unchanged": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "保持不变"
+          }
+        }
+      }
+    },
+    "Shown instead of the archive’s name, here and when you pack.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "在此处和压缩时，用它代替压缩包的名称。"
+          }
+        }
+      }
+    },
+    "Changes only what Stow has saved. The archive keeps the password it was made with.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "只更改 Stow 保存的密码。压缩包仍使用制作时的密码。"
+          }
+        }
+      }
+    },
+    "This saved password was removed in the meantime.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "这个已保存的密码在此期间已移除。"
+          }
+        }
+      }
+    },
+    "Stow couldn’t save this in your Keychain. Nothing has changed.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Stow 无法将更改存储到钥匙串。没有任何改动。"
+          }
+        }
+      }
+    },
+    "Packing presets that use a removed password will ask for one instead.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "使用已移除密码的压缩预设会改为询问密码。"
+          }
+        }
+      }
+    },
+    "Saved Password: %@": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已保存的密码：%@"
+          }
+        }
+      }
+    },
+    "The saved password this preset uses was removed. Enter a password to use instead.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "此预设使用的已保存密码已移除。请输入要改用的密码。"
+          }
+        }
+      }
+    },
+    "With the password “%@”": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "使用密码“%@”"
+          }
+        }
+      }
+    },
+    "Not Available": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "不可用"
+          }
+        }
+      }
+    },
+    "This saved password was removed, so Stow asks for one each time.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "这个已保存的密码已移除，因此 Stow 每次都会询问。"
+          }
+        }
+      }
+    },
+    "Its saved password was removed, so Stow asks for one each time.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "它使用的已保存密码已移除，因此 Stow 每次都会询问。"
+          }
+        }
+      }
+    },
+    "Read from your Keychain when you pack. A preset never holds the password.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "压缩时从钥匙串读取。预设不会保存密码。"
+          }
+        }
+      }
+    },
     "Remove the selected passwords": {
       "localizations": {
         "zh-Hans": {

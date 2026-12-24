@@ -4,7 +4,7 @@ import Foundation
 ///
 /// A preset holds what the Pack sentence and More Options hold, how to name the archives and,
 /// optionally, where they go. It never holds a password: it can only say that one is wanted, and
-/// then the Pack window asks for it as always.
+/// which saved one that is (#324). Without that, the Pack window asks for it as always.
 nonisolated struct PackPreset: Codable, Hashable, Identifiable, Sendable {
     /// Stays the same however the preset is edited or renamed.
     var id = UUID().uuidString
@@ -14,6 +14,9 @@ nonisolated struct PackPreset: Codable, Hashable, Identifiable, Sendable {
     var nameTemplate: String?
     /// Without one, Stow asks where to save each time.
     var destination: Destination?
+    /// The `id` of an entry in `ArchivePasswordVault`: no password, no name, and nothing to anyone
+    /// without this Mac's Keychain. Without one, or once the entry is gone, a password is asked for.
+    var passwordReference: String?
 
     var template: PackNameTemplate? { nameTemplate.flatMap { try? PackNameTemplate($0) } }
 
@@ -187,12 +190,13 @@ nonisolated struct PackPresets: Equatable, Sendable {
 
     /// Update Preset: a job's choices replace the saved ones. Its name and template stay.
     @discardableResult
-    mutating func update(_ id: PackPreset.ID, settings: PackPreset.Settings,
-                         destination: PackPreset.Destination?) throws(Problem) -> PackPreset {
+    mutating func update(_ id: PackPreset.ID, settings: PackPreset.Settings, destination: PackPreset.Destination?,
+                         passwordReference: String?) throws(Problem) -> PackPreset {
         guard isReadable else { throw .unreadable }
         guard let index = presets.firstIndex(where: { $0.id == id }) else { throw .missing }
         presets[index].settings = settings
         presets[index].destination = destination
+        presets[index].passwordReference = settings.asksForPassword ? passwordReference : nil
         return presets[index]
     }
 
@@ -233,6 +237,10 @@ nonisolated struct PackPresets: Equatable, Sendable {
         guard !isTaken(preset.name, except: preset.id) else { throw .nameTaken }
         if let text = preset.nameTemplate {
             do { preset.nameTemplate = try PackNameTemplate(text).text } catch { throw .template(error) }
+        }
+        // Nothing else gets in here, whatever it was taken for.
+        if !preset.settings.asksForPassword || preset.passwordReference.map(ArchivePasswordEntry.isReference) == false {
+            preset.passwordReference = nil
         }
         return preset
     }

@@ -112,9 +112,10 @@ struct SavedItemRow<Trailing: View>: View {
     var symbol = "folder"
     @ViewBuilder let trailing: Trailing
 
-    init(name: String, folder: URL, @ViewBuilder trailing: () -> Trailing) {
+    init(name: String, folder: URL, symbol: String = "folder", @ViewBuilder trailing: () -> Trailing) {
         self.name = name
         self.path = Self.displayPath(folder)
+        self.symbol = symbol
         self.trailing = trailing()
     }
 

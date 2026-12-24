@@ -537,13 +537,23 @@ footer right under it, no boxes of our own. Plain sidebar symbols, no coloured t
   same footer sentences about subfolders and what Forget does. The first-open-check toggle's footer
   is two short paragraphs: what the check is, then when to turn it on.
 - **Passwords** lists saved passwords in the folders' row, with a locked-document symbol and the
-  archive's name over the folder it's in (the name isn't repeated in the path), but as a list that
+  archive's name over the folder it's in (the name isn't repeated in the path), or a name somebody gave
+  it over the whole path, which then says which archive it is. It's a list that
   selects like any other on the Mac (#324): click, Shift-click, Command-click, ⌘A. So the rows have no
   button of their own. **Remove** under the list, the Delete key and the context menu all ask once, in
   one alert that says how many go and that the archives themselves stay as they are; **Remove All Saved
   Passwords** asks the same way. What can't be removed stays listed and selected, with a caution line
   under the list saying so. Seven rows show whole; past that the list scrolls by itself, half a row
   cut off, so Remove stays beside it however many there are. Nothing moves when rows go.
+  **Search** is a row above the list, there only once the list scrolls: until then every entry is in
+  view. It looks at the name, the archive and its folder, and the list keeps its height while someone
+  types, so nothing under it moves. A row it hides is no longer selected, so Remove never takes one
+  that's out of sight.
+  **Edit…**, a double-click, Return or the context menu opens one entry in a sheet: its name, with the
+  archive's as the placeholder, and a new password, typed twice or seen while it's typed. An empty
+  password field says *Unchanged*. The sheet never shows the saved password, and its footer says that the
+  archive keeps the one it was made with. Showing and copying a saved password are left out on purpose:
+  Keychain Access does both behind the Mac's own authentication, and lists the entries by the same names.
 - **Glance** starts with where archives open: **Open archives in** Last Used Window (the default),
   Full Browser or Glance, its footer saying what Last Used Window remembers and that ⌥⌘G moves an
   open archive between the two (see Browser layout › Opening an archive). Then, under Appearance,
@@ -642,6 +652,12 @@ is for.
   from the preset, “Changes **Use Once** ⌄” appears at the end of the same line. Use Once is what happens
   without a decision; the others are *Update “Client Delivery”*, *Save as New Preset…* and *Undo Changes*.
   The amber pencils and Reset in More Options compare with the preset too, while its purpose is kept.
+- **A password** is asked for each time, or it's a saved one (#324): the preset's editor lists them by
+  name under Password, and saving a preset from the Pack window offers the same choice. Picking the preset
+  fills the field as picking from *Use Saved Password* does, and never puts it on screen. Another preset, or
+  None, takes it out again. If that saved password is gone, the field is empty, a caution line says so and
+  Pack waits; the preset's row in Settings says the same. A preset that asks each time goes on asking,
+  whatever answered it for one archive.
 - **Save as** shows the name the template gives, ready to be changed for this one archive. A name someone
   typed is never lost: it becomes what the template calls the item name.
 - **Save in** appears under it only when the preset has a folder: the folder as a token (Choose Another
@@ -726,7 +742,7 @@ default, so Return alone never writes an archive Java may refuse.
 **Passwords (#324).** Saving and using are separate switches in Settings › Passwords, each with its
 own footer: *Remember passwords in Keychain* (what is kept, and where) and *Unlock archives
 automatically* (a saved password opens only the archive it was saved for; Pack uses one only when
-it's chosen from *Use Saved Password*). Every open window shows the same saved passwords
+it's chosen from *Use Saved Password*, or with a preset that uses it). Every open window shows the same saved passwords
 (`SavedPasswords`): the list in Settings, that menu and a waiting password question follow at once
 when one is saved, replaced or removed elsewhere. A saved password picked in the Pack window stays tied
 to its entry until someone types over it. If the entry is removed, the field is emptied, a caution line
@@ -736,6 +752,13 @@ answers itself, wherever it's asked (opening, unlocking, extracting, saving chan
 but only where Stow unlocks automatically and nothing has been typed yet. One the archive has already
 refused isn't tried again. A window that has an archive open keeps using a password that was removed,
 but only typing it again saves it again.
+An archive keeps one entry when it changes, by saving edits for one, as long as its password stays the
+same. Opening an archive never undoes what somebody did in Settings: if it refuses a password typed there,
+or one with a name, that entry stays for packing and is no longer tried on this archive, and the password
+that does open it is saved beside it.
+Once a saved password is picked in the Pack window, the menu's title names it (*Saved Password: Northwind*),
+because dots don't say which one it is and a preset may have picked it. Two with the same name are told apart by where
+their archives are.
 
 **Dragging the archive (#452).** The format badge is the archive, so dragging it drags the saved
 file, as a title bar's proxy icon would: in Archive Info (Details with nothing selected, or the

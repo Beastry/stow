@@ -715,24 +715,25 @@ final class BrowserModel {
             && level === target && target.archive.id == archiveID
     }
 
-    /// False when the question is cancelled.
-    private func askForPassword(toSave target: Level, refused: Set<String> = []) async -> Bool {
+    /// Nil when the question is cancelled.
+    private func askForPassword(toSave target: Level, refused: Set<String> = []) async -> PasswordHook.Answer? {
         let question = PasswordHook.Question(archiveName: archive.name, purpose: .extract, isRetry: !refused.isEmpty,
                                              vaultURL: target.savedArchive.source?.url, refused: refused)
-        guard let answer = await passwords.answer(question) else { return false }
-        target.password = answer.password
-        return true
+        let answer = await passwords.answer(question)
+        if let answer { target.password = answer.password }
+        return answer
     }
 
-    /// Only the engine can tell whether a password typed for `write` is right. One it refuses isn't
-    /// kept, or every later save would fail with it: the question comes back.
-    private func writing(_ target: Level, asksAgain: Bool, _ write: () async -> Bool) async -> Bool {
+    /// Only the engine can tell whether an `answer` given for `write` is right. When it refuses one,
+    /// the question comes back, and `answer` is the one that worked.
+    private func writing(_ target: Level, _ answer: inout PasswordHook.Answer?,
+                         _ write: (_ asksAgain: Bool) async -> Bool) async -> Bool {
         var refused: Set<String> = []
-        while !(await write()) {
-            guard asksAgain, target.edits.refusedPassword, let password = target.password else { return false }
-            target.password = nil
-            refused.insert(password)
-            guard await askForPassword(toSave: target, refused: refused) else { return false }
+        while !(await write(answer != nil)) {
+            guard let given = answer, target.edits.refusedPassword else { return false }
+            refused.insert(given.password)
+            guard let another = await askForPassword(toSave: target, refused: refused) else { return false }
+            answer = another
         }
         return true
     }
@@ -747,12 +748,24 @@ final class BrowserModel {
         if target === levels.first { await externalEdits.catchUp() }
         if target.edits.canSave,
            !(await confirmJARSave(for: target, title: String(localized: "Save"), present: present)) { return false }
-        let asksForPassword = target.savedArchive.isEncrypted && target.password == nil
-        if asksForPassword, !(await askForPassword(toSave: target)) { return false }
+        // One given here is only tried by saving. Unless that works, the next save asks again.
+        var answer: PasswordHook.Answer?, isProven = false
+        defer { if answer != nil, !isProven { target.password = nil } }
+        if target.savedArchive.isEncrypted, target.password == nil {
+            answer = await askForPassword(toSave: target)
+            guard answer != nil else { return false }
+        }
         let oldFolder = folder, oldSelection = selection, oldHistory = history
-        guard await writing(target, asksAgain: asksForPassword, {
-            await target.edits.save(password: target.password, asksAgain: asksForPassword)
+        let before = target.edits.url.flatMap(ArchivePasswordIdentity.make)
+        guard await writing(target, &answer, { asksAgain in
+            await target.edits.save(password: target.password, asksAgain: asksAgain)
         }) else { return false }
+        isProven = true
+        if let url = target.edits.url {
+            if let before { ArchivePasswordVault.follow(url, from: before) }
+            // The engine tried it on the whole archive before changing anything.
+            if let answer, !answer.isSaved { ArchivePasswordVault.remember(answer.password, for: url) }
+        }
         func mapped(_ path: String) -> String {
             EditSession.nearestExistingParent(path, in: target.edits.base)
         }
@@ -891,8 +904,13 @@ final class BrowserModel {
         let target = level
         guard target.edits.canSaveCopy,
               await confirmJARSave(for: target, title: String(localized: "Save a Copy"), present: present) else { return false }
-        let asksForPassword = target.savedArchive.isEncrypted && target.password == nil
-        if asksForPassword, !(await askForPassword(toSave: target)) { return false }
+        // As when saving: one given here isn't known to be right until the copy is made.
+        var answer: PasswordHook.Answer?, isProven = false
+        defer { if answer != nil, !isProven { target.password = nil } }
+        if target.savedArchive.isEncrypted, target.password == nil {
+            answer = await askForPassword(toSave: target)
+            guard answer != nil else { return false }
+        }
         let panel = NSSavePanel()
         panel.canCreateDirectories = true
         let ext = source.pathExtension
@@ -903,10 +921,11 @@ final class BrowserModel {
         let response = if let window = editingWindow { await panel.beginSheetModal(for: window) } else { panel.runModal() }
         guard response == .OK, let destination = panel.url else { return false }
         let oldFolder = folder, oldSelection = selection, oldHistory = history
-        guard await writing(target, asksAgain: asksForPassword, {
+        guard await writing(target, &answer, { asksAgain in
             // The panel asked before it returned the name of a file that's already there.
-            await target.edits.saveCopy(to: destination, password: target.password, asksAgain: asksForPassword, replacing: true)
+            await target.edits.saveCopy(to: destination, password: target.password, asksAgain: asksAgain, replacing: true)
         }) else { return false }
+        isProven = true
         adoptArchiveURL(destination, on: target)
         folder = EditSession.nearestExistingParent(oldFolder, in: target.edits.base)
         selection = Set(oldSelection.filter { target.archive.entry(at: $0) != nil })

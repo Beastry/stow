@@ -1,4 +1,4 @@
-import Foundation
+import SwiftUI
 
 /// The saved archive passwords as every open window shows them (#324): the list in Settings, the Pack
 /// window's menu and a password question all read this one, so a password saved, replaced or removed
@@ -34,8 +34,32 @@ final class SavedPasswords {
         revision += 1
     }
 
+    /// The entry with this `id`, under whatever name and for whatever version of its archive it is now.
+    subscript(id: ArchivePasswordEntry.ID) -> ArchivePasswordEntry? { entries.first { $0.id == id } }
+
     /// Whether `entry` was removed. Not being able to look isn't proof that it was.
     func hasLost(_ entry: ArchivePasswordEntry) -> Bool {
-        isLoaded && isReadable && !entries.contains { $0.id == entry.id }
+        isLoaded && isReadable && self[entry.id] == nil
     }
+
+    /// `entry` in a menu: by its name, with the archive when another goes by the same one.
+    func title(of entry: ArchivePasswordEntry) -> String {
+        guard entries.contains(where: { $0.id != entry.id && $0.displayName == entry.displayName }) else { return entry.displayName }
+        return entry.name.map { "\($0) · \(entry.place)" } ?? entry.identity.path
+    }
+
+    /// Those whose name, archive or folder has every word of `query`, folded as in the Browser's search.
+    func matching(_ query: String) -> [ArchivePasswordEntry] {
+        let terms = SearchIndex.terms(in: query)
+        guard !terms.isEmpty else { return entries }
+        return entries.filter { entry in
+            let text = SearchIndex.fold(entry.displayName + "\n" + entry.place)
+            return terms.allSatisfy(text.contains)
+        }
+    }
+}
+
+extension ArchivePasswordEntry {
+    /// Where its archive is, as Stow writes places: the home folder is "~".
+    var place: String { identity.path.isEmpty ? "" : SavedItemRow<EmptyView>.displayPath(URL(filePath: identity.path)) }
 }
