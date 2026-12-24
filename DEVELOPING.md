@@ -19,6 +19,10 @@ open build/Build/Products/Debug/Stow.app
 
 Tests (Swift Testing): `xcodebuild -project Stow.xcodeproj -scheme Stow -derivedDataPath build test`
 
+Tests run inside Stow and share an installed Stow's settings. A test that needs a setting passes it as a
+launch argument (`setVolatileDomain(_:forName: UserDefaults.argumentDomain)`), or sets every key it relies
+on and puts them back. A stored one survives a run that is cut off.
+
 Encrypted/split/verified packing stress (#38): after the setup above, run
 `scripts/stress-encrypted-split.sh [rounds]` (default 20, maximum 100). Each round creates through
 the sandboxed engine, verifies, reopens and extracts the numbered 7Z parts, checks wrong-password
