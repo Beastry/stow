@@ -19,6 +19,10 @@ open build/Build/Products/Debug/Stow.app
 
 Tests (Swift Testing): `xcodebuild -project Stow.xcodeproj -scheme Stow -derivedDataPath build test`
 
+The tests run inside a Debug app with the same identifier as an installed Stow, so `UserDefaults.standard` is
+that app's real settings. Give a test its settings with `TestSettings`, which never writes them to disk. Setting
+them and putting them back afterwards isn't enough: a run that's stopped halfway leaves them in the installed app.
+
 Encrypted/split/verified packing stress (#38): after the setup above, run
 `scripts/stress-encrypted-split.sh [rounds]` (default 20, maximum 100). Each round creates through
 the sandboxed engine, verifies, reopens and extracts the numbered 7Z parts, checks wrong-password
@@ -128,7 +132,7 @@ Settings keys (UserDefaults; the resettable list and defaults are in `SettingsKe
 | `PackVolumeSize` | `0` | `0`, `100000000`, `700000000`, `4000000000` bytes |
 | `PackVerify` / `PackCPUCores` | `false` / `0` | 0 cores means all |
 | `PackExclusions` | absent (no rules) | JSON string, `{"rules":[{"id":…,"isEnabled":true,"kind":"name\|suffix\|wildcard","pattern":…,"scope":"anything\|folders\|files"}],"version":1}` (#446; ARCHITECTURE.md › Packing exclusions). As a launch argument it needs a quoted string inside the shell's quotes: `-PackExclusions '"{\"rules\":…}"'` |
-| `PackPresets` | absent (no presets) | JSON string, `{"presets":[{"id":…,"name":…,"settings":{…},"nameTemplate":…,"destination":{"path":…,"bookmark":…}}],"version":1}` (#448; ARCHITECTURE.md › Packing presets). Not reset with the other settings. Quoted like `PackExclusions` as a launch argument |
+| `PackPresets` | absent (no presets) | JSON string, `{"presets":[{"id":…,"name":…,"settings":{…},"nameTemplate":…,"destination":{"path":…,"bookmark":…},"passwordReference":…}],"version":1}` (#448; ARCHITECTURE.md › Packing presets). Not reset with the other settings. Quoted like `PackExclusions` as a launch argument |
 | `FinderMenuOnExternalDrives` | `false` | |
 | `FinderMenuLayout` | absent (the standard menu) | JSON string, `{"version":1,"submenu":false,"files":[{"action":…,"isOn":true}],"archive":[…],"archives":[…]}`, with a `ref` for `compressWithPreset` and `extractToFolder` (#451; ARCHITECTURE.md › The Finder menu's layout) |
 | `FavoriteFolders` | absent (no folders) | JSON string, `{"folders":[{"id":…,"place":{"path":…,"bookmark":…}}],"version":1}` (#451). Not reset with the other settings |

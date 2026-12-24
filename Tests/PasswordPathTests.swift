@@ -78,6 +78,73 @@ extension VaultTests {
             scene.prompt.answer(nil, to: question.id)
             try await scene.wait { scene.prompt.question == nil && scene.window.window.attachedSheet == nil }
         }
+
+        /// Saving edits makes the archive another file. Its saved password still opens it, whether it was
+        /// there before or was saved while the question was up, and there's one entry, with its name.
+        @Test(arguments: [true, false])
+        func savingEditsKeepsTheSavedPasswordWithTheArchive(isSavedBefore: Bool) async throws {
+            let scene = try Scene(.save)
+            defer { scene.close() }
+            let before = try #require(ArchivePasswordIdentity.make(url: scene.archive))
+            func save() throws {
+                ArchivePasswordVault.remember(secret, for: scene.archive)
+                try ArchivePasswordVault.update(try #require(ArchivePasswordVault.entries().first), name: "Northwind")
+            }
+            if isSavedBefore { try save() }
+            let isIn = try await scene.start(.save)
+            if !isSavedBefore {
+                _ = try await scene.question()
+                try save()
+            }
+            try await scene.wait { isIn() }
+            #expect(ArchivePasswordIdentity.make(url: scene.archive) != before)
+            #expect(ArchivePasswordVault.recalled(for: scene.archive) == secret)
+            #expect(try ArchivePasswordVault.entries().map(\.displayName) == ["Northwind"])
+        }
+
+        /// The entry was saved when Stow remembered passwords. That it doesn't any more isn't a reason to lose it.
+        @Test func aSavedPasswordStaysWithTheArchiveEvenIfNoneIsRememberedNow() async throws {
+            let scene = try Scene(.save)
+            defer { scene.close() }
+            ArchivePasswordVault.remember(secret, for: scene.archive)
+            scene.settings.set(false, for: SettingsKeys.rememberPasswords)
+            let isIn = try await scene.start(.save)
+            try await scene.wait { isIn() }
+            #expect(ArchivePasswordVault.recalled(for: scene.archive) == secret)
+            #expect(try ArchivePasswordVault.entries().count == 1)
+        }
+
+        @Test func aPasswordTypedToSaveEditsIsSavedWithTheChangedArchive() async throws {
+            let scene = try Scene(.save)
+            defer { scene.close() }
+            let isIn = try await scene.start(.save)
+            let question = try await scene.question()
+            scene.prompt.answer(secret, to: question.id)
+            try await scene.wait { isIn() }
+            #expect(ArchivePasswordVault.recalled(for: scene.archive) == secret)
+            #expect(try ArchivePasswordVault.entries().count == 1)
+        }
+
+        /// A typo stayed with the window, and every later Save failed with it without asking. Here the save
+        /// fails because the archive changed meanwhile, which needs no alert.
+        @Test func aPasswordThatDidNotSaveAnythingIsAskedForAgain() async throws {
+            let scene = try Scene(.save)
+            defer { scene.close() }
+            let model = BrowserModel(archive: Archive(listing: try await ArchiveEngine.shared.list(scene.archive), url: scene.archive),
+                                     installerCanvas: .ready(nil))
+            model.passwords = PasswordHook(prompt: scene.prompt)
+            model.editSession.delete(["Docs/plan.txt"])
+            let save = Task { await model.saveEdits() }
+            let question = try await scene.question()
+            let file = try FileHandle(forWritingTo: scene.archive)
+            try file.seekToEnd()
+            try file.write(contentsOf: Data("changed".utf8))
+            try file.close()
+            scene.prompt.answer("not it", to: question.id)
+            #expect(await save.value == false)
+            #expect(model.level.password == nil)
+            #expect(try ArchivePasswordVault.entries().isEmpty)
+        }
     }
 }
 
@@ -91,22 +158,21 @@ private final class Scene {
     let app = AppState()
     var prompt: PasswordPrompt { app.passwords }
     var unlocksAutomatically = true {
-        didSet { UserDefaults.standard.set(unlocksAutomatically, forKey: SettingsKeys.automaticallyUnlockArchives) }
+        didSet { settings.set(unlocksAutomatically, for: SettingsKeys.automaticallyUnlockArchives) }
     }
 
     private let previousStore = ArchivePasswordVault.store
-    private static let keys = [SettingsKeys.rememberPasswords, SettingsKeys.automaticallyUnlockArchives, "StowExtractFolder"]
-    private let previousSettings = keys.map { UserDefaults.standard.object(forKey: $0) }
-    private var out: URL { folder.url.appending(path: "Out", directoryHint: .isDirectory) }
+    let settings: TestSettings
+    private let out: URL
 
     init(_ path: VaultTests.PasswordPathTests.Path) throws {
         folder = try VaultableFolder()
         archive = folder.url.appending(path: path.fileName)
         window = HostedWindow(Color.clear.passwordSheet(app.passwords), size: CGSize(width: 640, height: 480))
+        out = folder.url.appending(path: "Out", directoryHint: .isDirectory)
+        settings = TestSettings([SettingsKeys.rememberPasswords: true, SettingsKeys.automaticallyUnlockArchives: true,
+                                 "StowExtractFolder": out.path])
         ArchivePasswordVault.store = MemoryArchivePasswordStore()
-        UserDefaults.standard.set(true, forKey: SettingsKeys.rememberPasswords)
-        UserDefaults.standard.set(true, forKey: SettingsKeys.automaticallyUnlockArchives)
-        UserDefaults.standard.set(out.path, forKey: "StowExtractFolder")
 
         let docs = folder.url.appending(path: "Docs")
         for url in [docs, out] { try FileManager.default.createDirectory(at: url, withIntermediateDirectories: false) }
@@ -126,9 +192,7 @@ private final class Scene {
         app.browser?.cancelActivity()
         window.close()
         ArchivePasswordVault.store = previousStore
-        for (key, value) in zip(Self.keys, previousSettings) {
-            if let value { UserDefaults.standard.set(value, forKey: key) } else { UserDefaults.standard.removeObject(forKey: key) }
-        }
+        settings.close()
         folder.cleanUp()
     }
 
@@ -203,16 +267,12 @@ extension VaultTests {
         /// Runs `read` through `loop` over a store of its own, and hands the test the archive.
         private func with(_ body: (URL, PasswordPrompt) async throws -> Void) async throws {
             let folder = try VaultableFolder()
-            let keys = [SettingsKeys.rememberPasswords, SettingsKeys.automaticallyUnlockArchives]
-            let prior = keys.map { UserDefaults.standard.object(forKey: $0) }
+            let settings = TestSettings([SettingsKeys.rememberPasswords: true, SettingsKeys.automaticallyUnlockArchives: true])
             let previous = ArchivePasswordVault.store
             ArchivePasswordVault.store = MemoryArchivePasswordStore()
-            for key in keys { UserDefaults.standard.set(true, forKey: key) }
             defer {
                 ArchivePasswordVault.store = previous
-                for (key, value) in zip(keys, prior) {
-                    if let value { UserDefaults.standard.set(value, forKey: key) } else { UserDefaults.standard.removeObject(forKey: key) }
-                }
+                settings.close()
                 folder.cleanUp()
             }
             let archive = folder.url.appending(path: "locked.7z")

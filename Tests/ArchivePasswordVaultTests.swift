@@ -6,7 +6,7 @@ extension VaultTests {
     @Suite("Archive password vault")
     @MainActor
     struct ArchivePasswordVaultTests {
-        /// Isolates the shared vault store and the remember-passwords preference for one test.
+        /// Gives one test a vault store and settings of its own.
         private func withVault<T>(_ body: (MemoryArchivePasswordStore, UserDefaults, URL) throws -> T) throws -> T {
             let folder = try VaultableFolder()
             defer { folder.cleanUp() }
@@ -20,16 +20,6 @@ extension VaultTests {
             let suite = "ArchivePasswordVaultTests.\(UUID().uuidString)"
             let defaults = try #require(UserDefaults(suiteName: suite))
             defer { defaults.removePersistentDomain(forName: suite) }
-            // `SettingsKeys.flag` reads `.standard`; point the key there and restore after.
-            let prior = UserDefaults.standard.object(forKey: SettingsKeys.rememberPasswords)
-            defer {
-                if let prior {
-                    UserDefaults.standard.set(prior, forKey: SettingsKeys.rememberPasswords)
-                } else {
-                    UserDefaults.standard.removeObject(forKey: SettingsKeys.rememberPasswords)
-                }
-            }
-            UserDefaults.standard.set(true, forKey: SettingsKeys.rememberPasswords)
             return try body(store, defaults, archive)
         }
 
@@ -114,25 +104,27 @@ extension VaultTests {
         }
 
         @Test func facadeRespectsOptInToggle() throws {
-            try withVault { store, _, archive in
+            try withVault { store, settings, archive in
                 let identity = try #require(ArchivePasswordIdentity.make(url: archive))
-                ArchivePasswordVault.remember("swordfish", for: archive)
+                settings.set(true, forKey: SettingsKeys.rememberPasswords)
+                ArchivePasswordVault.remember("swordfish", for: archive, in: settings)
                 #expect(store.password(for: identity) == "swordfish")
-                #expect(ArchivePasswordVault.recalled(for: archive) == "swordfish")
+                #expect(ArchivePasswordVault.recalled(for: archive, in: settings) == "swordfish")
 
-                UserDefaults.standard.set(false, forKey: SettingsKeys.rememberPasswords)
-                #expect(ArchivePasswordVault.recalled(for: archive) == nil)
-                ArchivePasswordVault.remember("ignored", for: archive)
+                settings.set(false, forKey: SettingsKeys.rememberPasswords)
+                #expect(ArchivePasswordVault.recalled(for: archive, in: settings) == nil)
+                ArchivePasswordVault.remember("ignored", for: archive, in: settings)
                 // Store still has the earlier value; disabled vault neither reads nor overwrites.
                 #expect(store.password(for: identity) == "swordfish")
             }
         }
 
         @Test func forgetAfterRejectedRecall() throws {
-            try withVault { store, _, archive in
+            try withVault { store, settings, archive in
                 let identity = try #require(ArchivePasswordIdentity.make(url: archive))
-                ArchivePasswordVault.remember("old", for: archive)
-                #expect(ArchivePasswordVault.recalled(for: archive) == "old")
+                settings.set(true, forKey: SettingsKeys.rememberPasswords)
+                ArchivePasswordVault.remember("old", for: archive, in: settings)
+                #expect(ArchivePasswordVault.recalled(for: archive, in: settings) == "old")
                 ArchivePasswordVault.forget("another", for: archive)
                 #expect(store.password(for: identity) == "old", "a newer one that wasn't the one rejected stays")
                 ArchivePasswordVault.forget("old", for: archive)
@@ -156,12 +148,8 @@ extension VaultTests {
             let previous = ArchivePasswordVault.store
             ArchivePasswordVault.store = store
             defer { ArchivePasswordVault.store = previous }
-            let prior = UserDefaults.standard.object(forKey: SettingsKeys.rememberPasswords)
-            defer {
-                if let prior { UserDefaults.standard.set(prior, forKey: SettingsKeys.rememberPasswords) }
-                else { UserDefaults.standard.removeObject(forKey: SettingsKeys.rememberPasswords) }
-            }
-            UserDefaults.standard.set(true, forKey: SettingsKeys.rememberPasswords)
+            let settings = TestSettings([SettingsKeys.rememberPasswords: true, SettingsKeys.automaticallyUnlockArchives: true])
+            defer { settings.close() }
             ArchivePasswordVault.remember("swordfish", for: archive)
 
             let prompt = PasswordPrompt()
@@ -183,12 +171,8 @@ extension VaultTests {
             let previous = ArchivePasswordVault.store
             ArchivePasswordVault.store = store
             defer { ArchivePasswordVault.store = previous }
-            let prior = UserDefaults.standard.object(forKey: SettingsKeys.rememberPasswords)
-            defer {
-                if let prior { UserDefaults.standard.set(prior, forKey: SettingsKeys.rememberPasswords) }
-                else { UserDefaults.standard.removeObject(forKey: SettingsKeys.rememberPasswords) }
-            }
-            UserDefaults.standard.set(true, forKey: SettingsKeys.rememberPasswords)
+            let settings = TestSettings([SettingsKeys.rememberPasswords: true, SettingsKeys.automaticallyUnlockArchives: true])
+            defer { settings.close() }
 
             let prompt = PasswordPrompt()
             let task = Task {
@@ -214,12 +198,8 @@ extension VaultTests {
             let previous = ArchivePasswordVault.store
             ArchivePasswordVault.store = store
             defer { ArchivePasswordVault.store = previous }
-            let prior = UserDefaults.standard.object(forKey: SettingsKeys.rememberPasswords)
-            defer {
-                if let prior { UserDefaults.standard.set(prior, forKey: SettingsKeys.rememberPasswords) }
-                else { UserDefaults.standard.removeObject(forKey: SettingsKeys.rememberPasswords) }
-            }
-            UserDefaults.standard.set(true, forKey: SettingsKeys.rememberPasswords)
+            let settings = TestSettings([SettingsKeys.rememberPasswords: true, SettingsKeys.automaticallyUnlockArchives: true])
+            defer { settings.close() }
             ArchivePasswordVault.remember("stale", for: archive)
 
             let prompt = PasswordPrompt()

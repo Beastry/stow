@@ -430,6 +430,31 @@ Help > Download Sample Archive (also in Welcome to Stow) is an explicit browser 
 and license directory. Open the downloaded ZIP normally. No sample is fetched at launch, no
 network code is added for sample downloads, and a missing fixture never becomes a fabricated production archive.
 
+## Saved passwords
+
+`App/Password/ArchivePasswordVault.swift` keeps one generic password in the login Keychain for each archive
+(#76), and `SavedPasswords` is the list every window shows (#324). Both are off limits to the engine and the
+Finder extension.
+
+| Keychain attribute | What it holds |
+| --- | --- |
+| Account | SHA-256 of the archive's path, size and modification date: what opening an archive looks up |
+| Comment | The archive's path, to show where it is |
+| Name (label) | The name somebody gave the entry, or the archive's file name. It counts as a name when it isn't the file name in the path |
+| Generic | The entry's `id` once it no longer is the account. Absent in most entries, and in all from before #324 |
+
+- **No migration.** Entries from earlier versions mean the same as before, and an earlier Stow shows a name
+  where it showed the file's.
+- **An entry outlives its archive's identity.** Saving edits makes the archive a new file, and the entry moves to
+  its account and keeps its `id` (`follow`). When another app changed the file, the entry moves once
+  the same password is saved for that path again. Earlier versions could leave an entry for each version of the file.
+  Windows and presets hold on to the `id`, never to the account.
+- **What people did in Settings wins.** A password Stow still knew never replaces a different saved one. An
+  entry with a name or an `id` of its own is never deleted or overwritten because an archive refused it: it moves
+  to an account that no archive has, where only packing finds it.
+- **Changes are one `SecItemUpdate`**, so an entry is never missing in between, and one that fails leaves it as it was.
+- A new password typed in Settings is for the file that's at the path now, if Stow can see it.
+
 ## Packing presets
 
 A preset (#448) is a set of packing choices under a name, picked for one job at a time in the Pack window
@@ -440,8 +465,10 @@ folder.
 **What it holds.** An `id` that never changes, a name, what the Pack sentence and More Options hold
 (`PackPreset.Settings`), and optionally a name template and a folder. Settings are kept in one form only, so
 two that pack alike are equal; that's how the sheet knows whether anything was changed. Not in a preset:
-- **A password.** It can only say that one is wanted (`asksForPassword`); the Pack window asks each time,
-  and saved archive passwords stay in the Keychain as before.
+- **A password.** It can say that one is wanted (`asksForPassword`) and, optionally, which saved one
+  (`passwordReference`, #324): the `id` of an entry in the Keychain, a UUID or a SHA-256 in hex, and nothing else
+  is accepted there. The Pack window looks the entry up when the preset is picked and asks if it's gone. A
+  Stow from before that ignores the reference and asks each time.
 - **Exclusion rules.** It turns the list in Settings › Packing on or off for its jobs and has no copy.
 - The ZIP comment, renamed files, and One per Item, which belong to the items of one job.
 

@@ -11,7 +11,7 @@ enum VaultTests {}
 
 /// Saved passwords made up for one test, over an in-memory store. Some can refuse to be removed, and
 /// the list can refuse to be read, as a locked Keychain does.
-nonisolated private final class SampleStore: ArchivePasswordStoring, @unchecked Sendable {
+nonisolated final class SampleStore: ArchivePasswordStoring, @unchecked Sendable {
     struct Refused: Error {}
     private let memory = MemoryArchivePasswordStore()
     var stuck: Set<String> = []
@@ -40,8 +40,12 @@ nonisolated private final class SampleStore: ArchivePasswordStoring, @unchecked 
     }
 
     func password(for identity: ArchivePasswordIdentity) -> String? { isLocked ? nil : memory.password(for: identity) }
-    func save(_ password: String, for identity: ArchivePasswordIdentity, displayName: String) throws {
-        try memory.save(password, for: identity, displayName: displayName)
+    func save(_ password: String, for identity: ArchivePasswordIdentity, displayName: String, reference: String?) throws {
+        try memory.save(password, for: identity, displayName: displayName, reference: reference)
+    }
+    func change(_ identity: ArchivePasswordIdentity, _ change: ArchivePasswordChange) throws {
+        if isLocked || stuck.contains(identity.account) { throw Refused() }
+        try memory.change(identity, change)
     }
     func forget(_ identity: ArchivePasswordIdentity) throws {
         if isLocked || stuck.contains(identity.account) { throw Refused() }
@@ -357,19 +361,14 @@ extension VaultTests {
         /// The sheet for an archive whose password isn't saved yet, over its own settings and store.
         private func asking(automatically: Bool, _ body: (HostedWindow, URL, () -> String?) async throws -> Void) async throws {
             let folder = try VaultableFolder()
-            let keys = [SettingsKeys.rememberPasswords, SettingsKeys.automaticallyUnlockArchives]
-            let prior = keys.map { UserDefaults.standard.object(forKey: $0) }
+            let settings = TestSettings([SettingsKeys.rememberPasswords: true, SettingsKeys.automaticallyUnlockArchives: automatically])
             let previous = ArchivePasswordVault.store
             ArchivePasswordVault.store = MemoryArchivePasswordStore()
             defer {
                 ArchivePasswordVault.store = previous
-                for (key, value) in zip(keys, prior) {
-                    if let value { UserDefaults.standard.set(value, forKey: key) } else { UserDefaults.standard.removeObject(forKey: key) }
-                }
+                settings.close()
                 folder.cleanUp()
             }
-            UserDefaults.standard.set(true, forKey: keys[0])
-            UserDefaults.standard.set(automatically, forKey: keys[1])
             let archive = folder.url.appending(path: "locked.7z")
             try Data("bytes".utf8).write(to: archive)
             var answer: String?
@@ -493,24 +492,40 @@ final class HostedWindow {
     /// Straight to the table, which is what turns clicks and their modifiers into a selection: an app
     /// that isn't in front doesn't pass posted clicks on to its rows. The release waits in the queue
     /// for the table's tracking loop.
-    func click(row: Int, in table: NSTableView, _ modifiers: NSEvent.ModifierFlags = []) async throws {
+    func click(row: Int, in table: NSTableView, _ modifiers: NSEvent.ModifierFlags = [], count: Int = 1) async throws {
         let frame = table.convert(table.rect(ofRow: row), to: nil)
         func event(_ type: NSEvent.EventType) throws -> NSEvent {
             try #require(NSEvent.mouseEvent(
                 with: type, location: NSPoint(x: frame.midX, y: frame.midY), modifierFlags: modifiers,
                 timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber, context: nil, eventNumber: 0,
-                clickCount: 1, pressure: type == .leftMouseDown ? 1 : 0))
+                clickCount: count, pressure: type == .leftMouseDown ? 1 : 0))
         }
         NSApp.postEvent(try event(.leftMouseUp), atStart: true)
         table.mouseDown(with: try event(.leftMouseDown))
         try await settle()
     }
 
-    func pressDelete() throws {
-        window.sendEvent(try #require(NSEvent.keyEvent(
+    func pressDelete() throws { try press("\u{7F}", 51) }
+
+    /// Return, which is also the default button's key. False if nothing took it as one.
+    @discardableResult
+    func pressReturn(in sheet: NSWindow? = nil) throws -> Bool {
+        let window = sheet ?? window
+        let event = try key("\r", 36, in: window)
+        if window.performKeyEquivalent(with: event) { return true }
+        window.sendEvent(event)
+        return false
+    }
+
+    private func press(_ characters: String, _ code: UInt16) throws {
+        window.sendEvent(try key(characters, code, in: window))
+    }
+
+    private func key(_ characters: String, _ code: UInt16, in window: NSWindow) throws -> NSEvent {
+        try #require(NSEvent.keyEvent(
             with: .keyDown, location: .zero, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
-            windowNumber: window.windowNumber, context: nil, characters: "\u{7F}", charactersIgnoringModifiers: "\u{7F}",
-            isARepeat: false, keyCode: 51)))
+            windowNumber: window.windowNumber, context: nil, characters: characters, charactersIgnoringModifiers: characters,
+            isARepeat: false, keyCode: code))
     }
 
     // MARK: Alerts
@@ -530,7 +545,17 @@ final class HostedWindow {
 
     // MARK: Fields
 
-    var secureFields: Int { Self.views(NSSecureTextField.self, in: host).count }
+    var secureFields: Int { Self.fields(in: host, secure: true).count }
+    var plainFields: Int { Self.fields(in: host, secure: false).count }
+    static func secureFields(in window: NSWindow) -> Int { window.contentView.map { fields(in: $0, secure: true).count } ?? 0 }
+    /// What every field holds, password fields included.
+    static func values(in window: NSWindow) -> [String] {
+        window.contentView.map { root in [true, false].flatMap { fields(in: root, secure: $0).map(\.stringValue) } } ?? []
+    }
+
+    private static func fields(in root: NSView, secure: Bool) -> [NSTextField] {
+        views(NSTextField.self, in: root).filter { $0.isEditable && ($0 is NSSecureTextField) == secure }
+    }
 
     /// How tall the form around the password fields is. SwiftUI draws its own menus and buttons, so
     /// this is how a row that comes or goes shows in the view tree.
@@ -538,13 +563,22 @@ final class HostedWindow {
         Self.views(NSSecureTextField.self, in: host).first?.enclosingScrollView?.documentView?.frame.height ?? 0
     }
 
-    /// Into the first password field, here or in `sheet`.
-    func type(_ text: String, in sheet: NSWindow? = nil) throws {
-        let root = sheet?.contentView ?? host
-        let field = try #require(Self.views(NSSecureTextField.self, in: root).first)
+    /// Into a password field, the first unless `index` says otherwise, here or in `sheet`.
+    func type(_ text: String, in sheet: NSWindow? = nil, field index: Int = 0, replacing: Bool = false) throws {
+        try type(text, into: Self.fields(in: sheet?.contentView ?? host, secure: true), index, in: sheet, replacing: replacing)
+    }
+
+    /// Into a field that shows what's typed. Password fields don't count.
+    func typePlain(_ text: String, in sheet: NSWindow? = nil, field index: Int = 0) throws {
+        try type(text, into: Self.fields(in: sheet?.contentView ?? host, secure: false), index, in: sheet, replacing: false)
+    }
+
+    private func type(_ text: String, into fields: [NSTextField], _ index: Int, in sheet: NSWindow?, replacing: Bool) throws {
+        let field = try #require(fields.indices.contains(index) ? fields[index] : nil)
         #expect((sheet ?? window).makeFirstResponder(field))
         let editor = try #require(field.currentEditor() as? NSTextView)
-        editor.insertText(text, replacementRange: NSRange(location: NSNotFound, length: 0))
+        editor.insertText(text, replacementRange: replacing ? NSRange(location: 0, length: editor.string.utf16.count)
+                                                            : NSRange(location: NSNotFound, length: 0))
     }
 
     private static func views<View: NSView>(_ type: View.Type, in root: NSView) -> [View] {

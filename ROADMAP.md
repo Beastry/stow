@@ -23,8 +23,8 @@ The earlier wave, approved on 2026-11-06 from the
 (#312), split-set cleanup (#313), per-purpose defaults (#314), Tray export (#315), Zstd-coded 7Z
 (#316), exFAT extraction (#317), splitting by count (#322), hover media (#323), a common batch folder
 (#326), archive comments (#327), quick extraction from Finder (#328) and release notes in Help (#330).
-Of its backlog, removing several saved passwords at once and one list for every window (#324) are in;
-names, search and editing for saved passwords (#324) and Traditional Chinese (#331) wait for demand.
+Of its backlog, saved passwords have one list for every window, names, search, new passwords and
+removing several at once (#324); Traditional Chinese (#331) waits for demand.
 
 ## Where we are
 
