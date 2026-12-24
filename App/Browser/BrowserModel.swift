@@ -136,6 +136,66 @@ final class BrowserModel {
         if archive.isDiskImage { store.set(shown, forKey: SettingsKeys.diskImageHelpers) }
     }
     var isChoosingEncoding = false
+
+    /// The list's order, in the Browser and Glance alike. The next archive opens with the last choice.
+    private(set) var listSort: ListSort
+    private let notes: UserDefaults
+
+    /// A click on a column's header, or View › Sort By.
+    func sortList(by sort: ListSort) {
+        guard sort != listSort, finishRename() else { return }
+        listSort = sort
+        notes.set(sort.stored, forKey: SettingsKeys.listSort)
+        guard isListOnShow else { return }
+        refresh()
+        // As in Finder: what's selected stays in sight, or the list starts over at its top.
+        scrollToSelection()
+        if scrollTarget == nil { scrollToTop() }
+    }
+
+    /// What the list's Kind column says.
+    func kind(of entry: ArchiveEntry) -> String {
+        archive.dropTarget(at: entry.path) != nil ? String(localized: "Shortcut") : entry.kindDescription.capitalizedFirst
+    }
+
+    /// Folders already sorted: the rows are put together again for each folder opened under its row.
+    @ObservationIgnored private var sortedFolders: (archive: Archive.ID, sort: ListSort, helpers: Bool, items: [String: [ArchiveEntry]])?
+
+    /// `items` of `folder`, which come in name order, as the list shows them.
+    private func listed(_ items: [ArchiveEntry], in folder: String, helpers: Bool) -> [ArchiveEntry] {
+        guard isListOnShow, listSort != .standard else { return items }
+        if let known = sortedFolders, known.archive != archive.id || known.sort != listSort || known.helpers != helpers { sortedFolders = nil }
+        if let known = sortedFolders?.items[folder] { return known }
+        let sorted = sorted(items)
+        sortedFolders = sortedFolders ?? (archive.id, listSort, helpers, [:])
+        sortedFolders?.items[folder] = sorted
+        return sorted
+    }
+
+    /// Looks each kind up once: macOS takes a while to name one, and a big folder has few.
+    private func sorted(_ items: [ArchiveEntry]) -> [ArchiveEntry] {
+        var kinds: [String: String] = [:]
+        let hasShortcuts = !archive.dropTargets.isEmpty
+        return listSort.sorted(items) { entry in
+            guard !hasShortcuts else { return self.kind(of: entry) }
+            let key = entry.isNavigable ? "/" : (entry.name as NSString).pathExtension + (entry.isFolder ? "/" : "")
+            if let known = kinds[key] { return known }
+            let kind = self.kind(of: entry)
+            kinds[key] = kind
+            return kind
+        }
+    }
+
+    /// The results as the list shows them. In its usual order the best matches come first.
+    private var listedResults: [ArchiveEntry] {
+        guard isListOnShow, listSort != .standard else { return searchResults }
+        if let known = sortedResults, known.sort == listSort { return known.items }
+        let byName = NameOrder.order(of: searchResults.map(\.name)).map { searchResults[$0] }
+        let items = sorted(byName)
+        sortedResults = (listSort, items)
+        return items
+    }
+    @ObservationIgnored private var sortedResults: (sort: ListSort, items: [ArchiveEntry])?
     /// A hover preview to show without a pointer (design review: `-StowHover`).
     var demoHover: ArchiveEntry.ID?
     private(set) var visibleEntries: [ArchiveEntry] = []
@@ -202,7 +262,7 @@ final class BrowserModel {
     private var openingViewMode: ViewMode?
 
     private var positions: [ArchiveEntry.ID: Int] = [:]
-    private var searchResults: [ArchiveEntry] = []
+    private var searchResults: [ArchiveEntry] = [] { didSet { sortedResults = nil } }
     /// Results that sit inside an inner archive, by the id they show under.
     private(set) var nestedHits: [ArchiveEntry.ID: NestedHit] = [:]
     /// Reads an inner archive for search. Real archives extract it to the preview cache; nil
@@ -278,11 +338,13 @@ final class BrowserModel {
     private(set) var listedCount = 0
 
     init(archive: Archive, previews: PreviewService = PreviewService(), isListing: Bool = false,
-         installerCanvas start: InstallerCanvasStart = .load, settings: UserDefaults = .standard,
+         installerCanvas start: InstallerCanvasStart = .load, settings: UserDefaults = .standard, notes: UserDefaults = .noted,
          workingCopies: WorkingCopies = .shared) {
         externalEdits = ExternalEdits(library: workingCopies)
         viewMode = SettingsKeys.browserView(in: settings)
         glanceViewMode = SettingsKeys.glanceView(in: settings)
+        listSort = SettingsKeys.listSort(in: notes)
+        self.notes = notes
         self.isListing = isListing
         listedCount = archive.source?.listing?.entries.count ?? archive.entries.count
         let root = Level(archive: archive, password: archive.source?.password)
@@ -1209,7 +1271,7 @@ final class BrowserModel {
         func add(_ folder: String) {
             let all = archive.children(of: folder, includingHelpers: true)
             helpers += all.reduce(0) { $0 + ($1.isHelper ? 1 : 0) }
-            let shown = showsHelpers ? all : all.filter { !$0.isHelper }
+            let shown = listed(showsHelpers ? all : all.filter { !$0.isHelper }, in: folder, helpers: showsHelpers)
             guard !expanded.isEmpty else { rows = shown; return }
             // Folders sort first, so the files after them need no look.
             let files = shown.firstIndex { !$0.isNavigable } ?? shown.endIndex
@@ -1221,9 +1283,12 @@ final class BrowserModel {
         }
         add(folder)
         helperItemCount = helpers
-        if isSearching { rows = searchResults }
+        if isSearching { rows = listedResults }
         // However the rows changed (an edit, another folder, a search), a long list is built again.
-        if showsList, max(rows.count, visibleEntries.count) > Self.rebuiltListSize,
+        // So is a shorter one in another order: moving its rows one by one takes longer still.
+        let isReordered = shownSort != listSort
+        shownSort = listSort
+        if isListOnShow, max(rows.count, visibleEntries.count) > (isReordered ? Self.reorderedListSize : Self.rebuiltListSize),
            !rows.lazy.map(\.id).elementsEqual(visibleEntries.lazy.map(\.id)) {
             NotificationCenter.default.post(name: Self.rowsWillChange, object: self)
             listGeneration += 1
@@ -1297,6 +1362,9 @@ final class BrowserModel {
     nonisolated static let rowsWillChange = Notification.Name("StowListRowsWillChange")
     /// Past this many rows, building the list is quicker than updating it.
     static let rebuiltListSize = 10_000
+    /// The same for a list whose rows all change places.
+    static let reorderedListSize = 500
+    @ObservationIgnored private var shownSort = ListSort.standard
 
     func isOpenInPlace(_ entry: ArchiveEntry) -> Bool { level.expanded.contains(entry.path) }
 

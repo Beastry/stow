@@ -329,12 +329,19 @@ struct ContentList: View {
     /// while someone is typing (#177).
     @FocusState private var isFocused: Bool
 
+    /// A header's click arrives as the new order; the table draws its arrow from the model's.
+    private var sortOrder: Binding<[ListSort]> {
+        Binding { [model.listSort] } set: { order in
+            if let sort = order.first { model.sortList(by: sort) }
+        }
+    }
+
     var body: some View {
         // The reader keeps a new `listGeneration` to the table. Without it that made the watcher in the
         // table's background again too, which remembers where the list was; the watcher does the scrolling.
         ScrollViewReader { _ in
-            Table(of: ArchiveEntry.self, selection: $model.selection) {
-                TableColumn(String(localized: "Name")) { entry in
+            Table(of: ArchiveEntry.self, selection: $model.selection, sortOrder: sortOrder) {
+                TableColumn(String(localized: "Name"), sortUsing: ListSort(.name)) { entry in
                     HStack(spacing: Space.s) {
                         RowIcon(entry: entry, model: model)
                             .accessibilityHidden(true)
@@ -366,7 +373,7 @@ struct ContentList: View {
                 // `BrowserView.minFilesWidth`, so no column is cut off in the smallest window.
                 .width(min: 130, ideal: 320)
 
-                TableColumn(String(localized: "Size")) { entry in
+                TableColumn(String(localized: "Size"), sortUsing: ListSort(.size)) { entry in
                     Text(entry.sizeFigure)
                         .monospacedDigit()
                         .foregroundStyle(.secondary)
@@ -374,13 +381,13 @@ struct ContentList: View {
                 .width(min: 70, ideal: 84, max: 110)
                 .alignment(.trailing)
 
-                TableColumn(String(localized: "Kind")) { entry in
-                    Text(model.archive.dropTarget(at: entry.path) != nil ? String(localized: "Shortcut") : entry.kindDescription.capitalizedFirst)
+                TableColumn(String(localized: "Kind"), sortUsing: ListSort(.kind)) { entry in
+                    Text(model.kind(of: entry))
                         .foregroundStyle(.secondary).lineLimit(1)
                 }
                 .width(min: 64, ideal: 150, max: 220)
 
-                TableColumn(String(localized: "Modified")) { entry in
+                TableColumn(String(localized: "Modified"), sortUsing: ListSort(.modified)) { entry in
                     Text(entry.modified, format: .dateTime.day().month(.abbreviated).year())
                         .monospacedDigit()
                         .foregroundStyle(.secondary)

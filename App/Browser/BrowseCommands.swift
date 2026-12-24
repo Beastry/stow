@@ -165,6 +165,23 @@ struct BrowseCommands: Commands {
             Button("as Columns") { if let draft { draft.browsing.viewMode = .columns } else { app.passwords.performCommand { browser?.viewMode = .columns } } }
                 .disabled(app.passwords.question != nil || (draft == nil && app.glance.isShown))
                 .keyboardShortcut("3")
+            // The headers' choice from the keyboard, and for Glance's list, which has no headers.
+            Menu("Sort By") {
+                ForEach(ListSort.Column.allCases) { column in
+                    Toggle(column.title, isOn: Binding(
+                        get: { browser?.listSort.column == column },
+                        set: { _ in if browser?.listSort.column != column { app.passwords.performCommand { browser?.sortList(by: ListSort(column)) } } }
+                    ))
+                }
+                Divider()
+                ForEach([SortOrder.forward, .reverse], id: \.self) { order in
+                    Toggle(order == .forward ? String(localized: "Ascending") : String(localized: "Descending"), isOn: Binding(
+                        get: { browser?.listSort.order == order },
+                        set: { _ in app.passwords.performCommand { if let browser { browser.sortList(by: ListSort(browser.listSort.column, order)) } } }
+                    ))
+                }
+            }
+            .disabled(app.passwords.question != nil || draft != nil || browser?.isListOnShow != true)
             Divider()
             Toggle("Show macOS Helper Items", isOn: Binding(
                 get: { browser?.showHelperItems ?? false },

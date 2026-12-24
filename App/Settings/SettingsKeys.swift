@@ -4,6 +4,8 @@ import Foundation
 nonisolated enum SettingsKeys {
     static let appearance = "general.appearance"
     static let defaultView = "browse.defaultView"
+    /// The list's order as someone last left it, by its column headers or View › Sort By (`ListSort.stored`).
+    static let listSort = "browse.listSort"
     static let volumeSize = "PackVolumeSize"
     static let hoverPreviews = "browse.hoverPreviews"
     static let showPassword = "password.showByDefault"
@@ -122,6 +124,7 @@ nonisolated enum SettingsKeys {
     // onboarding.completed is first-run state, not a preference. Keep completion remembered.
     // destination.severalFolders is the last folder chosen for a mix (GatherDestination), not a preference.
     // batch.collectsInNewFolder is the batch panel's last checkbox state (ResultFolder), not a preference.
+    // listSort is how the list was last sorted, by its own headers, not a preference.
     // PackPresets.key holds what people made and named, folder grants included (#448). It's deleted there, one by one.
     // FavoriteFolders.key holds folder grants people chose one by one (#451), and they're removed that way too.
     static let resettable: [Entry] = [
@@ -253,6 +256,9 @@ nonisolated enum SettingsKeys {
     }
     static func browserView(in store: UserDefaults = .standard) -> BrowserModel.ViewMode {
         BrowserModel.ViewMode(rawValue: store.string(forKey: defaultView) ?? "") ?? .grid
+    }
+    static func listSort(in store: UserDefaults = .noted) -> ListSort {
+        store.string(forKey: listSort).flatMap(ListSort.init(stored:)) ?? .standard
     }
     static func splitSize(in store: UserDefaults = .standard) -> SplitSize {
         guard let number = store.object(forKey: volumeSize) as? NSNumber else { return .none }
