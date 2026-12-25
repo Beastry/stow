@@ -95,7 +95,7 @@ enum Placement {
                 children = try FileManager.default.contentsOfDirectory(
                     at: item, includingPropertiesForKeys: nil, options: [])
             } catch { throw EngineError(error) }
-            for child in children.sorted(by: { $0.lastPathComponent < $1.lastPathComponent }) {
+            for child in (children + AppleDouble.ownFiles(in: item)).sorted(by: { $0.lastPathComponent < $1.lastPathComponent }) {
                 _ = try await place(child, named: child.lastPathComponent, in: target, run)
             }
             return target

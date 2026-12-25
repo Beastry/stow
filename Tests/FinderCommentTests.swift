@@ -144,6 +144,72 @@ struct FinderCommentTests {
         #expect(!TemporaryFolder.contents(of: out).contains { $0.contains("._") || $0.contains("__MACOSX") })
     }
 
+    /// `tar -C Docs .` stores the folder as "." and its details as "._.", which came out as a file of that name.
+    @Test(arguments: [("Docs", ".", "Trip"), ("Docs", "./", "Trip"), (".", "Docs/.", "Docs")], ["tar", "tar.gz"])
+    func theTopFoldersOwnDetailsAreNoFile(form: (from: String, path: String, name: String), kind: String) async throws {
+        let folder = try TemporaryFolder()
+        defer { folder.cleanUp() }
+        _ = try makeArchive(.tar, in: folder)
+        let parent = folder.url.appending(path: "Source"), top = try Self.comment("The top folder"), url = folder.url.appending(path: "Trip." + kind)
+        try set(Self.commentName, top, on: parent.appending(path: "Docs"))
+        try run(URL(filePath: "/usr/bin/tar"), [kind == "tar" ? "-cf" : "-czf", url.path, "-C", form.from, form.path], in: parent)
+        let archive = try await open(url)
+        #expect(archive.appleDoublePaths.contains { $0.hasSuffix("._.") })
+        for keepsSystemFiles in [false, true] {
+            let out = folder.url.appending(path: UUID().uuidString, directoryHint: .isDirectory)
+            try FileManager.default.createDirectory(at: out, withIntermediateDirectories: false)
+            let result = try await Extraction.run(archive, selection: nil, to: out, options: .init(skipSystemFiles: !keepsSystemFiles)) { _ in }
+            #expect(TemporaryFolder.contents(of: out) == ["", "/Inner", "/Inner/c.txt", "/a.txt", "/b.txt"].map { form.name + $0 })
+            #expect(attribute(Self.commentName, of: out.appending(path: form.name)) == top)
+            #expect(try attribute(Self.commentName, of: out.appending(path: form.name + "/Inner")) == Self.comment("The folder"))
+            #expect(result.restoredMetadata.files == 3)
+        }
+        // Chosen by itself, a folder inside doesn't get them.
+        let inner = try #require(archive.files.first { $0.name == "c.txt" }.flatMap { archive.entry(at: $0.parent) })
+        let out = folder.url.appending(path: "Out", directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: out, withIntermediateDirectories: false)
+        let result = try await Extraction.run(archive, selection: [inner], to: out) { _ in }
+        #expect(TemporaryFolder.contents(of: out) == ["Inner", "Inner/c.txt"] && result.restoredMetadata.files == 1)
+    }
+
+    /// With one item in the archive, Stow makes no folder that the details could go to.
+    @Test func theTopFoldersDetailsNeedAFolder() async throws {
+        let folder = try TemporaryFolder()
+        defer { folder.cleanUp() }
+        let source = folder.url.appending(path: "Source"), url = folder.url.appending(path: "Trip.tar")
+        try FileManager.default.createDirectory(at: source, withIntermediateDirectories: false)
+        try Data("only".utf8).write(to: source.appending(path: "only.txt"))
+        try set(Self.commentName, try Self.comment("The top folder"), on: source)
+        try run(URL(filePath: "/usr/bin/tar"), ["-cf", url.path, "-C", source.path, "."], in: folder.url)
+        let out = folder.url.appending(path: "Out", directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: out, withIntermediateDirectories: false)
+        let result = try await Extraction.run(open(url), selection: nil, to: out) { _ in }
+        #expect(TemporaryFolder.contents(of: out) == ["only.txt"] && result.restoredMetadata.files == 0)
+        #expect(attribute(Self.commentName, of: out) == nil && attribute(Self.commentName, of: out.appending(path: "only.txt")) == nil)
+    }
+
+    /// What's left of a file that isn't in the archive goes too, unless it was chosen or only has such a name (#446).
+    @Test func detailsWithoutTheirFileAreLeftOut() async throws {
+        let folder = try TemporaryFolder()
+        defer { folder.cleanUp() }
+        let made = try makeArchive(.sevenZip, in: folder), source = folder.url.appending(path: "Source")
+        try FileManager.default.removeItem(at: made)
+        try FileManager.default.moveItem(at: source.appending(path: "__MACOSX/Docs/._a.txt"), to: source.appending(path: "Docs/._gone.txt"))
+        try Data("mine".utf8).write(to: source.appending(path: "Docs/._notes"))
+        let url = folder.url.appending(path: "Trip.zip")
+        try run(#require(SevenZip.bundled()).executable, ["a", "-tzip", "-bso0", "-bsp0", url.path, "Docs/b.txt", "Docs/._gone.txt", "Docs/._notes"], in: source)
+        let archive = try await open(url)
+        for (selection, skips, expected) in [(nil, true, ["Docs", "Docs/._notes", "Docs/b.txt"]),
+                                             (nil, false, ["Docs", "Docs/._gone.txt", "Docs/._notes", "Docs/b.txt"]),
+                                             (["Docs/._gone.txt"], true, ["._gone.txt"])] as [([String]?, Bool, [String])] {
+            let out = folder.url.appending(path: UUID().uuidString, directoryHint: .isDirectory)
+            try FileManager.default.createDirectory(at: out, withIntermediateDirectories: false)
+            let chosen = selection.map { paths in archive.index.helpers.filter { paths.contains($0.path) } }
+            _ = try await Extraction.run(archive, selection: chosen, to: out, options: .init(skipSystemFiles: skips)) { _ in }
+            #expect(TemporaryFolder.contents(of: out) == expected)
+        }
+    }
+
     @Test func oneFileFromATarballBringsItsComment() async throws {
         let folder = try TemporaryFolder()
         defer { folder.cleanUp() }

@@ -103,6 +103,8 @@ nonisolated enum PathContainment {
         let items = walker.compactMap { item in
             (item as? URL).map { (url: $0, path: $0.pathComponents.suffix(walker.level).joined(separator: "/")) }
         }
+        // It lists no file whose name starts with "._".
+        for folder in [root] + items.map(\.url).filter(\.hasDirectoryPath) { try AppleDouble.files(in: folder).forEach(normalizeMode) }
         for (item, relative) in items {
             let values = try item.resourceValues(forKeys: Set(keys))
             if values.isSymbolicLink == true {
@@ -174,7 +176,7 @@ nonisolated enum PathContainment {
     /// was made on Unix but records no permissions (some Java and Android tools write these)
     /// gives mode 000, which Stow couldn't hand over at all and nobody could open: such a file
     /// gets the ordinary 644. A file that records some permissions keeps them, owner read added.
-    private static func normalizeMode(_ file: URL) throws {
+    static func normalizeMode(_ file: URL) throws {
         let attributes = try FileManager.default.attributesOfItem(atPath: file.path)
         guard let mode = (attributes[.posixPermissions] as? NSNumber)?.uint16Value else { return }
         var normalized = mode & ~UInt16(S_ISUID | S_ISGID)

@@ -35,8 +35,8 @@ a Zstd-in-7Z decoder registration, and TAR pax reading fixes for archives made b
     write that puts the old size and time back isn't noticed; formats with checksums still fail on it.
 - **Split archives:** Stow sends the parts one by one (`addPart`), and 7-Zip finds them by name beside the
   first. Numbered parts (`.001`) are one file cut up: 7-Zip lists that file as an archive around the real one,
-  a level both listing parsers skip. They can be cut from a ZIP, a 7Z or any TAR but LZ4's, and open from any
-  part. Nothing says how many there are, so the last one missing shows only as data that ends early: a TAR
+  a level both listing parsers skip. They can be cut from a ZIP, a 7Z or any TAR but LZ4's and LZIP's, and
+  open from any part. Nothing says how many there are, so the last one missing shows only as data that ends early: a TAR
   in parts that could be cut off is listed only when its whole stream reads. Only the end of an archive
   is shorter than its other parts, so a set with a short last part is damaged when it can't be read, and shows
   what a whole one would; with parts of one size, or one part, 7-Zip's words decide whether one is missing
@@ -81,6 +81,17 @@ a Zstd-in-7Z decoder registration, and TAR pax reading fixes for archives made b
   block's structure is checked first and must unpack to exactly the size that gives. A `.tar.lz4` runs
   the same pipeline as other compressed TARs, with this reader in place of the first `7zz`. Legacy
   frames and frames without checksums can hide damage, which Verify Archive says.
+- **LZIP:** 7-Zip has no reader for it either, but knows the LZMA inside. `Shared/Lzip.swift` finds the members
+  from the end of the file, where each says how long it is, passes their data to `7zz` as LZMA files through pipes,
+  and compares size and CRC-32. It stands in `LZ4.read`'s place everywhere, TARs included. Members of up to 1 MB go to
+  `7zz` together, up to 16 MB in one temporary ZIP: `tarlz --no-solid` writes one for every file, and 4,000 starts took
+  17 seconds each time the archive was read.
+- **TARs that aren't as 7-Zip expects them:** without the empty blocks at the end, every file is listed and then
+  an early end is reported. When the file's size fits (`SevenZip.lacksOnlyItsEnd`), it opens with a caution, read-only,
+  and extracting never counts as complete. Of several files with one name (`tar -r`) the last one is
+  shown and extracted (`replacesRepeats`), unless replacing could lose another file. Names that aren't UTF-8
+  come as U+EF80–U+EFFF, one for each byte (`addStoredNames`), and are read like those in a ZIP without the flag.
+  `tar -C Docs .` on a Mac keeps the top folder's details as `._.`; they go to the folder Stow makes for the contents.
 - **Extraction:** the engine extracts into its *own* container (the only place it can write) with
   `-bsp1` progress, removes links that point outside and device files, then streams the folder to
   Stow over a pipe as an Apple Archive. Stow unpacks it into private staging on the destination
@@ -702,3 +713,7 @@ and Settings say so.
 `._notes.txt` used to vanish from archives of its folder. `AppleDouble.lookalikeFiles` now finds those
 that don't start with AppleDouble's signature, and they're packed like any other file. Empty, zeroed
 and unreadable ones still count as Finder's.
+Extracting tells them apart in the same way, in the engine, by what came out: a listing can't show it, so
+such files stay among the hidden helper items there. Everything in a `__MACOSX` folder counts as a Mac's.
+`FileManager` lists no file with such a name, so code that walks extracted files asks for them
+(`AppleDouble.files`, `ownFiles`, `Extraction.contents`), and so does `TemporaryFolder.contents` in tests.

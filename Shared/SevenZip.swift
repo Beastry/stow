@@ -74,8 +74,10 @@ nonisolated struct SevenZip: Sendable {
             }
         } catch { throw EngineError(error) }
         var recovered: (recovery: ZipRecovery, keeps: [Bool])?
+        // Of numbered parts, the last one could be missing.
+        let lacksEnd = (!isPart || input.hasEveryPart) && Self.lacksOnlyItsEnd(result, size: input.size)
         do {
-            try Self.check(result)
+            if !lacksEnd { try Self.check(result) }
         } catch {
             guard recovering, error.failure == .failed else { throw error }
             recovered = try await recoverZIP(result, input: input)
@@ -90,6 +92,8 @@ nonisolated struct SevenZip: Sendable {
             listing.comment = input.zipComment(tailSize: listing.tailSize ?? 0)
         }
         if let tarball = try await tarballListing(listing, input: input, isPart: isPart, onEntries: onEntries) { return tarball }
+        if listing.type == "tar" { Self.addStoredNames(to: &listing.entries) }
+        if lacksEnd { listing.lacksEnd = true }
         if let onEntries, recovered == nil {
             let remaining = streamed && fast != nil ? stream.takeEntries() : listing.entries
             if !remaining.isEmpty { onEntries(remaining) }
@@ -149,6 +153,7 @@ nonisolated struct SevenZip: Sendable {
             entry.packedSize = nil // TAR blocks are not compressed entry sizes.
             return entry
         }
+        Self.addStoredNames(to: &listing.entries)
         onEntries?(listing.entries)
         return listing
     }
@@ -166,6 +171,8 @@ nonisolated struct SevenZip: Sendable {
         var unwritable: [String] = []
         /// The files have the names asked for with `names`, not 7-Zip's reading of them.
         var hasShownNames = false
+        /// `ArchiveListing.lacksEnd`.
+        var lacksEnd = false
     }
 
     /// What 7-Zip says of a link it doesn't make: one that leads out or up ("../lib/a" too), and one that goes
@@ -179,19 +186,20 @@ nonisolated struct SevenZip: Sendable {
     /// unsafe-link extraction switch (`refusals`). `leavingOut` is set for a recovered ZIP (`ZipRecovery.leftOut`): the damage
     /// it was opened with is accepted, a problem with any file that isn't left out isn't.
     /// `names` are the ones Stow shows, for a ZIP whose own say something else to 7-Zip (`ZipNames`).
+    /// `hasRepeats`: `ExtractRequest.hasRepeats`.
     func extract(_ archive: ArchiveInput, into directory: URL, paths: [String] = [], leavingOut: [String]? = nil,
-                 names: [ZipNames.Name] = [], password: String? = nil,
+                 names: [ZipNames.Name] = [], hasRepeats: Bool = false, password: String? = nil,
                  progress: @escaping @Sendable (Double) -> Void) async throws(EngineError) -> Extracted {
         try await reading(archive) { input throws(EngineError) in
             Self.isTarball(input, named: archive.name)
-                ? try await extractTarball(input, into: directory, paths: paths, progress: progress)
-                : try await extract(input, into: directory, paths: paths, leavingOut: leavingOut, names: names,
+                ? try await extractTarball(input, into: directory, paths: paths, hasRepeats: hasRepeats, progress: progress)
+                : try await extract(input, into: directory, paths: paths, leavingOut: leavingOut, names: names, hasRepeats: hasRepeats,
                                     password: password, progress: progress)
         }
     }
 
     private func extract(_ input: Prepared, into directory: URL, paths: [String], leavingOut: [String]?,
-                         names: [ZipNames.Name], password: String?,
+                         names: [ZipNames.Name], hasRepeats: Bool, password: String?,
                          progress: @escaping @Sendable (Double) -> Void) async throws(EngineError) -> Extracted {
         if input.isLZ4 {
             try await Self.extractLZ4(input.path, into: directory, paths: paths, progress: progress)
@@ -210,7 +218,9 @@ nonisolated struct SevenZip: Sendable {
         let restoration = ContainedLinkRestoration(in: directory)
         // `-sns-`: on macOS 7-Zip would write HFS+/APFS extended attributes as extra files named
         // "file:com.apple.quarantine", which breaks the seal of every signed app in a disk image.
-        var arguments = ["x", "-y", "-aou", "-sns-", "-bso0", "-bsp1", "-sccUTF-8", "-o" + directory.path]
+        let listing = ["l", "-slt", "-sccUTF-8", input.path]
+        let replaces = hasRepeats ? Self.replacesRepeats(in: try await read(listing, input: input, password: password).output) : false
+        var arguments = ["x", "-y", replaces ? "-aoa" : "-aou", "-sns-", "-bso0", "-bsp1", "-sccUTF-8", "-o" + directory.path]
         // A list file instead of arguments: selections can exceed ARG_MAX. 7-Zip refuses the switch
         // that makes `*` and `?` literal when it is given twice.
         var lists: [NameList] = []
@@ -237,22 +247,26 @@ nonisolated struct SevenZip: Sendable {
         // 7-Zip exits 2 when it refused a link; that alone is containment working, not a failure.
         // Nor is what follows a compressed file: gunzip leaves out padding and signatures as well.
         let isWhole = input.start == .stream && Self.isIntact(result)
-        if leavingOut != nil { try Self.check(recovering: result) } else if !isWhole { try Self.check(result, leaving: refused, unwritable) }
+        var lacksEnd = false
+        if leavingOut == nil, result.errors.contains(Self.earlyEnd) {
+            lacksEnd = Self.lacksOnlyItsEnd(try await read(listing, input: input, password: password), size: input.size)
+        }
+        if leavingOut != nil { try Self.check(recovering: result) } else if !isWhole { try Self.check(result, leaving: refused, unwritable, lacksEnd: lacksEnd) }
         Self.removeEmptyFolders(leading: unwritable, in: directory)
         guard !refused.isEmpty, let restoration else {
-            return Extracted(refusedLinks: refused, unwritable: unwritable, hasShownNames: hasShownNames)
+            return Extracted(refusedLinks: refused, unwritable: unwritable, hasShownNames: hasShownNames, lacksEnd: lacksEnd)
         }
-        let listed = try await confirm(refused, input: input, password: password, recovering: leavingOut != nil)
-        return Extracted(refusedLinks: restoration.finish(refused, listed), unwritable: unwritable, hasShownNames: hasShownNames)
+        let listed = try await confirm(refused, input: input, password: password, recovering: leavingOut != nil, lacksEnd: lacksEnd)
+        return Extracted(refusedLinks: restoration.finish(refused, listed), unwritable: unwritable, hasShownNames: hasShownNames, lacksEnd: lacksEnd)
     }
 
     /// Never trust a diagnostic to replace a file. Confirm a unique clean listed symlink and
     /// compare its actual bounded bytes; HFS+ listings do not include symbolic-link targets.
     private func confirm(_ refused: [RemovedLink], input: Prepared, password: String?,
-                         recovering: Bool) async throws(EngineError) -> ListedLinks {
+                         recovering: Bool, lacksEnd: Bool) async throws(EngineError) -> ListedLinks {
         do {
             let result = try await read(["l", "-slt", "-sccUTF-8", input.path], input: input, password: password)
-            guard result.status == 0 || recovering else { return ListedLinks() }
+            guard result.status == 0 || recovering || lacksEnd else { return ListedLinks() }
             var links = Self.listed(refused, in: result.output)
             if !links.areTargetsListed {
                 let unread = links.symbolic.count > 2_048 ? [] : links.symbolic
@@ -566,11 +580,13 @@ nonisolated struct SevenZip: Sendable {
 
     /// `check`, except that refused links and unwritable entries alone (7-Zip exits 2 for them)
     /// are what's left out of the output, not a failure. Stopped early, it left out more than those.
-    static func check(_ result: RunResult, leaving refused: [RemovedLink], _ unwritable: [String]) throws(EngineError) {
+    /// `lacksEnd` is for `lacksOnlyItsEnd`. Otherwise an archive that ends early fails here as well.
+    static func check(_ result: RunResult, leaving refused: [RemovedLink], _ unwritable: [String], lacksEnd: Bool = false) throws(EngineError) {
         let otherErrors = result.errors.split(whereSeparator: \.isNewline).filter {
-            $0.hasPrefix("ERROR:") && !refusals.contains(where: $0.contains) && !isUnwritable($0)
+            $0.hasPrefix("ERROR:") ? !refusals.contains(where: $0.contains) && !isUnwritable($0)
+                : structuralErrors.contains(String($0)) && !(lacksEnd && $0 == earlyEnd)
         }
-        let accounted = (!refused.isEmpty || !unwritable.isEmpty) && stoppingError(in: result.errors) == nil
+        let accounted = (!refused.isEmpty || !unwritable.isEmpty || lacksEnd) && stoppingError(in: result.errors) == nil
         guard result.status != 0, !(result.status == 2 && otherErrors.isEmpty && accounted) else { return }
         try check(result)
     }
@@ -587,7 +603,17 @@ nonisolated struct SevenZip: Sendable {
     }
 
     /// The archive itself is cut off or broken, not only a file in it.
-    static let structuralErrors = ["Unexpected end of archive", "Headers Error"]
+    static let structuralErrors = [earlyEnd, "Headers Error"]
+    static let earlyEnd = "Unexpected end of archive"
+
+    /// Two empty blocks end a TAR. Some tools leave them out, and `tar` doesn't mind. 7-Zip lists every file and
+    /// then says that the archive ended early. The file's size tells this from one that's cut off within a file.
+    /// Cut off between two files it looks the same, so it's never taken for complete.
+    static func lacksOnlyItsEnd(_ listing: RunResult, size: Int64) -> Bool {
+        guard listing.status == 2, listing.output.contains(earlyEnd), size > 0, size % 512 == 0, stoppingError(in: listing.errors) == nil,
+              !listing.output.contains("Headers Error"), let archive = parseSections(listing.output, item: { _ in () })?.archive else { return false }
+        return archive["Type"] == "tar" && archive["Physical Size"] == String(size)
+    }
 
     static func check(_ result: RunResult) throws(EngineError) {
         guard result.status != 0 else { return }

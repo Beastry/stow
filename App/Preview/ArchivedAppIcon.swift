@@ -117,6 +117,7 @@ enum ArchiveFileReader {
         guard !stored.isEmpty else { return [:] }
         let engine = ArchiveEngine.shared
         let output = try await engine.extract(source.url, paths: stored, password: password, recovery: source.recovery, names: source.names,
+                                              hasRepeats: source.hasRepeats,
                                               preservedHelperPaths: helpers) { _ in }
         defer { engine.discard(output) }
         let folder = FileManager.default.temporaryDirectory

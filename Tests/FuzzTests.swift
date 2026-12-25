@@ -170,30 +170,48 @@ struct FuzzTests {
         defer { folder.cleanUp() }
         let sevenZip = try #require(SevenZip.bundled()), config = FuzzConfig.current
         var random = SplitMix64(seed: config.seed), restored = 0
-        func path() -> String { (0 ..< Int.random(in: 1 ... 3, using: &random)).map { _ in ["a", "b", "c", "d"].randomElement(using: &random)! }.joined(separator: "/") }
+        func name() -> String { ["a", "b", "c", "d"].randomElement(using: &random)! }
+        func path() -> String { (0 ..< Int.random(in: 1 ... 3, using: &random)).map { _ in name() }.joined(separator: "/") }
         func target() -> String {
             let up = Array(repeating: "..", count: [0, 0, 1, 1, 2, 3].randomElement(using: &random)!)
             let rest = (0 ..< Int.random(in: 0 ... 3, using: &random)).map { _ in ["a", "b", "c", "d", "..", "."].randomElement(using: &random)! }
             return (up + rest).isEmpty ? "." : (up + rest).joined(separator: "/")
         }
         for index in 0 ..< config.iterations * 10 where !config.isOverBudget {
-            let entries = (0 ..< Int.random(in: 3 ... 9, using: &random)).map { _ -> LinkArchive.Entry in
+            func entry(_ path: String) -> LinkArchive.Entry {
                 switch Int.random(in: 0 ..< 9, using: &random) {
-                case 0, 1: .file(path(), "abc")
-                case 2: .folder(path())
-                case 3: .hard(path(), path())
-                default: .symbolic(path(), target())
+                case 0, 1: .file(path, "abc")
+                case 2: .folder(path)
+                case 3: .hard(path, name())
+                default: .symbolic(path, target())
                 }
+            }
+            var entries = (0 ..< Int.random(in: 1 ... 6, using: &random)).map { _ in entry(path()) }
+            if Bool.random(using: &random) {
+                // Behind a link to its own folder, a path looks one level deeper than it is. So the next link looks
+                // as if it stayed inside, and what's stored behind that one would land in a folder outside.
+                var place = path()
+                entries.append(.symbolic(place, "."))
+                for _ in 0 ..< Int.random(in: 1 ... 2, using: &random) {
+                    place += "/" + name()
+                    let depth = place.count { $0 == "/" }
+                    entries.append(.symbolic(place, String(repeating: "../", count: Int.random(in: depth - 1 ... depth, using: &random)) + name()))
+                }
+                entries.append(entry(place + "/" + name()))
             }
             let box = folder.url.appending(path: "\(index)/o1", directoryHint: .isDirectory), out = box.appending(path: "o2/dest", directoryHint: .isDirectory)
             let archive = LinkArchive(entries), url = folder.url.appending(path: "links-\(index)." + ["tar", "tar.gz", "zip"][index % 3])
             try FileManager.default.createDirectory(at: out, withIntermediateDirectories: true)
-            try Data("secret".utf8).write(to: box.appending(path: "a"))
+            for name in ["a", "b", "c", "d"] {
+                try FileManager.default.createDirectory(at: box.appending(path: "o2/\(name)"), withIntermediateDirectories: false)
+                try Data("secret".utf8).write(to: box.appending(path: "o2/\(name)/a"))
+            }
+            let before = LinkArchive.items(in: box)
             try archive.write(to: url)
             // Some fail as a whole: a file where another entry needs a folder. They must stay inside as well.
             let extracted = try? await sevenZip.extract(url, into: out) { _ in }
             let outside = LinkArchive.items(in: box).filter { !$0.key.hasPrefix("o2/dest/") }
-            #expect(outside == ["a": "file 1 secret", "o2": "folder", "o2/dest": "folder"], "\(archive.testDescription)")
+            #expect(outside == before, "\(archive.testDescription)")
             if extracted != nil {
                 #expect(try PathContainment.audit(staging: out).removedLinks.isEmpty, "\(archive.testDescription)")
                 restored += LinkArchive.items(in: out).values.count { $0.hasPrefix("link ..") }

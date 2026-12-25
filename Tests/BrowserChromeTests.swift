@@ -24,6 +24,14 @@ struct BrowserChromeTests {
         #expect(model.subtitle == "ZIP archive · 3 files")
     }
 
+    /// A format without a name in Stow isn't an "Archive archive".
+    @Test(arguments: [("a.tar.lz", "TAR.LZ archive"), ("letter.txt.lz", "LZ archive"), ("Setup.cab", "CAB archive"), ("old.arj", "ARJ archive"),
+                      ("disk.001", "Archive"), ("no extension", "Archive"), ("notes.something long", "Archive")])
+    func aFormatWithoutANameGoesByItsExtension(name: String, kind: String) {
+        #expect(Archive(name: name, format: .other, files: []).kindName == kind)
+        #expect(Archive(name: name, format: .tar, files: []).kindName == "TAR archive")
+    }
+
     @Test func locationNamesTheArchiveAndItsFolders() {
         let model = BrowserModel(archive: Self.archive([Self.entry("Showcase/Docs/a.txt"), Self.entry("c.txt")]))
         // The top level is the archive itself, not an abstract "Top level".

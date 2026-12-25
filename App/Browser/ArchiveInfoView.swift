@@ -27,7 +27,7 @@ struct ArchiveInfoView: View {
                         .fixedSize(horizontal: false, vertical: true)
                         .textSelection(.enabled)
                         .help(archive.name)
-                    Text("\(archive.format.displayName) archive")
+                    Text(archive.kindName)
                         .font(.callout)
                         .foregroundStyle(.secondaryText)
                 }

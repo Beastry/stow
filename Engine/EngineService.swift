@@ -121,7 +121,8 @@ final class EngineService: NSObject, EngineXPCProtocol, Sendable {
                     outputs.withLock { $0[id] = output }
                     let extracted = try await Self.sevenZip().extract(
                         input, into: output, paths: request.paths,
-                        leavingOut: request.leavingOut, names: request.names ?? [], password: request.password
+                        leavingOut: request.leavingOut, names: request.names ?? [], hasRepeats: request.hasRepeats == true,
+                        password: request.password
                     ) { fraction in
                         client.progress(id, fraction)
                     }
@@ -133,11 +134,12 @@ final class EngineService: NSObject, EngineXPCProtocol, Sendable {
                         helpers = helpers.map { shown[$0] ?? $0 }
                     }
                     let metadata = request.restoreMacMetadata ? AppleDouble.collect(in: output, preserving: helpers) : [:]
-                    if request.excludeMacHelperFiles { MacHelperFiles.remove(in: output, preserving: helpers) }
+                    if request.excludeMacHelperFiles { MacHelperFiles.remove(in: output, preserving: helpers, hasAppleDoubles: request.restoreMacMetadata) }
                     let audit = try PathContainment.audit(staging: output)
                     let report = ExtractReport(removedLinks: extracted.refusedLinks + audit.removedLinks,
                                                removedItems: audit.removedItems, unwritableItems: extracted.unwritable,
-                                               macMetadata: metadata, isRecovered: request.leavingOut != nil,
+                                               macMetadata: metadata, isRecovered: request.leavingOut != nil || extracted.lacksEnd,
+                                               lacksEnd: extracted.lacksEnd ? true : nil,
                                                hasShownNames: extracted.hasShownNames)
                     reply(try JSONEncoder.engine.encode(report), nil)
                 } catch {

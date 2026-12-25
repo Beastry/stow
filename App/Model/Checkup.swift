@@ -31,14 +31,16 @@ nonisolated enum Checkup {
         var realType: String
         var startOffset: Int64 = 0
         var tailSize: Int64 = 0
+        var lacksEnd = false
 
-        init(name: String, real: ArchiveFormat, realType: String, startOffset: Int64? = nil, tailSize: Int64? = nil) {
+        init(name: String, real: ArchiveFormat, realType: String, startOffset: Int64? = nil, tailSize: Int64? = nil, lacksEnd: Bool? = nil) {
             self.name = name
             named = ArchiveFormat.infer(fromName: name)
             self.real = real
             self.realType = realType
             self.startOffset = max(startOffset ?? 0, 0)
             self.tailSize = max(tailSize ?? 0, 0)
+            self.lacksEnd = lacksEnd == true
         }
 
         /// How people know the real format: "7Z", "RAR", "CAB".
@@ -91,6 +93,13 @@ nonisolated enum Checkup {
                     severity: .caution,
                     title: String(localized: "Extra data after the archive"),
                     detail: String(localized: "\(tailSize.bytes) after the end of the \(realName) archive aren’t part of it. They’re left out when you extract.")
+                ))
+            }
+            if lacksEnd {
+                findings.append(CheckupFinding(
+                    severity: .caution,
+                    title: String(localized: "This TAR has no end mark"),
+                    detail: String(localized: "All the files listed here are whole. Some tools leave the mark out, but if the archive was cut off, there were more files after these.")
                 ))
             }
             return findings
@@ -336,6 +345,8 @@ nonisolated extension Archive {
         var storedPaths: [String: [String]] = [:]
         var renamed: [String: String] = [:]
         var names: [ZipNames.Name] = []
+        let isTAR = listing.type == "tar" || SevenZip.isTarball(name: name ?? url.lastPathComponent)
+        var hasRepeats = false
         let legacyNames = Array(listing.entries.lazy.compactMap(\.rawPath).filter { String(data: $0, encoding: .utf8) == nil }.prefix(200))
         let usualEncoding = NameEncoding.bestGuess(for: legacyNames)
         var files: [String: ArchiveEntry] = [:]
@@ -346,7 +357,7 @@ nonisolated extension Archive {
         let displayName = name ?? url.lastPathComponent
         let format = ArchiveFormat(sevenZipType: listing.type, name: displayName)
         scan.format = Checkup.FormatScan(name: displayName, real: format, realType: listing.type,
-                                         startOffset: listing.startOffset, tailSize: listing.tailSize)
+                                         startOffset: listing.startOffset, tailSize: listing.tailSize, lacksEnd: listing.lacksEnd)
         let layout = format == .dmg || format == .iso
             ? DiskImageLayout.layout(of: listing.entries.map {
                 (PathContainment.containedPath(for: $0.path), $0.isFolder, $0.isSymlink, $0.linkTarget)
@@ -369,7 +380,8 @@ nonisolated extension Archive {
             if item.rawPath != nil || item.hasBackslashes == true {
                 let written = PathContainment.containedPath(for: item.path)
                 if written != path { renamed[written] = path }
-                if !shown.utf8.elementsEqual(item.path.utf8) {
+                // Only a ZIP can be given names (`ZipNames`). A TAR's files get them afterwards.
+                if !isTAR, !shown.utf8.elementsEqual(item.path.utf8) {
                     names.append(ZipNames.Name(stored: item.path, raw: item.rawPath ?? Data(item.path.utf8),
                                                path: item.isFolder && !shown.hasSuffix("/") ? shown + "/" : shown))
                 }
@@ -402,6 +414,7 @@ nonisolated extension Archive {
             if item.isFolder {
                 explicitFolders[path] = item.modified ?? fallbackDate
             } else {
+                if isTAR, files[path] != nil { hasRepeats = true }
                 files[path] = ArchiveEntry(path: path, isFolder: false, size: item.size,
                                            packedSize: item.packedSize,
                                            modified: item.modified ?? fallbackDate, isSizeUnknown: item.isSizeUnknown == true)
@@ -436,7 +449,7 @@ nonisolated extension Archive {
                   containerPackedSize: (SevenZip.isTarball(name: displayName) || listing.entries.contains { !$0.isFolder && $0.packedSize == nil })
                       ? listing.physicalSize ?? (try? url.resourceValues(forKeys: [.fileSizeKey])).flatMap { $0.fileSize.map(Int64.init) }
                       : nil)
-        source = ArchiveSource(url: url, renamed: renamed, names: names, legacyNames: legacyNames,
+        source = ArchiveSource(url: url, renamed: renamed, names: names, hasRepeats: hasRepeats, legacyNames: legacyNames,
                                usualEncoding: usualEncoding, nameEncoding: nameEncoding,
                                listing: listing,
                                storedPaths: storedPaths)
@@ -450,14 +463,15 @@ nonisolated extension Archive {
         finderComment = FinderComment.text(at: url)
     }
 
-    /// The archive's own names for these entries; a folder stands for everything under it.
+    /// The archive's own names for these entries; a folder stands for everything under it. That includes
+    /// files that may only be named like a Mac's helper files: the engine looks into them.
     func storedPaths(for selection: [ArchiveEntry]) -> [String] {
         guard let source else { return [] }
         var paths: [String] = []
         for entry in selection {
             paths += source.storedPaths[entry.path] ?? []
             if entry.isFolder {
-                for (path, stored) in source.storedPaths where PathParts.path(of: path, inside: entry.path) != nil && (MacHelperFiles.isInsideHelper(entry.path) || !MacHelperFiles.matches(path)) {
+                for (path, stored) in source.storedPaths where PathParts.path(of: path, inside: entry.path) != nil && (MacHelperFiles.isInsideHelper(entry.path) || !MacHelperFiles.matches(path) || MacHelperFiles.dependsOnContents(path)) {
                     paths += stored
                 }
             }

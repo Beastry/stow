@@ -50,6 +50,8 @@ nonisolated enum LZ4 {
 
     /// What a finished read found.
     struct Summary: Equatable, Sendable {
+        /// `Lzip` finds the same things.
+        var type = LZ4.type
         var size: Int64 = 0
         /// Every byte was covered by a checksum: the frame's own, or one for each block.
         var isChecked = true
@@ -499,17 +501,20 @@ nonisolated extension LZ4 {
 
 nonisolated extension IntegrityReport {
     init(_ stream: LZ4.Summary) {
-        self.init(type: LZ4.type, basis: .stream, files: 1, checked: stream.isChecked ? 1 : 0)
+        self.init(type: stream.type, basis: .stream, files: 1, checked: stream.isChecked ? 1 : 0)
     }
 }
 
-/// An LZ4 file is an archive of one file, named after it, like GZIP and Zstandard files.
+/// An LZ4 or LZIP file is an archive of one file, named after it, like GZIP and Zstandard files.
 nonisolated extension SevenZip {
     static func listLZ4(_ path: String) throws(EngineError) -> ArchiveListing {
         let name = innerName(of: path)
         let size: Int64?
-        do throws(LZ4.Failure) { size = try LZ4.declaredSize(atPath: path) } catch { throw error.engineError(for: name) }
-        return ArchiveListing(type: LZ4.type, physicalSize: Prepared.size(atPath: path),
+        let isLzip = Lzip.isStream(atPath: path)
+        do throws(LZ4.Failure) {
+            size = try isLzip ? Lzip.declaredSize(atPath: path) : LZ4.declaredSize(atPath: path)
+        } catch { throw error.engineError(for: name) }
+        return ArchiveListing(type: isLzip ? Lzip.type : LZ4.type, physicalSize: Prepared.size(atPath: path),
                               entries: [ListedEntry(path: name, isFolder: false, size: size ?? 0, isSizeUnknown: size == nil ? true : nil)])
     }
 
@@ -543,6 +548,12 @@ nonisolated extension SevenZip {
         }
     }
 
+    /// Either format to its end, by the reader that knows it.
+    static func unpack(_ path: String, progress: @escaping @Sendable (Double) -> Void,
+                       sink: @escaping @Sendable (UnsafeRawBufferPointer) throws(LZ4.Failure) -> Void) async throws(LZ4.Failure) -> LZ4.Summary {
+        try await Lzip.isStream(atPath: path) ? Lzip.read(path, progress: progress, sink: sink) : LZ4.read(path, progress: progress, sink: sink)
+    }
+
     /// 7-Zip fails a lone stream with something else behind it, so this does too: it could be a
     /// second frame whose start is damaged. A tar says itself where it ends (`lz4Pipeline`).
     @discardableResult
@@ -551,7 +562,7 @@ nonisolated extension SevenZip {
         async throws(EngineError) -> LZ4.Summary {
         let summary: LZ4.Summary
         do throws(LZ4.Failure) {
-            summary = try await LZ4.read(path, progress: progress, sink: sink)
+            summary = try await unpack(path, progress: progress, sink: sink)
         } catch { throw error.engineError(for: innerName(of: path)) }
         if summary.hasDataAfterEnd {
             throw EngineError(.failed, "There are some data after the end of the payload data : \(innerName(of: path))")

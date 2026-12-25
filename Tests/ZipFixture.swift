@@ -116,9 +116,27 @@ struct TemporaryFolder {
         try? FileManager.default.removeItem(at: url)
     }
 
-    /// Every path below the folder, relative, sorted — links not followed.
-    func contents() -> [String] {
-        let walker = FileManager.default.enumerator(atPath: url.path)
-        return (walker?.allObjects as? [String] ?? []).sorted()
+    func contents() -> [String] { Self.contents(of: url) }
+
+    /// Every path below the folder, relative, sorted — links not followed. `FileManager` leaves out
+    /// files whose names start with "._", so a test that none came out couldn't fail.
+    static func contents(of url: URL) -> [String] { names(in: url.path).sorted() }
+
+    private static func names(in folder: String) -> [String] {
+        guard let directory = opendir(folder) else { return [] }
+        defer { closedir(directory) }
+        var found: [String] = []
+        while let entry = readdir(directory) {
+            let name = withUnsafePointer(to: &entry.pointee.d_name) {
+                $0.withMemoryRebound(to: CChar.self, capacity: Int(entry.pointee.d_namlen) + 1) { String(cString: $0) }
+            }
+            if name == "." || name == ".." { continue }
+            found.append(name)
+            var info = stat()
+            if lstat(folder + "/" + name, &info) == 0, info.st_mode & S_IFMT == S_IFDIR {
+                found += names(in: folder + "/" + name).map { name + "/" + $0 }
+            }
+        }
+        return found
     }
 }

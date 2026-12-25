@@ -288,6 +288,8 @@ nonisolated struct ArchiveSource: Sendable {
     var renamed: [String: String] = [:]
     /// Those names for the engine, which puts them into its copy of a ZIP before it extracts.
     var names: [ZipNames.Name] = []
+    /// A TAR has several files with one name. The last one is listed, and the engine has to extract that one.
+    var hasRepeats = false
     /// Up to 200 stored names that aren't valid UTF-8, for the encoding picker's preview.
     var legacyNames: [Data] = []
     /// The encoding that suits those names together, which reading them automatically goes by.
@@ -376,6 +378,16 @@ nonisolated struct Archive: Identifiable, Sendable {
             found = entry
         }
         return found
+    }
+
+    /// "ZIP archive". A format Stow has no name for goes by the file's extension: "CAB archive", "TAR.LZ archive".
+    var kindName: String {
+        guard format == .other else { return String(localized: "\(format.displayName) archive") }
+        let parts = name.split(separator: ".").dropFirst().map(String.init)
+        guard let last = parts.last, (1...5).contains(last.count), last.allSatisfy({ $0.isASCII && ($0.isLetter || $0.isNumber) }),
+              last.contains(where: \.isLetter) else { return format.displayName }
+        let isTAR = parts.count > 1 && parts[parts.count - 2].lowercased() == "tar"
+        return String(localized: "\((isTAR ? "tar." + last : last).uppercased()) archive")
     }
 
     /// Builds folder entries (with aggregated sizes) from a flat list of files,

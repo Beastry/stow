@@ -574,12 +574,6 @@ private nonisolated final class Fractions: Sendable {
     func add(_ value: Double) { storage.withLock { $0.append(value) } }
 }
 
-extension TemporaryFolder {
-    static func contents(of url: URL) -> [String] {
-        (FileManager.default.enumerator(atPath: url.path)?.allObjects as? [String] ?? []).sorted()
-    }
-}
-
 @Suite("Descriptors as input")
 struct PreparedInputTests {
     @Test func copiesAnAuthorizedHandleWithoutReopeningIt() throws {

@@ -6,6 +6,8 @@ nonisolated enum EditableFormat: String, Codable, CaseIterable, Sendable {
     init?(listing: ArchiveListing, fileName: String) {
         // Saving a recovered ZIP would replace the original by the part of it that could be read.
         guard listing.recovery == nil else { return nil }
+        // 7-Zip doesn't change one, and it may have held more.
+        guard listing.lacksEnd != true else { return nil }
         // Only one of the parts would be rewritten.
         guard listing.volumes == nil else { return nil }
         // An edit would go by names with backslashes, where Stow shows folders.

@@ -659,6 +659,104 @@ private nonisolated final class Reports: Sendable {
 @Suite("Tarballs", .enabled(if: SevenZip.bundled() != nil, "7zz isn't bundled — run scripts/fetch-7zip.sh"))
 @MainActor
 struct TarballTests {
+    private func extract(_ archive: Archive, _ paths: [String]? = nil, in folder: TemporaryFolder) async throws -> (result: Extraction.Result, files: [String: String]) {
+        let out = folder.url.appending(path: UUID().uuidString, directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: out, withIntermediateDirectories: false)
+        let result = try await Extraction.run(archive, selection: paths?.compactMap(archive.entry(at:)), to: out) { _ in }
+        let files = LinkArchive.items(in: out).filter { $0.value.hasPrefix("file ") }
+        return (result, Dictionary(uniqueKeysWithValues: files.map { (($0.key as NSString).lastPathComponent, String($0.value.dropFirst(7))) }))
+    }
+
+    /// `tar -r` adds the new version of a file at the end. The browser showed that one, and extracting gave the
+    /// old one its name, with the new one beside it as "a_1.txt".
+    @Test(arguments: ["tar", "tar.gz"])
+    func theNewestOfOneNameIsExtracted(kind: String) async throws {
+        let folder = try TemporaryFolder()
+        defer { folder.cleanUp() }
+        let url = folder.url.appending(path: "a." + kind)
+        let versions: [LinkArchive.Entry] = [.folder("d"), .file("d/a.txt", "old"), .file("b.txt", "b"), .folder("d"), .file("d/a.txt", "newest")]
+        try LinkArchive(versions).write(to: url)
+        let archive = Archive(listing: try await ArchiveEngine.shared.list(url), url: url)
+        #expect(archive.source?.hasRepeats == true && archive.entry(at: "d/a.txt")?.size == 6)
+        #expect(try await extract(archive, in: folder).files == ["a.txt": "newest", "b.txt": "b"])
+        #expect(try await extract(archive, ["d/a.txt"], in: folder).files == ["a.txt": "newest"])
+
+        // Replacing would lose a file here, which only a disk takes for the same.
+        try LinkArchive(versions + [.file("d/A.txt", "other")]).write(to: url)
+        let twins = Archive(listing: try await ArchiveEngine.shared.list(url), url: url)
+        #expect(try await Set(extract(twins, in: folder).files.values) == ["old", "newest", "other", "b"])
+    }
+
+    /// Both the old file and a hard link to it, or a link in its place, need the numbered names 7-Zip gives.
+    @Test func onlyPlainFilesReplaceEarlierOnes() async throws {
+        let folder = try TemporaryFolder()
+        defer { folder.cleanUp() }
+        let url = folder.url.appending(path: "a.tar"), sevenZip = try #require(SevenZip.bundled())
+        let twice: [LinkArchive.Entry] = [.file("a", "old"), .file("a", "new")]
+        for (entries, expected) in [(twice, true), (twice + [.symbolic("l", "a"), .hard("h", "b"), .file("b", "")], true), ([.file("a", "old")], false),
+                                    (twice + [.hard("h", "a")], false), (twice + [.symbolic("a", "b")], false), (twice + [.folder("a")], false),
+                                    (twice + [.file("A", "")], false)] as [([LinkArchive.Entry], Bool)] {
+            try LinkArchive(entries).write(to: url)
+            let output = try await sevenZip.run(["l", "-slt", "-sccUTF-8", url.path], input: nil, password: nil).output
+            #expect(SevenZip.replacesRepeats(in: output) == expected, "\(LinkArchive(entries).testDescription)")
+        }
+    }
+
+    /// Some tools leave out the empty blocks at the end. `tar` reads that; Stow refused the whole archive.
+    @Test func aTarWithoutItsEndOpens() async throws {
+        let folder = try TemporaryFolder()
+        defer { folder.cleanUp() }
+        let url = folder.url.appending(path: "a.tar"), entries: [LinkArchive.Entry] = [.file("a.txt", "alpha"), .symbolic("up/link", "../a.txt"), .file("b.txt", "bravo")]
+        try LinkArchive(entries, hasEnd: false).write(to: url)
+        let listing = try await ArchiveEngine.shared.list(url), archive = Archive(listing: listing, url: url)
+        #expect(listing.lacksEnd == true && archive.files.map(\.path).sorted() == ["a.txt", "b.txt", "up/link"])
+        #expect(archive.checkup.contains { $0.title == String(localized: "This TAR has no end mark") })
+        #expect(EditableFormat(listing: listing, fileName: "a.tar") == nil)
+        let (result, files) = try await extract(archive, in: folder)
+        #expect(files == ["a.txt": "alpha", "b.txt": "bravo"] && result.report.removedLinks.isEmpty)
+        #expect(!result.isComplete, "It could have been cut off, so the original isn't to be thrown away.")
+        // Its files are there, so the results show them and don't offer to try again.
+        #expect(result.incompleteTitle == String(localized: "Extracted, but files may be missing"))
+        let shortfall = try #require(result.shortfall)
+        #expect(shortfall.brief == result.incompleteTitle && shortfall.action == .showInFinder)
+        #expect(shortfall.title == String(localized: "This TAR has no end mark"))
+
+        // Cut off within a file, it's still damage, also when a refused link is among the errors.
+        let whole = try Data(contentsOf: url)
+        try whole.dropLast(300).write(to: url)
+        await #expect(throws: EngineError.self) { try await ArchiveEngine.shared.list(url) }
+        let out = folder.url.appending(path: "Out", directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: out, withIntermediateDirectories: false)
+        await #expect(throws: EngineError.self) { try await #require(SevenZip.bundled()).extract(url, into: out) { _ in } }
+
+        try LinkArchive(entries).write(to: url)
+        #expect(try await ArchiveEngine.shared.list(url).lacksEnd == nil)
+    }
+
+    /// TARs made where names weren't in UTF-8. 7-Zip keeps the bytes it can't read, so they can be read after all.
+    @Test(arguments: [("gbk", "设计说明/项目文件.txt"), ("sjis", "説明書/写真の一覧.txt")], ["tar", "tar.gz"])
+    func namesInOlderEncodingsAreRead(name: (encoding: String, path: String), kind: String) async throws {
+        let folder = try TemporaryFolder()
+        defer { folder.cleanUp() }
+        let url = folder.url.appending(path: "a." + kind), encoding = try #require(NameEncoding.named(name.encoding))
+        try LinkArchive([.file(name.path, "text"), .file("plain.txt", "plain")], encoding: encoding.encoding).write(to: url)
+        let listing = try await ArchiveEngine.shared.list(url)
+        #expect(listing.entries.map(\.rawPath) == [name.path.data(using: encoding.encoding), nil])
+        let archive = Archive(listing: listing, url: url)
+        #expect(Set(archive.files.map(\.path)) == [name.path, "plain.txt"])
+        #expect(archive.source?.legacyNames.count == 1 && archive.source?.names.isEmpty == true)
+        let file = (name.path as NSString).lastPathComponent
+        #expect(try await extract(archive, in: folder).files == [file: "text", "plain.txt": "plain"])
+        #expect(try await extract(archive, [name.path], in: folder).files == [file: "text"])
+        let cache = PreviewCache() // its files go when it does
+        let preview = try await cache.file(for: #require(archive.entry(at: name.path)), in: archive)
+        #expect(try String(contentsOf: preview, encoding: .utf8) == "text")
+
+        // In UTF-8 there's nothing to read again.
+        try LinkArchive([.file(name.path, "text")]).write(to: url)
+        #expect(try await ArchiveEngine.shared.list(url).entries.map(\.rawPath) == [nil])
+    }
+
     /// .tar.gz and .tar.xz browse as the tar inside and extract from it, selection included.
     @Test(arguments: [("logs.tar.gz", "-czf"), ("logs.tar.xz", "-cJf"), ("logs.tbz2", "-cjf")])
     func browsesAndExtractsTheTarInside(name: String, flag: String) async throws {

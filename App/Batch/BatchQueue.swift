@@ -157,7 +157,8 @@ final class BatchQueue {
                 retry(id)
             }
         case .showInFinder:
-            NSWorkspace.shared.activateFileViewerSelecting([job.url])
+            // What came out, when something did.
+            NSWorkspace.shared.activateFileViewerSelecting(job.placed.isEmpty ? [job.url] : job.placed)
         case .openInFinder:
             DiskImageCheck.openInFinder(job.url)
         case .openInStow:
@@ -247,10 +248,7 @@ final class BatchQueue {
         do {
             let result = try await task.value
             policy.didPlace(result.placement.added)
-            let partial = result.isComplete ? nil : Failure(
-                String(localized: "Some items were not extracted."),
-                advice: Extraction.partialAdvice(result),
-                action: .tryAgain, code: ErrorCode(.extract, .unknown))
+            let partial = result.shortfall
             if let partial { ProblemLog.shared.record(partial, in: .batch, format: ProblemFormat(fileName: job.name)) }
             update(job.id) {
                 $0.placed = result.placed

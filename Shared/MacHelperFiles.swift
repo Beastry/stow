@@ -2,7 +2,8 @@ import Foundation
 
 /// System metadata that means nothing once extracted: Finder's `.DS_Store` and AppleDouble `._`
 /// files, `__MACOSX`, volume bookkeeping, and Windows' `Thumbs.db` / `desktop.ini`. Ordinary
-/// dotfiles (`.gitignore`, `.env`, `.editorconfig`) are content and always kept.
+/// dotfiles (`.gitignore`, `.env`, `.editorconfig`) are content and always kept. So is an item that
+/// is only named like an AppleDouble file, which a name can't tell (`AppleDouble.isLookalike`).
 nonisolated enum MacHelperFiles {
     private static let names: Set<String> = [
         ".DS_Store", ".localized", "Icon\r", ".Spotlight-V100", ".fseventsd", ".Trashes",
@@ -19,6 +20,13 @@ nonisolated enum MacHelperFiles {
         return name.utf8.starts(with: "._".utf8)
     }
 
+    /// Whether what's in the item decides: its name starts with "._", and it isn't in a `__MACOSX` folder,
+    /// which goes with everything in it.
+    static func dependsOnContents(_ path: String) -> Bool {
+        let components = PathParts.names(in: path)
+        return components.last?.utf8.starts(with: "._".utf8) == true && !components.contains("__MACOSX")
+    }
+
     /// Folders the system keeps on a disk for itself.
     static func isVolumeBookkeeping(_ name: String) -> Bool {
         [".Spotlight-V100", ".fseventsd", ".Trashes", ".TemporaryItems", ".DocumentRevisions-V100"].contains(name)
@@ -33,17 +41,30 @@ nonisolated enum MacHelperFiles {
         }
     }
 
-    /// Deletes helper files except explicit helper selections and their required ancestors.
-    static func remove(in root: URL, preserving paths: [String] = []) {
+    /// Deletes helper files except explicit helper selections and their required ancestors, and items
+    /// that are only named like one.
+    /// `hasAppleDoubles`: the archive has `._` files. `AppleDouble.collect` finds those that belong to a file by
+    /// its name. The others have to be asked for, since `FileManager` doesn't list them.
+    static func remove(in root: URL, preserving paths: [String] = [], hasAppleDoubles: Bool = false) {
         let preserved = paths.map { PathContainment.containedPath(for: $0) }
         guard let walker = FileManager.default.enumerator(at: root, includingPropertiesForKeys: nil) else { return }
-        let matches = walker.compactMap { item -> URL? in
-            guard let url = item as? URL else { return nil }
-            let relative = url.pathComponents.suffix(walker.level).joined(separator: "/")
-            let isPreserved = preserved.contains { selected in
-                PathParts.contains(relative, in: selected) || PathParts.contains(selected, in: relative)
+        func isPreserved(_ relative: String) -> Bool {
+            preserved.contains { PathParts.contains(relative, in: $0) || PathParts.contains($0, in: relative) }
+        }
+        func appleDoubles(in folder: URL, at relative: String) -> [URL] {
+            guard hasAppleDoubles else { return [] }
+            return AppleDouble.files(in: folder).filter {
+                !AppleDouble.isExtractedLookalike($0) && !isPreserved((relative.isEmpty ? "" : relative + "/") + $0.lastPathComponent)
             }
-            return Self.matches(relative) && !isPreserved ? url : nil
+        }
+        var matches = appleDoubles(in: root, at: "")
+        for case let url as URL in walker {
+            let relative = url.pathComponents.suffix(walker.level).joined(separator: "/")
+            if Self.matches(relative), !isPreserved(relative), !(dependsOnContents(relative) && AppleDouble.isLookalike(url)) {
+                matches.append(url)
+            } else if url.hasDirectoryPath {
+                matches += appleDoubles(in: url, at: relative)
+            }
         }
         // Parents first is fine: removing a folder first makes its children's removal a harmless no-op.
         for url in matches { try? FileManager.default.removeItem(at: url) }

@@ -38,11 +38,30 @@ enum Extraction {
 
         /// The result's words when it isn't complete.
         var incompleteTitle: String {
-            hasEverythingAsked ? String(localized: "Extracted from a damaged archive")
-                : String(localized: "Some items were not extracted.")
+            guard hasEverythingAsked else { return String(localized: "Some items were not extracted.") }
+            return report.lacksEnd == true ? String(localized: "Extracted, but files may be missing")
+                : String(localized: "Extracted from a damaged archive")
         }
 
-        private var hasEverythingAsked: Bool {
+        /// What a list of results and Finder's actions say when it isn't complete.
+        var shortfall: Failure? {
+            guard !isComplete else { return nil }
+            let code = ErrorCode(.extract, .unknown)
+            guard hasEverythingAsked else {
+                return Failure(incompleteTitle, advice: Extraction.partialAdvice(self), action: .tryAgain, code: code)
+            }
+            // The files are there, and trying again gives the same ones.
+            guard report.lacksEnd == true else {
+                return Failure(kind: .mayLackFiles, title: incompleteTitle, advice: Extraction.partialAdvice(self),
+                               action: .showInFinder, code: code)
+            }
+            return Failure(kind: .mayLackFiles, title: String(localized: "This TAR has no end mark"),
+                           advice: String(localized: "All the files in it were extracted. Some tools leave the mark out, but if the archive was cut off, there were more files after these. The original archive was kept."),
+                           action: .showInFinder, code: code)
+        }
+
+        /// Nothing that was to come out was left behind, as far as Stow could see.
+        var hasEverythingAsked: Bool {
             passwordSkipped.isEmpty && unplacedZIPEntries.isEmpty && placement.skipped == 0 && report.removedItems.isEmpty
                 && report.removedLinks.isEmpty && report.unwritableItems.isEmpty
         }
@@ -83,10 +102,16 @@ enum Extraction {
             throw EngineError(.failed, String(localized: "macOS can’t create “\(first)”: its name or path is too long, or a file in the archive has the same name as one of its folders."))
         }
         guard !items.isEmpty else { throw EngineError(.failed, String(localized: "Nothing was extracted.")) }
+        var restored = staged.restoredMetadata
+        if items.contains(where: { $0.0 == staged.root }) {
+            let top = AppleDouble.apply(["": staged.topFolderMetadata], in: staged.root)
+            restored.files += top.files
+            restored.attributes += top.attributes
+        }
         let placement = try await Placement.place(items, in: destination, resolve: options.resolve)
         if let source = archive.source?.url { Quarantine.propagate(from: source, to: placement.added) }
         return Result(placed: placement.placed, report: staged.report, placement: placement,
-                      restoredMetadata: staged.restoredMetadata)
+                      restoredMetadata: restored)
     }
 
     static func partialAdvice(_ result: Result) -> String {
@@ -116,9 +141,12 @@ enum Extraction {
                                           options: Options, passwords: PasswordHook, candidates: [String],
                                           onProgress: @escaping @Sendable (Double) -> Void) async throws(EngineError) -> Result {
         let selected = selection.flatMap { $0.isEmpty ? nil : topmost($0) }
-        let entries = archive.entries + archive.index.helpers.filter { helper in
+        let kept = archive.index.helpers.filter { helper in
             !options.skipSystemFiles || (selection ?? []).contains { $0.path == helper.path }
         }
+        // Somebody's own, or a Mac's? That shows once they're out.
+        let unsure = Set(archive.index.helpers.map(\.path).filter(MacHelperFiles.dependsOnContents)).subtracting(kept.map(\.path))
+        let entries = archive.entries + kept + archive.index.helpers.filter { unsure.contains($0.path) }
         let parents = Set(entries.map(\.parent))
         let chosen = selected.map { Set($0.map(\.path)) }, folders = Set((selected ?? []).filter(\.isFolder).map(\.path))
         let targets = entries.sorted { $0.path < $1.path }.filter { entry in
@@ -130,6 +158,7 @@ enum Extraction {
         let root = stageFolder.appending(path: "Contents", directoryHint: .isDirectory)
         var accepted: [String] = []
         var skipped: [String] = []
+        var helpers: [String] = []
         var report = ExtractReport()
         var restored = AppleDouble.Restored()
         var folderAttributes: [URL: [FileAttributeKey: Any]] = [:]
@@ -147,6 +176,8 @@ enum Extraction {
                 while true {
                     let password: String?
                     if available.isEmpty {
+                        // Nobody is asked about what may be a Mac's, but the result names it.
+                        if unsure.contains(entry.path) { skipped.append(entry.path); break }
                         while passwords.isAsking { try await Task.sleep(for: .milliseconds(40)) }
                         if Task.isCancelled { throw EngineError(.cancelled) }
                         let answer = await passwords.answer(.init(archiveName: entry.path, purpose: .zipEntry, isRetry: hasTyped,
@@ -169,7 +200,9 @@ enum Extraction {
                         restored.files += part.restoredMetadata.files
                         restored.attributes += part.restoredMetadata.attributes
                         let source = part.url(for: entry)
-                        if exists(source) {
+                        if unsure.contains(entry.path), exists(source), !AppleDouble.isLookalike(source) {
+                            helpers.append(entry.path)
+                        } else if exists(source) {
                             let target = root.appending(path: entry.path)
                             var parent = root
                             for component in PathParts.names(in: entry.path).dropLast() {
@@ -224,7 +257,7 @@ enum Extraction {
                 !PathParts.contains(root.appending(path: entry).path, inAnyOf: skippedSources)
             }
             result.passwordSkipped = skipped
-            let accountedFor = Set(result.passwordCompleted + skipped)
+            let accountedFor = Set(result.passwordCompleted + skipped + helpers)
             result.unplacedZIPEntries = targets.map(\.path).filter { !accountedFor.contains($0) }
             return result
         } catch {
@@ -264,6 +297,8 @@ enum Extraction {
         let selection: [ArchiveEntry]?
         let report: ExtractReport
         var restoredMetadata = AppleDouble.Restored()
+        /// The details of the archive's own top folder, for the folder Stow makes for its contents.
+        var topFolderMetadata: [String: Data] = [:]
 
         /// The selected entries as they landed, or the archive's top-level items.
         func items(allFolder: Preferences.ExtractAllFolder, folderName: String) -> [(URL, String)] {
@@ -272,7 +307,7 @@ enum Extraction {
                     .map { (root.appending(path: $0.path), $0.name) }
                     .filter { Extraction.exists($0.0) }
             }
-            let top = (try? FileManager.default.contentsOfDirectory(at: root, includingPropertiesForKeys: nil)) ?? []
+            let top = Extraction.contents(of: root)
             guard !top.isEmpty else { return [] }
             if top.count == 1 {
                 let only = top[0]
@@ -305,6 +340,7 @@ enum Extraction {
         let engine = ArchiveEngine.shared
         let output = try await engine.extract(
             source.url, paths: paths, password: source.password, recovery: source.recovery, names: source.names,
+            hasRepeats: source.hasRepeats,
             excludeMacHelperFiles: skipSystemFiles,
             preservedHelperPaths: preservedHelpers, restoreMacMetadata: restoreMetadata,
             onProgress: onProgress)
@@ -331,13 +367,16 @@ enum Extraction {
             where !chosen.contains(where: { PathParts.contains($0, in: extra) }) {
                 try? FileManager.default.removeItem(at: root.appending(path: extra))
             }
-            let restored = AppleDouble.apply(output.report.macMetadata, in: root)
+            var metadata = output.report.macMetadata
+            let topFolderMetadata = metadata.removeValue(forKey: "") ?? [:]
+            let restored = AppleDouble.apply(metadata, in: root)
             var report = output.report
             report.macMetadata = [:]
             let second = try await audit(root)
             report.removedLinks += second.removedLinks.filter { !report.removedLinks.contains($0) }
             report.removedItems += second.removedItems.filter { !report.removedItems.contains($0) }
-            return Staged(folder: folder, root: root, selection: selection, report: report, restoredMetadata: restored)
+            return Staged(folder: folder, root: root, selection: selection, report: report, restoredMetadata: restored,
+                          topFolderMetadata: topFolderMetadata)
         } catch {
             WorkFolders.shared.remove(folder)
             let error = EngineError(error)
@@ -416,6 +455,11 @@ enum Extraction {
 
     /// Drops entries already covered by a selected folder.
     private static func topmost(_ entries: [ArchiveEntry]) -> [ArchiveEntry] { entries.outermost }
+
+    /// What's right inside a staged folder, with the files `FileManager` never lists (`AppleDouble.files`).
+    nonisolated static func contents(of folder: URL) -> [URL] {
+        ((try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)) ?? []) + AppleDouble.ownFiles(in: folder)
+    }
 
     /// Without following links: a staged link pointing at a sibling still counts.
     nonisolated static func exists(_ url: URL) -> Bool {

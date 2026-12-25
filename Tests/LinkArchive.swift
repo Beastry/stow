@@ -3,7 +3,7 @@ import Testing
 @testable import Stow
 
 /// An archive of links, in the order given: TAR, TAR.GZ or, without its hard links, ZIP. `tar` and `zip`
-/// only pack what a disk can have, and links stored through other links aren't that.
+/// only pack what a disk can have, and links stored through other links aren't that. Nor are two files of one name.
 nonisolated struct LinkArchive: Sendable, CustomTestStringConvertible {
     enum Entry: Sendable {
         case file(String, String), folder(String), symbolic(String, String), hard(String, String)
@@ -20,7 +20,17 @@ nonisolated struct LinkArchive: Sendable, CustomTestStringConvertible {
     }
 
     var entries: [Entry]
-    init(_ entries: [Entry]) { self.entries = entries }
+    /// Of the names, in a TAR.
+    var encoding = String.Encoding.utf8
+    /// The two empty blocks at the end of a TAR.
+    var hasEnd = true
+
+    init(_ entries: [Entry], encoding: String.Encoding = .utf8, hasEnd: Bool = true) {
+        self.entries = entries
+        self.encoding = encoding
+        self.hasEnd = hasEnd
+    }
+
     var testDescription: String { entries.map { $0.parts.name + " → " + $0.parts.target }.joined(separator: ", ") }
 
     /// "a/c/d" stays inside by its name. Made through "a/c", it's at "a/d" and leads to "v", beside the destination.
@@ -47,18 +57,21 @@ nonisolated struct LinkArchive: Sendable, CustomTestStringConvertible {
         for entry in entries {
             let (name, type, target, text) = entry.parts
             var header = [UInt8](repeating: 0, count: 512)
-            func put(_ text: String, at offset: Int) { header.replaceSubrange(offset ..< offset + text.utf8.count, with: text.utf8) }
+            func put(_ text: String, at offset: Int) {
+                let bytes = text.data(using: encoding)!
+                header.replaceSubrange(offset ..< offset + bytes.count, with: bytes)
+            }
             for (text, offset) in [(name, 0), ("0000755", 100), ("0000000", 108), ("0000000", 116), (String(text.utf8.count, radix: 8), 124),
                                    ("0", 136), ("        ", 148), (target, 157), ("ustar", 257), ("00", 263)] { put(text, at: offset) }
             header[156] = type
             put(String(header.reduce(0) { $0 + Int($1) }, radix: 8) + "\0", at: 148)
             data += header + Data(text.utf8) + Data(count: (512 - text.utf8.count % 512) % 512)
         }
-        data += Data(count: 1_024)
+        if hasEnd { data += Data(count: 1_024) }
         guard url.pathExtension == "gz" else { return try data.write(to: url) }
         let tar = url.deletingPathExtension()
         try data.write(to: tar)
-        let gzip = try Process.run(URL(filePath: "/usr/bin/gzip"), arguments: [tar.path])
+        let gzip = try Process.run(URL(filePath: "/usr/bin/gzip"), arguments: ["-f", tar.path])
         gzip.waitUntilExit()
         try #require(gzip.terminationStatus == 0)
     }

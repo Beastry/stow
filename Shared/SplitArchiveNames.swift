@@ -4,8 +4,8 @@ import Foundation
 /// from the rest of `SplitArchive` because the Finder extension needs it and never opens a file.
 nonisolated enum SplitArchive {
     /// What can be cut into numbered parts: everything Pack splits, and TARs packed in other ways that
-    /// 7-Zip reads. LZ4 isn't there: Stow's own reader takes one file.
-    private static let endings = [".zip", ".7z", ".tar"] + ArchiveTypes.compressedTarEndings.filter { !$0.hasSuffix("lz4") }
+    /// 7-Zip reads. LZ4 and LZIP aren't there: Stow's own readers take one file.
+    private static let endings = [".zip", ".7z", ".tar"] + ArchiveTypes.compressedTarEndings.filter { !$0.hasSuffix("lz4") && $0 != ".tar.lz" }
 
     /// "name.tar.gz" for "name.tar.gz.002"; nil for a name that isn't a numbered part's.
     static func baseName(_ name: String) -> String? {

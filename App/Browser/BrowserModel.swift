@@ -1322,7 +1322,7 @@ final class BrowserModel {
 
     /// "ZIP archive · 17 files".
     var subtitle: String {
-        [String(localized: "\(archive.format.displayName) archive"),
+        [archive.kindName,
          String(localized: "\(archive.files.count) files")].joined(separator: " · ")
     }
 
@@ -2441,7 +2441,9 @@ final class BrowserModel {
                 result = extracted
             }
             var finished = Finished(placed: result.placed, findings: result.findings)
-            if !result.isComplete { finished.title = result.incompleteTitle }
+            // Files chosen from a TAR without its end are whole; only the archive may lack some.
+            let hasChosen = selection != nil && result.report.lacksEnd == true && result.hasEverythingAsked
+            if !result.isComplete, !hasChosen { finished.title = result.incompleteTitle }
             else if result.placed.isEmpty { finished.title = String(localized: "Nothing new — everything was already there") }
             if selection == nil && result.isComplete {
                 finished.aftercare = (Preferences.current.afterExtractAll, Preferences.Key.afterExtractAll, String(localized: "Everything was extracted."))
@@ -2736,7 +2738,7 @@ final class BrowserModel {
         lastRun = { [weak self] in self?.extractAndRepack(then: ask) }
         let folderName = Extraction.folderName(for: archive)
         stageToPack(nil, as: .extract, itemCount: archive.files.count, name: archive.name) { staged in
-            (try? FileManager.default.contentsOfDirectory(at: staged.root, includingPropertiesForKeys: nil)) ?? []
+            Extraction.contents(of: staged.root)
         } then: { request in
             var request = request
             request.suggestedNameOverride = folderName
