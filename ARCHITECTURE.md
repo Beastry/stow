@@ -82,6 +82,10 @@ a Zstd-in-7Z decoder registration, and TAR pax reading fixes for archives made b
   volume, audits it again, and publishes with an exclusive rename. FSKit exFAT uses an exclusive,
   cancellable copy when that rename is unsupported; partial output is visible during copying.
   Rollback removes unchanged owned output and reports locations it cannot safely clean up.
+  Links to links, as in frameworks and Linux libraries, and links with ".." need `-snld10`: 7-Zip refuses
+  them otherwise. It still refuses the ones that lead out, and the audit follows every link on disk.
+- **A name that says TAR.GZ and a file that isn't one:** browsers unpack a download on the way and keep its
+  name. The first bytes decide (`Prepared.start`), for listing, extracting and verifying alike.
 - **Checking** (#447): Verify Archive and the background disk image check are one engine request
   (`testOnly`, `SevenZip.test`); editing uses the same test for passwords, and packing runs its
   own `7zz t` on what it just made. `7zz t` reads everything and nothing is kept. Compressed TARs

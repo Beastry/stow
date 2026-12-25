@@ -124,7 +124,7 @@ nonisolated struct SevenZip: Sendable {
     /// unless they could be cut off: then a part is missing.
     private func tarballListing(_ stream: ArchiveListing, input: Prepared, isPart: Bool,
                                 onEntries: (@Sendable ([ListedEntry]) -> Void)?) async throws(EngineError) -> ArchiveListing? {
-        guard Self.isTarball(name: (input.path as NSString).lastPathComponent) else { return nil }
+        guard Self.isTarball(input, named: (input.path as NSString).lastPathComponent) else { return nil }
         let entries: [ListedEntry]?
         do {
             entries = try await tarballEntries(input, mayLackParts: isPart && !input.hasEveryPart)
@@ -159,16 +159,22 @@ nonisolated struct SevenZip: Sendable {
         var hasShownNames = false
     }
 
+    /// By default 7-Zip refuses "libz.so" → "libz.so.1" when that is a link too, as in frameworks and
+    /// libraries, and "../lib/a", for the sake of files written through links later. It makes links after
+    /// all files, and Stow extracts into an empty folder. Up to 19 it still refuses absolute links and those
+    /// that lead out; where chains of them end is for `PathContainment.audit`, which follows them on disk.
+    static let linksOverLinks = "-snld10"
+
     /// Extracts with full paths into `directory`. `paths` empty means everything. 7-Zip refuses
-    /// contained parent-relative links; verified ones are restored without enabling its unsafe-link
-    /// extraction switch. `leavingOut` is set for a recovered ZIP (`ZipRecovery.leftOut`): the damage
+    /// links like "a/../b" even when they stay inside; verified ones are restored without enabling its
+    /// unsafe-link extraction switch (`-snld20`). `leavingOut` is set for a recovered ZIP (`ZipRecovery.leftOut`): the damage
     /// it was opened with is accepted, a problem with any file that isn't left out isn't.
     /// `names` are the ones Stow shows, for a ZIP whose own say something else to 7-Zip (`ZipNames`).
     func extract(_ archive: ArchiveInput, into directory: URL, paths: [String] = [], leavingOut: [String]? = nil,
                  names: [ZipNames.Name] = [], password: String? = nil,
                  progress: @escaping @Sendable (Double) -> Void) async throws(EngineError) -> Extracted {
         try await reading(archive) { input throws(EngineError) in
-            Self.isTarball(name: archive.name)
+            Self.isTarball(input, named: archive.name)
                 ? try await extractTarball(input, into: directory, paths: paths, progress: progress)
                 : try await extract(input, into: directory, paths: paths, leavingOut: leavingOut, names: names,
                                     password: password, progress: progress)
@@ -195,7 +201,7 @@ nonisolated struct SevenZip: Sendable {
         let restoration = ContainedLinkRestoration(in: directory)
         // `-sns-`: on macOS 7-Zip would write HFS+/APFS extended attributes as extra files named
         // "file:com.apple.quarantine", which breaks the seal of every signed app in a disk image.
-        var arguments = ["x", "-y", "-aou", "-sns-", "-bso0", "-bsp1", "-sccUTF-8", "-o" + directory.path]
+        var arguments = ["x", "-y", "-aou", "-sns-", Self.linksOverLinks, "-bso0", "-bsp1", "-sccUTF-8", "-o" + directory.path]
         // A list file instead of arguments: selections can exceed ARG_MAX. 7-Zip refuses the switch
         // that makes `*` and `?` literal when it is given twice.
         var lists: [NameList] = []
@@ -220,7 +226,9 @@ nonisolated struct SevenZip: Sendable {
         let refused = Self.refusedLinks(in: result.errors)
         let unwritable = Self.unwritableOutputs(in: result.errors, under: directory)
         // 7-Zip exits 2 when it refused a link; that alone is containment working, not a failure.
-        if leavingOut == nil { try Self.check(result, leaving: refused, unwritable) } else { try Self.check(recovering: result) }
+        // Nor is what follows a compressed file: gunzip leaves out padding and signatures as well.
+        let isWhole = input.start == .stream && Self.isIntact(result)
+        if leavingOut != nil { try Self.check(recovering: result) } else if !isWhole { try Self.check(result, leaving: refused, unwritable) }
         Self.removeEmptyFolders(leading: unwritable, in: directory)
         guard !refused.isEmpty, let restoration else {
             return Extracted(refusedLinks: refused, unwritable: unwritable, hasShownNames: hasShownNames)
@@ -250,7 +258,7 @@ nonisolated struct SevenZip: Sendable {
             guard !link.path.contains(where: \.isNewline), !link.path.contains("\0"),
                   PathContainment.containedPath(for: link.path) == link.path,
                   let matches = entries[PathParts.diskKey(link.path)], matches.count == 1,
-                  let entry = matches.first, entry.path == link.path, entry.isSymlink, !entry.isFolder,
+                  let entry = matches.first, PathContainment.containedPath(for: entry.path) == link.path, entry.isSymlink, !entry.isFolder,
                   (1...4_096).contains(entry.size),
                   !link.target.contains("\u{FFFD}"),
                   entry.linkTarget == nil || entry.linkTarget == link.target else { continue }

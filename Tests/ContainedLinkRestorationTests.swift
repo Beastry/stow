@@ -18,6 +18,53 @@ struct ContainedLinkRestorationTests {
         #expect(try Data(contentsOf: folder.url.appending(path: names.0)).isEmpty)
     }
 
+    /// Links to links, as in every framework and Linux library, failed the whole extraction when the first
+    /// link came first. Links with ".." were left out of compressed TARs, and of those made with `tar -c .`.
+    @Test(arguments: ["tar", "tar.gz", "zip"], ["", "./"])
+    func ordinaryLinksComeOutAsTheyWere(kind: String, prefix: String) async throws {
+        let folder = try TemporaryFolder()
+        defer { folder.cleanUp() }
+        let input = folder.url.appending(path: "in"), out = folder.url.appending(path: "out"), archive = folder.url.appending(path: "links." + kind)
+        let links = ["F.framework/Versions/Current": "A", "F.framework/F": "Versions/Current/F", "lib/libz.so.1": "libz.so.1.2", "lib/libz.so": "libz.so.1",
+                     "bin/tool": "../lib/libz.so.1.2", "data": "F.framework/Versions/A", "copy": "data/F"]
+        for file in ["F.framework/Versions/A/F", "lib/libz.so.1.2"] { try write(file, file, in: input) }
+        try FileManager.default.createDirectory(at: input.appending(path: "bin"), withIntermediateDirectories: true)
+        try FileManager.default.createDirectory(at: out, withIntermediateDirectories: true)
+        for (path, target) in links { try FileManager.default.createSymbolicLink(atPath: input.appending(path: path).path, withDestinationPath: target) }
+        // The order is what matters: a link before the one that goes through it.
+        let paths = ["F.framework/Versions/A/F", "F.framework/Versions/Current", "F.framework/F", "lib/libz.so.1.2", "lib/libz.so.1", "lib/libz.so", "bin/tool", "data", "copy"]
+        let options = kind == "zip" ? ["--format", "zip", "-cf"] : kind == "tar" ? ["-cf"] : ["-czf"]
+        let tar = try Process.run(URL(filePath: "/usr/bin/tar"), arguments: ["--no-mac-metadata"] + options + [archive.path, "-C", input.path] + paths.map { prefix + $0 })
+        tar.waitUntilExit()
+        try #require(tar.terminationStatus == 0)
+
+        let extracted = try await #require(SevenZip.bundled()).extract(archive, into: out) { _ in }
+        #expect(extracted.refusedLinks.isEmpty && extracted.unwritable.isEmpty)
+        #expect(try PathContainment.audit(staging: out) == PathContainment.Audit())
+        for (path, target) in links {
+            #expect((try? FileManager.default.destinationOfSymbolicLink(atPath: out.appending(path: path).path)) == target, "\(path)")
+        }
+        #expect(try String(contentsOf: out.appending(path: "copy"), encoding: .utf8) == "F.framework/Versions/A/F")
+    }
+
+    /// And none of them leads out, alone or through another.
+    @Test func linksThroughLinksStayInside() async throws {
+        let folder = try TemporaryFolder()
+        defer { folder.cleanUp() }
+        let zip = folder.url.appending(path: "a.zip"), out = folder.url.appending(path: "out/in", directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: out, withIntermediateDirectories: true)
+        try ZipFixture(entries: [.file("d/e/f.txt", "x"), .symlink("up", to: "../secret"), .symlink("via", to: "up/more"), .symlink("root", to: "/etc"), .symlink("hosts", to: "root/hosts"),
+                                 .symlink("d/top", to: "../d/e"), .symlink("out", to: "d/top/../../../secret"), .symlink("good", to: "d/top/f.txt")]).write(to: zip)
+        _ = try await #require(SevenZip.bundled()).extract(zip, into: out) { _ in }
+        _ = try PathContainment.audit(staging: out)
+        let root = PathContainment.resolvedPath(out.path)
+        for path in TemporaryFolder.contents(of: out) {
+            #expect(PathContainment.isInside(PathContainment.resolvedPath(out.path + "/" + path), root: root), "\(path)")
+        }
+        #expect(try String(contentsOf: out.appending(path: "good"), encoding: .utf8) == "x")
+        #expect(try FileManager.default.contentsOfDirectory(atPath: folder.url.appending(path: "out").path) == ["in"])
+    }
+
     @Test func verifiesAPFSTargetTerminatorsWithoutAcceptingAmbiguousBytes() {
         let link = RemovedLink(path: "MiniMax Design.app/Contents/MacOS/sq.version", target: "../Resources/sq.version")
         var entry = ListedEntry(path: link.path, isFolder: false, isSymlink: true,

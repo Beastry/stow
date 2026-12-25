@@ -10,6 +10,10 @@ nonisolated extension SevenZip {
     /// Numbered parts go by the name of the archive they were cut from.
     static func isTarball(name: String) -> Bool { tarSuffix(of: SplitArchive.baseName(name) ?? name) != nil }
 
+    /// The same for a file that can be read. Browsers unpack a download on the way and keep its name, so
+    /// "a.tar.gz" can be the TAR itself. Read as a stream it listed fine and then gave nothing.
+    static func isTarball(_ input: Prepared, named name: String) -> Bool { isTarball(name: name) && input.start != .archive }
+
     /// ".tar.zst" for "logs.tar.zst"; nil for a name that isn't a compressed TAR's.
     static func tarSuffix(of name: String) -> String? {
         let lower = name.lowercased()
@@ -45,7 +49,7 @@ nonisolated extension SevenZip {
     /// Extracts from the tar inside, like `extract` (paths empty means everything).
     func extractTarball(_ input: Prepared, into directory: URL, paths: [String],
                         progress: @escaping @Sendable (Double) -> Void) async throws(EngineError) -> Extracted {
-        var arguments = ["x", "-y", "-aou", "-bso0", "-sccUTF-8", "-si", "-ttar", "-o" + directory.path]
+        var arguments = ["x", "-y", "-aou", Self.linksOverLinks, "-bso0", "-sccUTF-8", "-si", "-ttar", "-o" + directory.path]
         var listFile: URL?
         if !paths.isEmpty {
             let file = FileManager.default.temporaryDirectory.appending(path: "stow-\(UUID().uuidString).txt")

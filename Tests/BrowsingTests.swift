@@ -842,6 +842,38 @@ struct TarballTests {
         }
     }
 
+    /// A browser that unpacks a download on the way keeps its name. These listed fine, and extracting gave nothing.
+    @Test(arguments: ["tar", "zip"]) func anArchiveNamedLikeATarballIsReadAsWhatItIs(kind: String) async throws {
+        let folder = try TemporaryFolder()
+        defer { folder.cleanUp() }
+        let (source, noise) = try Self.noise(in: folder)
+        let made = folder.url.appending(path: "download.tar.gz")
+        try Self.run("/usr/bin/tar", ["--no-mac-metadata", "--format", kind == "tar" ? "ustar" : "zip", "-cf", made.path, "-C", source.path, "noise.bin"])
+        #expect(try await ArchiveEngine.shared.list(made).entries.map(\.path) == ["noise.bin"])
+        #expect(try await ArchiveEngine.shared.verify(made).type == kind)
+        let out = try await Self.extract(made, in: folder)
+        #expect(try Data(contentsOf: out.appending(path: "noise.bin")) == noise)
+    }
+
+    /// The same for one compressed file: `gunzip` takes it, and Stow refused to extract it.
+    @Test func dataAfterACompressedFileIsNotDamage() async throws {
+        let folder = try TemporaryFolder()
+        defer { folder.cleanUp() }
+        let (source, noise) = try Self.noise(in: folder)
+        try Self.run("/usr/bin/gzip", [source.appending(path: "noise.bin").path])
+        let gzip = source.appending(path: "noise.bin.gz"), whole = try Data(contentsOf: gzip)
+        try (whole + Data(count: 1_000)).write(to: gzip)
+        #expect(try await ArchiveEngine.shared.verify(gzip).checked == 1)
+        let out = try await Self.extract(gzip, in: folder)
+        #expect(try Data(contentsOf: out.appending(path: "noise.bin")) == noise)
+
+        var damaged = whole + Data(count: 1_000)
+        damaged[whole.count / 2] ^= 0xff
+        try damaged.write(to: gzip)
+        await expectEngineFailure(.failed) { try await ArchiveEngine.shared.verify(gzip) }
+        await expectEngineFailure(.failed) { _ = try await Self.extract(gzip, in: folder) }
+    }
+
     /// Padding or a signature after the compressed stream is an error to 7-Zip, but not damage.
     @Test func dataAfterATarballsStreamIsNotDamage() async throws {
         let folder = try TemporaryFolder()
