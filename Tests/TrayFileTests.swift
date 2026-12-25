@@ -53,8 +53,7 @@ struct TrayFileTests {
         #expect(packed.map(\.lastPathComponent) == ["a.txt", "b.txt", "c.txt"])
     }
 
-    /// The disk still finds a file under its old name when the new one is the same to it, so a hard link
-    /// that was renamed got a second row.
+    /// The disk still finds a file under its old name when the new one is the same to it.
     @Test(arguments: ["STRASSE.txt", "Strasse.txt"])
     func aRenamedHardLinkIsNoOtherFile(name: String) throws {
         let folder = try TemporaryFolder()
