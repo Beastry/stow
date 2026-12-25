@@ -407,6 +407,9 @@ struct NavigationTests {
         model.query = "match"
         try await waitUntil { model.visibleEntries.count == paths.count + 1 }
 
+        // The view shows the first result and takes the request for it. Until then, nobody can have scrolled.
+        #expect(model.historyScrollTarget == model.visibleEntries.first?.id)
+        model.historyScrollTarget = nil
         let selected: Set<ArchiveEntry.ID> = [paths[2400], paths[4800]]
         model.select(selected)
         model.recordSearchScrollAnchor(paths[4300])
