@@ -28,6 +28,8 @@ nonisolated struct PackRequest: Identifiable, Sendable {
     /// When true, `cleanupDirectory` is removed only after a successful pack (Tray temporary
     /// groups, #179). Extract-and-repack keeps the default (also remove on cancel/failure).
     var cleanupOnlyOnSuccess = false
+    /// The folder Stow made only for this, which goes however it ends.
+    var temporarySource: URL? { cleanupOnlyOnSuccess ? nil : cleanupDirectory }
     var initialFormat: PackFormat?
     /// The preset picked before the Pack window opened, in Finder's menu (#451).
     var preset: PackPreset.ID?

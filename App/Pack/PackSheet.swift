@@ -48,7 +48,7 @@ struct PackSheet: View {
     /// Where the middle is scrolled to; opening More Options moves it.
     @State private var scrollPosition = ScrollPosition()
     @State private var isChoosing = false
-    @State private var handedOffCleanup = false
+    @State private var hasBegunPacking = false
     /// Which Custom… opened the part-size editor; it pops out of that control.
     @State private var editingSplit: SplitEditorAnchor?
     /// Which Number of Parts… opened the part-count editor (#322).
@@ -211,13 +211,10 @@ struct PackSheet: View {
             everything = try? await request.includingLeftOut()
         }
         .onDisappear {
-            if let draft, !handedOffCleanup {
+            if let draft, !hasBegunPacking {
                 draft.configuration = configuration
                 draft.name = name
                 draft.format = options.format
-            }
-            if !handedOffCleanup, let directory = request.cleanupDirectory, !request.cleanupOnlyOnSuccess {
-                try? FileManager.default.removeItem(at: directory)
             }
         }
     }
@@ -1455,7 +1452,7 @@ struct PackSheet: View {
             guard canUsePassword(for: options) else { return }
             plan.password = password.value
             guard !app.packing.isRunning else { return }
-            handedOffCleanup = true
+            hasBegunPacking = true
             // A preset says who it's for itself; one used now and then doesn't change what the next
             // Pack window starts with.
             if preset == nil { PackPreferences.rememberAudience(options.audience) }

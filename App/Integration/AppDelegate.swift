@@ -109,6 +109,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
         // Everything was asked: what's decided needn't come back at the next launch (#449).
         for session in app?.archiveSessions ?? [] { session.browser?.externalEdits.close() }
+        app?.removeTemporarySources()
         AppRestart.relaunchIfRequested()
     }
 
