@@ -42,15 +42,20 @@ struct ArchivePreview: View {
 }
 
 private struct ListedPreview: View {
-    #if DEBUG
-    /// Design review: `-StowPreviewExpand "Photos|Fonts"` opens those folders.
-    @State private var expanded = Set((UserDefaults.standard.string(forKey: "StowPreviewExpand") ?? "")
-        .split(separator: "|").map(String.init))
-    #else
-    @State private var expanded: Set<String> = []
-    #endif
+    @State private var expanded: Set<String>
     let model: ArchivePreviewModel
     let openInStow: (() -> Void)?
+
+    init(model: ArchivePreviewModel, openInStow: (() -> Void)?) {
+        self.model = model
+        self.openInStow = openInStow
+        var expanded = model.opened
+        #if DEBUG
+        // Design review: `-StowPreviewExpand "Photos|Fonts"` opens those folders.
+        expanded.formUnion((UserDefaults.standard.string(forKey: "StowPreviewExpand") ?? "").split(separator: "|").map(String.init))
+        #endif
+        _expanded = State(initialValue: expanded)
+    }
 
     var body: some View {
         let visible = model.visible(expanded: expanded)
@@ -69,31 +74,41 @@ private struct ListedPreview: View {
 
             Divider()
 
-            ScrollView {
-                LazyVStack(alignment: .leading, spacing: 0) {
-                    ForEach(visible.rows) { row in
-                        if row.hasChildren {
-                            Button {
-                                if !expanded.insert(row.id).inserted { expanded.remove(row.id) }
-                            } label: {
-                                TreeRow(row: row, expanded: expanded.contains(row.id))
+            if visible.rows.isEmpty {
+                // As the app says it. Only a header over nothing looked like a preview that failed.
+                ContentUnavailableView {
+                    Label("“\(model.name)” is empty", systemImage: "archivebox")
+                } description: {
+                    Text("There’s nothing inside to extract. It may have been packed before its files were added — ask the sender for a fresh copy.")
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+            } else {
+                ScrollView {
+                    LazyVStack(alignment: .leading, spacing: 0) {
+                        ForEach(visible.rows) { row in
+                            if row.hasChildren {
+                                Button {
+                                    if !expanded.insert(row.id).inserted { expanded.remove(row.id) }
+                                } label: {
+                                    TreeRow(row: row, expanded: expanded.contains(row.id))
+                                }
+                                .buttonStyle(.plain)
+                                .accessibilityLabel(expanded.contains(row.id) ? String(localized: "Collapse \(row.name)") : String(localized: "Expand \(row.name)"))
+                            } else {
+                                TreeRow(row: row, expanded: false)
                             }
-                            .buttonStyle(.plain)
-                            .accessibilityLabel(expanded.contains(row.id) ? String(localized: "Collapse \(row.name)") : String(localized: "Expand \(row.name)"))
-                        } else {
-                            TreeRow(row: row, expanded: false)
+                        }
+                        if visible.hiddenRowCount > 0 {
+                            // Names what's missing: rows past what Quick Look lists, not files left out of the archive.
+                            Text("Plus \(visible.hiddenRowCount.formatted()) more not listed here. Open in Stow to see everything.")
+                                .font(.callout)
+                                .foregroundStyle(.secondary)
+                                .padding(.horizontal, 16)
+                                .padding(.vertical, 8)
                         }
                     }
-                    if visible.hiddenRowCount > 0 {
-                        // Names what's missing: rows past what Quick Look lists, not files left out of the archive.
-                        Text("Plus \(visible.hiddenRowCount.formatted()) more not listed here. Open in Stow to see everything.")
-                            .font(.callout)
-                            .foregroundStyle(.secondary)
-                            .padding(.horizontal, 16)
-                            .padding(.vertical, 8)
-                    }
+                    .padding(.vertical, 6)
                 }
-                .padding(.vertical, 6)
             }
         }
     }
@@ -291,7 +306,7 @@ private struct FallbackPreview: View {
     var body: some View {
         VStack(spacing: 0) {
             PreviewHeader(name: fallback.name, format: fallback.format, summary: fallback.size.bytes,
-                          isEncrypted: fallback.reason == .encrypted, openInStow: openInStow)
+                          isEncrypted: fallback.isEncrypted, openInStow: openInStow)
                 .padding(16)
             Divider()
             VStack(spacing: 8) {

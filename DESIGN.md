@@ -817,6 +817,8 @@ once the file or its disk is back. Saving waits meanwhile, so nothing unsaved is
 **Quick Look folders (#369).** Every row has a disclosure column, so files and folders at one depth
 line up; a folder that can open shows Finder's chevron, turned down when open, at once. Past the
 display budget the last line says “Plus 1,204 more not listed here. Open in Stow to see everything.”
+A lone top folder is open from the start, and so is a lone folder inside it: a zipped folder or a disk image
+would otherwise be a preview of one line. An archive with nothing in it says so, in the window's words.
 
 **Editing in another app (#449).** *Edit in Another App ▸* sits under *Open* in a file's menu, laid out as
 Finder's Open With: the usual editor first, the others by name, then *Other…*. The Edit menu has the plain

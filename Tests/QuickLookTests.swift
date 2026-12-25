@@ -1,4 +1,5 @@
 import AppKit
+import SwiftUI
 import Testing
 @testable import Stow
 
@@ -273,6 +274,36 @@ struct QuickLookPreviewTests {
         #expect(ContinuousClock.now - start < .seconds(2))
         release.continuation.finish()
         _ = await provider.value
+    }
+
+    /// A folder zipped in Finder, or a disk image: the preview was the folder's one line.
+    @Test func aLoneFolderIsOpen() {
+        func opened(_ paths: [String]) -> [String] {
+            let model = ArchivePreviewModel(archive: Archive(name: "x.zip", format: .zip, files: paths.map {
+                ArchiveEntry(path: $0, isFolder: false, size: 1, packedSize: 1, modified: .distantPast)
+            }))
+            return model.visible(expanded: model.opened).rows.map(\.id)
+        }
+        #expect(opened(["Trip/a.jpg", "Trip/Day 1/b.jpg"]) == ["Trip", "Trip/Day 1", "Trip/a.jpg"])
+        #expect(opened(["Trip/Photos/a.jpg", "Trip/Photos/b.jpg"]) == ["Trip", "Trip/Photos", "Trip/Photos/a.jpg", "Trip/Photos/b.jpg"])
+        #expect(opened(["Trip/a.jpg", "notes.txt"]) == ["Trip", "notes.txt"])
+        #expect(opened(["Stow.app/Contents/Info.plist"]) == ["Stow.app"], "an app is one thing")
+        #expect(opened([(0..<40).map { "\($0)" }.joined(separator: "/")]).count == 13)
+    }
+
+    /// A header over nothing looks like a preview that failed.
+    @Test func anEmptyArchiveSaysSo() throws {
+        let model = ArchivePreviewModel(archive: Archive(name: "Empty.zip", format: .zip, files: []))
+        let host = NSHostingView(rootView: ArchivePreview(content: .listed(model)))
+        host.frame = CGRect(x: 0, y: 0, width: 640, height: 480)
+        host.layoutSubtreeIfNeeded()
+        let image = try #require(host.bitmapImageRepForCachingDisplay(in: host.bounds))
+        host.cacheDisplay(in: host.bounds, to: image)
+        var colors = Set<NSColor>()
+        for y in stride(from: image.pixelsHigh / 4, to: image.pixelsHigh, by: 2) {
+            for x in stride(from: 0, to: image.pixelsWide, by: 2) { colors.insert(try #require(image.colorAt(x: x, y: y))) }
+        }
+        #expect(colors.count > 4, "nothing under the header")
     }
 
     @Test func encryptedNamesFallBack() async throws {

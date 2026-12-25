@@ -30,7 +30,7 @@ nonisolated final class FinderSync: FIFinderSync {
     override func menu(for menuKind: FIMenuKind) -> NSMenu? {
         guard menuKind == .contextualMenuForItems,
               let selection = FIFinderSyncController.default().selectedItemURLs(),
-              let menu = FinderMenu(for: selection.map(\.path), settings: settings) else { return nil }
+              let menu = FinderMenu(for: selection.map(FinderMenu.path(of:)), settings: settings) else { return nil }
         return FinderMenuPresentation.makeMenu(menu, selector: Self.selector(for:))
     }
 
@@ -65,7 +65,7 @@ nonisolated final class FinderSync: FIFinderSync {
     private func send(_ action: HandoffAction, ref: String? = nil) {
         guard let selection = FIFinderSyncController.default().selectedItemURLs(), !selection.isEmpty else { return }
         do {
-            let paths = FinderMenu.paths(for: action, selected: selection.map(\.path))
+            let paths = FinderMenu.paths(for: action, selected: selection.map(FinderMenu.path(of:)))
             let url = try Handoff().send(HandoffRequest(action: action, ref: ref, paths: paths))
             let configuration = NSWorkspace.OpenConfiguration()
             configuration.activates = action.bringsStowForward

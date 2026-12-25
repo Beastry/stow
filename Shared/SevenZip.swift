@@ -85,6 +85,7 @@ nonisolated struct SevenZip: Sendable {
         guard var listing = fast?.listing ?? Self.parseListing(result.output) else {
             throw EngineError(.notAnArchive)
         }
+        if Self.isOnlyPartitions(listing, output: result.output, name: input.path) { throw EngineError(.notAnArchive) }
         if listing.type == "zip", recovered == nil {
             listing.comment = input.zipComment(tailSize: listing.tailSize ?? 0)
         }
@@ -117,6 +118,14 @@ nonisolated struct SevenZip: Sendable {
             listing.recovery = recovered.recovery
         }
         return listing
+    }
+
+    /// A disk image with several volumes, or one 7-Zip can't read (ExFAT), lists as its raw parts,
+    /// "0.MBR" and "4.hfs". 7-Zip puts a "----" line before the volume it did open. People who look
+    /// for partitions in other files (".img") still get them.
+    private static func isOnlyPartitions(_ listing: ArchiveListing, output: String, name: String) -> Bool {
+        ["Dmg", "GPT", "MBR", "APM"].contains(listing.type) && DiskImageCheck.isDiskImage(URL(filePath: name))
+            && !output.contains("\n----\n")
     }
 
     /// The tar inside a compressed stream's listing; nil when the name or the contents say it isn't one.

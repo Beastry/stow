@@ -83,8 +83,9 @@ nonisolated struct Handoff: Sendable {
     static let host = "handoff"
     /// Finder opens Stow within a second or two; anything older is stale (or replayed).
     static let lifetime: TimeInterval = 60
-    /// More than this is not a Finder selection anyone made by hand.
-    static let maximumPaths = 10_000
+    /// Everything in a folder of photos or a build can be tens of thousands. For more, Finder shows no menu:
+    /// an item that then does nothing would be worse.
+    static let maximumPaths = 100_000
     /// Room for that many long paths. A larger request isn't read.
     static let maximumBytes = 16 * 1024 * 1024
 
@@ -341,6 +342,7 @@ nonisolated struct FinderMenu: Equatable, Sendable {
     /// Nil when there's nothing to show.
     init?(for paths: [String], settings: FinderMenuSettings) {
         if !settings.showsOnExternalDrives, paths.contains(where: Self.isOnExternalVolume) { return nil }
+        guard paths.count <= Handoff.maximumPaths else { return nil }
         guard let selection = FinderSelection(paths: paths) else { return nil }
         self.selection = selection
         items = settings.menu.commands(for: selection).map { command in
@@ -349,6 +351,11 @@ nonisolated struct FinderMenu: Equatable, Sendable {
         }
         guard !items.isEmpty else { return nil }
         isSubmenu = settings.menu.usesSubmenu && items.count > 1
+    }
+
+    /// A folder's path ends with a slash, as Finder's URL says it: a folder called "Photos.zip" is no archive.
+    static func path(of url: URL) -> String {
+        url.hasDirectoryPath && url.path != "/" ? url.path + "/" : url.path
     }
 
     /// What Stow is handed: everything selected, or one path for each archive it should read. An

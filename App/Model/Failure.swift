@@ -135,6 +135,19 @@ struct Failure: Equatable, Sendable {
         }
     }
 
+    /// A failure to read `url`. Disk images Stow can't read (encrypted, unusual formats) say so, and that
+    /// Finder can open them.
+    static func reading(_ url: URL, _ error: any Error, _ operation: Operation, destination: URL? = nil) -> Failure {
+        let failure = Failure(error, operation, name: url.lastPathComponent, destination: destination)
+        guard failure.kind == .notAnArchive, DiskImageCheck.isDiskImage(url) else { return failure }
+        var explained = Failure(kind: .notAnArchive, title: String(localized: "Stow can’t look inside “\(url.lastPathComponent)”"),
+                                advice: DiskImageCheck.explain(EngineError(error), for: url).message,
+                                action: .openInFinder, code: failure.code)
+        explained.diagnostic = failure.diagnostic
+        explained.facts = failure.facts
+        return explained
+    }
+
     /// A pack's failure. When something it was packing went away after it was chosen (#393), it
     /// says what's gone and offers no Try Again: packing the same list again can't succeed.
     static func packing(_ error: any Error, name: String, destination: URL?, needs bytes: Int64 = 0,
@@ -182,6 +195,15 @@ struct Failure: Equatable, Sendable {
             return
         }
         let engine = EngineError(error)
+        if engine.unreadableItem == name, operation != .pack {
+            // The archive itself, whatever folder it was being extracted to.
+            self.init(kind: .noReadAccess, title: String(localized: "Stow isn’t allowed to read “\(name)”"),
+                      advice: String(localized: "Stow still can’t read this file. Check its permissions in Finder, or save a copy to Downloads and open that copy."),
+                      action: .showInFinder, code: ErrorCode(operation.area, .noReadAccess))
+            diagnostic = ErrorReport.diagnostic(for: error, message: engine.message)
+            facts = ProblemFacts(error, message: engine.message, fileName: name)
+            return
+        }
         if let item = engine.unreadableItem {
             // Before looking for a cause: the folder being written to has nothing to do with it.
             self.init(kind: .sourceUnreadable, title: String(localized: "Stow can’t read “\(item)”"),

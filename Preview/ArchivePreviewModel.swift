@@ -24,6 +24,9 @@ nonisolated struct ArchivePreviewModel: Sendable {
     var isEncrypted: Bool
     var headline: CheckupFinding?
     var cautionCount: Int
+    /// The folders open from the start: with a zipped folder or a disk image, the preview would
+    /// otherwise be one line and nothing of what's inside.
+    let opened: Set<String>
     private let children: [String: [ArchiveEntry]]
     private let limit: Int
 
@@ -56,6 +59,13 @@ nonisolated struct ArchivePreviewModel: Sendable {
                 return lhs.name.localizedStandardCompare(rhs.name) == .orderedAscending
             }
         }
+        var opened: Set<String> = [], folder = ""
+        while opened.count < 12, let entries = children[folder], entries.count == 1, entries[0].isNavigable,
+              children[entries[0].path] != nil {
+            folder = entries[0].path
+            opened.insert(folder)
+        }
+        self.opened = opened
         self.children = children
         self.limit = max(0, rowLimit)
     }
@@ -227,6 +237,8 @@ nonisolated struct ArchivePreviewFallback: Sendable {
     enum Reason: Sendable, Equatable {
         /// Names are encrypted too (7-Zip "encrypt file names"); nothing can be listed without the password.
         case encrypted
+        /// A disk image with a password, which Stow can't open either; only macOS can.
+        case encryptedDiskImage(String)
         /// Listing took longer than Quick Look should wait — usually a big .tar.xz that must be read end to end.
         case tooSlow
         case unreadable(String)
@@ -240,6 +252,7 @@ nonisolated struct ArchivePreviewFallback: Sendable {
     var title: String {
         switch reason {
         case .encrypted: String(localized: "Encrypted archive")
+        case .encryptedDiskImage: String(localized: "Encrypted disk image")
         case .tooSlow: String(localized: "Too large to list here")
         case .unreadable: String(localized: "Can’t list this archive")
         }
@@ -249,15 +262,22 @@ nonisolated struct ArchivePreviewFallback: Sendable {
         switch reason {
         case .encrypted: String(localized: "Even the file names are protected. Open it in Stow and enter the password to see what’s inside.")
         case .tooSlow: String(localized: "Reading the whole archive would take a while. Open it in Stow to browse while it loads.")
-        case .unreadable(let message): message
+        case .unreadable(let message), .encryptedDiskImage(let message): message
         }
     }
 
     var symbol: String {
         switch reason {
-        case .encrypted: "lock.fill"
+        case .encrypted, .encryptedDiskImage: "lock.fill"
         case .tooSlow: "hourglass"
         case .unreadable: "questionmark.folder"
+        }
+    }
+
+    var isEncrypted: Bool {
+        switch reason {
+        case .encrypted, .encryptedDiskImage: true
+        case .tooSlow, .unreadable: false
         }
     }
 }
@@ -306,7 +326,9 @@ nonisolated enum ArchivePreviewLoader {
         case .failure(let error) where error.failure == .passwordRequired || error.failure == .wrongPassword:
             return fallback(.encrypted)
         case .failure(let error):
-            return fallback(.unreadable(error.message))
+            let message = DiskImageCheck.explain(error, for: url).message
+            let isLocked = DiskImageCheck.isDiskImage(url) && DiskImageCheck.isEncrypted(url)
+            return fallback(isLocked ? .encryptedDiskImage(message) : .unreadable(message))
         case .success(let model):
             return .listed(model)
         }

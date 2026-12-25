@@ -1,6 +1,6 @@
 # Third-party notices
 
-## 7-Zip 26.06 + Stow decoder registration and TAR fixes (`7zz`, separate executable)
+## 7-Zip 26.06 + Stow decoder registration, TAR and HFS+ fixes (`7zz`, separate executable)
 
 Stow's sandboxed archive engine runs a Universal 2 build of the official 7-Zip 26.06
 source with the small, marked patches in `scripts/patches/7zip/`.
@@ -11,6 +11,8 @@ It is a modified executable, not the official prebuilt binary, and is not linked
 `tar-pax-headers.patch` changes TAR reading only: pax records may carry binary attribute
 values (as the macOS `tar` writes them), GNU sparse files described in pax headers extract as
 the real file, and sparse members also extract from a tar read from standard input.
+`hfs-hard-links.patch` changes HFS+ reading only: every name of a hard-linked file has its
+contents, and a slash in a name reads as a colon.
 
 - Copyright © 1999–2026 Igor Pavlov; Stow modifications © 2026 Stow contributors
 - Licenses: GNU LGPL 2.1 or later (most code), GNU LGPL with the unRAR restriction (RAR
