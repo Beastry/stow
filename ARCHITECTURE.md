@@ -78,7 +78,9 @@ a Zstd-in-7Z decoder registration, and TAR pax reading fixes for archives made b
   frames and frames without checksums can hide damage, which Verify Archive says.
 - **LZIP:** 7-Zip has no reader for it either, but knows the LZMA inside. `Shared/Lzip.swift` finds the members
   from the end of the file, where each says how long it is, passes their data to `7zz` as LZMA files through pipes,
-  and compares size and CRC-32. It stands in `LZ4.read`'s place everywhere, TARs included.
+  and compares size and CRC-32. It stands in `LZ4.read`'s place everywhere, TARs included. Members of up to 1 MB go to
+  `7zz` together, up to 16 MB in one temporary ZIP: `tarlz --no-solid` writes one for every file, and 4,000 starts took
+  17 seconds each time the archive was read.
 - **TARs that aren't as 7-Zip expects them:** without the empty blocks at the end, every file is listed and then
   an early end is reported. When the file's size fits (`SevenZip.lacksOnlyItsEnd`), it opens with a caution, read-only,
   and extracting never counts as complete. Of several files with one name (`tar -r`) the last one is
@@ -706,3 +708,7 @@ and Settings say so.
 `._notes.txt` used to vanish from archives of its folder. `AppleDouble.lookalikeFiles` now finds those
 that don't start with AppleDouble's signature, and they're packed like any other file. Empty, zeroed
 and unreadable ones still count as Finder's.
+Extracting tells them apart in the same way, in the engine, by what came out: a listing can't show it, so
+such files stay among the hidden helper items there. Everything in a `__MACOSX` folder counts as a Mac's.
+`FileManager` lists no file with such a name, so code that walks extracted files asks for them
+(`AppleDouble.files`, `ownFiles`, `Extraction.contents`), and so does `TemporaryFolder.contents` in tests.

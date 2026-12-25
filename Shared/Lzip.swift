@@ -3,6 +3,7 @@ import zlib
 
 /// Reads LZIP files. 7-Zip knows the LZMA data in them but not what's around it, so each member goes to
 /// `7zz` as an LZMA file, through pipes, and Stow compares the size and the checksum the member ends with.
+/// Small members go to it together, as a ZIP's entries.
 /// Runs in the engine, in the place of `LZ4.read`.
 ///
 /// Everything in the file is untrusted. Nothing in it is used to reserve memory here, and 7-Zip gets a
@@ -24,6 +25,12 @@ nonisolated enum Lzip {
         var dictionary: UInt32
         /// Nil when the file breaks off before it.
         var trailer: (checksum: UInt32, size: Int64)?
+
+        /// The LZMA data, up to its end mark.
+        var data: Range<Int64> {
+            let start = start + Int64(headerLength)
+            return start ..< max(start, end - Int64(trailer == nil ? 0 : trailerLength))
+        }
     }
 
     static func isStream(atPath path: String) -> Bool { File(path)?.dictionary(at: 0) != nil }
@@ -43,8 +50,8 @@ nonisolated enum Lzip {
         let (members, hasDataAfterEnd) = file.members()
         guard let last = members.last else { throw .damaged(.header) }
         var summary = LZ4.Summary(type: type, hasDataAfterEnd: hasDataAfterEnd)
-        for member in members {
-            summary.size += try await unpack(member, of: file, with: sevenZip, progress: progress, sink: sink)
+        for group in groups(of: members) {
+            summary.size += try await unpack(group, of: file, with: sevenZip, progress: progress, sink: sink)
         }
         // What still came out of the last member was handed over.
         if last.trailer == nil { throw .damaged(.cutOff) }
@@ -52,12 +59,104 @@ nonisolated enum Lzip {
         return summary
     }
 
-    private static func unpack(_ member: Member, of file: File, with sevenZip: SevenZip, progress: @escaping @Sendable (Double) -> Void,
+    /// Starting 7-Zip takes far longer than unpacking a small member, and `tarlz --no-solid` writes one for
+    /// every file in a TAR: 4,000 of them took 17 seconds. A ZIP holds 65,535 entries.
+    private static func groups(of members: [Member]) -> [ArraySlice<Member>] {
+        var groups: [ArraySlice<Member>] = [], start = 0
+        while start < members.count {
+            var end = start, room: Int64 = 16 << 20
+            while end < members.count, end - start < 60_000, let trailer = members[end].trailer, trailer.size < UInt32.max,
+                  members[end].data.count <= min(1 << 20, room) {
+                room -= Int64(members[end].data.count)
+                end += 1
+            }
+            end = max(end, start + 1)
+            groups.append(members[start ..< end])
+            start = end
+        }
+        return groups
+    }
+
+    /// The members' data as a ZIP's entries, for 7-Zip to read in one go. It only takes a ZIP from a file.
+    private static func zip(of members: ArraySlice<Member>, in file: File) throws(LZ4.Failure) -> URL {
+        var entries = Data(), directory = Data()
+        for (number, member) in members.enumerated() {
+            guard let trailer = member.trailer, let data = file.bytes(member.data.count, at: member.data.lowerBound) else { throw .system(EIO) }
+            let name = Data(String(number).utf8)
+            // Version 6.3, which has LZMA; bit 1 says that the data has an end mark. The date is the first a ZIP can have.
+            var fields = Data()
+            for value in [63, 2, 14, 0, 0x21] as [UInt64] { fields += littleEndian(value, 2) }
+            for value in [UInt64(trailer.checksum), UInt64(data.count + 9), UInt64(trailer.size)] { fields += littleEndian(value, 4) }
+            fields += littleEndian(UInt64(name.count), 2) + [0, 0]
+            directory += [0x50, 0x4B, 1, 2, 63, 0]
+            directory += fields
+            directory += Data(count: 10)
+            directory += littleEndian(UInt64(entries.count), 4)
+            directory += name
+            entries += [0x50, 0x4B, 3, 4]
+            entries += fields
+            entries += name
+            entries += [9, 20, 5, 0, 0x5D]
+            entries += littleEndian(UInt64(member.dictionary), 4)
+            entries += data
+        }
+        var end = Data([0x50, 0x4B, 5, 6, 0, 0, 0, 0])
+        for (value, length) in [(members.count, 2), (members.count, 2), (directory.count, 4), (entries.count, 4), (0, 2)] {
+            end += littleEndian(UInt64(value), length)
+        }
+        let url = FileManager.default.temporaryDirectory.appending(path: "stow-\(UUID().uuidString).zip")
+        do { try (entries + directory + end).write(to: url) } catch {
+            try? FileManager.default.removeItem(at: url)
+            throw .system(EngineError(error).failure == .diskFull ? ENOSPC : EIO)
+        }
+        return url
+    }
+
+    private static func littleEndian(_ value: UInt64, _ length: Int) -> [UInt8] {
+        (0 ..< length).map { UInt8(truncatingIfNeeded: value >> ($0 * 8)) }
+    }
+
+    /// Compares what comes out of 7-Zip with what each member says about itself.
+    private struct Check {
+        var members: ArraySlice<Member>
+        /// Of all members, and of the one that's coming out.
+        var total: Int64 = 0, size: Int64 = 0
+        var checksum: UInt32 = 0
+
+        /// False when a member that another follows isn't right.
+        mutating func add(_ bytes: UnsafeRawBufferPointer) -> Bool {
+            var rest = bytes[...]
+            while members.count > 1, let trailer = members.first?.trailer, trailer.size - size <= rest.count {
+                take(&rest, Int(trailer.size - size))
+                guard checksum == trailer.checksum else { return false }
+                members.removeFirst()
+                (size, checksum) = (0, 0)
+            }
+            take(&rest, rest.count)
+            return true
+        }
+
+        private mutating func take(_ rest: inout Slice<UnsafeRawBufferPointer>, _ count: Int) {
+            guard count > 0 else { return }
+            let bytes = UnsafeRawBufferPointer(rebasing: rest.prefix(count))
+            checksum = UInt32(truncatingIfNeeded: crc32(UInt(checksum), bytes.bindMemory(to: UInt8.self).baseAddress, UInt32(count)))
+            size += Int64(count)
+            total += Int64(count)
+            rest = rest.dropFirst(count)
+        }
+    }
+
+    /// One member goes through a pipe, however long it is; several are in a ZIP.
+    private static func unpack(_ members: ArraySlice<Member>, of file: File, with sevenZip: SevenZip, progress: @escaping @Sendable (Double) -> Void,
                                sink: @escaping @Sendable (UnsafeRawBufferPointer) throws(LZ4.Failure) -> Void) async throws(LZ4.Failure) -> Int64 {
+        guard let member = members.first else { return 0 }
+        let zip = members.count > 1 ? try zip(of: members, in: file) : nil
+        defer { if let zip { try? FileManager.default.removeItem(at: zip) } }
         var input: [Int32] = [-1, -1], output: [Int32] = [-1, -1]
         guard pipe(&input) == 0, pipe(&output) == 0 else { throw .system(errno) }
         let null = open("/dev/null", O_RDWR)
-        let pid = sevenZip.spawn(["x", "-so", "-bd", "-bso0", "-si", "-tlzma"], stdin: input[0], stdout: output[1], stderr: null)
+        let pid = sevenZip.spawn(["x", "-so", "-bd", "-bso0"] + (zip.map { ["-tzip", $0.path] } ?? ["-si", "-tlzma"]),
+                                 stdin: input[0], stdout: output[1], stderr: null)
         for descriptor in [input[0], output[1], null] where descriptor >= 0 { close(descriptor) }
         let feeding = input[1], reading = output[0]
         guard let pid else {
@@ -67,35 +166,38 @@ nonisolated enum Lzip {
         }
         // Once 7-Zip is gone, writing fails with EPIPE instead of ending the engine.
         _ = fcntl(feeding, F_SETNOSIGPIPE, 1)
-        let child = ChildProcess(pid)
-        let start = member.start + Int64(headerLength), end = member.end - Int64(member.trailer == nil ? 0 : trailerLength)
-        let header = [0x5D] + member.dictionary.littleEndianBytes + [UInt8](repeating: 0xFF, count: 8) // up to its end mark
+        let child = ChildProcess(pid), isPiped = zip == nil
+        let header = [0x5D] + littleEndian(UInt64(member.dictionary), 4) + [UInt8](repeating: 0xFF, count: 8) // up to its end mark
         let (unpacked, status) = await withTaskCancellationHandler {
             async let fed: Void = offPool {
                 defer { close(feeding) }
-                guard write(header, to: feeding) else { return }
-                var at = start
-                while at < end, let bytes = file.bytes(Int(min(end - at, 256 << 10)), at: at), write(bytes, to: feeding) {
+                guard isPiped, write(header, to: feeding) else { return }
+                var at = member.data.lowerBound
+                while at < member.data.upperBound, let bytes = file.bytes(Int(min(member.data.upperBound - at, 256 << 10)), at: at), write(bytes, to: feeding) {
                     at += Int64(bytes.count)
                     progress(Double(at) / Double(file.size))
                 }
             }
-            let unpacked = await offPool { () -> Result<(size: Int64, checksum: UInt32), LZ4.Failure> in
+            let unpacked = await offPool { () -> Result<Check, LZ4.Failure> in
                 defer { close(reading) }
-                var size: Int64 = 0, checksum = crc32(0, nil, 0)
+                var check = Check(members: members)
                 let buffer = UnsafeMutableRawBufferPointer.allocate(byteCount: 256 << 10, alignment: 16)
                 defer { buffer.deallocate() }
                 while true {
                     let count = Darwin.read(reading, buffer.baseAddress, buffer.count)
                     if count < 0, errno == EINTR { continue }
-                    guard count > 0 else { return count == 0 ? .success((size, UInt32(truncatingIfNeeded: checksum))) : .failure(.system(errno)) }
+                    guard count >= 0 else { return .failure(.system(errno)) }
                     let bytes = UnsafeRawBufferPointer(rebasing: buffer[..<count])
-                    size += Int64(count)
-                    checksum = crc32(checksum, bytes.bindMemory(to: UInt8.self).baseAddress, UInt32(count))
-                    do throws(LZ4.Failure) { try sink(bytes) } catch {
+                    do throws(LZ4.Failure) {
+                        if count > 0 { try sink(bytes) }
+                        // At the end once more: empty members may be left.
+                        guard check.add(bytes) else { throw .damaged(.checksum) }
+                    } catch {
                         child.terminate()
                         return .failure(error)
                     }
+                    if count == 0 { return .success(check) }
+                    if !isPiped, let next = check.members.first { progress(Double(next.start) / Double(file.size)) }
                 }
             }
             await fed
@@ -104,11 +206,12 @@ nonisolated enum Lzip {
             child.terminate()
         }
         if Task.isCancelled { throw .cancelled }
-        let (size, checksum) = try unpacked.get()
-        guard let trailer = member.trailer else { return size }
-        guard status == 0, size == trailer.size else { throw .damaged(.data) }
-        guard checksum == trailer.checksum else { throw .damaged(.checksum) }
-        return size
+        let check = try unpacked.get()
+        guard let last = members.last?.trailer else { return check.total }
+        guard check.members.count == 1, check.size == last.size else { throw .damaged(.data) }
+        guard check.checksum == last.checksum else { throw .damaged(.checksum) }
+        guard status == 0 else { throw .damaged(.data) }
+        return check.total
     }
 
     /// False when 7-Zip has gone.
@@ -179,10 +282,6 @@ nonisolated enum Lzip {
             return Member(start: end - length, end: end, dictionary: dictionary, trailer: (UInt32(number(0 ..< 4)), size))
         }
     }
-}
-
-nonisolated private extension UInt32 {
-    var littleEndianBytes: [UInt8] { (0 ..< 4).map { UInt8(truncatingIfNeeded: self >> ($0 * 8)) } }
 }
 
 nonisolated private extension Int64 {

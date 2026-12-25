@@ -64,10 +64,43 @@ struct LzipTests {
             return data
         }
         #expect(try await failure(changed(20)) == "CRC Failed : notes.txt")
-        #expect(try await failure(changed(16)) == "Data Error : notes.txt")
+        // The size. Which of the two 7-Zip notices first makes no difference to what Stow says.
+        #expect(try await ["Data Error : notes.txt", "CRC Failed : notes.txt"].contains(failure(changed(16))))
         #expect(try await failure(changed(200)).hasSuffix(" : notes.txt"))
         #expect(try await failure(whole.dropLast(300)) == "Unexpected end of data : notes.txt")
         #expect(try await failure(whole + Data("LZIP".utf8)).contains("data after the end"))
+    }
+
+    /// `tarlz --no-solid` writes a member for every file in a TAR. Starting 7-Zip for each of these took
+    /// 17 seconds, every time the archive was read.
+    @Test func thousandsOfMembersGoTogether() async throws {
+        let folder = try TemporaryFolder()
+        defer { folder.cleanUp() }
+        let url = folder.url.appending(path: "notes.txt.lz"), three = try fixture("members.lz"), sevenZip = try #require(SevenZip.bundled())
+        let empty = Data("LZIP".utf8) + [1, 12, 0, 0x83, 0xFF, 0xFB, 0xFF, 0xFF, 0xC0, 0, 0, 0] + Data(count: 12) + [36] + Data(count: 7)
+        let members = Data((0 ..< 1_000).map { _ in empty + three }.joined()) + empty
+        func read(_ data: Data) async throws -> (contents: Data?, error: String?) {
+            try data.write(to: url)
+            let out = folder.url.appending(path: UUID().uuidString, directoryHint: .isDirectory)
+            try FileManager.default.createDirectory(at: out, withIntermediateDirectories: false)
+            do { try await sevenZip.extract(url, into: out) { _ in } } catch { return (nil, error.message) }
+            return (try Data(contentsOf: out.appending(path: "notes.txt")), nil)
+        }
+        let start = ContinuousClock.now
+        let whole = try await read(members)
+        #expect(whole.contents == Data((0 ..< 1_000).map { _ in Self.payload }.joined()) && whole.error == nil)
+        #expect(ContinuousClock.now - start < .seconds(8))
+        // One in the middle: its checksum, and its data.
+        let middle = (empty.count + three.count) * 500
+        for offset in [middle - 20, middle - 200] {
+            var data = members
+            data[offset] ^= 0x10
+            #expect(try await read(data).error?.hasSuffix(" : notes.txt") == true)
+        }
+        // The last one breaks off.
+        #expect(try await read(members + three.dropLast(300)).error == "Unexpected end of data : notes.txt")
+        // Nothing but empty ones.
+        #expect(try await read(empty + empty + empty).contents == Data())
     }
 
     @Test func otherFilesAreNotLzip() throws {
