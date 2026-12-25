@@ -61,6 +61,12 @@ final class BrowsingWindow {
 
     func offset() throws -> CGFloat { try files().contentView.bounds.minY }
 
+    /// The top of a row of the list, below what lies over it: the path, the notices and the list's header.
+    func room(aboveRow row: Int) throws -> CGFloat {
+        let table = try #require(table), scroll = try #require(table.enclosingScrollView)
+        return table.rect(ofRow: row).minY - scroll.contentView.bounds.minY - scroll.contentInsets.top - (table.headerView?.frame.height ?? 0)
+    }
+
     /// The middle of a file, in window coordinates.
     func point(of index: Int) throws -> NSPoint {
         if let table { return table.convert(NSPoint(x: 60, y: table.rect(ofRow: index).midY), to: nil) }
@@ -142,6 +148,7 @@ struct BrowsingWindowTests {
         for _ in 0..<6 { try await browsing.window.settle() }
         #expect(before > 0.8)
         #expect(try browsing.offset() <= 0)
+        if browsing.table != nil { #expect(try browsing.room(aboveRow: 0) >= 0) }
         // So do a search's results, and the folder once the search is over.
         browsing.model.navigate(to: "A", selecting: ["A/a390.txt"])
         for _ in 0..<6 { try await browsing.window.settle() }
@@ -149,6 +156,40 @@ struct BrowsingWindowTests {
         try await browsing.window.wait("the results show") { browsing.model.visibleEntries.first?.path.hasPrefix("B") == true }
         for _ in 0..<4 { try await browsing.window.settle() }
         #expect(try browsing.offset() <= 0)
+        if browsing.table != nil { #expect(try browsing.room(aboveRow: 0) >= 0) }
+    }
+
+    /// Going back to a search shows the results from the same one down, however often.
+    @Test(arguments: KeyboardFocusTests.Place.allCases)
+    func aSearchComesBackWhereItWas(place: KeyboardFocusTests.Place) async throws {
+        let browsing = try await BrowsingWindow((0..<400).map { "A/a\($0).txt" }, in: place)
+        defer { browsing.close() }
+        let model = browsing.model
+        model.query = "txt"
+        try await browsing.window.wait("the results show") { model.visibleEntries.count == 400 }
+        for _ in 0..<4 { try await browsing.window.settle() }
+        /// The first row of results below what lies over them. Heights of rows out of view are estimates,
+        /// so the lists go by the row, not by how far they're scrolled.
+        func top() throws -> Int {
+            let scroll = try browsing.files(), y = scroll.contentView.bounds.minY + scroll.contentInsets.top + 1
+            if let table = browsing.table { return table.row(at: NSPoint(x: 1, y: y + (table.headerView?.frame.height ?? 0))) }
+            let metrics = GridMetrics(width: scroll.bounds.width, density: model.isInGlance ? .compact : .regular)
+            return Int((y - metrics.inset) / (metrics.tileHeight + metrics.spacing))
+        }
+        let scroll = try browsing.files()
+        scroll.contentView.scroll(to: NSPoint(x: 0, y: try #require(scroll.documentView).frame.height / 2))
+        scroll.reflectScrolledClipView(scroll.contentView)
+        for _ in 0..<4 { try await browsing.window.settle() }
+        let start = try top()
+        #expect(start > 20)
+        for _ in 0..<3 {
+            model.navigate(to: "A")
+            for _ in 0..<4 { try await browsing.window.settle() }
+            model.goBack()
+            try await browsing.window.wait("the results are back") { model.isSearching && model.visibleEntries.count == 400 }
+            for _ in 0..<6 { try await browsing.window.settle() }
+            #expect(try top() == start)
+        }
     }
 
     /// In the lists: made-up clicks don't reach SwiftUI's gestures, which icons and columns use, so
