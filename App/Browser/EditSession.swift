@@ -20,7 +20,9 @@ final class EditSession {
     /// Provisional listings must never become an edit base.
     var isListing = false
     /// True once the file on disk no longer matches `identity` (watcher or a failed Save).
-    private(set) var changedOnDisk = false
+    private(set) var changedOnDisk = false { didSet { if !changedOnDisk { unreadable = nil } } }
+    /// Why the changed archive couldn't be read again. What was read before stays on show.
+    private(set) var unreadable: EngineError?
     /// Nothing is where the archive was, and it couldn't be followed: it was deleted, or its disk is gone.
     private(set) var isGone = false
     var displayedPaths: [String: String] = [:]
@@ -28,6 +30,8 @@ final class EditSession {
     var onChange: (() -> Void)?
     /// Notified after the archive URL changes (rename or Save a Copy) so AppState can refresh scopes.
     var onURLChange: ((URL) -> Void)?
+    /// Another app changed the archive, and has left it alone for a moment.
+    @ObservationIgnored var onSettledChange: (() -> Void)?
     /// How the staged changes stopped being staged.
     enum Settlement { case saved, discarded, reloaded }
     /// Called just before they go; what it returns runs once the session has its new base (#449).
@@ -40,7 +44,7 @@ final class EditSession {
     /// Whether the last save failed for its password, with a caller that asks for another.
     private(set) var refusedPassword = false
     private(set) var progress = 0.0
-    private let rawPaths: [String]
+    private var rawPaths: [String]
     @ObservationIgnored private var cachedPending: ArchiveListing? { didSet { cachedLinks = nil } }
     @ObservationIgnored private var cachedLinks: Set<String>?
     @ObservationIgnored private var watcher = ArchiveWatcher()
@@ -115,8 +119,12 @@ final class EditSession {
 
     var changeCount: Int { operations.count }
     var summary: String { String(localized: "\(changeCount) unsaved changes") }
-    /// Banner: edits pending and the file on disk no longer matches what Stow opened.
-    var showsExternalChange: Bool { changedOnDisk && isEdited && !isSaving && !isGone }
+    /// Banner: the file on disk no longer matches what Stow opened, and somebody has to say what now: there
+    /// are edits, or undone ones that can come back, or the new file can't be read.
+    var showsExternalChange: Bool { changedOnDisk && !isSaving && !isGone && (isEdited || hasUndoneEdits || unreadable != nil) }
+    /// The changed archive can take the place of what was read before, with nothing of anybody's lost.
+    var canReadAgain: Bool { changedOnDisk && !isSaving && !isGone && !isEdited && !hasUndoneEdits }
+    private var hasUndoneEdits: Bool { !isEdited && undoManager.map { $0.canUndo || $0.canRedo } ?? false }
 
     private var sourceEntries: [ListedEntry] {
         sourceFiles.values.flatMap { $0 }.map {
@@ -318,6 +326,7 @@ final class EditSession {
             markChangedOnDisk()
         }
         startWatching(url)
+        if changedOnDisk { onSettledChange?() }
     }
 
     /// Moved or renamed in Finder: the saved password goes along, also where the window can't, or Stow would
@@ -337,13 +346,25 @@ final class EditSession {
     private func markChangedOnDisk() {
         guard !changedOnDisk else { return }
         changedOnDisk = true
-        onChange?()
+        // Without edits, all that's on show stays as it is until the archive is read again.
+        if isEdited { onChange?() }
+    }
+
+    func noteUnreadable(_ error: EngineError) {
+        guard changedOnDisk else { return }
+        unreadable = error
     }
 
     /// Snapshot scenes: show Save part-way through, as the progress the engine reports would.
     func showSavingForDemo(progress: Double) {
         isSaving = true
         self.progress = progress
+    }
+
+    /// Snapshot scenes: the archive changed, and what's there now can't be read.
+    func revealUnreadableForDemo() {
+        markChangedOnDisk()
+        noteUnreadable(EngineError(.notAnArchive))
     }
 
     /// Sample / snapshot scenes have no real file to watch; flip the same flag the watcher would.
@@ -792,35 +813,71 @@ final class EditSession {
         }
     }
 
+    /// The archive as it is on disk now, and which file that was.
+    struct Reading {
+        let listing: ArchiveListing
+        let identity: FileIdentity?
+    }
+
+    func read(password: String?) async throws(EngineError) -> Reading {
+        guard let url else { throw EngineError(.cancelled) }
+        let identity = await Self.look(at: url).identity
+        // One that opened damaged may still be: another download may have got further.
+        let listing = try await ArchiveEngine.shared.list(url, password: password, recovering: base.recovery != nil)
+        return Reading(listing: listing, identity: identity)
+    }
+
+    /// The same for a window that does it by itself. Nil while the file is still being written or can't be
+    /// reached: Stow looks again, or on the next word of it.
+    func readSettled(password: String?) async throws(EngineError) -> Reading? {
+        guard let url, let before = await Self.look(at: url).identity else { return nil }
+        let result: Result<Reading, EngineError>
+        do { result = .success(try await read(password: password)) } catch { result = .failure(error) }
+        guard let now = await Self.look(at: url).identity else { return nil }
+        guard now == before else {
+            lookForFile(after: Self.settling)
+            return nil
+        }
+        return Reading(listing: try result.get().listing, identity: before)
+    }
+
     /// Discards staged edits and reloads the archive from disk.
     @discardableResult func reload(password: String?) async -> Bool {
-        guard !isSaving, let url else { return false }
+        guard !isSaving else { return false }
         do {
-            // One that opened damaged may still be: another download may have got further.
-            let listing = try await ArchiveEngine.shared.list(url, password: password, recovering: base.recovery != nil,
-                                                              onChunk: { _ in })
-            let settled = onSettle?(.reloaded)
-            if base.recovery != nil { format = EditableFormat(listing: listing, fileName: name) }
-            base = listing
-            identity = try? FileIdentity(of: url)
-            isGone = false
-            changedOnDisk = false
-            cachedPending = nil
-            operations = []
-            undoManager?.removeAllActions(withTarget: self)
-            staged = [:]; sourceFiles = [:]; sourceDates = [:]
-        removeTransferDirectories()
-            for scopedURL in scoped { scopedURL.stopAccessingSecurityScopedResource() }
-            scoped = []
-            startWatching(url)
-            onChange?()
-            // After `onChange`, which moves renamed entries back.
-            settled?()
+            adopt(try await read(password: password))
             return true
         } catch {
-            message = EngineError(error).message
+            message = error.message
             return false
         }
+    }
+
+    /// `reading` takes the place of what was read before, and of staged edits. Without `refreshing`, a
+    /// caller that shows it itself hears only of edits that went.
+    func adopt(_ reading: Reading, refreshing: Bool = true) {
+        guard !isSaving, let url else { return }
+        let settled = onSettle?(.reloaded), wasEdited = isEdited
+        base = reading.listing
+        rawPaths = base.entries.filter { $0.rawPath != nil }.map(\.path)
+        // It may be another kind of archive under the same name.
+        if !isNested { format = EditableFormat(listing: base, fileName: name) }
+        identity = reading.identity
+        isGone = false
+        changedOnDisk = false
+        cachedPending = nil
+        operations = []
+        undoManager?.removeAllActions(withTarget: self)
+        staged = [:]; sourceFiles = [:]; sourceDates = [:]
+        removeTransferDirectories()
+        for scopedURL in scoped { scopedURL.stopAccessingSecurityScopedResource() }
+        scoped = []
+        startWatching(url)
+        if refreshing || wasEdited { onChange?() }
+        // After `onChange`, which moves renamed entries back.
+        settled?()
+        // Nobody watched the file between reading and now.
+        lookForFile(after: Self.settling)
     }
 
     /// Writes the pending edits to a new file; the original is left byte-identical. `replacing`: people

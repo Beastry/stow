@@ -189,7 +189,8 @@ struct MissingArchiveTests {
         let place = try bench.place("Elsewhere/Harbor.zip")
         try FileManager.default.moveItem(at: bench.url, to: place)
         try await wait("the new file is followed") { isSame(bench.edits.url, place) }
-        #expect(bench.edits.changedOnDisk)
+        if edited { #expect(bench.edits.changedOnDisk) }
+        else { try await wait("it's read again there") { bench.model.archive.entry(at: "new.txt") != nil && !bench.edits.changedOnDisk } }
     }
 
     /// Others put the new file in its place in one step. That changes the archive at once, unless it's the

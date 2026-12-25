@@ -814,6 +814,19 @@ gone (deleted, in the Trash, or on a disk that was ejected), the bar at the wind
 changed-on-disk bar. What was read stays on show. The bar has no button and needs none: it goes by itself
 once the file or its disk is back. Saving waits meanwhile, so nothing unsaved is lost.
 
+**An archive that another app changes.** With nothing unsaved, the window shows the new files by itself, as
+Finder and Preview do: no notice, no question, no animation. The folder on show, the folders open in the
+list, the selection and the order stay, and so do the files on screen when others come in above them; a
+folder that went gives way to the nearest one above it. Stow waits until the other app is done writing, and
+until nobody is in the middle of something that new files would take away: a search, a name being edited, an
+archive inside this one, Quick Look, a drag or a running step. Files open in another app stay open there.
+
+The changed-on-disk bar is for what somebody has to decide. With unsaved changes it's Reload · **Save a
+Copy…**, as before. Changes that were undone but can still come back keep it too, with Reload alone. When the
+new file is locked, damaged, empty or no archive, the old files stay on show and the bar says why (Glance has no room
+for that, so its help tag does); it goes by itself once there's something to read again, and Reload asks for
+the password.
+
 **Quick Look folders (#369).** Every row has a disclosure column, so files and folders at one depth
 line up; a folder that can open shows Finder's chevron, turned down when open, at once. Past the
 display budget the last line says “Plus 1,204 more not listed here. Open in Stow to see everything.”

@@ -222,7 +222,7 @@ struct ArchiveEditingControls: View {
         if edits.format == nil { return edits.readOnlyReason }
         if edits.isSaving { return String(localized: "Saving…") }
         if edits.isGone { return EngineError(.fileGone).message }
-        if edits.showsExternalChange { return String(localized: "Save a copy to keep your changes.") }
+        if edits.showsExternalChange, edits.isEdited { return String(localized: "Save a copy to keep your changes.") }
         if edits.canSave { return String(localized: "Save changes to “\(edits.name)” (⌘S)") }
         return String(localized: "No changes to save")
     }
@@ -268,9 +268,25 @@ struct ArchiveGoneBar: View {
 }
 
 /// The file changed under Stow while edits were staged. Saving a copy keeps the edits and leaves
-/// the changed original alone, so it's the prominent choice; Reload drops the edits.
+/// the changed original alone, so it's the prominent choice; Reload drops the edits. Without edits the
+/// archive is read again by itself, and the bar shows only when that can't be done: the new file can't be
+/// read, or it would take away what was undone and can still come back.
 struct ExternalChangeBar: View {
     let model: BrowserModel
+
+    private var isEdited: Bool { model.editSession.isEdited }
+
+    private var advice: String {
+        if isEdited { return String(localized: "Save a copy to keep your changes.") }
+        guard let reason = model.editSession.unreadable else { return String(localized: "Reload it to see what’s in it now.") }
+        return reason.needsPassword ? String(localized: "It’s locked now. Reload it to enter its password.")
+            : String(localized: "Stow can’t read it now. You see what was in it before.")
+    }
+
+    private var help: String {
+        let reason = isEdited ? nil : model.editSession.unreadable.flatMap { $0.needsPassword ? nil : $0.message }
+        return ([String(localized: "“\(model.editSession.name)” changed on disk.") + " " + advice] + [reason].compactMap(\.self)).joined(separator: "\n")
+    }
 
     var body: some View {
         HStack(spacing: Space.s) {
@@ -280,7 +296,7 @@ struct ExternalChangeBar: View {
             ViewThatFits(in: .horizontal) {
                 HStack(spacing: Space.s) {
                     Text("“\(model.editSession.name)” changed on disk.").fontWeight(.medium)
-                    Text("Save a copy to keep your changes.").foregroundStyle(.secondary)
+                    Text(advice).foregroundStyle(.secondary)
                 }
                 .fixedSize()
                 Text("“\(model.editSession.name)” changed on disk.").fontWeight(.medium).fixedSize()
@@ -288,14 +304,17 @@ struct ExternalChangeBar: View {
                 Text("Changed on disk").fixedSize()
                 Text("Changed on disk").truncationMode(.tail)
             }
-            .help(String(localized: "“\(model.editSession.name)” changed on disk.") + " " + String(localized: "Save a copy to keep your changes."))
+            .help(help)
             Spacer(minLength: 0)
             Group {
                 Button("Reload") { Task { await model.reloadArchive() } }
-                    .help("Show the archive as it is on disk now — your unsaved changes are dropped")
-                Button("Save a Copy…") { Task { await model.saveCopyOfArchive() } }
-                    .buttonStyle(.borderedProminent)
-                    .help("Save the archive with your changes as a new file")
+                    .help(isEdited ? String(localized: "Show the archive as it is on disk now — your unsaved changes are dropped")
+                        : String(localized: "Show the archive as it is on disk now"))
+                if isEdited {
+                    Button("Save a Copy…") { Task { await model.saveCopyOfArchive() } }
+                        .buttonStyle(.borderedProminent)
+                        .help("Save the archive with your changes as a new file")
+                }
             }
             .fixedSize()
         }

@@ -52,6 +52,11 @@ a Zstd-in-7Z decoder registration, and TAR pax reading fixes for archives made b
   old one's place, that one is watched and counts as changed. The saved password goes along after the
   same wait. An app that takes longer to write the new file is followed to its old one. A disk connected again gives its files other
   identifiers, so size, date and contents decide whether it's the same archive.
+- **Changed while open:** once a changed file has been left alone for half a second, `EditSession.onSettledChange`
+  tells the window. With nothing unsaved, `BrowserModel.readAgainOnceIdle` waits until nobody is in the middle of
+  something, lists the archive, compares the file's identity before and after, prepares everything off the main
+  thread and swaps it in at once (`replaceArchive`). A file that changed meanwhile is read again later; one that
+  can't be read is noted in `EditSession.unreadable`.
 - **Before opening:** `ArchiveFile.check` tells a file that's gone (105) or empty (106) from a damaged one,
   before any folder is asked for.
 - **Embedded ZIP compatibility:** after an unrecognized-input failure, listing, extraction and

@@ -11,14 +11,18 @@ final class BrowsingWindow {
     private let app: AppState
     private let root = AppState()
 
-    init(_ paths: [String], in place: KeyboardFocusTests.Place) async throws {
+    convenience init(_ paths: [String], in place: KeyboardFocusTests.Place) async throws {
+        try await self.init(Archive(listing: ArchiveListing(type: "zip", entries: paths.map {
+            ListedEntry(path: $0, isFolder: $0.hasSuffix("/"), size: 10, packedSize: 10)
+        }), url: URL(filePath: "/tmp/BrowsingWindow-\(UUID().uuidString).zip")), in: place)
+    }
+
+    init(_ archive: Archive, in place: KeyboardFocusTests.Place) async throws {
         app = AppState(workspaceOwner: root)
         root.additionalSessions.append(app)
         app.glance.presentsWindow = false
         app.glance.closeMainWindow = {}
-        app.openDemo(Archive(listing: ArchiveListing(type: "zip", entries: paths.map {
-            ListedEntry(path: $0, isFolder: $0.hasSuffix("/"), size: 10, packedSize: 10)
-        }), url: URL(filePath: "/tmp/BrowsingWindow-\(UUID().uuidString).zip")))
+        app.openDemo(archive)
         model = try #require(app.browser)
         if place.isGlance {
             model.glanceViewMode = place == .glanceList ? .list : .icons
