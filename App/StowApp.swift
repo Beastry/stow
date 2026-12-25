@@ -605,6 +605,7 @@ final class AppState {
             guard let self, let model, self.browser === model, !self.isOpening else { return }
             self.closeWindow()
         }
+        model.onArchiveMoved = { [weak self] in self?.recents.refresh() }
         // The Pack sentence is a sheet on the full window, so Glance hands over to it first.
         model.onPack = { [weak self] request in
             self?.glance.expand(byKeyboard: false)

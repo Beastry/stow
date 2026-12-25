@@ -26,9 +26,11 @@ final class FolderAccess {
         /// macOS fails for it exactly as for a deleted folder.
         var offline: @MainActor (Data) -> URL? = { _ in nil }
 
+        /// A folder on a disk or server that isn't connected counts as missing: macOS would look for the
+        /// server, with Stow standing still meanwhile. It's back with `reconnect()` once its disk is.
         static let live = Bookmarks(resolve: { data in
             var stale = false
-            let url = try URL(resolvingBookmarkData: data, options: [.withSecurityScope, .withoutUI],
+            let url = try URL(resolvingBookmarkData: data, options: [.withSecurityScope, .withoutUI, .withoutMounting],
                               bookmarkDataIsStale: &stale)
             return (url, stale)
         }, create: { try $0.bookmarkData(options: .withSecurityScope) },

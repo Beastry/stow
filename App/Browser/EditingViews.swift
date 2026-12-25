@@ -12,7 +12,8 @@ struct EditingName: View {
     var body: some View {
         HStack(spacing: Space.xs) {
             if model.renamingPath == entry.path {
-                RenameField(text: $model.renameText, commit: { model.commitRename() }, cancel: { model.renamingPath = nil })
+                // Its last text comes when the field goes, which another name may have caused.
+                RenameField(text: Binding { model.renameText } set: { if model.renamingPath == entry.path { model.renameText = $0 } }, commit: { model.commitRename() }, cancel: { model.renamingPath = nil })
                     .frame(height: 22)
             } else {
                 Text(entry.name).truncationMode(.middle)
@@ -60,6 +61,13 @@ struct RenameField: NSViewRepresentable {
         return view as? RenameTextField
     }
 
+    /// An input method (Pinyin, Kana…) is composing a word in a file's name: Esc is its key then. The views
+    /// around the field get the key first.
+    static var isComposing: Bool { Composition.editors.contains { $0.delegate is RenameTextField } }
+
+    /// Takes the word as it stands into the name.
+    static func finishComposing() { Composition.finish { $0.delegate is RenameTextField } }
+
     func makeCoordinator() -> Coordinator { Coordinator(self) }
     func makeNSView(context: Context) -> NSTextField {
         let field = RenameTextField(string: text)
@@ -74,7 +82,10 @@ struct RenameField: NSViewRepresentable {
     final class Coordinator: NSObject, NSTextFieldDelegate {
         var parent: RenameField
         init(_ parent: RenameField) { self.parent = parent }
-        func controlTextDidChange(_ notification: Notification) {
+        func controlTextDidChange(_ notification: Notification) { take(notification) }
+        /// A word that was still being composed isn't a change until here.
+        func controlTextDidEndEditing(_ notification: Notification) { take(notification) }
+        private func take(_ notification: Notification) {
             if let field = notification.object as? NSTextField { parent.text = field.stringValue }
         }
         func control(_ control: NSControl, textView: NSTextView, doCommandBy selector: Selector) -> Bool {

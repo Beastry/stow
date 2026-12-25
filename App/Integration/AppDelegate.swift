@@ -79,6 +79,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     /// The coordinator reevaluates after SwiftUI handovers and any pending work have settled.
+    /// Archives may have been renamed, moved or deleted in Finder meanwhile. Open Recent kept their old names
+    /// unless the welcome window was there.
+    func applicationDidBecomeActive(_ notification: Notification) { app?.recents.refresh() }
+
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool {
         false
     }

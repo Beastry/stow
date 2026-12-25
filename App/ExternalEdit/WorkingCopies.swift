@@ -156,16 +156,18 @@ final class WorkingCopies {
         (try? url.bookmarkData(options: .withSecurityScope)) ?? (try? url.bookmarkData())
     }
 
-    /// The archive, also after it was moved or renamed; nil when it's gone.
-    static func resolve(_ record: WorkingCopyRecord) -> URL? {
-        if let bookmark = record.archiveBookmark {
-            var isStale = false
-            for options: URL.BookmarkResolutionOptions in [[.withSecurityScope, .withoutUI], [.withoutUI]] {
-                if let url = try? URL(resolvingBookmarkData: bookmark, options: options, bookmarkDataIsStale: &isStale) { return url }
-            }
-        }
+    /// The archive, also after it was moved or renamed; nil when it's gone. Only `mounting`, for someone who
+    /// opens it, connects its disk again: every archive that was opened brought back the disk image a kept
+    /// edit's archive is on, after it had been ejected.
+    static func resolve(_ record: WorkingCopyRecord, mounting: Bool = false,
+                        resolving: RecentArchives.Resolve = RecentArchives.resolve) -> URL? {
+        if let bookmark = record.archiveBookmark,
+           let found = RecentArchives.find(bookmark, mounting: mounting, resolving: resolving) { return found.url }
         return FileManager.default.fileExists(atPath: record.archivePath) ? record.archiveURL : nil
     }
+
+    /// Where the archive is when its disk isn't connected.
+    static func disconnected(_ record: WorkingCopyRecord) -> URL? { record.archiveBookmark.flatMap(FolderAccess.Bookmarks.live.offline) }
 
     // MARK: - Editors
 

@@ -14,7 +14,7 @@ final class PackDestinationAccess {
     let renewed: PackPreset.Destination?
     private let stop: @MainActor (URL) -> Void
 
-    init(_ destination: PackPreset.Destination, bookmarks: FolderAccess.Bookmarks = .withoutMounting) throws(Unavailable) {
+    init(_ destination: PackPreset.Destination, bookmarks: FolderAccess.Bookmarks = .live) throws(Unavailable) {
         guard let (url, stale) = try? bookmarks.resolve(destination.bookmark), !Self.isInTrash(url) else { throw .missing }
         guard bookmarks.start(url) else { throw .denied }
         var isFolder: ObjCBool = false
@@ -39,22 +39,7 @@ final class PackDestinationAccess {
 
 extension PackPreset.Destination {
     /// `folder` must come from an Open panel, which is what lets Stow keep a bookmark to it.
-    init(remembering folder: URL, bookmarks: FolderAccess.Bookmarks = .withoutMounting) throws {
+    init(remembering folder: URL, bookmarks: FolderAccess.Bookmarks = .live) throws {
         self.init(path: folder.standardizedFileURL.path, bookmark: try bookmarks.create(folder))
     }
-}
-
-extension FolderAccess.Bookmarks {
-    /// As `live`, but a folder on a server that isn't connected counts as missing instead of holding
-    /// up the Pack window while macOS looks for the server.
-    static let withoutMounting: Self = {
-        var bookmarks = Self.live
-        bookmarks.resolve = { data in
-            var stale = false
-            let url = try URL(resolvingBookmarkData: data, options: [.withSecurityScope, .withoutUI, .withoutMounting],
-                              bookmarkDataIsStale: &stale)
-            return (url, stale)
-        }
-        return bookmarks
-    }()
 }

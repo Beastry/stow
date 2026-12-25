@@ -2111,7 +2111,12 @@ struct TrayView: View {
         .opacity(tray.isPresented ? 1 : 0)
         .padding(Self.shadowMargin)
         .onHover { tray.isHovered = $0 }
-        .onKeyPress(.space) { tray.quickLook(); return .handled }
+        .onKeyPress(.space) {
+            // It's typed in the name of the folder to collect into.
+            guard tray.collectingName == nil else { return .ignored }
+            tray.quickLook()
+            return .handled
+        }
         // Motion review: `-StowBurst tray-pin` clicks the pin, then presses Space on it.
         .onReceive(NotificationCenter.default.publisher(for: DemoBurst.request)) { note in
             switch note.object as? String {

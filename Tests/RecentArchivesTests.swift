@@ -201,6 +201,54 @@ struct RecentArchivesTests {
         #expect(asked.count == 1 && asked.allSatisfy { !$0.contains(.withoutMounting) })
     }
 
+    /// Every archive that was opened asked where a kept edit's archive is, and brought its disk image back.
+    @Test func onlyOpeningConnectsTheDiskOfAKeptEdit() {
+        let place = URL(filePath: "/Volumes/Harbor/a.zip")
+        let record = WorkingCopyRecord(archivePath: place.path, archiveBookmark: Data("a".utf8), entryPath: "a.txt",
+                                       documentName: "a.txt", permissions: 0o644, settled: "")
+        var asked: [URL.BookmarkResolutionOptions] = []
+        func resolve(mounting: Bool) -> URL? {
+            asked = []
+            return WorkingCopies.resolve(record, mounting: mounting) { _, options in
+                asked.append(options)
+                guard !options.contains(.withoutMounting) else { throw CocoaError(.fileNoSuchFile) }
+                return (place, false)
+            }
+        }
+        #expect(resolve(mounting: false) == nil)
+        #expect(asked.count == 2 && asked.allSatisfy { $0.contains(.withoutMounting) })
+        #expect(resolve(mounting: true) == place && asked.count == 1)
+    }
+
+    /// Open Recent kept the old name of an archive renamed in Finder or in Stow while its window was all there was.
+    @Test func openRecentHasTheNewNameOfAnOpenArchive() async throws {
+        let scratch = try Scratch()
+        let app = AppState()
+        app.presentsArchiveWindows = false
+        app.glance.presentsWindow = false
+        app.presentationDefaults = scratch.defaults
+        let folder = try scratch.file("a.zip").deletingLastPathComponent()
+        let archive = folder.appending(path: "Harbor.zip")
+        try ZipFixture(entries: [.file("a.txt", "a")]).write(to: archive)
+        func wait(_ condition: () -> Bool) async throws {
+            let deadline = ContinuousClock.now + .seconds(10)
+            while !condition(), ContinuousClock.now < deadline { try await Task.sleep(for: .milliseconds(10)) }
+            try #require(condition())
+        }
+        app.open(archive)
+        try await wait { app.browser?.isListing == false && app.recents.visible.map(\.name) == ["Harbor.zip"] }
+        let model = try #require(app.browser)
+        defer { model.isClosed = true }
+        #expect(await model.editSession.renameArchive(to: "Orchard.zip"))
+        try await wait { app.recents.visible.map(\.name) == ["Orchard.zip"] }
+        // In Finder, while Stow was in the background.
+        let delegate = AppDelegate()
+        delegate.app = app
+        try FileManager.default.moveItem(at: folder.appending(path: "Orchard.zip"), to: folder.appending(path: "Meadow.zip"))
+        delegate.applicationDidBecomeActive(Notification(name: NSApplication.didBecomeActiveNotification))
+        #expect(app.recents.visible.map(\.name) == ["Meadow.zip"])
+    }
+
     /// It's still on the list when it was deleted after the list was made.
     @Test func openingOneThatHasGoneSaysSo() async throws {
         let scratch = try Scratch()

@@ -165,9 +165,6 @@ struct WelcomeView: View {
             DispatchQueue.main.async { focus = .create }
         }
         .onAppear { app.recents.refresh() }
-        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
-            app.recents.refresh()
-        }
     }
 
     private var highlighted: Bool { isTargeted || isPromiseTargeted }

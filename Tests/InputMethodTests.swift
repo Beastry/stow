@@ -200,6 +200,93 @@ struct InputMethodTests {
     }
 }
 
+/// A file's name in an open archive, typed with an input method. Its field is AppKit's, inside views that take
+/// keys too.
+@Suite("Input methods in a file's name", .serialized)
+@MainActor
+struct InputMethodRenameTests {
+    private static let anywhere = NSRange(location: NSNotFound, length: 0)
+
+    private func renaming(in place: KeyboardFocusTests.Place) async throws -> (BrowsingWindow, NSTextView) {
+        let browsing = try await BrowsingWindow(["a.txt", "b.txt", "c.txt"], in: place)
+        browsing.model.select(["a.txt"])
+        browsing.model.beginRename(try #require(browsing.model.archive.entry(at: "a.txt")))
+        try await browsing.window.wait("the name has the keyboard") { browsing.window.isEditingText }
+        return (browsing, try #require(browsing.window.editor))
+    }
+
+    private func compose(_ word: String, in editor: NSTextView, _ window: TestWindow) async throws {
+        editor.setMarkedText(word, selectedRange: NSRange(location: word.utf16.count, length: 0), replacementRange: Self.anywhere)
+        try await window.settle()
+    }
+
+    /// Esc drops the word that's being composed, not the whole new name. The next Esc drops that.
+    @Test(arguments: KeyboardFocusTests.Place.allCases)
+    func escDropsTheWordAndNotTheName(place: KeyboardFocusTests.Place) async throws {
+        let (browsing, editor) = try await renaming(in: place), model = browsing.model, window = browsing.window
+        defer { browsing.close() }
+        InputMethod.start(finishing: "港口")
+        defer { InputMethod.stop() }
+        try await compose("gang kou", in: editor, window)
+        try #require(editor.hasMarkedText())
+        try await window.press(.enter)
+        #expect(model.renamingPath == "a.txt" && editor.string == "港口.txt")
+        try await compose("gang", in: editor, window)
+        try await window.press(.escape)
+        #expect(model.renamingPath == "a.txt" && editor.string == "港口.txt" && !editor.hasMarkedText())
+        #expect(window.editor === editor && model.renameText == "港口.txt")
+        try await window.press(.escape)
+        #expect(model.renamingPath == nil && model.archive.entry(at: "a.txt") != nil && model.selection == ["a.txt"])
+    }
+
+    /// The arrows choose among an input method's words, and move the cursor in the name. The files stay as they are.
+    @Test(arguments: KeyboardFocusTests.Place.allCases)
+    func arrowsBelongToTheName(place: KeyboardFocusTests.Place) async throws {
+        let (browsing, editor) = try await renaming(in: place), model = browsing.model, window = browsing.window
+        defer { browsing.close() }
+        try await window.press(.right)
+        #expect(editor.selectedRange() == NSRange(location: 1, length: 0), "\(editor.selectedRange())")
+        try await window.press(.left)
+        #expect(editor.selectedRange() == NSRange(location: 0, length: 0), "\(editor.selectedRange())")
+        try await window.press(.down)
+        try await window.press(.end)
+        #expect(model.renamingPath == "a.txt" && model.selection == ["a.txt"] && window.editor === editor)
+    }
+
+    /// The Tray shows a preview for Space, but the name of a new folder has spaces.
+    @Test func aSpaceIsTypedInTheNameOfATrayFolder() async throws {
+        let folder = try TemporaryFolder()
+        defer { folder.cleanUp() }
+        let file = folder.url.appending(path: "a.txt"), settings = TestSettings([:])
+        try Data("a".utf8).write(to: file)
+        defer { settings.close() }
+        let tray = TrayController(monitorsSystemEvents: false)
+        defer { tray.collectingName = nil; tray.hide() }
+        tray.add([file])
+        tray.collectingName = "New"
+        let window = TestWindow(TrayView(tray: tray).environment(AppState()), size: CGSize(width: 348, height: 488))
+        defer { window.close() }
+        try await window.orderIn()
+        window.makeFirstResponder(try #require(window.descendant(NSTextField.self) { $0.isEditable }))
+        try await window.settle()
+        let editor = try #require(window.editor)
+        editor.setSelectedRange(NSRange(location: 3, length: 0))
+        for key in [TestWindow.Key.space, .character("b")] { try await window.press(key) }
+        #expect(tray.collectingName == "New b", "\(tray.collectingName ?? "none")")
+    }
+
+    /// A click on the files takes the name as it's on screen, the word that's still composed included.
+    @Test(arguments: [KeyboardFocusTests.Place.list, .glanceList])
+    func aClickElsewhereTakesTheWordThatsStillComposed(place: KeyboardFocusTests.Place) async throws {
+        let (browsing, editor) = try await renaming(in: place), model = browsing.model
+        defer { browsing.close() }
+        try await compose("gang", in: editor, browsing.window)
+        #expect(editor.string == "gang.txt")
+        try await browsing.window.click(try browsing.point(of: 2))
+        #expect(model.renamingPath == nil && model.archive.entry(at: "gang.txt") != nil, "\(model.archive.files.map(\.path))")
+    }
+}
+
 /// Stands in for Pinyin or Kana, which tests can't turn on: while a word is composed, Return finishes it and
 /// Esc drops it, and nobody else gets the key.
 @MainActor

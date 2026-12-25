@@ -127,7 +127,7 @@ struct ContentGrid: View {
         // and when the window first opens, so arrow keys work straight away.
         .filesTakeKeyboard($isFocused, isSearchFocused: isSearchFocused)
         .browserKeys(model, in: .grid)
-        .scrollKeys(scroller)
+        .scrollKeys(scroller, model: model)
         .onChange(of: model.demoHover, initial: true) { if let id = model.demoHover { hover.present(id) } }
     }
 
@@ -262,7 +262,8 @@ extension View {
     func browserKeys(_ model: BrowserModel, in presentation: BrowserModel.ViewMode? = nil) -> some View {
         self
             .onKeyPress(keys: [.upArrow, .downArrow, .leftArrow, .rightArrow]) { [weak model] press in
-                guard let model, press.modifiers.isDisjoint(with: [.command, .option, .control]) else { return .ignored }
+                // They move the cursor in a name that's being typed.
+                guard let model, model.renamingPath == nil, press.modifiers.isDisjoint(with: [.command, .option, .control]) else { return .ignored }
                 let direction: BrowserModel.Direction = switch press.key {
                 case .upArrow: .up
                 case .downArrow: .down

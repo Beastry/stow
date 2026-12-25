@@ -112,14 +112,36 @@ final class IntegrationSettings {
     }
 
     private(set) var finderExtensionEnabled = false
-    private(set) var repairSteps: [RepairStep] = []
+    private var repair: Repair?
     private(set) var isRepairing = false
+    var repairSteps: [RepairStep] { repair?.steps(isOn: finderExtensionEnabled) ?? [] }
 
     struct RepairStep: Identifiable, Equatable {
         enum Outcome: Equatable { case done, failed, todo }
-        let id = UUID()
         let outcome: Outcome
         let text: String
+        var id: String { text }
+    }
+
+    /// What Repair did, and with it what's left for people to do.
+    struct Repair {
+        let isRegistered: Bool
+        /// It was off, so the window with its switch opened.
+        let openedSwitch: Bool
+
+        /// `isOn` as it is now: people turn the extension on after these steps are listed.
+        func steps(isOn: Bool) -> [RepairStep] {
+            var steps = [isRegistered
+                ? RepairStep(outcome: .done, text: String(localized: "Registered Stow and its extensions with macOS again."))
+                : RepairStep(outcome: .todo, text: String(localized: "Quit Stow and open it again from Applications — macOS registers its extensions when it starts."))]
+            if isOn {
+                steps.append(RepairStep(outcome: .done, text: String(localized: "The Finder extension is on.")))
+            } else if openedSwitch {
+                steps.append(RepairStep(outcome: .todo, text: String(localized: "Turn on Stow in the settings window that just opened.")))
+            }
+            steps.append(RepairStep(outcome: .todo, text: String(localized: "Finder picks up changes when it restarts. To restart it now, hold Option, Control-click Finder in the Dock and choose Relaunch.")))
+            return steps
+        }
     }
 
     /// What the extension gets: what people chose, less what Stow can't do right now.
@@ -157,24 +179,11 @@ final class IntegrationSettings {
     func repairFinderExtension() async {
         isRepairing = true
         defer { isRepairing = false }
-        var steps: [RepairStep] = []
-
-        if LSRegisterURL(Bundle.main.bundleURL as CFURL, true) == noErr {
-            steps.append(RepairStep(outcome: .done, text: String(localized: "Registered Stow and its extensions with macOS again.")))
-        } else {
-            steps.append(RepairStep(outcome: .todo, text: String(localized: "Quit Stow and open it again from Applications — macOS registers its extensions when it starts.")))
-        }
-
+        let isRegistered = LSRegisterURL(Bundle.main.bundleURL as CFURL, true) == noErr
         refresh()
-        if finderExtensionEnabled {
-            steps.append(RepairStep(outcome: .done, text: String(localized: "The Finder extension is on.")))
-        } else {
-            FIFinderSyncController.showExtensionManagementInterface()
-            steps.append(RepairStep(outcome: .todo, text: String(localized: "Turn on Stow in the settings window that just opened.")))
-        }
-        steps.append(RepairStep(outcome: .todo, text: String(localized: "Finder picks up changes when it restarts. To restart it now, hold Option, Control-click Finder in the Dock and choose Relaunch.")))
+        if !finderExtensionEnabled { FIFinderSyncController.showExtensionManagementInterface() }
+        repair = Repair(isRegistered: isRegistered, openedSwitch: !finderExtensionEnabled)
         publishFinderSettings()
-        repairSteps = steps
     }
 
     func showExtensionSettings() {

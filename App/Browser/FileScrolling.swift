@@ -58,9 +58,10 @@ extension View {
     }
 
     /// `area` says which scrolling area has the keyboard when the key goes down.
-    func scrollKeys(_ scroller: FileScroller, area: @escaping () -> String = { "" }) -> some View {
-        onKeyPress(keys: [.pageUp, .pageDown, .home, .end], phases: [.down, .repeat]) { press in
-            guard press.modifiers.isDisjoint(with: [.command, .option, .control, .shift]) else { return .ignored }
+    /// While a file's name is being typed they're its keys, and an input method's to go through its words.
+    func scrollKeys(_ scroller: FileScroller, model: BrowserModel, area: @escaping () -> String = { "" }) -> some View {
+        onKeyPress(keys: [.pageUp, .pageDown, .home, .end], phases: [.down, .repeat]) { [weak model] press in
+            guard let model, model.renamingPath == nil, press.modifiers.isDisjoint(with: [.command, .option, .control, .shift]) else { return .ignored }
             let step: FileScroller.Step = switch press.key {
             case .pageUp: .pageUp
             case .pageDown: .pageDown

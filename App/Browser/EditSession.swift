@@ -84,7 +84,7 @@ final class EditSession {
     private var externalWriteDepth = 0
 
     init(base: ArchiveListing, url: URL?, name: String? = nil, nested: Bool = false,
-         bookmarks: FolderAccess.Bookmarks = .withoutMounting) {
+         bookmarks: FolderAccess.Bookmarks = .live) {
         self.base = base
         self.bookmarks = bookmarks
         isNested = nested
