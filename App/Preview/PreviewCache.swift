@@ -47,13 +47,11 @@ final class PreviewCache {
         }
     }
 
+    /// Settings › Advanced › Clean Up: all but what's in use in an open window.
     static func cleanUp() {
         let caches = live.allObjects
         caches.forEach { $0.removeAll() }
-        removeTree(parent)
-        for cache in caches {
-            try? FileManager.default.createDirectory(at: cache.root, withIntermediateDirectories: true)
-        }
+        removeContents(of: parent, keeping: Set(caches.map(\.root.lastPathComponent)))
     }
 
     init(engine: ArchiveEngine = .shared, budget: Int64 = PreviewCache.defaultBudget) {
@@ -79,13 +77,13 @@ final class PreviewCache {
         Self.removeTree(root)
     }
 
-    /// Deletes everything: the browser closed.
+    /// Deletes everything but the pinned files. An archive opened from inside another is one of them:
+    /// without its file it couldn't be read any more, nor its changes saved.
     func removeAll() {
         inFlight.values.forEach { $0.task.cancel() }
         inFlight = [:]
-        items = [:]
-        Self.removeTree(root)
-        try? FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        items = items.filter { pins[$0.value.url.path] != nil }
+        Self.removeContents(of: root, keeping: Set(items.values.map { $0.url.deletingLastPathComponent().lastPathComponent }))
     }
 
     var usedBytes: Int64 { items.values.reduce(0) { $0 + $1.size } }
@@ -289,6 +287,12 @@ final class PreviewCache {
         let all = [url] + walker.compactMap { $0 as? URL }
         for item in all where (try? item.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile) == true {
             try? FileManager.default.setAttributes([.posixPermissions: 0o444], ofItemAtPath: item.path)
+        }
+    }
+
+    private static func removeContents(of folder: URL, keeping kept: Set<String>) {
+        for name in (try? FileManager.default.contentsOfDirectory(atPath: folder.path)) ?? [] where !kept.contains(name) {
+            removeTree(folder.appending(path: name))
         }
     }
 

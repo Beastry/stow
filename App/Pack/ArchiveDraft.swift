@@ -207,6 +207,7 @@ final class ArchiveDraft: Identifiable {
 
     /// Refresh sizes and refuse missing sources before presenting options. Never silently omit them.
     func prepareSave() {
+        Composition.finish()
         guard canSave else { return }
         do {
             var refreshed: [PackFile] = []

@@ -266,10 +266,15 @@ struct WelcomeView: View {
     /// Wide enough for both titles in English and Simplified Chinese, so the pair reads as one row.
     private static let actionWidth: CGFloat = 132
 
+    /// A folder is something to pack, also one called "Photos.zip".
+    static func isArchive(_ url: URL) -> Bool {
+        !AppState.isFolder(url) && (ArchiveFormat.infer(fromName: url.lastPathComponent) != nil || SplitArchive.isFirstPart(url))
+    }
+
     private func handleDrop(_ urls: [URL]) -> Bool {
         guard !urls.isEmpty else { return false }
         let archives = SplitArchive.archives(from: urls)
-        let isArchives = archives.allSatisfy { ArchiveFormat.infer(fromName: $0.lastPathComponent) != nil || SplitArchive.isFirstPart($0) }
+        let isArchives = archives.allSatisfy(Self.isArchive)
         if archives.count == 1, isArchives {
             app.openPreferred(archives[0])
         } else if isArchives {

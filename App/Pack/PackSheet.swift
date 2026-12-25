@@ -625,6 +625,7 @@ struct PackSheet: View {
     }
 
     private func setRevealsPassword(_ reveals: Bool) {
+        Composition.finish()
         password.reveal(reveals)
         // Swapping the secure field for a plain one would otherwise drop the caret.
         focus = .password
@@ -1404,6 +1405,7 @@ struct PackSheet: View {
     }
 
     private func pack() {
+        Composition.finish()
         guard cpuLimit.isValid(available: availableCores), canUsePassword(for: options) else { return }
         // Recheck at dispatch as well as disabling the button; never run with stale valid input.
         options.threads = cpuLimit.overrideValue(available: availableCores)

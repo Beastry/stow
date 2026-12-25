@@ -60,7 +60,7 @@ nonisolated enum AppLanguage: String, CaseIterable, Identifiable, Sendable {
         return match.hasPrefix("zh") ? .simplifiedChinese : .english
     }
 
-    private static var bundleIdentifier: String { Bundle.main.bundleIdentifier ?? "app.stow.Stow" }
+    static var bundleIdentifier: String { Bundle.main.bundleIdentifier ?? "app.stow.Stow" }
 }
 
 /// Restart Stow to show another language. Quitting goes through the usual checks: a running task

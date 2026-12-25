@@ -126,7 +126,7 @@ struct ExclusionRulesSection: View {
 
 /// One rule as a sentence, in a popover out of the control that was clicked, like the Pack sheet's
 /// part-size editor. Nothing changes until Add or Save.
-private struct ExclusionRuleEditor: View {
+struct ExclusionRuleEditor: View {
     @State var rule: PackExclusions.Rule
     let exclusions: PackExclusions
     let isNew: Bool
@@ -222,6 +222,7 @@ private struct ExclusionRuleEditor: View {
     }
 
     private func save() {
+        Composition.finish()
         guard case .success(let changed) = result else { return }
         apply(changed)
         dismiss()

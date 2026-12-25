@@ -38,7 +38,7 @@ struct PasswordSheet: View {
                         .font(.callout)
                         .fixedSize(horizontal: false, vertical: true)
                 }
-                Toggle("Show password", isOn: $showsPassword)
+                Toggle("Show password", isOn: Binding(get: { showsPassword }, set: { Composition.finish(); showsPassword = $0 }))
                     .onChange(of: showsPassword) { isFocused = true }
                     .padding(.top, question.isRetry ? Space.xs : 0)
             }
@@ -112,6 +112,7 @@ struct PasswordSheet: View {
     }
 
     private func submit() {
+        Composition.finish()
         guard !password.isEmpty else { return }
         answer(password)
     }

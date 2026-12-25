@@ -542,7 +542,7 @@ final class AppState {
     }
 
     /// A folder or package on disk, or a link to one.
-    private static func isFolder(_ url: URL) -> Bool {
+    static func isFolder(_ url: URL) -> Bool {
         (try? url.resolvingSymlinksInPath().resourceValues(forKeys: [.isDirectoryKey]))?.isDirectory == true
     }
 
@@ -571,8 +571,8 @@ final class AppState {
 
     /// File › Open Recent and the welcome window's Recent list.
     func openRecent(_ entry: RecentArchives.Entry) {
-        guard let url = recents.url(for: entry) else { return }
-        openPreferred(url)
+        // One that has gone since the list was made: the window says so, rather than nothing happening.
+        openPreferred(recents.url(for: entry) ?? entry.url)
     }
 
     /// Explicit browser download keeps the main app offline and never fabricates an archive.
