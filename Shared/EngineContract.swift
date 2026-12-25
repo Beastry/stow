@@ -177,6 +177,8 @@ nonisolated struct ExtractReport: Codable, Sendable {
     /// These files came out of a damaged ZIP or a TAR without its end, which may have held more: never a
     /// complete extraction.
     var isRecovered: Bool? = nil
+    /// `isRecovered` because of a TAR without its end, whose files are all whole.
+    var lacksEnd: Bool? = nil
     /// The files already have the names in `ExtractRequest.names`; otherwise they have 7-Zip's.
     var hasShownNames: Bool? = nil
 }

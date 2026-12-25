@@ -38,11 +38,30 @@ enum Extraction {
 
         /// The result's words when it isn't complete.
         var incompleteTitle: String {
-            hasEverythingAsked ? String(localized: "Extracted from a damaged archive")
-                : String(localized: "Some items were not extracted.")
+            guard hasEverythingAsked else { return String(localized: "Some items were not extracted.") }
+            return report.lacksEnd == true ? String(localized: "Extracted, but files may be missing")
+                : String(localized: "Extracted from a damaged archive")
         }
 
-        private var hasEverythingAsked: Bool {
+        /// What a list of results and Finder's actions say when it isn't complete.
+        var shortfall: Failure? {
+            guard !isComplete else { return nil }
+            let code = ErrorCode(.extract, .unknown)
+            guard hasEverythingAsked else {
+                return Failure(incompleteTitle, advice: Extraction.partialAdvice(self), action: .tryAgain, code: code)
+            }
+            // The files are there, and trying again gives the same ones.
+            guard report.lacksEnd == true else {
+                return Failure(kind: .mayLackFiles, title: incompleteTitle, advice: Extraction.partialAdvice(self),
+                               action: .showInFinder, code: code)
+            }
+            return Failure(kind: .mayLackFiles, title: String(localized: "This TAR has no end mark"),
+                           advice: String(localized: "All the files in it were extracted. Some tools leave the mark out, but if the archive was cut off, there were more files after these. The original archive was kept."),
+                           action: .showInFinder, code: code)
+        }
+
+        /// Nothing that was to come out was left behind, as far as Stow could see.
+        var hasEverythingAsked: Bool {
             passwordSkipped.isEmpty && unplacedZIPEntries.isEmpty && placement.skipped == 0 && report.removedItems.isEmpty
                 && report.removedLinks.isEmpty && report.unwritableItems.isEmpty
         }

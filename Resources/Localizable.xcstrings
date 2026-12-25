@@ -20077,6 +20077,26 @@
           }
         }
       }
+    },
+    "Extracted, but files may be missing": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已解压缩，但可能缺少文件"
+          }
+        }
+      }
+    },
+    "All the files in it were extracted. Some tools leave the mark out, but if the archive was cut off, there were more files after these. The original archive was kept.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "其中的所有文件都已解压缩。有些工具不写入结束标记；但如果压缩包被截断，后面原本还有更多文件。原压缩包已保留。"
+          }
+        }
+      }
     }
   },
   "version": "1.0"

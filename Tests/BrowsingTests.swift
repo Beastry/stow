@@ -712,6 +712,11 @@ struct TarballTests {
         let (result, files) = try await extract(archive, in: folder)
         #expect(files == ["a.txt": "alpha", "b.txt": "bravo"] && result.report.removedLinks.isEmpty)
         #expect(!result.isComplete, "It could have been cut off, so the original isn't to be thrown away.")
+        // Its files are there, so the results show them and don't offer to try again.
+        #expect(result.incompleteTitle == String(localized: "Extracted, but files may be missing"))
+        let shortfall = try #require(result.shortfall)
+        #expect(shortfall.brief == result.incompleteTitle && shortfall.action == .showInFinder)
+        #expect(shortfall.title == String(localized: "This TAR has no end mark"))
 
         // Cut off within a file, it's still damage, also when a refused link is among the errors.
         let whole = try Data(contentsOf: url)

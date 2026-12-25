@@ -352,6 +352,16 @@ nonisolated struct Archive: Identifiable, Sendable {
         return found
     }
 
+    /// "ZIP archive". A format Stow has no name for goes by the file's extension: "CAB archive", "TAR.LZ archive".
+    var kindName: String {
+        guard format == .other else { return String(localized: "\(format.displayName) archive") }
+        let parts = name.split(separator: ".").dropFirst().map(String.init)
+        guard let last = parts.last, (1...5).contains(last.count), last.allSatisfy({ $0.isASCII && ($0.isLetter || $0.isNumber) }),
+              last.contains(where: \.isLetter) else { return format.displayName }
+        let isTAR = parts.count > 1 && parts[parts.count - 2].lowercased() == "tar"
+        return String(localized: "\((isTAR ? "tar." + last : last).uppercased()) archive")
+    }
+
     /// Builds folder entries (with aggregated sizes) from a flat list of files,
     /// the same shape a real archive listing comes in. `helpers` are macOS helper items.
     init(name: String, format: ArchiveFormat, isEncrypted: Bool = false,

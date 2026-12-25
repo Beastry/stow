@@ -139,6 +139,7 @@ final class EngineService: NSObject, EngineXPCProtocol, Sendable {
                     let report = ExtractReport(removedLinks: extracted.refusedLinks + audit.removedLinks,
                                                removedItems: audit.removedItems, unwritableItems: extracted.unwritable,
                                                macMetadata: metadata, isRecovered: request.leavingOut != nil || extracted.lacksEnd,
+                                               lacksEnd: extracted.lacksEnd ? true : nil,
                                                hasShownNames: extracted.hasShownNames)
                     reply(try JSONEncoder.engine.encode(report), nil)
                 } catch {

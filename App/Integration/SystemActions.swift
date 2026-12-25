@@ -221,11 +221,9 @@ final class SystemActions {
                 placed += result.placed
                 policy.didPlace(result.placement.added)
                 if result.isComplete, let source { completed.append(source) }
-                if !result.isComplete {
-                    _ = await explainer(Failure(
-                        String(localized: "Some items were not extracted."),
-                        advice: Extraction.partialAdvice(result),
-                        code: ErrorCode(.extract, .unknown)), .finder)
+                if var shortfall = result.shortfall {
+                    shortfall.action = nil // the files are selected in Finder when all of it is done
+                    _ = await explainer(shortfall, .finder)
                 }
             } catch {
                 await explain(EngineError(error), archive: url, destination: folder, afterwards: afterwards)

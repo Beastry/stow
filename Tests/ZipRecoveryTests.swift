@@ -395,6 +395,7 @@ struct ZipRecoveryTests {
             // Nothing that trashes an archive after a complete extraction may run.
             #expect(!result.isComplete)
             #expect(result.incompleteTitle == String(localized: "Extracted from a damaged archive"))
+            #expect(result.shortfall?.brief == String(localized: "Extracted, but files may be missing"))
             return try files(in: result.placed.count == 1 ? result.placed[0] : out)
         }
         let good = DamagedZIP.contents.filter { !["Docs/plan.txt", "last.txt"].contains($0.key) }

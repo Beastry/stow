@@ -5,7 +5,9 @@ import Foundation
 struct Failure: Equatable, Sendable {
     enum Kind: Equatable, Sendable {
         case notAnArchive, missingParts, damaged, needsPassword, diskFull, noWriteAccess, noReadAccess, engine, appRunning,
-             sourceMissing, sourceUnreadable, unsupportedMethod, changedMeanwhile, fileGone, fileEmpty, other
+             sourceMissing, sourceUnreadable, unsupportedMethod, changedMeanwhile, fileGone, fileEmpty,
+             /// Everything Stow could see was extracted, but the archive may have held more.
+             mayLackFiles, other
     }
 
     /// The one next step a failure offers, besides dismissing it.
@@ -94,6 +96,7 @@ struct Failure: Equatable, Sendable {
         case .changedMeanwhile: String(localized: "Changed while Stow was reading it")
         case .fileGone: String(localized: "Moved or deleted")
         case .fileEmpty: String(localized: "Empty file")
+        case .mayLackFiles: String(localized: "Extracted, but files may be missing")
         case .other: String(localized: "Didn’t finish — try again")
         }
     }
@@ -131,7 +134,7 @@ struct Failure: Equatable, Sendable {
         case .changedMeanwhile: .changedOnDisk
         case .fileGone: .fileGone
         case .fileEmpty: .fileEmpty
-        case .other: .unknown
+        case .mayLackFiles, .other: .unknown
         }
     }
 
