@@ -47,6 +47,21 @@ struct ContainedLinkRestorationTests {
         #expect(try String(contentsOf: out.appending(path: "copy"), encoding: .utf8) == "F.framework/Versions/A/F")
     }
 
+    /// A link 7-Zip makes itself doesn't take the place of a file with its name, whichever came first.
+    @Test(arguments: [("Bin/link", "Bin/link"), ("Bin/Straße", "Bin/STRASSE")], [false, true])
+    func aLinkAndAFileOfOneNameAreBothKept(names: (String, String), isLinkFirst: Bool) async throws {
+        let folder = try TemporaryFolder()
+        defer { folder.cleanUp() }
+        let zip = folder.url.appending(path: "a.zip"), out = folder.url.appending(path: "out", directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: out, withIntermediateDirectories: false)
+        let link = ZipFixture.Entry.symlink(names.0, to: "../Resources/data"), file = ZipFixture.Entry.file(names.1, "mine")
+        try ZipFixture(entries: [.file("Resources/data", "payload")] + (isLinkFirst ? [link, file] : [file, link])).write(to: zip)
+        #expect(try await #require(SevenZip.bundled()).extract(zip, into: out) { _ in }.refusedLinks.isEmpty)
+        let made = try FileManager.default.contentsOfDirectory(at: out.appending(path: "Bin"), includingPropertiesForKeys: nil)
+        #expect(try made.map { try String(contentsOf: $0, encoding: .utf8) }.sorted() == ["mine", "payload"])
+        #expect(try String(contentsOf: out.appending(path: "Resources/data"), encoding: .utf8) == "payload")
+    }
+
     /// And none of them leads out, alone or through another.
     @Test func linksThroughLinksStayInside() async throws {
         let folder = try TemporaryFolder()
@@ -205,8 +220,9 @@ struct ContainedLinkRestorationTests {
         let folder = try TemporaryFolder()
         defer { folder.cleanUp() }
         let zip = folder.url.appending(path: "collision.zip")
+        // Out of a folder and in again: a link 7-Zip refuses, so that it's Stow's to restore.
         try ZipFixture(entries: [.file("Resources/data", "payload"),
-                                 .symlink("Bin/link", to: "../Resources/data"),
+                                 .symlink("Bin/link", to: "../Resources/../Resources/data"),
                                  .file("Bin/link", "")]).write(to: zip)
         let out = folder.url.appending(path: "out")
         try FileManager.default.createDirectory(at: out, withIntermediateDirectories: false)
@@ -222,7 +238,7 @@ struct ContainedLinkRestorationTests {
         defer { folder.cleanUp() }
         let zip = folder.url.appending(path: "aliases.zip")
         try ZipFixture(entries: [.file("Folder/" + names.0, ""),
-                                 .symlink("Folder/" + names.1, to: "../target"),
+                                 .symlink("Folder/" + names.1, to: "../Folder/../target"),
                                  .file("target", "sealed")]).write(to: zip)
         let out = folder.url.appending(path: "out")
         try FileManager.default.createDirectory(at: out, withIntermediateDirectories: false)

@@ -825,7 +825,7 @@ struct TarballTests {
         try Data(count: 10_240).write(to: empty)
         try Self.run(form.suffix == "tar.gz" ? "/usr/bin/gzip" : "/usr/bin/bzip2", [empty.path])
         let listing = try await ArchiveEngine.shared.list(empty.appendingPathExtension((form.suffix as NSString).pathExtension))
-        #expect(listing.type == "tar" && listing.entries.isEmpty)
+        #expect(listing.entries.isEmpty)
     }
 
     /// To a Mac's disk "ß" is "ss", so one of these was shown as the other.

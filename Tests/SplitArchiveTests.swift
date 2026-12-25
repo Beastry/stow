@@ -289,7 +289,8 @@ struct SplitArchiveEngineTests {
         let report = try await SevenZip.bundled()!.create(
             CreateRequest(operationID: UUID().uuidString, archiveName: "Trip", format: format, verify: true), from: input, into: output, work: work) { _ in }
         let whole = output.appending(path: try #require(report.files.first))
-        var bytes = try Data(contentsOf: whole)
+        let intact = try Data(contentsOf: whole)
+        var bytes = intact
         // GZIP's own checksum is what tells its damage from a missing end when the sizes don't.
         bytes[isEven && format == .tarGz ? bytes.count - 6 : bytes.count / 2] ^= 0xff
         try bytes.write(to: whole)
@@ -298,9 +299,12 @@ struct SplitArchiveEngineTests {
         var starts = Array(stride(from: 0, to: bytes.count, by: size))
         if isEven { starts = Array(starts.prefix(3)) }
         let parts = starts.indices.map { output.appending(path: "Trip.\(format.fileExtension).00\($0 + 1)") }
-        for (index, start) in starts.enumerated() {
-            try bytes[start..<(index + 1 < starts.count ? starts[index + 1] : bytes.count)].write(to: parts[index])
+        func cut(_ bytes: Data) throws {
+            for (index, start) in starts.enumerated() {
+                try bytes[start..<(index + 1 < starts.count ? starts[index + 1] : bytes.count)].write(to: parts[index])
+            }
         }
+        try cut(bytes)
 
         let expected = try await ArchiveEngine.shared.list(whole), listing = try await ArchiveEngine.shared.list(parts[0])
         #expect(!expected.entries.isEmpty && listing.entries.map(\.path) == expected.entries.map(\.path))
@@ -310,8 +314,8 @@ struct SplitArchiveEngineTests {
             let extraction = try #require(await expectEngineFailure(.failed) { try await ArchiveEngine.shared.extract(damaged, paths: []) { _ in } })
             #expect(Failure(extraction, .extract, name: damaged.lastPathComponent).kind == .damaged)
         }
-        // And one without its end still says that a part is missing.
-        bytes = try Data(contentsOf: whole)
+        // And a good one without its end still says that a part is missing.
+        try cut(intact)
         try FileManager.default.removeItem(at: parts[parts.count - 1])
         await expectEngineFailure(.missingVolume) { try await ArchiveEngine.shared.list(parts[0]) }
         await expectEngineFailure(.missingVolume) { try await ArchiveEngine.shared.verify(parts[0]) }
