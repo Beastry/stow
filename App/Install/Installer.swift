@@ -56,7 +56,7 @@ enum Installer {
             throw EngineError(.failed, String(localized: "The archive is damaged, so “\(entry.name)” may be incomplete. Download it again before installing it."))
         }
         let staged = try await Extraction.stage(archive, selection: [entry], near: folder, onProgress: onProgress)
-        defer { staged.discard() }
+        defer { await staged.discard() }
         let bundle = staged.url(for: entry)
         guard Extraction.exists(bundle) else { throw EngineError(.failed, String(localized: "“\(entry.name)” wasn’t extracted.")) }
 
@@ -125,10 +125,10 @@ enum Installer {
     static func installFonts(_ entries: [ArchiveEntry], from archive: Archive, into folder: URL,
                              ask: Ask, onProgress: @escaping @Sendable (Double) -> Void) async throws(EngineError) -> FontOutcome {
         let staged = try await Extraction.stage(archive, selection: entries, near: folder, onProgress: onProgress)
-        defer { staged.discard() }
+        defer { await staged.discard() }
         var outcome = FontOutcome()
         var fonts: [(URL, String)] = []
-        for (url, name) in staged.items(allFolder: .automatic, folderName: "") {
+        for (url, name) in await staged.items(allFolder: .automatic, folderName: "") {
             if isUsableFont(url) { fonts.append((url, name)) } else { outcome.unusable.append(name) }
         }
         guard !fonts.isEmpty else {
@@ -194,7 +194,7 @@ enum Installer {
 }
 
 /// Removing `com.apple.quarantine` skips Gatekeeper's first-open check. Off unless asked for.
-enum Quarantine {
+nonisolated enum Quarantine {
     static let attribute = "com.apple.quarantine"
 
     static func isQuarantined(_ url: URL) -> Bool {
@@ -206,15 +206,23 @@ enum Quarantine {
     /// the sandbox refuses a raw `setxattr` of the flag. Returns whether the app is quarantined.
     @discardableResult
     static func inherit(from archive: URL, to root: URL) -> Bool {
-        guard let properties = try? archive.resourceValues(forKeys: [.quarantinePropertiesKey]).quarantineProperties,
-              !properties.isEmpty else { return isQuarantined(root) }
-        if !isQuarantined(root) {
-            var values = URLResourceValues()
-            values.quarantineProperties = properties
-            var target = root
-            try? target.setResourceValues(values)
-        }
+        if let flag = flag(of: archive) { mark(root, with: flag) }
         return isQuarantined(root)
+    }
+
+    /// The archive's own quarantine, ready to put on something else.
+    private static func flag(of archive: URL) -> URLResourceValues? {
+        guard let properties = try? archive.resourceValues(forKeys: [.quarantinePropertiesKey]).quarantineProperties,
+              !properties.isEmpty else { return nil }
+        var values = URLResourceValues()
+        values.quarantineProperties = properties
+        return values
+    }
+
+    private static func mark(_ item: URL, with flag: URLResourceValues) {
+        guard !isQuarantined(item) else { return }
+        var item = item
+        try? item.setResourceValues(flag)
     }
 
     /// Records deliberate installation without removing quarantine or approving the app for
@@ -241,24 +249,38 @@ enum Quarantine {
 
     /// Archive Utility's rule for downloads: everything that came out of a quarantined archive is
     /// quarantined too — files and bundles, not the folders around them. Only `added` items, never
-    /// files that were already in a merged folder.
-    static func propagate(from archive: URL, to added: [URL]) {
-        guard isQuarantined(archive) else { return }
+    /// files that were already in a merged folder. Visits each of them, so off the main thread.
+    @concurrent
+    static func propagate(from archive: URL, to added: [URL]) async {
+        guard isQuarantined(archive), let flag = flag(of: archive) else { return }
+        forEachItem(in: added) { mark($0, with: flag) }
+    }
+
+    /// The files and bundles that `propagate` marks.
+    static func forEachItem(in added: [URL], _ visit: (URL) -> Void) {
+        let keys: Set<URLResourceKey> = [.isPackageKey, .isRegularFileKey, .isDirectoryKey]
         for item in added {
             guard Placement.isPlainFolder(item) else {
-                inherit(from: archive, to: item)
+                visit(item)
                 continue
             }
-            guard let walker = FileManager.default.enumerator(at: item, includingPropertiesForKeys: [.isPackageKey, .isRegularFileKey]) else { continue }
-            for case let url as URL in walker {
-                let values = try? url.resourceValues(forKeys: [.isPackageKey, .isRegularFileKey])
+            guard let walker = FileManager.default.enumerator(at: item, includingPropertiesForKeys: Array(keys)) else { continue }
+            // It lists no file whose name starts with "._".
+            AppleDouble.ownFiles(in: item).forEach(visit)
+            // Each turn leaves a URL behind that only goes with the pool: 100,000 of them took 100 MB.
+            while autoreleasepool(invoking: {
+                guard let url = walker.nextObject() as? URL else { return false }
+                let values = try? url.resourceValues(forKeys: keys)
                 if values?.isPackage == true {
-                    inherit(from: archive, to: url)
+                    visit(url)
                     walker.skipDescendants()
                 } else if values?.isRegularFile == true {
-                    inherit(from: archive, to: url)
+                    visit(url)
+                } else if values?.isDirectory == true {
+                    AppleDouble.ownFiles(in: url).forEach(visit)
                 }
-            }
+                return true
+            }) {}
         }
     }
 

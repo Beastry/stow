@@ -96,6 +96,8 @@ nonisolated enum EditPlan {
         private var contents: [String: Set<String>] = [:]
         private var next = 0
 
+        init(minimumCapacity: Int) { nodes.reserveCapacity(minimumCapacity) }
+
         var inOrder: [Node] { nodes.values.sorted { $0.order < $1.order } }
 
         /// Adds an entry, and the folders it is in where nothing stands for them.
@@ -166,6 +168,8 @@ nonisolated enum EditPlan {
     private static func depth(_ path: String) -> Int { path.utf8.count { $0 == PathParts.slash } }
 
     private static func validate(_ path: String) throws(EngineError) {
+        // Most are fine, and a listing has 100,000 of them.
+        if PathContainment.isPlain(path), !path.utf8.contains(where: { $0 == 0 || $0 == UInt8(ascii: "\n") }) { return }
         // By byte: "\r\n" is one character. A "\r" alone is fine, a Mac's "Icon\r" has one; 7-Zip lists a
         // "\n" as "_", so a name with one couldn't be found again.
         guard !path.isEmpty, !path.utf8.contains(where: { $0 == 0 || $0 == UInt8(ascii: "\n") }),
@@ -183,7 +187,7 @@ nonisolated enum EditPlan {
     }
 
     private static func tree(of listing: ArchiveListing) throws(EngineError) -> Tree {
-        var tree = Tree()
+        var tree = Tree(minimumCapacity: listing.entries.count)
         for entry in listing.entries {
             try validate(entry.path)
             guard tree.nodes[entry.path]?.isImplied != false else {
@@ -402,7 +406,13 @@ nonisolated enum EditPlan {
     }
 
     static func apply(_ ops: [EditOperation], to listing: ArchiveListing, sources: [ListedEntry] = []) -> ArchiveListing {
-        guard var tree = try? tree(of: listing), (try? apply(ops, to: &tree, sources: sources)) != nil else { return listing }
+        (try? self.listing(after: ops, of: listing, sources: sources)) ?? listing
+    }
+
+    /// The archive as the edits leave it; throws what `steps` would. Checking an edit takes no more than this.
+    static func listing(after ops: [EditOperation], of listing: ArchiveListing, sources: [ListedEntry] = []) throws(EngineError) -> ArchiveListing {
+        var tree = try tree(of: listing)
+        try apply(ops, to: &tree, sources: sources)
         var result = listing
         result.entries = tree.inOrder.filter { !$0.isImplied }.map(\.entry)
         result.physicalSize = nil

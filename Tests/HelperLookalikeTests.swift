@@ -181,4 +181,20 @@ struct HelperLookalikeTests {
         #expect(try await Data(contentsOf: cache.file(for: own, in: archive)) == Data("my own".utf8))
         #expect(try await TemporaryFolder.contents(of: cache.file(for: package, in: archive)) == ["._own", "TXT.rtf"])
     }
+
+    /// What came out of a download carries its mark, these files as well, whatever folder they're in. A test
+    /// can't look at the marks: the sandbox puts one on everything that's written here.
+    @Test func getTheMarkOfADownload() async throws {
+        let folder = try TemporaryFolder()
+        defer { folder.cleanUp() }
+        let files = Self.files.merging(["Docs/Note.rtfd/TXT.rtf": Data("{\\rtf1 }".utf8), "Docs/Note.rtfd/._in": Data("in".utf8)]) { $1 }
+        let archive = try await archive(.zip, files, in: folder), out = try out(in: folder), outside = try self.out(in: folder)
+        let placed = try await Extraction.run(archive, selection: nil, to: out, options: .init()) { _ in }.placed
+        try Data("outside".utf8).write(to: outside.appending(path: "._outside"))
+        try FileManager.default.createSymbolicLink(at: out.appending(path: "Trip/Docs/link"), withDestinationURL: outside)
+        var marked: [String] = []
+        Quarantine.forEachItem(in: placed) { marked.append($0.path.components(separatedBy: "/Trip/").last ?? "") }
+        #expect(marked.sorted() == ["._notes", "Docs/._alone", "Docs/._folder/._deep", "Docs/._folder/inside.txt", "Docs/._notes.txt",
+                                    "Docs/Note.rtfd", "Docs/notes.txt", "Docs/photo", "notes"])
+    }
 }

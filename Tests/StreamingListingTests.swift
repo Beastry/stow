@@ -100,8 +100,7 @@ struct StreamingListingTests {
 
     @Test func chunksRoundTripOverTheWire() throws {
         let entries = try #require(SevenZip.parseListingFast(Self.output)).listing.entries
-        let data = try JSONEncoder.engine.encode(ListChunk(entries: entries))
-        #expect(try JSONDecoder.engine.decode(ListChunk.self, from: data).entries == entries)
+        #expect(PackedEntries.entries(in: PackedEntries.data(for: entries)) == entries)
         let request = ListRequest(operationID: "list-test", password: "secret")
         let decoded = try JSONDecoder.engine.decode(ListRequest.self, from: JSONEncoder.engine.encode(request))
         #expect(decoded.operationID == request.operationID)
@@ -258,9 +257,8 @@ struct StreamingListingBenchmark {
             after = try await sevenZip.list(.file(zip)) { entries in
                 firstChunk.withLock { if $0 == nil { $0 = ContinuousClock.now - started } }
                 if firstModel.withLock({ $0 == nil }) {
-                    let wire = try! JSONEncoder.engine.encode(ListChunk(entries: entries))
-                    let chunk = try! JSONDecoder.engine.decode(ListChunk.self, from: wire)
-                    _ = Archive(listing: ArchiveListing(type: "tar", entries: chunk.entries), url: zip)
+                    let chunk = PackedEntries.entries(in: PackedEntries.data(for: entries)) ?? []
+                    _ = Archive(listing: ArchiveListing(type: "tar", entries: chunk), url: zip)
                     firstModel.withLock { $0 = ContinuousClock.now - started }
                 }
                 received.withLock { $0.append(contentsOf: entries) }
@@ -274,7 +272,7 @@ struct StreamingListingBenchmark {
         let decode = try clock.measure { _ = try JSONDecoder.engine.decode(ArchiveListing.self, from: wire) }
         let model = clock.measure { _ = Archive(listing: after, url: zip) }
         print("100k-entry TAR listing — fixture \(write); parsed after 7-Zip \(parsedAfter), parsed while it lists \(parsedWhile); "
-              + "XPC JSON encode \(encode), decode \(decode) (\(wire.count / 1_000_000) MB); browser model \(model)")
+              + "XPC encode \(encode), decode \(decode) (\(wire.count / 1_000_000) MB); browser model \(model)")
 
         print("100k before first browser model: \(fullReply + encode + decode + model); "
               + "after first chunk: \(String(describing: firstChunk.withLock { $0 })); "

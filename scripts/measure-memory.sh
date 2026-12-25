@@ -75,25 +75,7 @@ cp "$sample/Photos/Pier at Dawn.jpg" "$sample/Photos/Old Jetty.heic" "$sample/Sp
    "$sample/Specs/Motion Notes.txt" "$work/Tray/"
 cp -R "$sample/Screens" "$work/Tray/"
 
-# A copy nobody else uses: its own identity and container, nothing Finder or Launch Services would
-# pick over the installed Stow, and access to the session's folder.
-ditto "$app" "$copy"
-rm -rf "$copy/Contents/PlugIns"
-plist=$copy/Contents/Info.plist
-plutil -replace CFBundleIdentifier -string app.stow.MemoryRun "$plist"
-for key in CFBundleDocumentTypes CFBundleURLTypes NSServices UTExportedTypeDeclarations UTImportedTypeDeclarations; do
-  plutil -remove $key "$plist" 2>/dev/null || true
-done
-entitlements=$work/entitlements.plist
-codesign -d --entitlements - --xml "$app" > "$entitlements" 2>/dev/null
-for key in com.apple.security.application-groups com.apple.security.temporary-exception.mach-lookup.global-name \
-    com.apple.security.temporary-exception.files.absolute-path.read-write com.apple.security.get-task-allow; do
-  /usr/libexec/PlistBuddy -c "Delete :$key" "$entitlements" 2>/dev/null || true
-done
-/usr/libexec/PlistBuddy -c "Add :com.apple.security.temporary-exception.files.absolute-path.read-write array" \
-  -c "Add :com.apple.security.temporary-exception.files.absolute-path.read-write:0 string $work/" \
-  -c "Add :com.apple.security.get-task-allow bool true" "$entitlements"
-codesign -f -s - --options 0 --timestamp=none --entitlements "$entitlements" "$copy" 2>/dev/null
+scripts/copy-for-measuring.sh "$app" "$copy" "$work"
 
 log=$out/run.log
 launch=()

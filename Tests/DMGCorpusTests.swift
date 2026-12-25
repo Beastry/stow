@@ -192,7 +192,7 @@ struct DMGCorpusTests {
         let destination = try TemporaryFolder()
         defer { destination.cleanUp() }
         let staged = try await Extraction.stage(archive, selection: selection, near: destination.url, onProgress: { _ in })
-        defer { staged.discard() }
+        defer { await staged.discard() }
         result.payloadExtracted = true
         check(staged.report.removedItems.isEmpty, "Payload items removed: \(staged.report.removedItems)", result: &result)
         check(staged.report.removedLinks.isEmpty, "Payload links removed: \(staged.report.removedLinks)", result: &result)

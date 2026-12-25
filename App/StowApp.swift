@@ -320,15 +320,16 @@ final class AppState {
         }
         defer { listing.cancel() }
         return try await withTaskCancellationHandler {
-            var entries: [ListedEntry] = []
+            var received: [[ListedEntry]] = [], count = 0
             var nextCount = 2_048
             for await chunk in chunks {
                 if Task.isCancelled { throw EngineError(.cancelled) }
-                entries.append(contentsOf: chunk)
-                guard entries.count >= nextCount else { continue }
+                received.append(chunk)
+                count += chunk.count
+                guard count >= nextCount else { continue }
                 // Geometric snapshots bound total entries rebuilt to O(n), rather than O(n²).
-                nextCount = entries.count * 2
-                let partial = ArchiveListing(type: url.pathExtension, entries: entries)
+                nextCount = count * 2
+                let partial = ArchiveListing(type: url.pathExtension, entries: await received.joinedOnce())
                 var archive = await Self.makeArchive(partial, url: url)
                 if Task.isCancelled { throw EngineError(.cancelled) }
                 guard openingID == id else { throw EngineError(.cancelled) }

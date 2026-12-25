@@ -4,21 +4,22 @@ import Foundation
 /// "xt_MARK.h" from "xt_mark.h", but the engine packs from a folder that can't hold both, so one of them
 /// goes by another name until 7-Zip has written the archive (`CreateRequest.renames`).
 nonisolated enum StagedNames {
-    static func apart(_ items: [TreeStream.Item]) -> (items: [TreeStream.Item], renames: [String]) {
+    @concurrent static func apart(_ items: [TreeStream.Item]) async -> (items: [TreeStream.Item], renames: [String]) {
         var staged: [String: String] = [:], owners: [String: String] = [:]
         var renamed: [(from: String, to: String, depth: Int)] = []
         func place(_ path: String) -> String {
             if let known = staged[path] { return known }
             let folder = PathParts.folder(of: path), name = PathParts.name(of: path)
             let prefix = folder.isEmpty ? "" : place(folder) + "/"
-            var candidate = prefix + name, attempt = 0
-            while let owner = owners[PathParts.diskKey(candidate)], owner != path {
+            var candidate = prefix + name, key = PathParts.diskKey(candidate), attempt = 0
+            while let owner = owners[key], owner != path {
                 attempt += 1
                 // 7-Zip sorts and compresses by the extension.
                 let ending = (name as NSString).pathExtension
                 candidate = prefix + ".stow-\(attempt)" + (ending.isEmpty || ending.utf16.count > 20 ? "" : "." + ending)
+                key = PathParts.diskKey(candidate)
             }
-            owners[PathParts.diskKey(candidate)] = path
+            owners[key] = path
             staged[path] = candidate
             if attempt > 0 { renamed.append((candidate, path, PathParts.names(in: path).count)) }
             return candidate

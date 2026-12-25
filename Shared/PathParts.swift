@@ -42,6 +42,18 @@ nonisolated enum PathParts {
         path.utf8.lastIndex(of: slash).map { String(path[..<$0]) } ?? ""
     }
 
+    /// Whether `path` is an item of `folder` itself. Goes by the bytes, so "é" stored another way is a no:
+    /// for passing over what's the same as the last time, not for telling paths apart.
+    static func isItem(_ path: String, of folder: String) -> Bool {
+        path.utf8.withContiguousStorageIfAvailable { path in
+            folder.utf8.withContiguousStorageIfAvailable { folder in
+                guard path.count > folder.count + 1, path[folder.count] == slash,
+                      memcmp(path.baseAddress!, folder.baseAddress!, folder.count) == 0 else { return false }
+                return memchr(path.baseAddress! + folder.count + 1, Int32(slash), path.count - folder.count - 1) == nil
+            } ?? false
+        } ?? false
+    }
+
     /// The longest name a Mac's disk takes, in UTF-16 units.
     static let longestName = 255
 

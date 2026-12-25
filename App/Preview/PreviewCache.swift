@@ -210,10 +210,9 @@ final class PreviewCache {
                          onProgress: (@Sendable (Double) -> Void)?) async throws(EngineError) -> [String: URL] {
         guard let source = archive.source else { throw EngineError(.failed, String(localized: "This archive isn’t on disk.")) }
         // The first stored name is enough to show a file; a package needs everything inside it.
-        let paths = wanted.flatMap { item in
-            item.entry.isFolder ? archive.storedPaths(for: [item.entry])
-                : Array((source.storedPaths[item.entry.path] ?? []).prefix(1))
-        }
+        var paths = wanted.filter { !$0.entry.isFolder }.flatMap { (source.storedPaths[$0.entry.path] ?? []).prefix(1) }
+        let packages = wanted.map(\.entry).filter(\.isFolder)
+        if !packages.isEmpty { paths += await Self.storedPaths(for: packages, in: archive) }
         guard !paths.isEmpty else { return [:] }
         let output = try await engine.extract(source.url, paths: paths, password: password, recovery: source.recovery,
                                               names: source.names, hasRepeats: source.hasRepeats) { onProgress?($0) }
@@ -247,6 +246,12 @@ final class PreviewCache {
         }
         evict(keeping: fresh)
         return placed
+    }
+
+    /// Off the main thread: goes through every name in the archive.
+    @concurrent
+    private static func storedPaths(for packages: [ArchiveEntry], in archive: Archive) async -> [String] {
+        archive.storedPaths(for: packages)
     }
 
     private func evict(keeping fresh: Set<String>) {

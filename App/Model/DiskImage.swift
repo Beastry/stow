@@ -71,6 +71,7 @@ nonisolated enum DiskImageLayout {
         func isPresentationFile(_ path: String) -> Bool {
             guard let relative = pathInVolume(path) else { return false }
             if relative == ".DS_Store" { return true }
+            guard !extras.isEmpty else { return false }
             let names = PathParts.names(in: relative)
             guard let first = names.first, first.hasPrefix("."), names.count <= 2 else { return false }
             return hides(path)

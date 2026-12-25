@@ -106,6 +106,18 @@ nonisolated enum Checkup {
         }
     }
 
+    /// Paths that a Mac's disk takes for one, together.
+    static func nameClashes(_ paths: [String]) -> [[String]] {
+        var seen = Set<String>(minimumCapacity: paths.count), repeated = Set<String>()
+        for path in paths {
+            let key = PathParts.diskKey(path)
+            if !seen.insert(key).inserted { repeated.insert(key) }
+        }
+        guard !repeated.isEmpty else { return [] }
+        return Dictionary(grouping: paths.filter { repeated.contains(PathParts.diskKey($0)) }, by: PathParts.diskKey)
+            .values.map { $0.sorted() }.sorted { $0[0] < $1[0] }
+    }
+
     static func findings(for scan: ListingScan) -> [CheckupFinding] {
         var findings: [CheckupFinding] = scan.format?.findings ?? []
 
@@ -342,14 +354,16 @@ nonisolated extension Archive {
         let values = try? url.resourceValues(forKeys: [.contentModificationDateKey, .fileSizeKey])
         let fallbackDate = values?.contentModificationDate ?? .now
         var scan = Checkup.ListingScan(archiveSize: listing.physicalSize ?? Int64(values?.fileSize ?? 0))
-        var storedPaths: [String: [String]] = [:]
+        var storedPaths = StoredNames(minimumCapacity: listing.entries.count)
         var renamed: [String: String] = [:]
         var names: [ZipNames.Name] = []
         let isTAR = listing.type == "tar" || SevenZip.isTarball(name: name ?? url.lastPathComponent)
         var hasRepeats = false
         let legacyNames = Array(listing.entries.lazy.compactMap(\.rawPath).filter { String(data: $0, encoding: .utf8) == nil }.prefix(200))
         let usualEncoding = NameEncoding.bestGuess(for: legacyNames)
-        var files: [String: ArchiveEntry] = [:]
+        // The last of several with one path is the one that's written.
+        var files: [ArchiveEntry] = [], filePlaces: [String: Int] = [:]
+        filePlaces.reserveCapacity(listing.entries.count)
         var helpers: [String: ArchiveEntry] = [:]
         var explicitFolders: [String: Date] = [:]
         var appleDoublePaths = Set<String>()
@@ -373,7 +387,7 @@ nonisolated extension Archive {
             }
             if item.isFolder, PathContainment.isRoot(shown) { continue }
             let path = PathContainment.containedPath(for: shown)
-            storedPaths[path, default: []].append(item.path)
+            storedPaths.add(item.path, at: path)
             if layout.isPresentationFile(path), !item.isFolder, !item.isSymlink, presentationFiles.count < 256 {
                 presentationFiles[path] = item.size
             }
@@ -414,36 +428,40 @@ nonisolated extension Archive {
             if item.isFolder {
                 explicitFolders[path] = item.modified ?? fallbackDate
             } else {
-                if isTAR, files[path] != nil { hasRepeats = true }
-                files[path] = ArchiveEntry(path: path, isFolder: false, size: item.size,
-                                           packedSize: item.packedSize,
-                                           modified: item.modified ?? fallbackDate, isSizeUnknown: item.isSizeUnknown == true)
+                let file = ArchiveEntry(path: path, isFolder: false, size: item.size, packedSize: item.packedSize,
+                                        modified: item.modified ?? fallbackDate, isSizeUnknown: item.isSizeUnknown == true)
+                if let place = filePlaces[path] {
+                    if isTAR { hasRepeats = true }
+                    files[place] = file
+                } else {
+                    filePlaces[path] = files.count
+                    files.append(file)
+                }
             }
         }
 
         // Explicit folder entries only matter when empty; the rest are synthesized from file paths.
         var ancestors = Set<String>()
-        for path in files.keys {
-            var parent = ArchiveEntry.parent(of: path)
+        var last = ""
+        for file in files where !PathParts.isItem(file.path, of: last) { // A folder's files come one after another.
+            var parent = file.parent
+            last = parent
             while !parent.isEmpty, ancestors.insert(parent).inserted {
                 parent = ArchiveEntry.parent(of: parent)
             }
         }
-        var entries = Array(files.values)
-        for (path, modified) in explicitFolders where !ancestors.contains(path) && files[path] == nil {
-            entries.append(ArchiveEntry(path: path, isFolder: true, size: 0, packedSize: 0, modified: modified))
+        scan.totalSize = files.reduce(0) { $0 &+ $1.size }
+        scan.filesNamedLikeFolders = ancestors.compactMap { filePlaces[$0] }.map { files[$0] }.filter { $0.size > 0 }.map(\.path).sorted()
+        scan.nameClashes = Checkup.nameClashes(files.map(\.path))
+        for (path, modified) in explicitFolders where !ancestors.contains(path) && filePlaces[path] == nil {
+            files.append(ArchiveEntry(path: path, isFolder: true, size: 0, packedSize: 0, modified: modified))
         }
-
-        scan.totalSize = files.values.reduce(0) { $0 + $1.size }
-        scan.filesNamedLikeFolders = files.values.filter { $0.size > 0 && ancestors.contains($0.path) }.map(\.path).sorted()
-        scan.nameClashes = Dictionary(grouping: files.keys, by: PathParts.diskKey)
-            .values.filter { $0.count > 1 }.map { $0.sorted() }.sorted { $0[0] < $1[0] }
 
         let recovery = listing.recovery.map { Checkup.findings(for: $0) } ?? []
         self.init(name: displayName,
                   format: format,
                   isEncrypted: scan.encryptedFiles > 0,
-                  files: entries,
+                  files: files,
                   helpers: Array(helpers.values),
                   checkup: recovery + Checkup.findings(for: scan).filter { recovery.isEmpty || $0.severity != .fine },
                   containerPackedSize: (SevenZip.isTarball(name: displayName) || listing.entries.contains { !$0.isFolder && $0.packedSize == nil })
@@ -466,17 +484,7 @@ nonisolated extension Archive {
     /// The archive's own names for these entries; a folder stands for everything under it. That includes
     /// files that may only be named like a Mac's helper files: the engine looks into them.
     func storedPaths(for selection: [ArchiveEntry]) -> [String] {
-        guard let source else { return [] }
-        var paths: [String] = []
-        for entry in selection {
-            paths += source.storedPaths[entry.path] ?? []
-            if entry.isFolder {
-                for (path, stored) in source.storedPaths where PathParts.path(of: path, inside: entry.path) != nil && (MacHelperFiles.isInsideHelper(entry.path) || !MacHelperFiles.matches(path) || MacHelperFiles.dependsOnContents(path)) {
-                    paths += stored
-                }
-            }
-        }
-        return Array(Set(paths)).sorted()
+        source?.storedPaths.names(for: selection) ?? []
     }
 
     /// Adds findings from an extraction, once each.

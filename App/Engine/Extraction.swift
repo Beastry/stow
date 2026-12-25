@@ -91,13 +91,13 @@ enum Extraction {
                     onProgress: @escaping @Sendable (Double) -> Void) async throws(EngineError) -> Result {
         let staged = try await stage(archive, selection: selection, near: destination,
                                      skipSystemFiles: options.skipSystemFiles, onProgress: onProgress)
-        defer { staged.discard() }
+        defer { await staged.discard() }
         return try await publish(staged, archive: archive, to: destination, options: options)
     }
 
     private static func publish(_ staged: Staged, archive: Archive, to destination: URL,
                                 options: Options) async throws(EngineError) -> Result {
-        let items = staged.items(allFolder: options.allFolder, folderName: folderName(for: archive))
+        let items = await staged.items(allFolder: options.allFolder, folderName: folderName(for: archive))
         if items.isEmpty, let first = staged.report.unwritableItems.first {
             throw EngineError(.failed, String(localized: "macOS can’t create “\(first)”: its name or path is too long, or a file in the archive has the same name as one of its folders."))
         }
@@ -109,7 +109,7 @@ enum Extraction {
             restored.attributes += top.attributes
         }
         let placement = try await Placement.place(items, in: destination, resolve: options.resolve)
-        if let source = archive.source?.url { Quarantine.propagate(from: source, to: placement.added) }
+        if let source = archive.source?.url { await Quarantine.propagate(from: source, to: placement.added) }
         return Result(placed: placement.placed, report: staged.report, placement: placement,
                       restoredMetadata: restored)
     }
@@ -140,7 +140,7 @@ enum Extraction {
     private static func extractZIPEntries(_ archive: Archive, selection: [ArchiveEntry]?, to destination: URL,
                                           options: Options, passwords: PasswordHook, candidates: [String],
                                           onProgress: @escaping @Sendable (Double) -> Void) async throws(EngineError) -> Result {
-        let selected = selection.flatMap { $0.isEmpty ? nil : topmost($0) }
+        let selected = selection.flatMap { $0.isEmpty ? nil : $0.outermost }
         let kept = archive.index.helpers.filter { helper in
             !options.skipSystemFiles || (selection ?? []).contains { $0.path == helper.path }
         }
@@ -154,7 +154,7 @@ enum Extraction {
                 && (chosen.map { $0.contains(entry.path) || PathParts.contains(entry.path, inAnyOf: folders) } ?? true)
         }
         let stageFolder = try makeStaging(for: destination)
-        defer { WorkFolders.shared.remove(stageFolder) }
+        defer { await WorkFolders.shared.discard(stageFolder) }
         let root = stageFolder.appending(path: "Contents", directoryHint: .isDirectory)
         var accepted: [String] = []
         var skipped: [String] = []
@@ -194,7 +194,7 @@ enum Extraction {
                     do {
                         let part = try await stage(attempt, selection: [entry], near: stageFolder,
                                                    skipSystemFiles: options.skipSystemFiles) { _ in }
-                        defer { part.discard() }
+                        defer { await part.discard() }
                         report.removedLinks += part.report.removedLinks
                         report.removedItems += part.report.removedItems
                         restored.files += part.restoredMetadata.files
@@ -301,7 +301,8 @@ enum Extraction {
         var topFolderMetadata: [String: Data] = [:]
 
         /// The selected entries as they landed, or the archive's top-level items.
-        func items(allFolder: Preferences.ExtractAllFolder, folderName: String) -> [(URL, String)] {
+        @concurrent
+        func items(allFolder: Preferences.ExtractAllFolder, folderName: String) async -> [(URL, String)] {
             if let selection {
                 return selection
                     .map { (root.appending(path: $0.path), $0.name) }
@@ -317,32 +318,26 @@ enum Extraction {
             return [(root, folderName)]
         }
 
+        /// Everything the archive has at its top level.
+        @concurrent
+        func contents() async -> [URL] { Extraction.contents(of: root) }
+
         func url(for entry: ArchiveEntry) -> URL { root.appending(path: entry.path) }
 
-        func discard() { WorkFolders.shared.remove(folder) }
+        func discard() async { await WorkFolders.shared.discard(folder) }
     }
 
     /// Extracts into a staging folder on `destination`'s volume and audits it there.
     static func stage(_ archive: Archive, selection: [ArchiveEntry]?, near destination: URL, skipSystemFiles: Bool = true,
                       onProgress: @escaping @Sendable (Double) -> Void) async throws(EngineError) -> Staged {
         guard let source = archive.source else { throw EngineError(.failed, String(localized: "This archive isn’t on disk.")) }
-        // Keep explicit helper intent even when a selected ordinary parent covers that entry.
-        let explicitHelpers = (selection ?? []).filter { MacHelperFiles.isInsideHelper($0.path) }
-        let preservedHelpers = archive.storedPaths(for: explicitHelpers)
-        let selection = selection.flatMap { $0.isEmpty ? nil : topmost($0) }
-        // A Mac's AppleDouble files come along so their details can be put back (always: they're
-        // the files' own details, not clutter). The engine reads them; the files themselves can't
-        // cross over, since sandboxed directory listings hide `._` names.
-        let restoreMetadata = !archive.appleDoublePaths.isEmpty
-        var paths = selection.map(archive.storedPaths(for:)) ?? []
-        if !paths.isEmpty { paths = Array(Set(paths + preservedHelpers)).sorted() }
-        if restoreMetadata, !paths.isEmpty { paths += appleDoubles(for: paths, in: archive.appleDoublePaths) }
+        let wanted = await Wanted(selection, in: archive)
         let engine = ArchiveEngine.shared
         let output = try await engine.extract(
-            source.url, paths: paths, password: source.password, recovery: source.recovery, names: source.names,
+            source.url, paths: wanted.paths, password: source.password, recovery: source.recovery, names: source.names,
             hasRepeats: source.hasRepeats,
             excludeMacHelperFiles: skipSystemFiles,
-            preservedHelperPaths: preservedHelpers, restoreMacMetadata: restoreMetadata,
+            preservedHelperPaths: wanted.helpers, restoreMacMetadata: !archive.appleDoublePaths.isEmpty,
             onProgress: onProgress)
         defer { engine.discard(output) }
         if Task.isCancelled { throw EngineError(.cancelled) }
@@ -357,31 +352,61 @@ enum Extraction {
             }
             try await engine.receive(output, into: root)
             if Task.isCancelled { throw EngineError(.cancelled) }
-            // Names 7-Zip decoded with the wrong code page get the names shown in the browser.
-            if output.report.hasShownNames != true { LegacyNames.repair(source.renamed, in: root) }
-            // A disk image's window dressing (background art, volume icon, the Applications alias)
-            // only means something in Finder's window for that image.
-            // Someone who chose one of them on purpose gets it.
-            let chosen = (selection ?? []).map(\.path)
-            for extra in archive.installerExtras
-            where !chosen.contains(where: { PathParts.contains($0, in: extra) }) {
-                try? FileManager.default.removeItem(at: root.appending(path: extra))
-            }
-            var metadata = output.report.macMetadata
-            let topFolderMetadata = metadata.removeValue(forKey: "") ?? [:]
-            let restored = AppleDouble.apply(metadata, in: root)
-            var report = output.report
-            report.macMetadata = [:]
-            let second = try await audit(root)
-            report.removedLinks += second.removedLinks.filter { !report.removedLinks.contains($0) }
-            report.removedItems += second.removedItems.filter { !report.removedItems.contains($0) }
-            return Staged(folder: folder, root: root, selection: selection, report: report, restoredMetadata: restored,
-                          topFolderMetadata: topFolderMetadata)
+            let (report, restored, top) = try await finish(output.report, in: root, of: archive, chosen: wanted.selection ?? [])
+            return Staged(folder: folder, root: root, selection: wanted.selection, report: report, restoredMetadata: restored,
+                          topFolderMetadata: top)
         } catch {
-            WorkFolders.shared.remove(folder)
+            await WorkFolders.shared.discard(folder)
             let error = EngineError(error)
             throw destination == FileManager.default.temporaryDirectory ? error.onWorkingDisk : error
         }
+    }
+
+    /// What the engine is asked for. Goes through every name in the archive, so it's worked out off the
+    /// main thread.
+    private struct Wanted {
+        /// Without what a selected folder brings along; nil for everything.
+        let selection: [ArchiveEntry]?
+        let paths: [String]
+        /// Helper files chosen on purpose, even when a selected ordinary parent covers them.
+        let helpers: [String]
+
+        @concurrent
+        init(_ chosen: [ArchiveEntry]?, in archive: Archive) async {
+            helpers = archive.storedPaths(for: (chosen ?? []).filter { MacHelperFiles.isInsideHelper($0.path) })
+            selection = chosen.flatMap { $0.isEmpty ? nil : $0.outermost }
+            var paths = selection.map(archive.storedPaths(for:)) ?? []
+            if !paths.isEmpty { paths = Array(Set(paths + helpers)).sorted() }
+            // A Mac's AppleDouble files come along so their details can be put back (always: they're
+            // the files' own details, not clutter). The engine reads them; the files themselves can't
+            // cross over, since sandboxed directory listings hide `._` names.
+            if !archive.appleDoublePaths.isEmpty, !paths.isEmpty { paths += appleDoubles(for: paths, in: archive.appleDoublePaths) }
+            self.paths = paths
+        }
+    }
+
+    /// Makes what arrived in `root` what the person sees in the browser, and audits it. Also gives what was put
+    /// back on the files, and the details of the archive's own top folder.
+    @concurrent
+    private static func finish(_ received: ExtractReport, in root: URL, of archive: Archive,
+                               chosen: [ArchiveEntry]) async throws(EngineError) -> (ExtractReport, AppleDouble.Restored, [String: Data]) {
+        // Names 7-Zip decoded with the wrong code page get the names shown in the browser.
+        if received.hasShownNames != true { LegacyNames.repair(archive.source?.renamed ?? [:], in: root) }
+        // A disk image's window dressing (background art, volume icon, the Applications alias)
+        // only means something in Finder's window for that image.
+        // Someone who chose one of them on purpose gets it.
+        for extra in archive.installerExtras where !chosen.contains(where: { PathParts.contains($0.path, in: extra) }) {
+            try? FileManager.default.removeItem(at: root.appending(path: extra))
+        }
+        var metadata = received.macMetadata
+        let top = metadata.removeValue(forKey: "") ?? [:]
+        let restored = AppleDouble.apply(metadata, in: root)
+        var report = received
+        report.macMetadata = [:]
+        let second = try await audit(root)
+        report.removedLinks += second.removedLinks.filter { !report.removedLinks.contains($0) }
+        report.removedItems += second.removedItems.filter { !report.removedItems.contains($0) }
+        return (report, restored, top)
     }
 
     /// Inside the destination itself: publication stays on that volume, and — because the person chose
@@ -435,7 +460,7 @@ enum Extraction {
     /// A selected folder also brings the `__MACOSX` companions of everything inside it: those live
     /// outside the folder, so extracting the folder alone would leave its files' details behind
     /// (inline `dir/._name` companions come with the folder anyway).
-    static func appleDoubles(for paths: [String], in available: Set<String>) -> [String] {
+    nonisolated static func appleDoubles(for paths: [String], in available: Set<String>) -> [String] {
         func trimmed(_ path: String) -> String { path.hasSuffix("/") ? String(path.dropLast()) : path }
         let folders = Set(paths.map { "__MACOSX/" + trimmed($0) })
         var companions: [String: [String]] = [:]
@@ -452,9 +477,6 @@ enum Extraction {
             return ([inline, "__MACOSX/" + inline].filter(available.contains) + nested).filter { seen.insert($0).inserted }
         }
     }
-
-    /// Drops entries already covered by a selected folder.
-    private static func topmost(_ entries: [ArchiveEntry]) -> [ArchiveEntry] { entries.outermost }
 
     /// What's right inside a staged folder, with the files `FileManager` never lists (`AppleDouble.files`).
     nonisolated static func contents(of folder: URL) -> [URL] {

@@ -205,11 +205,15 @@ struct Breadcrumbs: View {
         var tail: Range<Int> { folded.upperBound..<count }
     }
 
-    /// Every way to show a path, from the whole route to only where you are, in the order
-    /// `ViewThatFits` tries them.
+    /// No window has room for more. Every fold is built to find the one that fits, and for a folder
+    /// 60 levels down that was 1,800 buttons, a second or two each time the path changed.
+    static let mostShown = 20
+
+    /// Every way to show a path, from the whole route (or `mostShown` parts of it) to only where you
+    /// are, in the order `ViewThatFits` tries them.
     static func folds(count: Int) -> [Fold] {
         guard count > 2 else { return [Fold(count: count, hidden: 0)] }
-        return (0...(count - 1)).map { Fold(count: count, hidden: $0) }
+        return (max(0, count - mostShown)...(count - 1)).map { Fold(count: count, hidden: $0) }
     }
 
     private func trail(_ segments: [BrowserModel.PathSegment], fold: Fold) -> some View {

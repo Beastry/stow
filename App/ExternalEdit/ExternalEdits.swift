@@ -150,7 +150,7 @@ final class ExternalEdits {
     /// and still has the entry's content, comes back in its editor. One that's behind keeps its own
     /// copy, and the entry gets a new one.
     func edit(_ entry: ArchiveEntry, in app: URL?,
-              extract: (_ id: UUID, _ store: WorkingCopyStore) async throws -> (file: URL, discard: () -> Void)) async throws {
+              extract: (_ id: UUID, _ store: WorkingCopyStore) async throws -> (file: URL, discard: () async -> Void)) async throws {
         guard let edits, let archive = edits.url, let content = content(of: entry.path) else { throw EngineError(.cancelled) }
         if let copy = copies.first(where: { $0.path == entry.path && digest(of: content, for: $0) == $0.handled
             && $0.waiting == nil && FileSignature($0.documentURL) != nil }) {
@@ -168,7 +168,7 @@ final class ExternalEdits {
         do {
             try store.makeFolder(id)
             let (file, discard) = try await extract(id, store)
-            defer { discard() }
+            defer { await discard() }
             let (permissions, digest) = try await store.place(file, as: entry.name, in: id, quarantinedLike: archive)
             // The entry may have been edited, or the archive closed, while the file was on its way.
             guard !isClosed, !Task.isCancelled, self.content(of: entry.path) == content, edits.url == archive else {

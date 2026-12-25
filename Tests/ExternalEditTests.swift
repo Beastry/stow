@@ -90,7 +90,7 @@ struct ExternalEditTests {
             archive.source?.password = password
             let entry = try #require(archive.entry(at: path))
             let staged = try await Extraction.stage(archive, selection: [entry], near: folder, skipSystemFiles: false) { _ in }
-            defer { staged.discard() }
+            defer { await staged.discard() }
             return try String(contentsOf: staged.url(for: entry), encoding: .utf8)
         }
 

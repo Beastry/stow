@@ -298,9 +298,8 @@ nonisolated struct ArchiveSource: Sendable {
     var nameEncoding: NameEncoding?
     /// Kept only when there are legacy names, so they can be read again in another encoding.
     var listing: ArchiveListing?
-    /// Displayed (contained) path → the names the archive stores for it. Several hostile names can
-    /// land on one path (`../a.txt` and `a.txt`), so it's a list.
-    let storedPaths: [String: [String]]
+    /// The names the archive stores, by displayed (contained) path.
+    let storedPaths: StoredNames
     /// The password that worked, once someone has entered it. Kept in memory for as long as the
     /// archive is open; may also be recalled from / saved to the Keychain vault when that setting
     /// is on (#76).
@@ -399,46 +398,7 @@ nonisolated struct Archive: Identifiable, Sendable {
         self.isEncrypted = isEncrypted
         self.checkup = checkup
 
-        let unmeasured = Set(files.filter(\.isSizeUnknown).flatMap { PathParts.folders(of: $0.path) })
-        var folders: [String: (size: Int64, packed: Int64?, modified: Date)] = [:]
-        for file in files {
-            var parent = file.parent
-            while !parent.isEmpty {
-                let current = folders[parent] ?? (0, 0, .distantPast)
-                folders[parent] = (current.size + file.size,
-                                   current.packed.flatMap { packed in file.packedSize.map { packed + $0 } },
-                                   max(current.modified, file.modified))
-                parent = ArchiveEntry.parent(of: parent)
-            }
-        }
-        // One row for each path. Some tools store a folder as an empty file, and an archive can hold a
-        // file named like one of its folders: the folder shows, since what's in it is only there.
-        var visible = files.filter { folders[$0.path] == nil }
-        visible += folders.map { path, info in
-            ArchiveEntry(path: path, isFolder: true, size: info.size, packedSize: info.packed, modified: info.modified,
-                         isSizeUnknown: unmeasured.contains(path))
-        }
-        // Helper items may sit in folders of their own (`__MACOSX/…`); those folders are helpers too.
-        // They add up what's in them, as other folders do.
-        var helperEntries = helpers
-        let visiblePaths = Set(visible.map(\.path))
-        var helperFolders: [String: (size: Int64, packed: Int64?, modified: Date)] = [:]
-        for helper in helpers where !helper.isFolder {
-            var parent = helper.parent
-            while !parent.isEmpty, !visiblePaths.contains(parent) {
-                let current = helperFolders[parent] ?? (0, 0, .distantPast)
-                helperFolders[parent] = (current.size + helper.size,
-                                         current.packed.flatMap { packed in helper.packedSize.map { packed + $0 } },
-                                         max(current.modified, helper.modified))
-                parent = ArchiveEntry.parent(of: parent)
-            }
-        }
-        let helperPaths = Set(helpers.map(\.path))
-        for (path, info) in helperFolders where !helperPaths.contains(path) {
-            helperEntries.append(ArchiveEntry(path: path, isFolder: true, size: info.size, packedSize: info.packed,
-                                              modified: info.modified, isHelper: true))
-        }
-        index = ArchiveIndex(visible: visible, helpers: helperEntries, containerPackedSize: containerPackedSize)
+        index = ArchiveIndex(files: files, helpers: helpers, containerPackedSize: containerPackedSize)
     }
 
     /// The same archive with names read another way (entries, Checkup and source replaced).
@@ -503,6 +463,7 @@ nonisolated extension Collection where Element == ArchiveEntry {
 nonisolated extension ArchiveEntry {
     /// Whether any folder above `path` is one of `folders`.
     static func isInside(_ folders: Set<String>, _ path: String) -> Bool {
+        guard !folders.isEmpty else { return false }
         var folder = parent(of: path)
         while !folder.isEmpty {
             if folders.contains(folder) { return true }
@@ -514,48 +475,115 @@ nonisolated extension ArchiveEntry {
 
 /// Lookups over an archive's entries. Built once, read from any thread; children are sorted the
 /// first time a folder is shown, so opening a huge archive doesn't sort folders nobody visits.
+/// Everything but the three lists refers to an entry by its place in them: an archive can hold
+/// 500,000, and each copy of those takes 32 MB.
 nonisolated final class ArchiveIndex: Sendable {
-    let visible: [ArchiveEntry]
-    let helpers: [ArchiveEntry]
     let files: [ArchiveEntry]
+    let folders: [ArchiveEntry]
+    let helpers: [ArchiveEntry]
     let totalSize: Int64
     let isTotalSizePartial: Bool
     let packedSize: Int64?
     let containerPackedSize: Int64?
-    private let byPath: [String: ArchiveEntry]
-    private let unsorted: [String: [ArchiveEntry]]
+    /// Path → place in `files`, or past its end in `folders`, or past theirs in `helpers`.
+    private let places: [String: Int32]
+    /// Folder → place in `children`, which has the places of what's in it.
+    private let childLists: [String: Int32]
+    private let children: [[Int32]]
     private let sorted = Mutex<[String: [ArchiveEntry]]>([:])
     private let trees = Mutex<[Bool: [String: [FolderNode]]]>([:])
 
-    init(visible: [ArchiveEntry], helpers: [ArchiveEntry], containerPackedSize: Int64? = nil) {
-        self.visible = visible
+    /// `files` are the archive's files and the folders it stores that have nothing in them. The other
+    /// folders come from their paths, with what's in them added up.
+    init(files listed: [ArchiveEntry], helpers listedHelpers: [ArchiveEntry], containerPackedSize: Int64? = nil) {
+        var files = listed, folders: [ArchiveEntry] = []
+        if listed.contains(where: \.isFolder) {
+            files = listed.filter { !$0.isFolder }
+            folders = listed.filter(\.isFolder)
+        }
+        var table = FolderTable()
+        for item in files + folders { table.add(item) }
+        // One row for each path. Some tools store a folder as an empty file, and an archive can hold a
+        // file named like one of its folders: the folder shows, since what's in it is only there.
+        files.removeAll { table.has($0.path) }
+        folders.removeAll { table.has($0.path) }
+        var inside = (files + folders).map { Int32(table.place(ofFolderOf: $0.path)) }
+        for folder in table.summedUp() {
+            folders.append(ArchiveEntry(path: folder.path, isFolder: true, size: folder.size, packedSize: folder.packed,
+                                        modified: folder.modified, isSizeUnknown: folder.isPartial))
+            inside.append(folder.parent)
+        }
+        var places: [String: Int32] = [:]
+        places.reserveCapacity(files.count + folders.count + listedHelpers.count)
+        for (index, item) in files.enumerated() { places[item.path] = Int32(index) }
+        for (index, item) in folders.enumerated() { places[item.path] = Int32(files.count + index) }
+
+        // Helper items may sit in folders of their own (`__MACOSX/…`); those folders are helpers too.
+        // They add up what's in them, as other folders do.
+        var helpers = listedHelpers
+        var helperFolders: [String: (size: Int64, packed: Int64?, modified: Date)] = [:]
+        for helper in listedHelpers where !helper.isFolder {
+            var parent = helper.parent
+            while !parent.isEmpty, places[parent] == nil {
+                let current = helperFolders[parent] ?? (0, 0, .distantPast)
+                helperFolders[parent] = (current.size &+ helper.size,
+                                         current.packed.flatMap { packed in helper.packedSize.map { packed &+ $0 } },
+                                         max(current.modified, helper.modified))
+                parent = ArchiveEntry.parent(of: parent)
+            }
+        }
+        if !helperFolders.isEmpty {
+            let helperPaths = Set(helpers.map(\.path))
+            for (path, info) in helperFolders where !helperPaths.contains(path) {
+                helpers.append(ArchiveEntry(path: path, isFolder: true, size: info.size, packedSize: info.packed,
+                                            modified: info.modified, isHelper: true))
+            }
+        }
+        var children: [[Int32]] = []
+        let shown = files.count + folders.count
+        for (index, helper) in helpers.enumerated() {
+            let place = Int32(shown + index), folder = table.place(ofFolderOf: helper.path)
+            if places[helper.path].map({ $0 >= shown }) != false { places[helper.path] = place }
+            while children.count <= folder { children.append([]) }
+            children[folder].append(place)
+        }
+        while children.count < table.folders.count { children.append([]) }
+        for (index, folder) in inside.enumerated() { children[Int(folder)].append(Int32(index)) }
+
+        self.files = files
+        self.folders = folders
         self.helpers = helpers
         self.containerPackedSize = containerPackedSize
-        files = visible.filter { !$0.isFolder }
-        totalSize = files.reduce(0) { $0 + $1.size }
+        self.places = places
+        childLists = table.places
+        self.children = children
+        totalSize = files.reduce(0) { $0 &+ $1.size }
         isTotalSizePartial = files.contains(where: \.isSizeUnknown)
         packedSize = containerPackedSize ?? files.reduce(Optional<Int64>(0)) { total, file in
-            total.flatMap { value in file.packedSize.map { value + $0 } }
+            total.flatMap { value in file.packedSize.map { value &+ $0 } }
         }
-        var byPath: [String: ArchiveEntry] = [:]
-        byPath.reserveCapacity(visible.count + helpers.count)
-        var unsorted: [String: [ArchiveEntry]] = [:]
-        for entry in helpers + visible {
-            byPath[entry.path] = entry
-            unsorted[entry.parent, default: []].append(entry)
-        }
-        self.byPath = byPath
-        self.unsorted = unsorted
     }
 
-    var count: Int { visible.count }
+    /// Everything but the helpers. Puts them together each time; `count` doesn't.
+    var visible: [ArchiveEntry] { files + folders }
+    var count: Int { files.count + folders.count }
 
-    func entry(at path: String) -> ArchiveEntry? { byPath[path] }
+    private func entry(_ place: Int32) -> ArchiveEntry {
+        let place = Int(place)
+        if place < files.count { return files[place] }
+        return place < count ? folders[place - files.count] : helpers[place - count]
+    }
+
+    func entry(at path: String) -> ArchiveEntry? { places[path].map(entry) }
+
+    private func unsorted(_ folder: String) -> LazyMapSequence<[Int32], ArchiveEntry> {
+        (childLists[folder].map { children[Int($0)] } ?? []).lazy.map(entry)
+    }
 
     func children(of folder: String, includingHelpers: Bool) -> [ArchiveEntry] {
         let all = sorted.withLock { cache in
             if let hit = cache[folder] { return hit }
-            let result = Self.sort(unsorted[folder] ?? [])
+            let result = Self.sort(Array(unsorted(folder)))
             cache[folder] = result
             return result
         }
@@ -564,13 +592,13 @@ nonisolated final class ArchiveIndex: Sendable {
 
     /// Whether a folder has anything to list, without sorting it.
     func hasChildren(_ folder: String, includingHelpers: Bool) -> Bool {
-        unsorted[folder]?.contains { includingHelpers || !$0.isHelper } ?? false
+        unsorted(folder).contains { includingHelpers || !$0.isHelper }
     }
 
     func folderTree(under folder: String, includingHelpers: Bool) -> [FolderNode] {
         if let hit = trees.withLock({ $0[includingHelpers]?[folder] }) { return hit }
         func build(_ folder: String) -> [FolderNode] {
-            Self.sort((unsorted[folder] ?? []).filter { $0.isNavigable && (includingHelpers || !$0.isHelper) })
+            Self.sort(unsorted(folder).filter { $0.isNavigable && (includingHelpers || !$0.isHelper) })
                 .map { entry in
                     let sub = build(entry.path)
                     return FolderNode(id: entry.path, name: entry.name, children: sub.isEmpty ? nil : sub)
@@ -585,6 +613,70 @@ nonisolated final class ArchiveIndex: Sendable {
     static func sort(_ entries: [ArchiveEntry]) -> [ArchiveEntry] {
         let ordered = NameOrder.order(of: entries.map(\.name)).map { (entry: entries[$0], isFolder: entries[$0].isNavigable) }
         return ordered.filter(\.isFolder).map(\.entry) + ordered.filter { !$0.isFolder }.map(\.entry)
+    }
+}
+
+/// The folders a run of paths is in, each once and after the one it's in.
+nonisolated private struct FolderTable {
+    struct Folder {
+        let path: String
+        let parent: Int32
+        var size: Int64 = 0
+        var packed: Int64? = 0
+        var modified = Date.distantPast
+        var isPartial = false
+
+        /// Adds a file, or a folder in this one.
+        mutating func add(size: Int64, packed: Int64?, modified: Date, isPartial: Bool) {
+            self.size &+= size
+            self.packed = self.packed.flatMap { sum in packed.map { sum &+ $0 } }
+            self.modified = max(self.modified, modified)
+            self.isPartial = self.isPartial || isPartial
+        }
+    }
+
+    private(set) var folders = [Folder(path: "", parent: 0)]
+    private(set) var places: [String: Int32] = ["": 0]
+    /// Where the last path was: archives list a folder's files one after another.
+    private var last = 0
+
+    mutating func add(_ file: ArchiveEntry) {
+        folders[place(ofFolderOf: file.path)].add(size: file.size, packed: file.packedSize, modified: file.modified,
+                                                  isPartial: file.isSizeUnknown)
+    }
+
+    /// Whether something is in a folder at `path`. The top level has none.
+    func has(_ path: String) -> Bool { places[path, default: 0] != 0 }
+
+    mutating func place(ofFolderOf path: String) -> Int {
+        if !PathParts.isItem(path, of: folders[last].path) { last = place(of: ArchiveEntry.parent(of: path)) }
+        return last
+    }
+
+    private mutating func place(of folder: String) -> Int {
+        if let place = places[folder] { return Int(place) }
+        var missing = [folder], parent = ArchiveEntry.parent(of: folder)
+        while places[parent] == nil {
+            missing.append(parent)
+            parent = ArchiveEntry.parent(of: parent)
+        }
+        var place = places[parent] ?? 0
+        for path in missing.reversed() {
+            folders.append(Folder(path: path, parent: place))
+            place = Int32(folders.count - 1)
+            places[path] = place
+        }
+        return Int(place)
+    }
+
+    /// The folders without the top level, each with everything under it.
+    func summedUp() -> ArraySlice<Folder> {
+        var folders = folders
+        for index in folders.indices.dropFirst().reversed() {
+            let folder = folders[index]
+            folders[Int(folder.parent)].add(size: folder.size, packed: folder.packed, modified: folder.modified, isPartial: folder.isPartial)
+        }
+        return folders.dropFirst()
     }
 }
 

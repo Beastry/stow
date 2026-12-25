@@ -39,6 +39,20 @@ extension EngineError {
     var needsPassword: Bool { failure == .passwordRequired || failure == .wrongPassword }
 }
 
+/// The words for a result that isn't complete.
+struct ErrorCode {
+    enum Operation { case extract }
+    enum Reason { case unknown }
+    init(_ operation: Operation, _ reason: Reason) {}
+}
+
+struct Failure {
+    enum Kind { case mayLackFiles }
+    enum Action { case tryAgain, showInFinder }
+    init(_ title: String, advice: String, action: Action, code: ErrorCode) {}
+    init(kind: Kind, title: String, advice: String, action: Action, code: ErrorCode) {}
+}
+
 nonisolated enum Quarantine {
     static func propagate(from source: URL, to items: [URL]) {}
 }
@@ -56,4 +70,5 @@ nonisolated struct WorkFolders: Sendable {
     }
     func note(_ folder: URL) {}
     func remove(_ folder: URL) { try? FileManager.default.removeItem(at: folder) }
+    func discard(_ folder: URL) async { remove(folder) }
 }

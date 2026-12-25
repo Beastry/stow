@@ -59,16 +59,17 @@ nonisolated extension SevenZip {
 
     /// The tar's entries; nil when the stream doesn't hold a tar after all. `mayLackParts`: numbered parts
     /// that could be missing their last one, which throws `missingVolume`. 7-Zip can list a tar that's cut off.
-    func tarballEntries(_ input: Prepared, mayLackParts: Bool = false) async throws(EngineError) -> [ListedEntry]? {
-        let consumer = ["l", "-slt", "-sccUTF-8", "-si", "-ttar"]
+    /// They're handed over as they come, and are provisional until the stream has ended well.
+    func tarballEntries(_ input: Prepared, mayLackParts: Bool = false,
+                        onEntries: (@Sendable ([ListedEntry]) -> Void)? = nil) async throws(EngineError) -> [ListedEntry]? {
         if mayLackParts {
             do throws(EngineError) {
-                let result = try await pipeline(input, consumer: consumer, needsWholeStream: true)
+                let (result, entries) = try await listTarball(input, needsWholeStream: true, onEntries: onEntries)
                 // Z doesn't always notice its own end missing, but the tar in it ends early then.
                 if result.status != 0, (result.output + "\n" + result.errors).split(whereSeparator: \.isNewline).contains("Unexpected end of archive") {
                     throw EngineError(.missingVolume)
                 }
-                return result.status == 0 ? Self.parseListing(result.output)?.entries : nil
+                return entries
             } catch {
                 guard error.failure == .failed else { throw error }
                 let name = (input.path as NSString).lastPathComponent
@@ -76,17 +77,38 @@ nonisolated extension SevenZip {
                 // Damaged, and all there: like a whole archive.
             }
         }
-        let result = try await pipeline(input, consumer: consumer)
-        guard result.status == 0, let listing = Self.parseListing(result.output) else { return nil }
+        guard let entries = try await listTarball(input, onEntries: onEntries).entries else { return nil }
         // Nothing at all is what's left of a stream broken before its first file, too, not only an empty tar.
-        if listing.entries.isEmpty { _ = try await pipeline(input, consumer: consumer, checksStream: true) }
-        return listing.entries
+        if entries.isEmpty { _ = try await pipeline(input, consumer: Self.listingTarball, checksStream: true) }
+        return entries
+    }
+
+    private static let listingTarball = ["l", "-slt", "-sccUTF-8", "-si", "-ttar"]
+
+    /// `entries` is nil when 7-Zip couldn't list a tar; `result` has all it said then.
+    private func listTarball(_ input: Prepared, needsWholeStream: Bool = false,
+                             onEntries: (@Sendable ([ListedEntry]) -> Void)?) async throws(EngineError) -> (result: RunResult, entries: [ListedEntry]?) {
+        // TAR blocks are not compressed entry sizes.
+        let stream = ListingStream(hasPackedSizes: false, onEntries: onEntries)
+        var result = try await pipeline(input, consumer: Self.listingTarball, listing: stream, needsWholeStream: needsWholeStream)
+        if result.status == 0, let listing = stream.finish()?.listing {
+            stream.deliverRest()
+            return (result, listing.entries)
+        }
+        // As in `list`: something was wrong, or the text wasn't what it seemed to be, so it's read once more, all of it.
+        if stream.isCut { result = try await pipeline(input, consumer: Self.listingTarball, needsWholeStream: needsWholeStream) }
+        guard result.status == 0 else { return (result, nil) }
+        return (result, Self.parseListing(result.output)?.entries.map { entry in
+            var entry = entry
+            entry.packedSize = nil
+            return entry
+        })
     }
 
     /// Extracts from the tar inside, like `extract` (paths empty means everything).
     func extractTarball(_ input: Prepared, into directory: URL, paths: [String], hasRepeats: Bool = false,
                         progress: @escaping @Sendable (Double) -> Void) async throws(EngineError) -> Extracted {
-        let listing = ["l", "-slt", "-sccUTF-8", "-si", "-ttar"]
+        let listing = Self.listingTarball
         let replaces = hasRepeats ? Self.replacesRepeats(in: try await pipeline(input, consumer: listing).output) : false
         var arguments = ["x", "-y", replaces ? "-aoa" : "-aou", "-bso0", "-sccUTF-8", "-si", "-ttar", "-o" + directory.path]
         var listFile: URL?
@@ -134,10 +156,11 @@ nonisolated extension SevenZip {
     /// the stream's, at its end, so only the decompressor can tell that a file's contents are wrong.
     /// Listing does without: a damaged tarball still shows what can be read. `needsWholeStream` doesn't
     /// even let the consumer's own trouble hide that the stream is damaged.
-    private func pipeline(_ input: Prepared, consumer: [String], checksStream: Bool = false, needsWholeStream: Bool = false,
+    private func pipeline(_ input: Prepared, consumer: [String], listing: ListingStream? = nil,
+                          checksStream: Bool = false, needsWholeStream: Bool = false,
                           progress onProgress: (@Sendable (Double) -> Void)? = nil) async throws(EngineError) -> RunResult {
         if input.isLZ4 {
-            return try await lz4Pipeline(path: input.path, consumer: consumer, checksStream: checksStream, progress: onProgress)
+            return try await lz4Pipeline(path: input.path, consumer: consumer, listing: listing, checksStream: checksStream, progress: onProgress)
         }
         let parser = ProgressParser()
         let onProducerProgress = onProgress.map { onProgress in
@@ -164,7 +187,7 @@ nonisolated extension SevenZip {
         }
 
         let decompressing = ChildProcess(producer), reading = ChildProcess(reader)
-        async let out = Self.readAll(outputHandle)
+        async let out = Self.readAll(outputHandle, listing: listing)
         async let err = Self.readAll(errorsHandle)
         async let producerErrors = Self.readAll(progressHandle, onChunk: onProducerProgress)
         let statuses = await withTaskCancellationHandler {
@@ -177,6 +200,7 @@ nonisolated extension SevenZip {
             try? streamHandle.close()
             return await (first, second)
         } onCancel: {
+            listing?.cancel()
             decompressing.terminate()
             reading.terminate()
         }
@@ -186,7 +210,8 @@ nonisolated extension SevenZip {
                                      errors: Self.withoutProgress(String(decoding: decompressorErrors, as: UTF8.self)))
         // As in `read`. Nothing came out of the archive, so nothing was made of it either.
         if Self.refusesInput(decompressor, at: input.path), try input.copyParts() {
-            return try await pipeline(input, consumer: consumer, checksStream: checksStream,
+            listing?.reset()
+            return try await pipeline(input, consumer: consumer, listing: listing, checksStream: checksStream,
                                       needsWholeStream: needsWholeStream, progress: onProgress)
         }
         if needsWholeStream, !Self.isIntact(decompressor) { try Self.check(decompressor) }
@@ -197,7 +222,7 @@ nonisolated extension SevenZip {
     }
 
     /// `pipeline` with Stow's LZ4 reader as the producer.
-    private func lz4Pipeline(path: String, consumer: [String], checksStream: Bool,
+    private func lz4Pipeline(path: String, consumer: [String], listing: ListingStream?, checksStream: Bool,
                              progress: (@Sendable (Double) -> Void)?) async throws(EngineError) -> RunResult {
         var stream: [Int32] = [-1, -1], output: [Int32] = [-1, -1], errors: [Int32] = [-1, -1]
         guard pipe(&stream) == 0, pipe(&output) == 0, pipe(&errors) == 0 else {
@@ -217,7 +242,7 @@ nonisolated extension SevenZip {
         }
 
         let reading = ChildProcess(reader)
-        async let out = Self.readAll(outputHandle)
+        async let out = Self.readAll(outputHandle, listing: listing)
         async let err = Self.readAll(errorsHandle)
         let (unpacked, status) = await withTaskCancellationHandler {
             async let first = Self.unpackLZ4(path, to: writing, progress: progress ?? { _ in })
@@ -227,6 +252,7 @@ nonisolated extension SevenZip {
             try? streamHandle.close()
             return await (first, second)
         } onCancel: {
+            listing?.cancel()
             reading.terminate()
         }
         let (consumerOutput, consumerErrors) = await (out, err)
@@ -302,15 +328,15 @@ nonisolated extension SevenZip {
         return posix_spawn(&pid, executable.path, &actions, &attributes, argv, environment) == 0 ? pid : nil
     }
 
-    /// Blocking reads off the cooperative pool.
-    private static func readAll(_ handle: FileHandle, onChunk: (@Sendable (Data) -> Void)? = nil) async -> Data {
+    /// Blocking reads off the cooperative pool. `listing` as in `run`.
+    private static func readAll(_ handle: FileHandle, listing: ListingStream? = nil, onChunk: (@Sendable (Data) -> Void)? = nil) async -> Data {
         await withCheckedContinuation { continuation in
             DispatchQueue.global(qos: .userInitiated).async {
                 var collected = Data()
                 while true {
                     let chunk = handle.availableData
                     if chunk.isEmpty { break }
-                    collected.append(chunk)
+                    if listing?.consume(chunk) != false { collected.append(chunk) }
                     onChunk?(chunk)
                 }
                 continuation.resume(returning: collected)
