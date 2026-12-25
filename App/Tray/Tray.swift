@@ -1326,6 +1326,10 @@ final class TrayController {
         guard !removed.isEmpty else { return }
         let selected = selection
         let removedIDs = Set(removed.map { $0.item.id })
+        // The arrow keys go on from here, not from the top.
+        if let place = items.firstIndex(where: { $0.id == cursor }), removedIDs.contains(items[place].id) {
+            cursor = items[..<place].last { !removedIDs.contains($0.id) }?.id
+        }
         items.removeAll { removedIDs.contains($0.id) }
         selection.subtract(removedIDs)
         collected = nil
@@ -1396,6 +1400,7 @@ final class TrayController {
         guard !selection.contains(id) else { return }
         selection = [id]
         anchor = id
+        cursor = id
         collected = nil
     }
 
@@ -1405,6 +1410,25 @@ final class TrayController {
         collected = nil
         selection = result.selection
         anchor = result.anchor
+        cursor = item.id
+    }
+
+    /// The row the keyboard is on: the last one clicked, or the arrow keys went to.
+    private(set) var cursor: UUID?
+
+    /// The arrow keys: the row above or below, which is selected; ⇧ extends the selection to it, as in Finder.
+    /// With the keyboard on none, or on one that has gone, they start at that end of the rows.
+    func move(up: Bool, extending: Bool) {
+        let rows = visibleItems
+        let next = if let index = rows.firstIndex(where: { $0.id == cursor }) { up ? index - 1 : index + 1 } else { up ? rows.count - 1 : 0 }
+        guard !rows.isEmpty else { return }
+        click(rows[min(max(next, 0), rows.count - 1)], command: false, shift: extending)
+    }
+
+    /// Return opens the row the keyboard is on.
+    func openCursor() {
+        guard let row = visibleItems.first(where: { $0.id == cursor }) else { return }
+        open(row)
     }
 
     func open(_ item: TrayItem) {
@@ -1415,6 +1439,7 @@ final class TrayController {
             path.append(item)
             selection = []
             anchor = nil
+            cursor = nil
         } else if item.isArchive, let url = item.url {
             app?.openInBrowser(url)
         } else if let url = item.url {
@@ -1427,6 +1452,7 @@ final class TrayController {
         path.removeLast()
         selection = []
         anchor = nil
+        cursor = nil
     }
 
     /// The selection, or everything shown when nothing is selected.
@@ -1901,7 +1927,7 @@ final class TrayController {
             guard let press, !dragStarted else { return dragStarted ? nil : event }
             let moved = hypot(event.locationInWindow.x - press.point.x, event.locationInWindow.y - press.point.y)
             guard moved > 4 else { return event }
-            if !selection.contains(press.id) { selection = [press.id]; anchor = press.id }
+            if !selection.contains(press.id) { selection = [press.id]; anchor = press.id; cursor = press.id }
             // Rows whose files can't be used don't go along; their rows say why.
             let urls = visibleItems.filter { selection.contains($0.id) && $0.isAvailable }.compactMap(\.url)
             guard !urls.isEmpty, let view = panel.contentView else { return event }
@@ -2050,7 +2076,7 @@ struct TrayView: View {
     @State private var isTargeted = false
     /// What the pin just changed, said for a moment under it; nil the rest of the time.
     @State private var pinNote: PinNote? = Self.pinNoteForDemo
-    @FocusState private var focusedRow: UUID?
+    @FocusState private var isListFocused: Bool
 
     static let radius = Radius.card + Space.s
     static let size = CGSize(width: 300, height: 440)
@@ -2300,26 +2326,36 @@ struct TrayView: View {
     private var list: some View {
         ScrollViewReader { proxy in
             ScrollView {
-                VStack(spacing: 2) {
+                // Only the rows on show are drawn. With all 1,600 of a full Tray it took 2 s to open, and each
+                // arrow key 0.6 s.
+                LazyVStack(spacing: 2) {
                     ForEach(tray.visibleItems) { item in
                         TrayRow(tray: tray, item: item, isSelected: tray.selection.contains(item.id),
-                                hasArrived: tray.arrived.contains(item.id),
-                                canRemove: tray.folderTitle == nil, focusedRow: $focusedRow)
+                                hasArrived: tray.arrived.contains(item.id), canRemove: tray.folderTitle == nil,
+                                isFocused: isListFocused && tray.cursor == item.id) { isListFocused = true }
                     }
                 }
                 .padding(Space.xs)
             }
             .keepsTabOrderWhileScrolling()
-            // The arrow keys and Tab reach rows below the fold too. Keyboard-speed, so no animation.
-            .onChange(of: focusedRow) { _, row in
+            // The list has the keyboard, not its rows: one that's scrolled away isn't there to have it. The
+            // selection shows which row it's on, as in Finder's lists, so there's no system ring.
+            .focusable()
+            .focusEffectDisabled()
+            .focused($isListFocused)
+            .onKeyPress(keys: [.upArrow, .downArrow]) { press in
+                tray.move(up: press.key == .upArrow, extending: press.modifiers.contains(.shift))
+                return .handled
+            }
+            .onKeyPress(.return) { tray.openCursor(); return .handled }
+            // The arrow keys reach rows below the fold too. Keyboard-speed, so no animation.
+            .onChange(of: tray.cursor) { _, row in
                 guard let row, Motion.byKeyboard else { return }
                 proxy.scrollTo(row)
             }
-            // Return on a folder, and Back out of it, replace the row that had the keyboard.
-            .onChange(of: tray.folderTitle) {
-                guard Motion.byKeyboard else { return }
-                DispatchQueue.main.async { focusedRow = tray.visibleItems.first?.id }
-            }
+            // Tab onto the list, Return on a folder and Back out of it leave the keyboard on a row.
+            .onChange(of: isListFocused) { _, focused in if focused { selectForKeyboard() } }
+            .onChange(of: tray.folderTitle) { selectForKeyboard() }
             // What a drop added may be below the fold: bring the last of it into view.
             .onChange(of: tray.arrived) { _, arrived in
                 guard let last = tray.visibleItems.last(where: { arrived.contains($0.id) }) else { return }
@@ -2333,6 +2369,12 @@ struct TrayView: View {
             // No count here: the menu can be built before a right-click's new selection is drawn.
             removeButton(counted: false)
         }
+    }
+
+    private func selectForKeyboard() {
+        guard Motion.byKeyboard, tray.selection.isEmpty else { return }
+        isListFocused = true
+        tray.move(up: false, extending: false)
     }
 
     /// Removes the selection from the Tray (the files stay). A menu command, with no key of its own.
@@ -2729,9 +2771,11 @@ private struct TrayRow: View {
     /// Just dropped (or dropped again): ringed in the accent for a moment.
     let hasArrived: Bool
     let canRemove: Bool
+    /// The keyboard is on it.
+    let isFocused: Bool
+    /// A click brings the keyboard to the list.
+    let takeKeyboard: () -> Void
     @State private var isHovering = false
-    var focusedRow: FocusState<UUID?>.Binding
-    private var isFocused: Bool { focusedRow.wrappedValue == item.id }
 
     var body: some View {
         HStack(spacing: Space.s) {
@@ -2802,30 +2846,10 @@ private struct TrayRow: View {
         .accessibilityActions {
             if canRemove { Button("Remove") { tray.remove(item) } }
         }
-        .focusable()
-        // The selection shows which row the keyboard is on, as in Finder's lists. The system ring
-        // also landed on every clicked row, a heavy second outline around the selection.
-        .focusEffectDisabled()
-        .focused(focusedRow, equals: item.id)
-        .onChange(of: isFocused) { _, focused in
-            // Tab onto a row selects it. A click selects through the tap gesture below, which knows
-            // about ⌘ and ⇧; selecting here as well turned every ⌘-click back into a plain click.
-            guard focused, Motion.byKeyboard, !tray.selection.contains(item.id) else { return }
-            tray.click(item, command: false, shift: false)
-        }
-        .onKeyPress(keys: [.upArrow, .downArrow]) { press in
-            guard let index = tray.visibleItems.firstIndex(where: { $0.id == item.id }) else { return .ignored }
-            let next = tray.visibleItems[min(max(index + (press.key == .upArrow ? -1 : 1), 0), tray.visibleItems.count - 1)]
-            // Arrows select the next row, and ⇧-arrows extend the selection to it, as in Finder.
-            tray.click(next, command: false, shift: press.modifiers.contains(.shift))
-            focusedRow.wrappedValue = next.id
-            return .handled
-        }
-        .onKeyPress(.return) { tray.open(item); return .handled }
-        .onKeyPress(.space) { tray.quickLook(); return .handled }
         .onTapGesture(count: 2) { tray.open(item) }
         .simultaneousGesture(TapGesture().onEnded {
             let flags = NSEvent.modifierFlags
+            takeKeyboard()
             tray.click(item, command: flags.contains(.command), shift: flags.contains(.shift))
         })
     }

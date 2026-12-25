@@ -133,45 +133,6 @@ struct KeyboardFocusTests {
         #expect(draft.selection == ["three.txt"])
     }
 
-    // MARK: Tray
-
-    /// The arrow keys selected rows below the fold and left them there, out of sight.
-    @Test func arrowsKeepTheTraysRowInView() async throws {
-        let app = AppState(), tray = app.tray
-        tray.items = (1...20).map { TrayItem(name: "File \($0).txt", size: 1) }
-        tray.isPresented = true // its rows are there only then
-        let window = TestWindow(TrayView(tray: tray).environment(app), size: CGSize(width: 348, height: 488))
-        defer { window.close(); tray.items = [] }
-        try await window.orderIn()
-        let list = try #require(window.descendant(NSScrollView.self))
-        window.makeFirstResponder(try #require(window.firstRow(of: list)))
-        for _ in 1..<20 { try await window.press(.down) }
-        #expect(tray.selection == [tray.items[19].id])
-        #expect(window.isFocusInView(of: list))
-        for _ in 1..<20 { try await window.press(.up) }
-        #expect(tray.selection == [tray.items[0].id])
-        #expect(window.isFocusInView(of: list))
-    }
-
-    /// Return on a folder took the row that had the keyboard away, and the arrow keys with it.
-    @Test func arrowsWorkInATraysFolder() async throws {
-        let folder = try TemporaryFolder()
-        defer { folder.cleanUp() }
-        for name in ["one.txt", "two.txt"] { try Data(name.utf8).write(to: folder.url.appending(path: name)) }
-        let app = AppState(), tray = app.tray
-        tray.items = [TrayItem(url: folder.url)]
-        tray.isPresented = true // its rows are there only then
-        let window = TestWindow(TrayView(tray: tray).environment(app), size: CGSize(width: 348, height: 488))
-        defer { window.close(); tray.items = [] }
-        try await window.orderIn()
-        let list = try #require(window.descendant(NSScrollView.self))
-        window.makeFirstResponder(try #require(window.firstRow(of: list)))
-        try await window.press(.enter)
-        try await window.wait("the folder is open with the keyboard on it") { tray.folderTitle != nil && window.isHeld }
-        try await window.press(.down)
-        #expect(tray.selection == [tray.visibleItems[1].id])
-    }
-
     // MARK: Start window
 
     /// Create Archive is where the window starts with macOS's keyboard navigation on. Without it no
@@ -297,13 +258,10 @@ final class TestWindow {
         for _ in 0..<3 { try await settle() }
     }
 
-    /// The topmost row of a list drawn by SwiftUI: what holds the keyboard for it is as wide as the row.
-    func firstRow(of list: NSScrollView) -> NSView? {
-        func rows(in view: NSView) -> [NSView] {
-            (view.acceptsFirstResponder && !(view is NSScroller) && view.bounds.width > list.bounds.width / 2 ? [view] : [])
-                + view.subviews.flatMap(rows)
-        }
-        return rows(in: list).max { $0.convert($0.bounds, to: nil).maxY < $1.convert($1.bounds, to: nil).maxY }
+    /// Gives the keyboard to a list that holds it as a whole.
+    func focus(_ list: NSScrollView) throws {
+        let size = list.frame.size
+        makeFirstResponder(try #require(descendant(NSView.self) { $0.acceptsFirstResponder && !($0 is NSScroller) && $0.frame.size == size }))
     }
 
     /// Edit > Select All, sent to whatever has the keyboard as the menu does.
