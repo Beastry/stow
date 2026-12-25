@@ -19906,6 +19906,86 @@
           }
         }
       }
+    },
+    "Unknown": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "未知"
+          }
+        }
+      }
+    },
+    "Unknown size": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "大小未知"
+          }
+        }
+      }
+    },
+    "At least %@": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "至少 %@"
+          }
+        }
+      }
+    },
+    "The file is no longer there.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "此文件已不在原处。"
+          }
+        }
+      }
+    },
+    "This file is empty.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "此文件是空的。"
+          }
+        }
+      }
+    },
+    "There’s nothing in the file, so it probably didn’t finish downloading or copying.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "文件中没有任何内容，可能没有下载完或拷贝完。"
+          }
+        }
+      }
+    },
+    "It was moved, renamed or deleted, or its disk isn’t connected. Put it back or connect the disk, then try again.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "它已被移动、重新命名或删除，或者所在的磁盘未连接。请将它放回原处或连接磁盘，然后重试。"
+          }
+        }
+      }
+    },
+    "Moved or deleted": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已移动或删除"
+          }
+        }
+      }
     }
   },
   "version": "1.0"

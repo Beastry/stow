@@ -53,25 +53,26 @@ nonisolated enum DiskImageLayout {
         /// All leaves it out and the installer window doesn't place it.
         func isAuthoredExtra(_ path: String) -> Bool {
             if dropTargets.contains(where: { $0.path == path }) { return true }
-            let prefix = volumeRoot.isEmpty ? "" : volumeRoot + "/"
-            guard path.hasPrefix(prefix) else { return false }
-            let first = path.dropFirst(prefix.count).split(separator: "/").first.map(String.init) ?? ""
+            let first = pathInVolume(path).flatMap { PathParts.first(of: $0) }.map(String.init) ?? ""
             return DiskImageLayout.authoredNames.contains(first) || DiskImageLayout.isBackgroundPicture(first)
         }
 
         func hides(_ path: String) -> Bool {
-            extras.contains { path == $0 || path.hasPrefix($0 + "/") }
+            extras.contains { PathParts.contains(path, in: $0) }
+        }
+
+        /// Seen from the volume's top; nil for what isn't in it.
+        func pathInVolume(_ path: String) -> String? {
+            volumeRoot.isEmpty ? path : PathParts.path(of: path, inside: volumeRoot)
         }
 
         /// The volume's `.DS_Store`, or a file at most one folder deep in its hidden layout items
         /// (`.background/bg.png`): what the author's window is drawn from.
         func isPresentationFile(_ path: String) -> Bool {
-            let prefix = volumeRoot.isEmpty ? "" : volumeRoot + "/"
-            guard path.hasPrefix(prefix) else { return false }
-            let relative = path.dropFirst(prefix.count)
+            guard let relative = pathInVolume(path) else { return false }
             if relative == ".DS_Store" { return true }
-            guard let first = relative.split(separator: "/").first, first.hasPrefix("."),
-                  relative.split(separator: "/").count <= 2 else { return false }
+            let names = PathParts.names(in: relative)
+            guard let first = names.first, first.hasPrefix("."), names.count <= 2 else { return false }
             return hides(path)
         }
     }
@@ -81,15 +82,15 @@ nonisolated enum DiskImageLayout {
     static func layout(of entries: [(path: String, isFolder: Bool, isSymlink: Bool, linkTarget: String?)],
                        aliasDropTargets: [DropTarget] = []) -> Layout {
         var layout = Layout()
-        let firsts = Set(entries.map { $0.path.split(separator: "/").first.map(String.init) ?? "" })
+        let firsts = Set(entries.map { PathParts.first(of: $0.path).map(String.init) ?? "" })
         if firsts.count == 1, let only = firsts.first, isVolumeFolder(only, in: entries) {
             layout.volumeRoot = only
         }
         let prefix = layout.volumeRoot.isEmpty ? "" : layout.volumeRoot + "/"
         var extras = Set<String>()
-        for entry in entries where entry.path.hasPrefix(prefix) {
-            let relative = String(entry.path.dropFirst(prefix.count))
-            guard let top = relative.split(separator: "/").first.map(String.init) else { continue }
+        for entry in entries {
+            guard let relative = layout.pathInVolume(entry.path),
+                  let top = PathParts.first(of: relative).map(String.init) else { continue }
             // Listings needn't hold an entry for each folder: `.background/bg.png` alone hides `.background`.
             if extraNames.contains(top) || (top == relative && !entry.isFolder && isBackgroundPicture(top)) {
                 extras.insert(prefix + top)
@@ -119,21 +120,21 @@ nonisolated enum DiskImageLayout {
                                        in entries: [(path: String, isFolder: Bool, isSymlink: Bool, linkTarget: String?)]) -> Bool {
         let ext = (name as NSString).pathExtension.lowercased()
         guard !name.isEmpty, !ArchiveEntry.isPackageName(name), !packageExtensions.contains(ext),
-              entries.contains(where: { $0.path.hasPrefix(name + "/") }) else { return false }
+              entries.contains(where: { PathParts.path(of: $0.path, inside: name) != nil }) else { return false }
         return entries.allSatisfy { $0.path != name || ($0.isFolder && !$0.isSymlink) }
     }
 
     /// APFS listings carry the link target; HFS+ ones don't, so a link named "Applications" is
     /// taken at its word.
     private static func dropFolder(name: String, target: String?) -> String? {
-        if let target, target.hasPrefix("/") { return target }
+        if let target, PathParts.isAbsolute(target) { return target }
         if (target ?? "").isEmpty, applicationsNames.contains(name) { return "/Applications" }
         return nil
     }
 
     /// Cached bookmark paths are descriptive metadata, never resolved on this Mac.
     static func isSafeDropFolder(_ path: String) -> Bool {
-        path.hasPrefix("/") && path != "/" && path.utf8.count <= 4_096 && !path.contains("\0")
-            && !path.split(separator: "/").contains(where: { $0 == "." || $0 == ".." })
+        PathParts.isAbsolute(path) && path != "/" && path.utf8.count <= 4_096 && !path.contains("\0")
+            && !PathParts.names(in: path).contains(where: { $0 == "." || $0 == ".." })
     }
 }

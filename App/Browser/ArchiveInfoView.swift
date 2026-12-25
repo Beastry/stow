@@ -38,7 +38,7 @@ struct ArchiveInfoView: View {
                 PropertyList([
                     PropertyRow(String(localized: "Files in archive"), archive.files.count.formatted(),
                                 detail: saved == nil ? nil : String(localized: "Including unsaved changes"), tone: .pending),
-                    PropertyRow(String(localized: "Total file size"), archive.totalSize.bytes,
+                    PropertyRow(String(localized: "Total file size"), archive.totalSize.bytes(isPartial: archive.isTotalSizePartial),
                                 detail: saved == nil ? nil : String(localized: "Including unsaved changes"), tone: .pending),
                     PropertyRow(packedArchive.packedSizeIncludesContainer ? String(localized: "Archive file size")
                                 : String(localized: "Packed file data"), packed.value,
@@ -117,7 +117,7 @@ struct ArchiveInfoView: View {
     static func packedFigures(_ archive: Archive) -> (value: String, change: String?) {
         guard let packed = archive.packedSize else { return (String(localized: "Not reported by the archive"), nil) }
         let total = archive.totalSize
-        guard total > 0 else { return (packed.bytes, nil) }
+        guard total > 0, !archive.isTotalSizePartial else { return (packed.bytes, nil) }
         let fraction = Double(packed) / Double(total)
         let change = fraction > 1
             ? String(localized: "\(Int(((fraction - 1) * 100).rounded()))% larger")

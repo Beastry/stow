@@ -17,6 +17,8 @@ nonisolated struct ErrorCode: Hashable, Sendable, CustomStringConvertible {
         case missingVolume = 102
         case sourceMissing = 103
         case unsupportedMethod = 104
+        case fileGone = 105
+        case fileEmpty = 106
         case passwordRequired = 110
         case wrongPassword = 111
         case damagedData = 120
@@ -65,6 +67,8 @@ nonisolated struct ErrorCode: Hashable, Sendable, CustomStringConvertible {
         case .failed: .unknown
         case .changedOnDisk: .changedOnDisk
         case .diskFull, .workingDiskFull: .diskFull
+        case .fileGone: .fileGone
+        case .fileEmpty: .fileEmpty
         }
     }
 }

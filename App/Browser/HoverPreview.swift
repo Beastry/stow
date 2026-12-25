@@ -250,7 +250,7 @@ struct HoverPreviewCardBody: View {
                     .font(.callout.weight(.medium))
                     .lineLimit(1)
                     .truncationMode(.middle)
-                Text("\(entry.kindDescription) · \(entry.size.bytes)")
+                Text("\(entry.kindDescription) · \(entry.sizeText)")
                     .font(.caption)
                     .monospacedDigit()
                     .foregroundStyle(.secondary)

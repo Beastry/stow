@@ -85,6 +85,8 @@ nonisolated struct ListRequest: Codable, Sendable {
     var recovering: Bool? = nil
     /// How many parts were sent with `addPart`; nil for an archive in one file.
     var parts: Int? = nil
+    /// The file is numbered as a part, though it's the only one there.
+    var isPart: Bool? = nil
 }
 
 nonisolated struct ListedEntry: Codable, Hashable, Sendable {
@@ -94,7 +96,7 @@ nonisolated struct ListedEntry: Codable, Hashable, Sendable {
     var isSymlink: Bool = false
     var linkTarget: String?
     var size: Int64
-    /// Missing for files that share a solid block with an earlier file.
+    /// Missing for files that share a solid block with an earlier file, and without a size to compare with.
     var packedSize: Int64?
     var modified: Date?
     var isEncrypted: Bool = false
@@ -106,6 +108,8 @@ nonisolated struct ListedEntry: Codable, Hashable, Sendable {
     /// there. Some tools write it although ZIP asks for "/". Decode the name before replacing them:
     /// in Shift JIS and Big5 the same byte can be the second half of a character.
     var hasBackslashes: Bool? = nil
+    /// The archive doesn't say how big the file is, as BZIP2 never does: `size` is 0 then.
+    var isSizeUnknown: Bool? = nil
 }
 
 nonisolated struct ArchiveListing: Codable, Sendable {
@@ -296,6 +300,10 @@ nonisolated enum EngineFailure: Int, Sendable {
     case workingDiskFull
     /// The files in it are locked with more than one password, and checking takes one.
     case severalPasswords
+    /// Nothing is where the archive was.
+    case fileGone
+    /// The archive is a file without a single byte.
+    case fileEmpty
 }
 
 nonisolated struct EngineError: LocalizedError, Sendable, Equatable {
@@ -385,6 +393,8 @@ nonisolated struct EngineError: LocalizedError, Sendable, Equatable {
         case .passwordRequired: String(localized: "This archive needs a password.")
         case .wrongPassword: String(localized: "The password is incorrect.")
         case .severalPasswords: String(localized: "Its files are locked with more than one password.")
+        case .fileGone: String(localized: "The file is no longer there.")
+        case .fileEmpty: String(localized: "This file is empty.")
         case .cancelled: String(localized: "Cancelled.")
         case .changedOnDisk: String(localized: "The archive changed on disk. Reload it or save a copy.")
         case .diskFull, .workingDiskFull: String(localized: "There isn’t enough space on the disk. Free up some space, then try again.")

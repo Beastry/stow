@@ -17,6 +17,47 @@ struct SplitArchiveTests {
         #expect(SplitArchive.baseName("notes.001") == nil)
     }
 
+    @Test func everyFormatPackSplitsHasNumberedParts() {
+        for format in PackFormat.allCases where format.supportsSplit {
+            #expect(SplitArchive.baseName("Trip.\(format.fileExtension).001") == "Trip.\(format.fileExtension)")
+            #expect(SplitArchive.isFirstPart(URL(filePath: "/tmp/Trip.\(format.fileExtension).001")))
+        }
+        #expect(SplitArchive.baseName("Trip.TGZ.012") == "Trip.TGZ")
+        #expect(["Trip.gz.001", "Trip.tar.lz4.001", "tar.001", "Trip.tar.01"].allSatisfy { SplitArchive.baseName($0) == nil })
+        #expect(ArchiveFormat.infer(fromName: "Trip.tar.gz.002") == .tarGz)
+        #expect(ArchiveFormat.infer(fromName: "Trip.zip.001") == .zip)
+        #expect(ArchiveFormat(sevenZipType: "gzip", name: "Trip.tar.gz.001") == .tarGz)
+        #expect(SevenZip.isTarball(name: "Trip.tar.xz.003") && !SevenZip.isTarball(name: "Trip.tar.003"))
+    }
+
+    /// Any part finds the others, and a gap is named.
+    @Test func anyPartFindsTheOthers() throws {
+        let folder = try TemporaryFolder()
+        defer { folder.cleanUp() }
+        func url(_ name: String) -> URL { folder.url.appending(path: name) }
+        let names = (1...4).map { "a.tar.gz.00\($0)" }
+        for name in names { try Data([1]).write(to: url(name)) }
+        for name in names {
+            #expect(try SplitArchive.parts(for: url(name)).map(\.lastPathComponent) == names)
+            #expect(LinkedSet.main(of: url(name)).lastPathComponent == names[0])
+        }
+        #expect(SplitArchive.archives(from: [url(names[2]), url(names[3])]).map(\.lastPathComponent) == [names[0]])
+        try FileManager.default.removeItem(at: url(names[2]))
+        let gap = try #require(expectEngineFailure(.missingVolume) { try SplitArchive.parts(for: url(names[3])) })
+        #expect(gap.message.contains(names[2]) && !gap.message.contains(names[1]))
+        try FileManager.default.removeItem(at: url(names[0]))
+        #expect(LinkedSet.main(of: url(names[3])) == url(names[3]))
+        let gaps = try #require(expectEngineFailure(.missingVolume) { try SplitArchive.parts(for: url(names[3])) })
+        #expect(gaps.message.contains(names[0]) && gaps.message.contains(names[2]))
+        // Four digits at 1,000, whichever way the first ones are written.
+        #expect(SplitArchive.firstNames(for: "a.zip.1000") == ["a.zip.0001", "a.zip.001"])
+        // Not a part, but a date: it's no use to list twenty million names.
+        try Data([1]).write(to: url("b.zip.001"))
+        try Data([1]).write(to: url("b.zip.20261224"))
+        let date = try #require(expectEngineFailure(.missingVolume) { try SplitArchive.parts(for: url("b.zip.001")) })
+        #expect(date.message.contains("b.zip.002") && date.message.count < 300)
+    }
+
     @Test func missingAndWrongNumberedPartsHaveRecovery() throws {
         let folder = try TemporaryFolder()
         defer { folder.cleanUp() }
@@ -166,5 +207,50 @@ struct SplitArchiveEngineTests {
         // Removing an interior volume must fail before a format/password error can obscure it.
         try FileManager.default.removeItem(at: output.appending(path: report.files[1]))
         await expectEngineFailure(.missingVolume) { _ = try await ArchiveEngine.shared.list(first, password: password) }
+    }
+
+    /// Every TAR Pack splits: the TAR in it is what opens, from whichever part.
+    @Test(arguments: PackFormat.allCases.filter { $0.supportsSplit && !$0.supportsPassword })
+    func opensSplitTars(format: PackFormat) async throws {
+        let folder = try TemporaryFolder()
+        defer { folder.cleanUp() }
+        let input = folder.url.appending(path: "input"), output = folder.url.appending(path: "parts")
+        let work = folder.url.appending(path: "work"), received = folder.url.appending(path: "received")
+        for url in [input, output, work, received] { try FileManager.default.createDirectory(at: url, withIntermediateDirectories: false) }
+        var random = SystemRandomNumberGenerator()
+        let files = Dictionary(uniqueKeysWithValues: (1...3).map { ("file \($0).bin", Data((0..<6_000).map { _ in random.next() as UInt8 })) })
+        for (name, bytes) in files { try bytes.write(to: input.appending(path: name)) }
+        let report = try await SevenZip.bundled()!.create(
+            CreateRequest(operationID: UUID().uuidString, archiveName: "Trip", format: format, volumeSize: 3_000, verify: true),
+            from: input, into: output, work: work) { _ in }
+        try #require(report.files.count > 4 && report.files[0] == "Trip.\(format.fileExtension).001")
+        let parts = report.files.map { output.appending(path: $0) }
+
+        for part in [parts[0], parts[2], parts[parts.count - 1]] {
+            let listing = try await ArchiveEngine.shared.list(part)
+            #expect(listing.entries.filter { !$0.isFolder }.map(\.path).sorted() == files.keys.sorted())
+            let archive = Archive(listing: listing, url: part)
+            #expect(archive.format == ArchiveFormat.infer(fromName: "Trip." + format.fileExtension))
+            #expect(EditableFormat(listing: listing, fileName: part.lastPathComponent) == nil)
+        }
+        let check = try await ArchiveEngine.shared.verify(parts[1])
+        #expect(check.basis == .stream || check.type == "tar")
+        let extracted = try await ArchiveEngine.shared.extract(parts[1], paths: []) { _ in }
+        defer { ArchiveEngine.shared.discard(extracted) }
+        try await ArchiveEngine.shared.receive(extracted, into: received)
+        for (name, bytes) in files { #expect(try Data(contentsOf: received.appending(path: name)) == bytes) }
+
+        // Without the last part there's no gap to see, only an archive that ends early.
+        try FileManager.default.removeItem(at: parts[parts.count - 1])
+        await expectEngineFailure(.missingVolume) { try await ArchiveEngine.shared.list(parts[0]) }
+        await expectEngineFailure(.missingVolume) { try await ArchiveEngine.shared.verify(parts[0]) }
+        await expectEngineFailure(.missingVolume) { try await ArchiveEngine.shared.extract(parts[0], paths: []) { _ in } }
+        try FileManager.default.removeItem(at: parts[2])
+        let gap = try #require(await expectEngineFailure(.missingVolume) { try await ArchiveEngine.shared.list(parts[0]) })
+        #expect(gap.message.contains(report.files[2]))
+        // The first one alone looks like a whole archive that is cut off.
+        for part in parts.dropFirst() { try? FileManager.default.removeItem(at: part) }
+        await expectEngineFailure(.missingVolume) { try await ArchiveEngine.shared.list(parts[0]) }
+        await expectEngineFailure(.missingVolume) { try await ArchiveEngine.shared.verify(parts[0]) }
     }
 }

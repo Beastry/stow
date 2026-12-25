@@ -12,7 +12,8 @@ nonisolated struct NestedHit: Hashable, Sendable {
     /// ("Earlier Rounds/Old Explorations.7z/Round 1/Logo.png").
     var entry: ArchiveEntry {
         var entry = ArchiveEntry(path: container.path + "/" + inner.path, isFolder: inner.isFolder,
-                                 size: inner.size, packedSize: inner.packedSize, modified: inner.modified)
+                                 size: inner.size, packedSize: inner.packedSize, modified: inner.modified,
+                                 isSizeUnknown: inner.isSizeUnknown)
         entry.isHelper = inner.isHelper
         return entry
     }
@@ -62,7 +63,7 @@ final class NestedSearch {
 
     init(archive: Archive) {
         let all = archive.index.visible.filter { !$0.isFolder && $0.kind == .archive }.sorted { $0.path < $1.path }
-        let partition = Self.partition(all)
+        let partition = Self.partition(all, fallbackSize: archive.packedSize ?? 0)
         candidates = partition.picked
         omissions = partition.omitted
         pending = candidates.count
@@ -73,20 +74,23 @@ final class NestedSearch {
         partition(archives).picked
     }
 
-    private static func partition(_ archives: [ArchiveEntry]) -> (picked: [ArchiveEntry], omitted: [NestedSearchOmission]) {
+    /// `fallbackSize` is the outer archive's, for an inner one it gives no size for (a ZIP in a BZIP2 file):
+    /// an archive hardly shrinks when it's packed again.
+    private static func partition(_ archives: [ArchiveEntry], fallbackSize: Int64 = 0) -> (picked: [ArchiveEntry], omitted: [NestedSearchOmission]) {
         var total: Int64 = 0
         var picked: [ArchiveEntry] = []
         var omitted: [NestedSearchOmission] = []
         for entry in archives {
+            let size = entry.isSizeUnknown ? max(entry.size, fallbackSize) : entry.size
             let reason: NestedSearchOmission.Reason?
             if picked.count >= maxArchives { reason = .archiveCountLimit }
-            else if entry.size > maxArchiveSize { reason = .archiveSizeLimit }
-            else if entry.size > maxTotalSize - total { reason = .totalSizeLimit }
+            else if size > maxArchiveSize { reason = .archiveSizeLimit }
+            else if size > maxTotalSize - total { reason = .totalSizeLimit }
             else { reason = nil }
             if let reason {
                 omitted.append(NestedSearchOmission(container: entry, reason: reason))
             } else {
-                total += max(0, entry.size)
+                total += max(0, size)
                 picked.append(entry)
             }
         }

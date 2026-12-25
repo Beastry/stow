@@ -98,6 +98,11 @@ nonisolated enum ArchiveTypes {
         ArchiveType("public.archive.apk", String(localized: "Android package"), ["apk"], .installers, system: false, suggested: false),
     ]
 
+    /// How the names of compressed TARs end. Stow shows the TAR in them, not one compressed file.
+    static let compressedTarEndings = [".tar.gz", ".tgz", ".tar.xz", ".txz", ".tar.bz2", ".tbz", ".tbz2", ".tb2",
+                                       ".tar.zst", ".tzst", ".tar.lz", ".tar.lzma", ".tlz", ".tar.z", ".taz",
+                                       ".tar.lz4", ".tlz4"]
+
     static func type(withIdentifier identifier: String) -> ArchiveType? {
         all.first { $0.id == identifier }
     }

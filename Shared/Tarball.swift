@@ -6,22 +6,20 @@ import Foundation
 /// reads the tar from standard input. Nothing is written to disk on the way. For LZ4, which 7-Zip
 /// can't read, Stow's own reader (`LZ4`) takes the first one's place.
 nonisolated extension SevenZip {
-    private static let tarSuffixes = [".tar.gz", ".tgz", ".tar.xz", ".txz", ".tar.bz2", ".tbz", ".tbz2", ".tb2",
-                                      ".tar.zst", ".tzst", ".tar.lz", ".tar.lzma", ".tlz", ".tar.z", ".taz",
-                                      ".tar.lz4", ".tlz4"]
-
     /// Decided by name, the same way for listing and extracting, so what's shown is what extracts.
-    static func isTarball(name: String) -> Bool { tarSuffix(of: name) != nil }
+    /// Numbered parts go by the name of the archive they were cut from.
+    static func isTarball(name: String) -> Bool { tarSuffix(of: SplitArchive.baseName(name) ?? name) != nil }
 
     /// ".tar.zst" for "logs.tar.zst"; nil for a name that isn't a compressed TAR's.
     static func tarSuffix(of name: String) -> String? {
         let lower = name.lowercased()
-        return tarSuffixes.first { lower.hasSuffix($0) }
+        return ArchiveTypes.compressedTarEndings.first { lower.hasSuffix($0) }
     }
 
-    /// The tar's entries; nil when the stream doesn't hold a tar after all.
-    func tarballEntries(_ input: Prepared) async throws(EngineError) -> [ListedEntry]? {
-        let result = try await pipeline(input, consumer: ["l", "-slt", "-sccUTF-8", "-si", "-ttar"])
+    /// The tar's entries; nil when the stream doesn't hold a tar after all. `isPart`: throws when the
+    /// stream is cut off or damaged, which doesn't always keep 7-Zip from listing a tar, even an empty one.
+    func tarballEntries(_ input: Prepared, isPart: Bool = false) async throws(EngineError) -> [ListedEntry]? {
+        let result = try await pipeline(input, consumer: ["l", "-slt", "-sccUTF-8", "-si", "-ttar"], needsWholeStream: isPart)
         guard result.status == 0, let listing = Self.parseListing(result.output) else { return nil }
         return listing.entries
     }
@@ -69,8 +67,9 @@ nonisolated extension SevenZip {
     ///
     /// `checksStream`: damage fails the run even when the tar still reads (#423). The checksum is
     /// the stream's, at its end, so only the decompressor can tell that a file's contents are wrong.
-    /// Listing does without: a damaged tarball still shows what can be read.
-    private func pipeline(_ input: Prepared, consumer: [String], checksStream: Bool = false,
+    /// Listing does without: a damaged tarball still shows what can be read. `needsWholeStream` doesn't
+    /// even let the consumer's own trouble hide that the stream is damaged.
+    private func pipeline(_ input: Prepared, consumer: [String], checksStream: Bool = false, needsWholeStream: Bool = false,
                           progress onProgress: (@Sendable (Double) -> Void)? = nil) async throws(EngineError) -> RunResult {
         if input.isLZ4 {
             return try await lz4Pipeline(path: input.path, consumer: consumer, checksStream: checksStream, progress: onProgress)
@@ -109,7 +108,7 @@ nonisolated extension SevenZip {
             // The reader stops at the tar's end marker, and more can follow it. Cut off there, the
             // decompressor never gets to the checksum. With this end closed it can't wait for a
             // reader that's gone.
-            if checksStream, second == 0 { await Self.readToEnd(streamHandle) }
+            if needsWholeStream || (checksStream && second == 0) { await Self.readToEnd(streamHandle) }
             try? streamHandle.close()
             return await (first, second)
         } onCancel: {
@@ -122,8 +121,10 @@ nonisolated extension SevenZip {
                                      errors: Self.withoutProgress(String(decoding: decompressorErrors, as: UTF8.self)))
         // As in `read`. Nothing came out of the archive, so nothing was made of it either.
         if Self.refusesInput(decompressor, at: input.path), try input.copyParts() {
-            return try await pipeline(input, consumer: consumer, checksStream: checksStream, progress: onProgress)
+            return try await pipeline(input, consumer: consumer, checksStream: checksStream,
+                                      needsWholeStream: needsWholeStream, progress: onProgress)
         }
+        if needsWholeStream, !Self.isIntact(decompressor) { try Self.check(decompressor) }
         let consumed = RunResult(status: statuses.1, output: String(decoding: consumerOutput, as: UTF8.self),
                                  errors: String(decoding: consumerErrors, as: UTF8.self))
         try Self.checkStream(decompressor, consumer: consumed, checksStream: checksStream)

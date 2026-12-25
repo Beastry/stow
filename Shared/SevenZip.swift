@@ -31,18 +31,20 @@ nonisolated struct SevenZip: Sendable {
     /// the way Stow did before, for the benchmark in PerformanceTests. `recovering` lists what can be
     /// proven of a ZIP whose list of files is damaged (`ZipRecovery`); entries handed over on the way
     /// are provisional then, as they are for any listing that hasn't finished.
+    /// `isPart`: the archive is all there is of a numbered set, so when it ends early, parts are missing.
     func list(_ archive: ArchiveInput, password: String? = nil, streamed: Bool = true, recovering: Bool = false,
-              onEntries: (@Sendable ([ListedEntry]) -> Void)? = nil) async throws(EngineError) -> ArchiveListing {
+              isPart: Bool = false, onEntries: (@Sendable ([ListedEntry]) -> Void)? = nil) async throws(EngineError) -> ArchiveListing {
         try await reading(archive) { input throws(EngineError) in
-            try await list(input, password: password, streamed: streamed, recovering: recovering, onEntries: onEntries)
+            try await list(input, password: password, streamed: streamed, recovering: recovering,
+                           isPart: isPart || input.isNumbered, onEntries: onEntries)
         }
     }
 
-    private func list(_ input: Prepared, password: String?, streamed: Bool, recovering: Bool,
+    private func list(_ input: Prepared, password: String?, streamed: Bool, recovering: Bool, isPart: Bool,
                       onEntries: (@Sendable ([ListedEntry]) -> Void)?) async throws(EngineError) -> ArchiveListing {
         if input.isLZ4 {
             let listing = try Self.listLZ4(input.path)
-            if let tarball = try await tarballListing(listing, input: input, onEntries: onEntries) { return tarball }
+            if let tarball = try await tarballListing(listing, input: input, isPart: isPart, onEntries: onEntries) { return tarball }
             onEntries?(listing.entries)
             return listing
         }
@@ -86,7 +88,7 @@ nonisolated struct SevenZip: Sendable {
         if listing.type == "zip", recovered == nil {
             listing.comment = input.zipComment(tailSize: listing.tailSize ?? 0)
         }
-        if let tarball = try await tarballListing(listing, input: input, onEntries: onEntries) { return tarball }
+        if let tarball = try await tarballListing(listing, input: input, isPart: isPart, onEntries: onEntries) { return tarball }
         if let onEntries, recovered == nil {
             let remaining = streamed && fast != nil ? stream.takeEntries() : listing.entries
             if !remaining.isEmpty { onEntries(remaining) }
@@ -118,10 +120,17 @@ nonisolated struct SevenZip: Sendable {
     }
 
     /// The tar inside a compressed stream's listing; nil when the name or the contents say it isn't one.
-    private func tarballListing(_ stream: ArchiveListing, input: Prepared,
+    /// A damaged stream then shows as the one file it is, except in numbered parts: there a part is missing.
+    private func tarballListing(_ stream: ArchiveListing, input: Prepared, isPart: Bool,
                                 onEntries: (@Sendable ([ListedEntry]) -> Void)?) async throws(EngineError) -> ArchiveListing? {
         guard Self.isTarball(name: (input.path as NSString).lastPathComponent) else { return nil }
-        let entries = try? await tarballEntries(input)
+        let entries: [ListedEntry]?
+        do {
+            entries = try await tarballEntries(input, isPart: isPart)
+        } catch {
+            if isPart { throw error }
+            entries = nil
+        }
         if Task.isCancelled { throw EngineError(.cancelled) }
         guard let entries else { return nil }
         var listing = stream // still "gzip", "xz"…: the format reads as TAR.GZ, TAR.XZ
@@ -393,16 +402,19 @@ nonisolated struct SevenZip: Sendable {
         let mode = fields["Mode"] ?? attributes.split(separator: " ").last.map(String.init) ?? ""
         let isFolder = fields["Folder"] == "+" || attributes.hasPrefix("D") || mode.hasPrefix("d")
         let link = fields["Symbolic Link"].flatMap { $0.isEmpty ? nil : $0 }
+        let isSymlink = link != nil || (mode.count == 10 && mode.hasPrefix("l"))
+        let size = fields["Size"].flatMap { Int64($0) }, isUnknown = size == nil && !isFolder && !isSymlink
         return ListedEntry(
             path: path,
             isFolder: isFolder,
-            isSymlink: link != nil || (mode.count == 10 && mode.hasPrefix("l")),
+            isSymlink: isSymlink,
             linkTarget: link,
-            size: fields["Size"].flatMap { Int64($0) } ?? 0,
-            packedSize: fields["Packed Size"].flatMap { Int64($0) },
+            size: size ?? 0,
+            packedSize: isUnknown ? nil : fields["Packed Size"].flatMap { Int64($0) },
             modified: fields["Modified"].flatMap(parseDate),
             isEncrypted: fields["Encrypted"] == "+",
-            hasBackslashes: hasBackslashes(path, hostOS: fields["Host OS"])
+            hasBackslashes: hasBackslashes(path, hostOS: fields["Host OS"]),
+            isSizeUnknown: isUnknown ? true : nil
         )
     }
 
@@ -442,12 +454,11 @@ nonisolated struct SevenZip: Sendable {
     /// where the path needs a folder of the same name, or a name the volume refuses. Disk full,
     /// permissions and the rest still fail the extraction.
     static func unwritableOutputs(in errors: String, under directory: URL) -> [String] {
-        let roots = Set([directory.path, PathContainment.resolvedPath(directory.path)]).map { $0 + "/" }
+        let roots = Set([directory.path, PathContainment.resolvedPath(directory.path)])
         return errors.split(whereSeparator: \.isNewline).compactMap { line -> String? in
             guard isUnwritable(line), let start = line.range(of: " : /") else { return nil }
             let path = String(line[line.index(after: start.lowerBound)...].dropFirst(2))
-            guard let root = roots.first(where: path.hasPrefix) else { return nil }
-            return String(path.dropFirst(root.count))
+            return roots.lazy.compactMap { PathParts.path(of: path, inside: $0) }.first
         }
     }
 
@@ -456,7 +467,7 @@ nonisolated struct SevenZip: Sendable {
     /// removes anything with contents, nor the file that stood in a folder's way.
     static func removeEmptyFolders(leading unwritable: [String], in directory: URL) {
         for path in unwritable {
-            var folders = path.split(separator: "/").dropLast()
+            var folders = PathParts.names(in: path).dropLast()
             while !folders.isEmpty {
                 let folder = directory.path + "/" + folders.joined(separator: "/")
                 if rmdir(folder) != 0, errno != ENOENT, errno != ENAMETOOLONG { break }

@@ -120,10 +120,10 @@ enum Extraction {
             !options.skipSystemFiles || (selection ?? []).contains { $0.path == helper.path }
         }
         let parents = Set(entries.map(\.parent))
+        let chosen = selected.map { Set($0.map(\.path)) }, folders = Set((selected ?? []).filter(\.isFolder).map(\.path))
         let targets = entries.sorted { $0.path < $1.path }.filter { entry in
-            (!entry.isFolder || !parents.contains(entry.path)) && (selected?.contains {
-                $0.path == entry.path || ($0.isFolder && entry.path.hasPrefix($0.path + "/"))
-            } ?? true)
+            (!entry.isFolder || !parents.contains(entry.path))
+                && (chosen.map { $0.contains(entry.path) || PathParts.contains(entry.path, inAnyOf: folders) } ?? true)
         }
         let stageFolder = try makeStaging(for: destination)
         defer { WorkFolders.shared.remove(stageFolder) }
@@ -172,7 +172,7 @@ enum Extraction {
                         if exists(source) {
                             let target = root.appending(path: entry.path)
                             var parent = root
-                            for component in entry.path.split(separator: "/").dropLast() {
+                            for component in PathParts.names(in: entry.path).dropLast() {
                                 parent.append(path: String(component))
                                 if exists(parent) {
                                     let values = try parent.resourceValues(forKeys: [.isDirectoryKey, .isSymbolicLinkKey])
@@ -181,8 +181,7 @@ enum Extraction {
                                     }
                                 } else {
                                     try manager.createDirectory(at: parent, withIntermediateDirectories: false)
-                                    let relative = String(parent.path.dropFirst(root.path.count + 1))
-                                    let original = part.root.appending(path: relative)
+                                    let original = part.root.appending(path: PathParts.path(of: parent.path, inside: root.path) ?? "")
                                     if let sourceAttributes = try? manager.attributesOfItem(atPath: original.path) {
                                         folderAttributes[parent] = sourceAttributes.filter {
                                             $0.key == .modificationDate || $0.key == .creationDate
@@ -220,10 +219,9 @@ enum Extraction {
                 }
                 result = try await publish(staged, archive: archive, to: destination, options: options)
             }
-            let skippedSources = result.placement.skippedSources.map(\.path)
+            let skippedSources = Set(result.placement.skippedSources.map(\.path))
             result.passwordCompleted = surviving.filter { entry in
-                let path = root.appending(path: entry).path
-                return !skippedSources.contains { path == $0 || path.hasPrefix($0 + "/") }
+                !PathParts.contains(root.appending(path: entry).path, inAnyOf: skippedSources)
             }
             result.passwordSkipped = skipped
             let accountedFor = Set(result.passwordCompleted + skipped)
@@ -330,7 +328,7 @@ enum Extraction {
             // Someone who chose one of them on purpose gets it.
             let chosen = (selection ?? []).map(\.path)
             for extra in archive.installerExtras
-            where !chosen.contains(where: { $0 == extra || $0.hasPrefix(extra + "/") }) {
+            where !chosen.contains(where: { PathParts.contains($0, in: extra) }) {
                 try? FileManager.default.removeItem(at: root.appending(path: extra))
             }
             let restored = AppleDouble.apply(output.report.macMetadata, in: root)
@@ -399,14 +397,19 @@ enum Extraction {
     /// outside the folder, so extracting the folder alone would leave its files' details behind
     /// (inline `dir/._name` companions come with the folder anyway).
     static func appleDoubles(for paths: [String], in available: Set<String>) -> [String] {
+        func trimmed(_ path: String) -> String { path.hasSuffix("/") ? String(path.dropLast()) : path }
+        let folders = Set(paths.map { "__MACOSX/" + trimmed($0) })
+        var companions: [String: [String]] = [:]
+        for path in available where PathParts.first(of: path) == "__MACOSX" {
+            for folder in PathParts.folders(of: path) where folders.contains(folder) { companions[folder, default: []].append(path) }
+        }
         var seen = Set<String>()
         return paths.flatMap { path -> [String] in
-            let trimmed = path.hasSuffix("/") ? String(path.dropLast()) : path
+            let trimmed = trimmed(path)
             let name = (trimmed as NSString).lastPathComponent
             let parent = (trimmed as NSString).deletingLastPathComponent
             let inline = parent.isEmpty ? "._\(name)" : "\(parent)/._\(name)"
-            let inside = "__MACOSX/" + trimmed + "/"
-            let nested = available.filter { $0.hasPrefix(inside) }.sorted()
+            let nested = (companions["__MACOSX/" + trimmed] ?? []).sorted()
             return ([inline, "__MACOSX/" + inline].filter(available.contains) + nested).filter { seen.insert($0).inserted }
         }
     }

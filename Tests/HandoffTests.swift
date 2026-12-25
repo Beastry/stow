@@ -34,6 +34,16 @@ struct HandoffTests {
         #expect(staysBehind == [.extractHere, .extractToFolder, .quickCompress, .addToTray])
     }
 
+    /// To Swift the slash and a mark after it are one character.
+    @Test func aNameThatBeginsWithAMarkIsAPath() throws {
+        let handoff = Handoff(mailbox: MemoryMailbox())
+        let request = try handoff.receive(try handoff.send(HandoffRequest(action: .open, paths: ["/\u{301}x.zip"])))
+        #expect(request.paths == ["/\u{301}x.zip"])
+        #expect(throws: HandoffError.invalidRequest) {
+            try handoff.receive(try handoff.send(HandoffRequest(action: .open, paths: ["/a/../\u{301}x.zip"])))
+        }
+    }
+
     @Test func tokensWorkOnce() throws {
         let handoff = Handoff(mailbox: MemoryMailbox())
         let url = try handoff.send(HandoffRequest(action: .open, paths: ["/a.zip"]))

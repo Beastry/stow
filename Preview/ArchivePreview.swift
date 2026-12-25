@@ -58,7 +58,7 @@ private struct ListedPreview: View {
             VStack(alignment: .leading, spacing: 12) {
                 PreviewHeader(name: model.name, format: model.format, summary: model.summary,
                               isEncrypted: model.isEncrypted, openInStow: openInStow)
-                if let packed = model.packedSize, model.totalSize > 0 {
+                if let packed = model.packedSize, model.totalSize > 0, !model.isTotalSizePartial {
                     PackedBar(packed: packed, total: model.totalSize)
                 }
                 if let finding = model.headline {
@@ -257,7 +257,7 @@ private struct TreeRow: View {
                 .truncationMode(.middle)
             Spacer(minLength: 12)
             if !row.isFolder {
-                Text(row.size.bytes)
+                Text(row.size)
                     .monospacedDigit()
                     .foregroundStyle(.secondary)
             }
@@ -268,7 +268,7 @@ private struct TreeRow: View {
         .frame(height: 22)
         .contentShape(Rectangle())
         .accessibilityElement(children: .combine)
-        .accessibilityLabel([row.name, row.isFolder ? String(localized: "Folder") : (UTType(filenameExtension: (row.name as NSString).pathExtension)?.localizedDescription ?? String(localized: "File")), row.isFolder ? nil : row.size.bytes].compactMap { $0 }.joined(separator: ", "))
+        .accessibilityLabel([row.name, row.isFolder ? String(localized: "Folder") : (UTType(filenameExtension: (row.name as NSString).pathExtension)?.localizedDescription ?? String(localized: "File")), row.isFolder ? nil : row.size].compactMap { $0 }.joined(separator: ", "))
     }
 
     /// Finder's own icons; cached per type because Quick Look rows scroll fast.

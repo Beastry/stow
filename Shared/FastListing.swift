@@ -255,16 +255,19 @@ nonisolated extension SevenZip {
         // "D drwxr-xr-x", " lrwxr-xr-x", "A -rw-r--r--": DOS flags, then a Unix mode string.
         let mode = attributes.split(separator: " ").last.map(String.init) ?? ""
         let isFolder = fields.folder || attributes.hasPrefix("D") || mode.hasPrefix("d")
+        let isSymlink = fields.link != nil || (mode.count == 10 && mode.hasPrefix("l"))
+        let isUnknown = fields.size == nil && !isFolder && !isSymlink
         return ListedEntry(
             path: path,
             isFolder: isFolder,
-            isSymlink: fields.link != nil || (mode.count == 10 && mode.hasPrefix("l")),
+            isSymlink: isSymlink,
             linkTarget: fields.link,
             size: fields.size ?? 0,
-            packedSize: fields.packedSize,
+            packedSize: isUnknown ? nil : fields.packedSize,
             modified: fields.modified,
             isEncrypted: fields.encrypted,
-            hasBackslashes: hasBackslashes(path, hostOS: fields.hostOS)
+            hasBackslashes: hasBackslashes(path, hostOS: fields.hostOS),
+            isSizeUnknown: isUnknown ? true : nil
         )
     }
 }

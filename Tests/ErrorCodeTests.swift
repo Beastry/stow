@@ -10,7 +10,7 @@ struct ErrorCodeTests {
     @Test func tableIsPinned() {
         let reasons = Dictionary(uniqueKeysWithValues: ErrorCode.Reason.allCases.map { ("\($0)", $0.rawValue) })
         #expect(reasons == [
-            "notAnArchive": 100, "noReadAccess": 101, "missingVolume": 102, "sourceMissing": 103, "unsupportedMethod": 104, "passwordRequired": 110, "wrongPassword": 111,
+            "notAnArchive": 100, "noReadAccess": 101, "missingVolume": 102, "sourceMissing": 103, "unsupportedMethod": 104, "fileGone": 105, "fileEmpty": 106, "passwordRequired": 110, "wrongPassword": 111,
             "damagedData": 120, "damagedStructure": 121, "diskFull": 130, "noWriteAccess": 140,
             "engineMissing": 150, "engineOutdated": 151, "engineStopped": 152,
             "changedOnDisk": 160, "cancelled": 170, "limit": 180, "appRunning": 181, "unknown": 199,
@@ -25,12 +25,14 @@ struct ErrorCodeTests {
             (.notAnArchive, .notAnArchive), (.passwordRequired, .passwordRequired), (.wrongPassword, .wrongPassword),
             (.missingVolume, .missingVolume), (.cancelled, .cancelled), (.failed, .unknown), (.changedOnDisk, .changedOnDisk),
             (.diskFull, .diskFull), (.workingDiskFull, .diskFull), (.severalPasswords, .passwordRequired),
+            (.fileGone, .fileGone), (.fileEmpty, .fileEmpty),
         ]
         for (failure, reason) in pairs { #expect(ErrorCode.reason(for: failure) == reason) }
         // Engine raw values cross XPC; they're part of the contract too.
         #expect(EngineFailure.incompatibleVersion.rawValue == 1 && EngineFailure.changedOnDisk.rawValue == 9)
         #expect(EngineFailure.diskFull.rawValue == 11 && EngineFailure.workingDiskFull.rawValue == 12)
         #expect(EngineFailure.severalPasswords.rawValue == 13)
+        #expect(EngineFailure.fileGone.rawValue == 14 && EngineFailure.fileEmpty.rawValue == 15)
     }
 
     @Test func failuresCarryStableCodes() {
@@ -62,6 +64,8 @@ struct ErrorCodeTests {
             (EngineError(.failed, "Unexpected end of archive"), .verify, "VER-121"),
             (EngineError(.workingDiskFull), .verify, "VER-130"),
             (EngineError(.changedOnDisk), .verify, "VER-160"),
+            (EngineError(.fileGone), .open, "OPN-105"),
+            (EngineError(.fileEmpty), .verify, "VER-106"),
         ]
         for (error, operation, code) in cases {
             #expect(Failure(error, operation, name: "Backup.zip").code.description == code, "\(error)")

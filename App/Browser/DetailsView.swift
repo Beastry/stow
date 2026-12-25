@@ -248,7 +248,7 @@ private struct NestedDetail: View {
                 .frame(maxWidth: .infinity)
             ItemIdentity(name: hit.inner.name, kind: hit.inner.kindDescription.capitalizedFirst)
             PropertyList([
-                PropertyRow(String(localized: "Size"), hit.inner.size.bytes),
+                PropertyRow(String(localized: "Size"), hit.inner.sizeFigure),
             ] + (hit.inner.modified > Date(timeIntervalSince1970: 0) ? [
                 PropertyRow(String(localized: "Modified"), hit.inner.modified.formatted(date: .abbreviated, time: .shortened)),
             ] : []) + [
@@ -291,7 +291,7 @@ private struct EntryDetail: View {
             let compressed = DetailsPane.compressedFigures(size: entry.size, packed: entry.packedSize,
                                                            staged: model.editSession.state(for: entry.path))
             PropertyList([
-                PropertyRow(String(localized: "Size"), entry.size.bytes),
+                PropertyRow(String(localized: "Size"), entry.sizeFigure),
                 PropertyRow(String(localized: "Packed file data"), compressed.value, detail: compressed.saved),
             ] + (hasDate ? [PropertyRow(String(localized: "Modified"), entry.modified.formatted(date: .abbreviated, time: .shortened))] : []) + [
                 PropertyRow(String(localized: "Location in archive"), model.location(ofFolder: entry.parent), layout: .stacked),
@@ -412,7 +412,7 @@ private struct MultiDetail: View {
 
             VStack(alignment: .leading, spacing: Space.xs) {
                 PropertyList([
-                    PropertyRow(String(localized: "Combined file size"), DetailsPane.combinedSize(of: entries).bytes),
+                    PropertyRow(String(localized: "Combined file size"), DetailsPane.combinedSize(of: entries).bytes(isPartial: entries.contains(where: \.isSizeUnknown))),
                 ])
                 // Only worth saying when something selected can hold other items.
                 if entries.contains(where: \.isNavigable) {

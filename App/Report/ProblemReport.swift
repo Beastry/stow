@@ -101,6 +101,8 @@ extension ErrorCode.Reason {
         case .missingVolume: "archive parts are missing"
         case .sourceMissing: "a file to pack is gone"
         case .unsupportedMethod: "unsupported compression method"
+        case .fileGone: "the archive is gone"
+        case .fileEmpty: "the archive is an empty file"
         case .passwordRequired: "needs a password"
         case .wrongPassword: "wrong password"
         case .damagedData: "damaged data"

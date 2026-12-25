@@ -51,6 +51,19 @@ nonisolated enum PathParts {
         return name.precomposedStringWithCanonicalMapping.folding(options: .caseInsensitive, locale: nil)
     }
 
+    /// Whether `path`, or a folder it's in, is one of `roots`. As quick with many of them as with one.
+    static func contains(_ path: String, inAnyOf roots: Set<String>) -> Bool {
+        if roots.isEmpty { return false }
+        if roots.contains(path) { return true }
+        return folders(of: path).contains { roots.contains($0) }
+    }
+
+    /// The folders `path` is in, the innermost first: "a/b" and "a" for "a/b/c".
+    static func folders(of path: String) -> [String] {
+        let bytes = path.utf8
+        return bytes.indices.reversed().filter { bytes[$0] == slash && $0 != path.startIndex }.map { String(path[..<$0]) }
+    }
+
     /// Whether `path` is `root` or somewhere in it.
     static func contains(_ path: String, in root: String) -> Bool { rest(of: path, after: root) != nil }
 

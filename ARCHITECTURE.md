@@ -35,11 +35,17 @@ a Zstd-in-7Z decoder registration, and TAR pax reading fixes for archives made b
     write that puts the old size and time back isn't noticed; formats with checksums still fail on it.
 - **Split archives:** Stow sends the parts one by one (`addPart`), and 7-Zip finds them by name beside the
   first. Numbered parts (`.001`) are one file cut up: 7-Zip lists that file as an archive around the real one,
-  a level both listing parsers skip. The parts of a RAR or `.z01` set each have headers of their own (#502).
+  a level both listing parsers skip. They can be cut from a ZIP, a 7Z or any TAR but LZ4's, and open from any
+  part. Nothing says how many there are, so the last one missing shows only as data that ends early: a TAR
+  in parts is listed only when its whole stream reads. The parts of a RAR or `.z01` set each have headers of their own (#502).
   `LinkedSet` works out which files belong together from what they say, not only from their names. A RAR's
   last part says it's the last and a ZIP's says how many there are, so a missing part has a name.
 - **Listing:** `7zz l -slt`, parsed into `ArchiveListing`, mapped into `Archive` with names shown
-  where they would actually be written, plus listing-time Checkup findings.
+  where they would actually be written, plus listing-time Checkup findings. A size the archive doesn't
+  store (BZIP2, Z, streamed RAR or LZ4) is `isSizeUnknown`, with `size` 0: totals say "At least", and nothing
+  is worked out from it.
+- **Before opening:** `ArchiveFile.check` tells a file that's gone (105) or empty (106) from a damaged one,
+  before any folder is asked for.
 - **Embedded ZIP compatibility:** after an unrecognized-input failure, listing, extraction and
   verification retry with explicit ZIP scanning bounded by the archive's size (`-tzip:s<size>b`).
   Recognized damaged archives and password errors are not retried. Checkup retains prefix/tail
