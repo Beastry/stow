@@ -12,7 +12,9 @@ nonisolated struct FileIdentity: Equatable, @unchecked Sendable {
 
     init(of url: URL) throws(EngineError) {
         // A link has a size and a date of its own.
-        let url = ArchiveSaver.file(at: url)
+        var url = ArchiveSaver.file(at: url)
+        // The URL may still know what it was told about the file that was there before.
+        url.removeAllCachedResourceValues()
         do {
             let values = try url.resourceValues(forKeys: [.fileResourceIdentifierKey, .fileSizeKey, .contentModificationDateKey])
             guard let identifier = values.fileResourceIdentifier as? NSObject, let size = values.fileSize else {
