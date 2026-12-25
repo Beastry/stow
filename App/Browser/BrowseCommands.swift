@@ -44,7 +44,8 @@ struct BrowseCommands: Commands {
                 .disabled(browser?.archive.source == nil || browser?.editSession.isSaving == true)
             Button("Rename Archive…") { app.passwords.performCommand { if let browser { Task { await browser.renameArchive() } } } }
                 .disabled(app.passwords.question != nil)
-                .disabled(browser?.archive.source == nil || browser?.editSession.isSaving == true || browser?.levels.count != 1)
+                .disabled(browser?.archive.source == nil || browser?.editSession.isSaving == true || browser?.levels.count != 1
+                          || browser?.missingArchiveName != nil)
             // Acts on the saved file at once; edits that aren't saved stay out of it (#447).
             Button("Verify Archive") { app.passwords.performCommand { app.verifyOpenArchive() } }
                 .disabled(app.passwords.question != nil)

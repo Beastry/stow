@@ -125,10 +125,22 @@ struct ListSortTests {
         let browsing = try await BrowsingWindow((0..<count).map { "Item \($0).txt" }, in: .list)
         defer { browsing.close() }
         let model = browsing.model, window = browsing.window
-        func header(_ column: Int) throws -> NSPoint {
+        /// AppKit follows the mouse in the header until the button is up, so that event waits already.
+        func clickHeader(_ column: Int) async throws {
             let header = try #require(browsing.table?.headerView)
             let frame = header.headerRect(ofColumn: column)
-            return header.convert(NSPoint(x: frame.minX + 30, y: frame.midY), to: nil)
+            let point = header.convert(NSPoint(x: frame.minX + 30, y: frame.midY), to: nil)
+            // Nothing lies over it, so a real click gets there too.
+            let hit = window.root.hitTest(window.root.superview?.convert(point, from: nil) ?? point)
+            #expect(hit === header, "\(hit.map { String(describing: type(of: $0)) } ?? "nothing") is there, frame \(frame), point \(point)")
+            func event(_ type: NSEvent.EventType) throws -> NSEvent {
+                try #require(NSEvent.mouseEvent(with: type, location: point, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+                                                windowNumber: header.window?.windowNumber ?? 0, context: nil, eventNumber: 0, clickCount: 1,
+                                                pressure: type == .leftMouseDown ? 1 : 0))
+            }
+            NSApp.postEvent(try event(.leftMouseUp), atStart: false)
+            header.mouseDown(with: try event(.leftMouseDown))
+            for _ in 0..<4 { try await window.settle() }
         }
         func arrow() throws -> NSSortDescriptor? { try #require(browsing.table).sortDescriptors.first }
         /// The selected row is between the header and the bottom of the list.
@@ -137,23 +149,22 @@ struct ListSortTests {
             let clip = try #require(table.enclosingScrollView).contentView.bounds
             return try browsing.room(aboveRow: row) >= -1 && table.rect(ofRow: row).maxY <= clip.maxY + 1
         }
+        // Windows here share what's remembered, so the case before may have left another order.
+        model.sortList(by: .standard)
         model.select(["Item 3.txt"])
         try await window.settle()
         #expect(try arrow()?.ascending == true)
         let clock = ContinuousClock(), start = clock.now
-        try await window.click(try header(0))
-        for _ in 0..<4 { try await window.settle() }
+        try await clickHeader(0)
         print("Sorted \(count) files in \(clock.now - start)")
         #expect(model.listSort == ListSort(.name, .reverse) && model.visibleEntries.first?.path == "Item \(count - 1).txt")
         #expect(try arrow()?.ascending == false)
         #expect(try browsing.table?.numberOfRows == count && isInSight())
         #expect(model.selection == ["Item 3.txt"] && window.isHeld)
-        try await window.click(try header(0))
-        for _ in 0..<4 { try await window.settle() }
+        try await clickHeader(0)
         #expect(model.listSort == .standard && model.visibleEntries.first?.path == "Item 0.txt")
         #expect(try isInSight())
-        try await window.click(try header(1))
-        for _ in 0..<4 { try await window.settle() }
+        try await clickHeader(1)
         #expect(model.listSort == ListSort(.size))
         #expect(model.selection == ["Item 3.txt"] && window.isHeld)
     }

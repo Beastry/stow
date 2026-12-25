@@ -20007,6 +20007,26 @@
         }
       }
     },
+    "Put it back or connect its disk to go on.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "请将它放回原处，或连接它所在的磁盘以继续。"
+          }
+        }
+      }
+    },
+    "Put it back or connect its disk to save your changes.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "请将它放回原处，或连接它所在的磁盘以存储更改。"
+          }
+        }
+      }
+    },
     "Moved or deleted": {
       "localizations": {
         "zh-Hans": {

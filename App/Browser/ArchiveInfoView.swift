@@ -246,6 +246,7 @@ private struct ArchiveCommentEditor: View {
         if model.editSession.isSaving || model.editSession.isEdited {
             return String(localized: "Save or discard the other changes to this archive before changing its comment.")
         }
+        if model.editSession.isGone { return EngineError(.fileGone).message }
         if model.editSession.changedOnDisk {
             return String(localized: "This archive changed on disk. Reload it before changing its comment.")
         }

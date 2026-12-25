@@ -515,6 +515,7 @@ final class BrowserModel {
             guard let self, let target else { return }
             self.adoptArchiveURL(url, on: target)
             if isRoot { self.externalEdits.archiveMoved(to: url) }
+            if self.level === target, !target.edits.isSaving { self.refresh() }
         }
         target.edits.onChange = { [weak self, weak target] in
             guard let self, let target else { return }
@@ -931,6 +932,7 @@ final class BrowserModel {
         if editSession.isEdited || editSession.isSaving {
             return String(localized: "Save or discard the other changes to this archive before changing its comment.")
         }
+        if editSession.isGone { return EngineError(.fileGone).message }
         if editSession.changedOnDisk {
             return String(localized: "This archive changed on disk. Reload it before changing its comment.")
         }
@@ -1065,6 +1067,9 @@ final class BrowserModel {
         if levels.first === target { loadInstallerCanvas() }
         if level === target { editingWindow?.title = url.lastPathComponent }
     }
+
+    /// The archive's name while its file is gone, also with an archive inside it on show.
+    var missingArchiveName: String? { levels.first.flatMap { $0.edits.isGone ? $0.edits.name : nil } }
 
     /// Whether closing or quitting has something to ask first.
     var asksBeforeClosing: Bool { externalEdits.needsReview || levels.contains { $0.edits.isEdited } }
@@ -2089,6 +2094,8 @@ final class BrowserModel {
     private func failed(_ failure: Failure) -> Activity.Phase {
         ProblemLog.shared.record(failure, in: .browser, format: ProblemFormat(fileName: archive.name),
                                  progress: activity?.phase.progress, depth: levels.count - 1)
+        // It may only have moved, with a folder above it; then Try Again finds it.
+        if failure.kind == .fileGone { levels.first?.edits.lookForFile() }
         return .failed(failure)
     }
 
@@ -2671,8 +2678,16 @@ final class BrowserModel {
     /// A failed step's one next step.
     func follow(_ action: Failure.Action) {
         let again = lastRun
+        var wasGone = false
+        if case .failed(let failure)? = activity?.phase { wasGone = failure.kind == .fileGone }
         dismissActivity()
         switch action {
+        case .tryAgain where wasGone:
+            // It may just have been put back or moved, which macOS tells a moment later.
+            Task {
+                await levels.first?.edits.findFile()
+                if activity == nil { again?() }
+            }
         case .tryAgain, .chooseFolder: again?()
         case .showInFinder:
             if let url = archive.source?.url { NSWorkspace.shared.activateFileViewerSelecting([url]) }

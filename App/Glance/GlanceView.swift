@@ -192,7 +192,8 @@ struct GlanceView: View {
             .safeAreaInset(edge: .bottom, spacing: 0) {
                 VStack(spacing: 0) {
                     ExternalEditsBar(model: model)
-                    if model.editSession.showsExternalChange { ExternalChangeBar(model: model) }
+                    if let name = model.missingArchiveName { ArchiveGoneBar(name: name, isEdited: model.editSession.isEdited) }
+                    else if model.editSession.showsExternalChange { ExternalChangeBar(model: model) }
                     else if model.editSession.isEdited { UnsavedChangesBar(model: model) }
                 }
                 .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { editingBarHeight = $0 }

@@ -435,7 +435,7 @@ and retain the archive level and Browser view preference.
 | Window controls, floating bottom leading | **Close** · **Pin on Top** · **Open in Full Window** in one glass capsule of icon buttons, like the navigation capsule's. Pinned: the pin fills in the accent with a ring round it |
 | Archive capsule, floating bottom trailing | **Quick Look** (eye, icon only) · **Extract All**, in one glass capsule that never moves or changes (user's call, 2026-11-07, after ArcZip's Mini, whose Preview · Extract All capsule stays put and dims Preview with nothing selected). Quick Look is dimmed until items of this archive are selected; its help tag names them. Extract All carries the accent until a selection's action shows; while changes are pending or saving, the bar's Save has it instead; it stays semibold either way, so only the fill fades and the capsule keeps its width. Without room for its words, Extract All keeps its icon alone. File › Extract All is ⇧⌘E (#249) |
 | Selection's action, just before the capsule | The front action alone — **⚡ Extract**, or Install App for an app — easing out of the capsule; no stack edges and no ⋯ (no room beside the capsule at 440 pt): a row's right-click menu and File › Actions list every action. Supersedes #248's one extraction button at a time: with Extract's bolt, Extract and Extract All no longer read as the same button. With nothing selected, an archive that's one app shows Install App here. A step's progress takes this place |
-| Under the files | The full window's unsaved-changes and changed-on-disk bars, and the one for a file edited in another app |
+| Under the files | The full window's unsaved-changes, changed-on-disk and no-longer-there bars, and the one for a file edited in another app |
 
 **Colorful window controls** (Settings › Glance) fill the same three buttons, in the same
 capsule, with the traffic lights' colours: red Close, yellow Pin on Top and green Open in Full
@@ -791,6 +791,23 @@ Closing a folder over a selected item takes that item out of the selection; if n
 selected, the folder is. Search results, Icons, Columns and an installer window's layout have no
 chevrons, since they aren't trees; coming back to the list finds the same folders open. What's open
 belongs to the window and the archive, and Browser and Glance show the same.
+
+**Sorting the list.** The headers are the system's own, with its arrow: a click on Name, Size, Kind or
+Modified sorts by it, a second one turns the order round. Size and Modified start with the biggest and
+the newest, as in Finder. Folders come first either way, with what's open under them, and items that
+tie go by name. Glance's list has no headers and no room for them; it follows the same order, and
+**View › Sort By** changes it there and from the keyboard (dimmed while no list shows). Search results
+keep the best match first until a column is picked. Icons and columns stay in name order: they show
+no size, kind or date to sort by. The rows change places at once, never animated; the selection stays
+and stays in sight. The next archive opens in the order last chosen. It isn't a setting, since the
+headers are always there to change it.
+
+**An archive that goes away.** Renamed or moved while it's open, the archive keeps its window: the title and
+the path follow without a word, and the folder, selection and unsaved changes stay. When its file is
+gone (deleted, in the Trash, or on a disk that was ejected), the bar at the window's foot says
+“Harbor.zip” is no longer there, and what to do about it, in the place and form of the
+changed-on-disk bar. What was read stays on show. The bar has no button and needs none: it goes by itself
+once the file or its disk is back. Saving waits meanwhile, so nothing unsaved is lost.
 
 **Quick Look folders (#369).** Every row has a disclosure column, so files and folders at one depth
 line up; a folder that can open shows Finder's chevron, turned down when open, at once. Past the

@@ -221,9 +221,49 @@ struct ArchiveEditingControls: View {
         let edits = model.editSession
         if edits.format == nil { return edits.readOnlyReason }
         if edits.isSaving { return String(localized: "Saving…") }
+        if edits.isGone { return EngineError(.fileGone).message }
         if edits.showsExternalChange { return String(localized: "Save a copy to keep your changes.") }
         if edits.canSave { return String(localized: "Save changes to “\(edits.name)” (⌘S)") }
         return String(localized: "No changes to save")
+    }
+}
+
+/// Nothing is where the archive was. What's been read stays on show; anything else in it waits for the
+/// file. There's no button: the bar goes by itself once the archive, or its disk, is back.
+struct ArchiveGoneBar: View {
+    let name: String
+    let isEdited: Bool
+
+    private var advice: String {
+        isEdited ? String(localized: "Put it back or connect its disk to save your changes.")
+            : String(localized: "Put it back or connect its disk to go on.")
+    }
+
+    var body: some View {
+        HStack(spacing: Space.s) {
+            Image(systemName: CheckupFinding.Severity.caution.symbol)
+                .foregroundStyle(CheckupFinding.Severity.caution.color)
+                .accessibilityHidden(true)
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: Space.s) {
+                    Text("“\(name)” is no longer there").fontWeight(.medium)
+                    Text(advice).foregroundStyle(.secondary)
+                }
+                .fixedSize()
+                Text("“\(name)” is no longer there").fontWeight(.medium).fixedSize()
+                // A long name gives way before the news does.
+                Text("Moved or deleted").fontWeight(.medium).truncationMode(.tail)
+            }
+            .help(String(localized: "“\(name)” is no longer there") + "\n" + advice)
+            Spacer(minLength: 0)
+        }
+        .font(.callout)
+        .lineLimit(1)
+        .padding(.horizontal, Space.m)
+        .frame(height: EditingBar.height)
+        .frame(minWidth: 0, maxWidth: .infinity)
+        .accessibleBar()
+        .overlay(alignment: .top) { Divider() }
     }
 }
 

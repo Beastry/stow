@@ -161,6 +161,9 @@ enum DemoScene {
             Task { WorkingCopies.shared.present() }
         case "external":
             BrowseDemo.externalChange(in: app)
+        case "archive-gone":
+            app.openArchive(named: SampleArchive.make().name)
+            app.browser?.editSession.revealGoneForDemo()
         case "checkup-format":
             // A 7Z named .zip with data after it, as Checkup words it; the popover opens by itself.
             let sample = SampleArchive.make()
@@ -687,12 +690,15 @@ enum DemoScene {
             showSettingsPane(IntegrationView(), title: String(localized: "Finder & Permissions"),
                              size: size.count == 2 ? CGSize(width: size[0], height: size[1]) : CGSize(width: 560, height: 640))
             if defaults.bool(forKey: "StowRepair") { Task { await IntegrationSettings.shared.repairFinderExtension() } }
-        case "glance", "glance-empty", "glance-search-empty", "glance-app", "glance-editing", "glance-editing-saving":
+        case "glance", "glance-empty", "glance-search-empty", "glance-app", "glance-editing", "glance-editing-saving", "glance-gone":
             if scene.hasPrefix("glance-editing") {
                 // Nothing selected, so Extract All would otherwise be the window's primary action.
                 BrowseDemo.editing(in: app)
                 app.browser?.select([])
                 if scene == "glance-editing-saving" { app.browser?.editSession.showSavingForDemo(progress: 0.42) }
+            } else if scene == "glance-gone" {
+                app.openArchive(named: SampleArchive.make().name)
+                app.browser?.editSession.revealGoneForDemo()
             } else if scene == "glance-app" {
                 app.browser = oneAppArchive()
             } else if scene == "glance-search-empty" {
