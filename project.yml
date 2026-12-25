@@ -17,6 +17,8 @@ settings:
     DEVELOPMENT_TEAM: ""
     CODE_SIGN_IDENTITY: "-"
     ENABLE_USER_SCRIPT_SANDBOXING: YES
+    # String tables as binary property lists, half the size of the default UTF-16 text (#515).
+    STRINGS_FILE_OUTPUT_ENCODING: binary
   configs:
     # Universal 2 (#33): Release builds every binary for Apple silicon and Intel (macOS 26 is the
     # last release for Intel Macs). Debug keeps building only the active architecture. The bundled
@@ -61,6 +63,11 @@ targets:
         buildPhase: resources
       - path: THIRD_PARTY_NOTICES.md
         buildPhase: resources
+      # The source of the modified 7zz, once for both engines (LGPL, see THIRD_PARTY_NOTICES.md).
+      # Optional only for xcodegen: without scripts/fetch-7zip.sh the build stops.
+      - path: Vendor/7zip/7-Zip-Stow-Source.tar.xz
+        buildPhase: resources
+        optional: true
       # Debug fixtures only; the Release exclusion below keeps production packages lean.
       - path: Resources/Sample
         type: folder
@@ -306,11 +313,9 @@ targets:
           - $(SRCROOT)/Vendor/7zip/7zz
           - $(SRCROOT)/Vendor/7zip/License.txt
           - $(SRCROOT)/Engine/7zz.entitlements
-          - $(SRCROOT)/Vendor/7zip/7-Zip-Stow-Source.tar.xz
         outputFiles:
           - $(TARGET_BUILD_DIR)/$(EXECUTABLE_FOLDER_PATH)/7zz
           - $(TARGET_BUILD_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/7-Zip-License.txt
-          - $(TARGET_BUILD_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/7-Zip-Stow-Source.tar.xz
         script: |
           set -e
           if [ ! -x "${SCRIPT_INPUT_FILE_0}" ]; then
@@ -320,11 +325,14 @@ targets:
           mkdir -p "$(dirname "${SCRIPT_OUTPUT_FILE_0}")" "$(dirname "${SCRIPT_OUTPUT_FILE_1}")"
           cp -f "${SCRIPT_INPUT_FILE_0}" "${SCRIPT_OUTPUT_FILE_0}"
           cp -f "${SCRIPT_INPUT_FILE_1}" "${SCRIPT_OUTPUT_FILE_1}"
-          cp -f "${SCRIPT_INPUT_FILE_3}" "${SCRIPT_OUTPUT_FILE_2}"
+          # Its symbol names are a fifth of it (#515). 7-Zip's makefile asks for this with -s, which
+          # Apple's linker ignores.
+          strip -no_code_signature_warning "${SCRIPT_OUTPUT_FILE_0}"
           codesign --force --sign "${EXPANDED_CODE_SIGN_IDENTITY:--}" --options runtime \
             --entitlements "${SCRIPT_INPUT_FILE_2}" "${SCRIPT_OUTPUT_FILE_0}"
   # Quick Look preview for archives in Finder. Lists (never extracts) through its own copy of the
-  # engine: Quick Look extensions may not launch processes, and can't reach the app's XPC services.
+  # engine: Quick Look extensions may not launch processes, and don't find the app's XPC services
+  # (ARCHITECTURE.md › Why the engine is there twice).
   StowQuickLook:
     type: app-extension
     platform: macOS

@@ -9,7 +9,7 @@
 # App Group on Stow.app and StowFinderSync (#32), no get-task-allow, the Sparkle configuration
 # (feed, public key, installer service, mach-lookup exceptions), and
 # `codesign --verify --deep --strict`. The DMG, when given, must hold Stow.app and an
-# /Applications link.
+# /Applications link. Sizes stay under a limit (#515).
 # signed:    also Developer ID authority, the expected Team ID (TEAM_ID env, if set), hardened
 #            runtime and a secure timestamp on every piece; the DMG itself is signed.
 # notarized: also stapled tickets on app and DMG, and Gatekeeper (`spctl`) accepts both.
@@ -63,25 +63,40 @@ done
 # Stow 0.1.16-0.1.19 embedded a menu-bar Tray helper here; Stow no longer has one (#440).
 [[ ! -e "$app/Contents/Helpers" ]] || fail "unexpected Contents/Helpers (the Tray helper was removed in #440)"
 
-# Every engine copy must carry the modified executable's license and corresponding source.
+# Every engine copy must carry the modified executable's license; the app, once, the corresponding source.
 while IFS= read -r -d '' engine; do
-  for resource in 7-Zip-License.txt 7-Zip-Stow-Source.tar.xz; do
-    [[ -s "$engine/Contents/Resources/$resource" ]] \
-      || fail "missing $resource in ${engine#"$app"/}"
-  done
-  source_archive="$engine/Contents/Resources/7-Zip-Stow-Source.tar.xz"
-  if [[ -s $source_archive ]]; then
-    members=$(tar -tJf "$source_archive") || fail "unreadable 7-Zip corresponding source"
-    for member in ./C/ZstdDec.c ./C/ZstdDec.h ./C/7zVersion.h \
-                  ./CPP/7zip/Compress/ZstdDecoder.cpp ./CPP/7zip/Compress/ZstdDecoder.h \
-                  ./CPP/7zip/Bundles/Alone2/makefile.gcc ./C/var_mac_arm64.mak \
-                  ./C/var_mac_x64.mak ./DOC/License.txt ./DOC/copying.txt ./build-stow-7zip.sh \
-                  ./CPP/7zip/Archive/Tar/TarIn.cpp ./CPP/7zip/Archive/Tar/TarHandler.cpp \
-                  ./STOW-MODIFICATIONS.txt ./zstd-7z-decoder.patch ./tar-pax-headers.patch; do
-      grep -Fxq "$member" <<< "$members" || fail "corresponding source omits $member"
-    done
-  fi
+  [[ -s "$engine/Contents/Resources/7-Zip-License.txt" ]] || fail "missing 7-Zip-License.txt in ${engine#"$app"/}"
 done < <(find "$app/Contents" -type d -name StowEngine.xpc -print0)
+source_archive="$app/Contents/Resources/7-Zip-Stow-Source.tar.xz"
+if [[ -s $source_archive ]]; then
+  members=$(tar -tJf "$source_archive") || fail "unreadable 7-Zip corresponding source"
+  for member in ./C/ZstdDec.c ./C/ZstdDec.h ./C/7zVersion.h \
+                ./CPP/7zip/Compress/ZstdDecoder.cpp ./CPP/7zip/Compress/ZstdDecoder.h \
+                ./CPP/7zip/Bundles/Alone2/makefile.gcc ./C/var_mac_arm64.mak \
+                ./C/var_mac_x64.mak ./DOC/License.txt ./DOC/copying.txt ./build-stow-7zip.sh \
+                ./CPP/7zip/Archive/Tar/TarIn.cpp ./CPP/7zip/Archive/Tar/TarHandler.cpp \
+                ./STOW-MODIFICATIONS.txt ./zstd-7z-decoder.patch ./tar-pax-headers.patch; do
+    grep -Fxq "$member" <<< "$members" || fail "corresponding source omits $member"
+  done
+else
+  fail "missing 7-Zip-Stow-Source.tar.xz in Contents/Resources"
+fi
+
+# --- Size (#515) ----------------------------------------------------------------------------------
+# In MB (10^6 bytes), about 5% above what each took when the limit was set. Raise one only for something
+# worth its size, and say so in ARCHITECTURE.md › Size.
+app_limit=51 dmg_limit=20
+check_size() { # <label> <bytes> <limit in MB>
+  local size; size=$(awk -v b="$2" 'BEGIN { printf "%.1f", b / 1e6 }')
+  if (( $2 <= $3 * 1000000 )); then ok "$1 is $size MB (limit $3)"
+  else fail "$1 is $size MB, over its limit of $3"; fi
+}
+check_size "the app" "$(find "$app" -type f -exec stat -f %z {} + | awk '{ s += $1 } END { print s + 0 }')" "$app_limit"
+[[ -z $dmg || ! -f $dmg ]] || check_size "the DMG" "$(stat -f %z "$dmg")" "$dmg_limit"
+# Symbol names are a fifth of 7zz; the ones it imports are all that should be left (about 130).
+while IFS= read -r -d '' sz; do
+  (( $(nm -arch arm64 "$sz" | wc -l) < 1000 )) || fail "${sz#"$app"/} still has its symbol names"
+done < <(find "$app" -type f -name 7zz -print0)
 
 # --- Sparkle configuration (#35) -----------------------------------------------------------------
 if python3 - "$app" <<'PY'
