@@ -48,7 +48,6 @@ struct PackSheet: View {
     /// Where the middle is scrolled to; opening More Options moves it.
     @State private var scrollPosition = ScrollPosition()
     @State private var isChoosing = false
-    @State private var hasBegunPacking = false
     /// Which Custom… opened the part-size editor; it pops out of that control.
     @State private var editingSplit: SplitEditorAnchor?
     /// Which Number of Parts… opened the part-count editor (#322).
@@ -194,7 +193,10 @@ struct PackSheet: View {
             }
         }
         .onChange(of: storedPresets, initial: true) { _, stored in presets = PackPresets(encoded: stored) }
-        .onAppear(perform: restore)
+        .onAppear {
+            restore()
+            draft?.choices = { configuration }
+        }
         .sheet(isPresented: $isSavingPreset) {
             PackPresetEditor(newPreset, isNew: true, editsOptions: false, exampleName: request.sourceName) { saved in
                 // The archive keeps its name unless the new preset names it.
@@ -209,13 +211,6 @@ struct PackSheet: View {
             guard isReadingLeftOut else { return }
             // Turned back on halfway, the rest isn't needed.
             everything = try? await request.includingLeftOut()
-        }
-        .onDisappear {
-            if let draft, !hasBegunPacking {
-                draft.configuration = configuration
-                draft.name = name
-                draft.format = options.format
-            }
         }
     }
 
@@ -1452,16 +1447,10 @@ struct PackSheet: View {
             guard canUsePassword(for: options) else { return }
             plan.password = password.value
             guard !app.packing.isRunning else { return }
-            hasBegunPacking = true
             // A preset says who it's for itself; one used now and then doesn't change what the next
             // Pack window starts with.
             if preset == nil { PackPreferences.rememberAudience(options.audience) }
-            if let draft {
-                draft.configuration = configuration
-                draft.name = name
-                draft.format = format
-                draft.beganSaving()
-            }
+            draft?.beganSaving()
             let finished: (Result<[URL], Error>) -> Void = { result in
                 draft?.finishedSaving(result)
                 if case .success(let urls) = result, draft != nil { didCreate(urls) }

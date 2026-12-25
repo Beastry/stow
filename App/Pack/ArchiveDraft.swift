@@ -22,7 +22,11 @@ final class ArchiveDraft: Identifiable {
     private var importTask: Task<Contents, Error>?
     var problem: String?
     var configuration: Configuration?
-    var packRequest: PackRequest?
+    var packRequest: PackRequest? {
+        didSet { if packRequest == nil { keepChoices() } }
+    }
+    /// What's set up in the open Pack sheet.
+    @ObservationIgnored var choices: (() -> Configuration)?
     let undoManager = UndoManager()
     /// Where its window is looking: folder, history, view mode and Search (#302).
     let browsing = DraftBrowsing()
@@ -231,7 +235,21 @@ final class ArchiveDraft: Identifiable {
         } catch { problem = error.localizedDescription }
     }
 
-    func beganSaving() { isSaving = true }
+    /// The next Pack sheet starts from what was chosen in this one. Called when its request ends, and
+    /// not by the sheet: SwiftUI calls a closed one's `onDisappear` only when the next one opens.
+    private func keepChoices() {
+        guard let choices else { return }
+        self.choices = nil
+        let configuration = choices()
+        self.configuration = configuration
+        name = configuration.name
+        format = configuration.options.format
+    }
+
+    func beganSaving() {
+        keepChoices()
+        isSaving = true
+    }
     func finishedSaving(_ result: Result<[URL], Error>) {
         isSaving = false
         switch result {
@@ -255,6 +273,7 @@ final class ArchiveDraft: Identifiable {
     func close() {
         guard !isSaving else { return }
         isClosed = true
+        choices = nil
         importTask?.cancel()
         generation += 1
         isImporting = false
