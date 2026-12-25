@@ -56,8 +56,9 @@ struct PackSheet: View {
     private enum SplitEditorAnchor { case sentence, options }
 
     private var report: PackReport {
-        packed.report(options: options, password: password.value, overrides: overrides)
+        lastReport.report(for: packed, options: options, password: password.value, overrides: overrides)
     }
+    @State private var lastReport = LastPackReport()
 
     /// What the archive is made from: what was chosen, less what the person's rules leave out
     /// unless More Options turned them off.
@@ -1418,7 +1419,7 @@ struct PackSheet: View {
             return
         }
         let separate = separateArchives
-        let packed = packed, options = options, comment = archiveComment
+        let packed = packed, options = options, comment = archiveComment, report = report
         let overrides = overrides, threads = inheritedThreadLimit, naming = naming
         isChoosing = true
         Task {
@@ -1461,7 +1462,7 @@ struct PackSheet: View {
                 app.packing.startSeparate(plan.separateJobs(), cleanupDirectory: request.cleanupDirectory,
                                           cleanupOnlyOnSuccess: request.cleanupOnlyOnSuccess, completion: finished)
             } else {
-                app.packing.start(plan.job(), allowsRetry: draft == nil, completion: finished)
+                app.packing.start(plan.job(report), allowsRetry: draft == nil, completion: finished)
             }
             dismiss()
         }

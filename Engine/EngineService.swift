@@ -18,8 +18,9 @@ final class EngineService: NSObject, EngineXPCProtocol, Sendable {
 
     private static let staging = Result { try EngineStaging() }
 
-    /// Initialize once, before accepting operations. Errors propagate through operation replies.
-    static func prepareStaging() { _ = staging }
+    /// Initialize once. Errors propagate through operation replies. An engine that was killed can leave
+    /// 100,000 files to clear away first: whoever needs the folder waits for that, a listing doesn't.
+    static func prepareStaging() { DispatchQueue.global(qos: .userInitiated).async { _ = staging } }
 
     /// Removes every output this connection still holds (the app went away).
     func invalidate() {
@@ -72,12 +73,18 @@ final class EngineService: NSObject, EngineXPCProtocol, Sendable {
                 }
                 do {
                     let input = try input(archive, named: name, operation: id, parts: decoded.parts)
-                    let listing = try await Self.sevenZip().list(input, password: decoded.password,
+                    let sent = Mutex(EntryTally())
+                    var listing = try await Self.sevenZip().list(input, password: decoded.password,
                                                                  recovering: decoded.recovering == true,
-                                                                 isPart: decoded.isPart == true) {
-                        client.listChunk(id, $0)
+                                                                 isPart: decoded.isPart == true) { entries in
+                        sent.withLock { $0.add(entries) }
+                        client.listChunk(id, entries)
                     }
                     if Task.isCancelled { throw EngineError(.cancelled) }
+                    if sent.withLock({ $0 == EntryTally(listing.entries) }) {
+                        listing.sentAhead = listing.entries.count
+                        listing.entries = []
+                    }
                     reply(try JSONEncoder.engine.encode(listing), nil)
                 } catch {
                     reply(nil, EngineError(error).onWorkingDisk.nsError)
@@ -492,9 +499,7 @@ private final class ClientProxy: @unchecked Sendable {
     init(_ proxy: EngineClientXPCProtocol?) { self.proxy = proxy }
 
     func listChunk(_ id: String, _ entries: [ListedEntry]) {
-        if let data = try? JSONEncoder.engine.encode(ListChunk(entries: entries)) {
-            proxy?.operation(id, didListChunk: data)
-        }
+        proxy?.operation(id, didListChunk: PackedEntries.data(for: entries))
     }
 
     func progress(_ id: String, _ fraction: Double) {

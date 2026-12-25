@@ -93,9 +93,9 @@ struct ArchiveCommentTests {
         let listing = ArchiveListing(type: "zip", entries: [], comment: Data([0xC4, 0xE3, 0x0A]))
         let decoded = try JSONDecoder.engine.decode(ArchiveListing.self, from: JSONEncoder.engine.encode(listing))
         #expect(decoded.comment == Data([0xC4, 0xE3, 0x0A]))
-        // A listing from before the field existed still reads.
-        let old = Data(#"{"version":5,"type":"zip","entries":[]}"#.utf8)
-        #expect(try JSONDecoder.engine.decode(ArchiveListing.self, from: old).comment == nil)
+        // One without a comment says nothing of it.
+        let plain = Data(#"{"version":5,"type":"zip","entries":""}"#.utf8)
+        #expect(try JSONDecoder.engine.decode(ArchiveListing.self, from: plain).comment == nil)
     }
 
     /// A ZIP-shaped file: `prefix` bytes, then an end-of-central-directory record. The directory

@@ -183,4 +183,16 @@ struct BrowserChromeTests {
             #expect(fold.head.count + fold.folded.count + fold.tail.count == 5)
         }
     }
+
+    /// Each fold is built to see whether it fits, so what they show together mustn't grow with the depth.
+    @Test func veryDeepPathsStartFolded() {
+        let most = Breadcrumbs.mostShown
+        #expect(Breadcrumbs.folds(count: most).map(\.hidden) == Array(0..<most))
+        for count in [most + 1, 61, 500] {
+            let folds = Breadcrumbs.folds(count: count)
+            #expect(folds.count == most && folds.last?.hidden == count - 1)
+            #expect(folds[0].head == 0..<1 && folds[0].tail.count == most - 1)
+            #expect(folds.allSatisfy { $0.head.count + $0.folded.count + $0.tail.count == count })
+        }
+    }
 }

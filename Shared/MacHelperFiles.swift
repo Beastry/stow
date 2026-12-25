@@ -13,6 +13,7 @@ nonisolated enum MacHelperFiles {
     private static let windowsNames: Set<String> = ["thumbs.db", "ehthumbs.db", "desktop.ini"]
 
     static func matches(_ path: String) -> Bool {
+        guard mayMatch(path) else { return false }
         let components = PathParts.names(in: path)
         guard let name = components.last else { return false }
         if components.contains("__MACOSX") { return true }
@@ -27,6 +28,25 @@ nonisolated enum MacHelperFiles {
         return components.last?.utf8.starts(with: "._".utf8) == true && !components.contains("__MACOSX")
     }
 
+    /// False for most paths, from a look at their bytes: a listing asks about each of its files, and
+    /// taking them all apart took longer than anything else about them. Goes by how the names above
+    /// begin, and by any part that begins with "__".
+    private static func mayMatch(_ path: String) -> Bool {
+        var place = 0, first: UInt8 = 0
+        for byte in path.utf8 {
+            if byte == PathParts.slash {
+                place = 0
+                continue
+            }
+            if place == 0 { first = byte } else if place == 1, byte == UInt8(ascii: "_"), first == byte { return true }
+            place += 1
+        }
+        switch Unicode.Scalar(first) {
+        case ".", "I", "T", "t", "E", "e", "D", "d": return true
+        default: return false
+        }
+    }
+
     /// Folders the system keeps on a disk for itself.
     static func isVolumeBookkeeping(_ name: String) -> Bool {
         [".Spotlight-V100", ".fseventsd", ".Trashes", ".TemporaryItems", ".DocumentRevisions-V100"].contains(name)
@@ -34,11 +54,7 @@ nonisolated enum MacHelperFiles {
 
     /// Whether the path itself or a containing folder is a helper.
     static func isInsideHelper(_ path: String) -> Bool {
-        var prefix = ""
-        return PathParts.names(in: path).contains { component in
-            prefix += (prefix.isEmpty ? "" : "/") + component
-            return matches(prefix)
-        }
+        PathParts.names(in: path).contains { matches(String($0)) }
     }
 
     /// Deletes helper files except explicit helper selections and their required ancestors, and items

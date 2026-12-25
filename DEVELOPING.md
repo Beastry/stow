@@ -61,6 +61,15 @@ display is asleep, because nothing is drawn then. `--steps
 tray,new-archive` runs part of the session, `--memgraph` adds a memory graph after each close for
 `heap`/`leaks`, and `--stacks` records allocation stacks for `malloc_history`.
 
+Very large archives: `scripts/make-big-archives.py <folder>` writes ZIP, 7Z and TAR.GZ archives with
+100,000 files (`--files 500000` for more, `--big 300` for three files of 300 MB, `--loose 100000` for a
+folder to pack), and `scripts/measure-speed.sh [Stow.app] <archive> --steps open,browse,search,edit`
+opens one in a copy of a Release build, made as for the memory run. Stow goes through the steps itself
+(`SpeedRun`). Every line says how long a step took, the longest the window didn't answer meanwhile
+and the memory; the script's first lines list the steps. Runs differ with what else the Mac does, so
+take each number more than once and keep the best. `HugeArchiveTests` guards the same work by its results
+and by counting, since no time limit fits every Mac.
+
 For explicit Finder or Quick Look installation tests, run `scripts/register-extensions.sh` with
 the exact intended app path, normally `/Applications/Stow.app`. Routine builds/tests must not
 register temporary checkout copies: macOS retains those identities and can select stale extensions.

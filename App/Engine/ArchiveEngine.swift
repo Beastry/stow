@@ -29,8 +29,12 @@ final class ArchiveEngine {
         // One part of a split archive is never the whole of it, however intact its files are.
         let isPart = SplitArchive.baseName(archive.lastPathComponent) != nil
         let recovering = recovering && !isPart && source.parts == nil
-        let request = try encode(ListRequest(operationID: id, password: password, recovering: recovering, parts: source.parts, isPart: isPart))
-        progress.registerList(id, onChunk)
+        let request = try await Self.encode(ListRequest(operationID: id, password: password, recovering: recovering, parts: source.parts, isPart: isPart))
+        let sent = Mutex<[[ListedEntry]]>([])
+        progress.registerList(id) { entries in
+            sent.withLock { $0.append(entries) }
+            onChunk(entries)
+        }
         defer { progress.removeList(id) }
         let connection = XPCConnection(try await verifiedConnection())
         do {
@@ -44,8 +48,15 @@ final class ArchiveEngine {
                     if Task.isCancelled { proxy.cancel(operation: id) }
                 }
             } onCancel: { connection.proxy?.cancel(operation: id) }
+            var listing = try await Self.decode(ArchiveListing.self, from: reply)
             if Task.isCancelled { throw EngineError(.cancelled) }
-            return try decode(ArchiveListing.self, from: reply)
+            if let count = listing.sentAhead {
+                // Messages on one connection arrive in order, so the entries are here before the reply is.
+                listing.entries = await sent.withLock { $0 }.joinedOnce()
+                listing.sentAhead = nil
+                guard listing.entries.count == count else { throw EngineError(.connectionLost) }
+            }
+            return listing
         } catch { throw SplitArchive.recover(EngineError(error), name: archive.lastPathComponent, hasEveryPart: source.hasEveryPart) }
     }
 
@@ -67,7 +78,7 @@ final class ArchiveEngine {
         let id = UUID().uuidString
         let source = try await Self.open(archive)
         defer { try? source.file.handle.close() }
-        let request = try encode(ExtractRequest(operationID: id, paths: paths, password: password,
+        let request = try await Self.encode(ExtractRequest(operationID: id, paths: paths, password: password,
                                                  excludeMacHelperFiles: excludeMacHelperFiles,
                                                  preservedHelperPaths: preservedHelperPaths,
                                                  restoreMacMetadata: restoreMacMetadata,
@@ -95,7 +106,7 @@ final class ArchiveEngine {
         } catch {
             throw SplitArchive.recover(EngineError(error), name: archive.lastPathComponent, hasEveryPart: source.hasEveryPart)
         }
-        return Output(operationID: id, report: try decode(ExtractReport.self, from: reply))
+        return Output(operationID: id, report: try await Self.decode(ExtractReport.self, from: reply))
     }
 
     /// A finished archive waiting inside the engine: `receive` it, then `discard` it.
@@ -112,7 +123,7 @@ final class ArchiveEngine {
         calls += 1
         defer { calls -= 1 }
         let id = request.operationID
-        let payload = try encode(request)
+        let payload = try await Self.encode(request)
         progress.register(id, onProgress)
         defer { progress.remove(id) }
         let connection = XPCConnection(try await verifiedConnection())
@@ -151,7 +162,7 @@ final class ArchiveEngine {
                 discard(operation: id)
                 throw EngineError(error)
             }
-            return Creation(operationID: id, report: try decode(CreateReport.self, from: data))
+            return Creation(operationID: id, report: try await Self.decode(CreateReport.self, from: data))
         case .failure(let error):
             // A file Stow couldn't read explains more than the engine's view of a cut-off stream. A full
             // disk is what cut it off.
@@ -172,7 +183,7 @@ final class ArchiveEngine {
         defer { try? source.file.handle.close() }
         guard source.parts == nil else { throw EngineError(.failed, String(localized: "This archive format cannot be edited.")) }
         let id = request.operationID
-        let payload = try encode(request)
+        let payload = try await Self.encode(request)
         progress.register(id, onProgress)
         defer { progress.remove(id) }
         let connection = XPCConnection(try await verifiedConnection())
@@ -207,6 +218,7 @@ final class ArchiveEngine {
 
         switch reply {
         case .success(let data):
+            let report = try await Self.decode(EditReport.self, from: data)
             if Task.isCancelled {
                 discard(operation: id)
                 throw EngineError(.cancelled)
@@ -215,7 +227,7 @@ final class ArchiveEngine {
                 discard(operation: id)
                 throw EngineError(error)
             }
-            return try decode(EditReport.self, from: data)
+            return report
         case .failure(let error):
             // A file Stow couldn't read explains more than the engine's view of a cut-off stream. A full
             // disk is what cut it off.
@@ -273,7 +285,7 @@ final class ArchiveEngine {
         let id = UUID().uuidString
         let source = try await Self.open(archive)
         defer { try? source.file.handle.close() }
-        let request = try encode(ExtractRequest(operationID: id, password: password, testOnly: true, parts: source.parts))
+        let request = try await Self.encode(ExtractRequest(operationID: id, password: password, testOnly: true, parts: source.parts))
         progress.register(id, onProgress)
         defer { progress.remove(id) }
         let connection = XPCConnection(try await verifiedConnection())
@@ -289,7 +301,7 @@ final class ArchiveEngine {
                 }
             } onCancel: { connection.proxy?.cancel(operation: id) }
             if Task.isCancelled { throw EngineError(.cancelled) }
-            guard let report = try decode(ExtractReport.self, from: reply).integrity else { throw EngineError(.failed) }
+            guard let report = try await Self.decode(ExtractReport.self, from: reply).integrity else { throw EngineError(.failed) }
             return report
         } catch { throw SplitArchive.recover(EngineError(error), name: archive.lastPathComponent, hasEveryPart: source.hasEveryPart) }
     }
@@ -568,11 +580,14 @@ final class ArchiveEngine {
         }
     }
 
-    private func encode(_ value: some Encodable) throws(EngineError) -> Data {
+    // Off the main actor: the names of a very large archive take seconds.
+    @concurrent
+    private nonisolated static func encode(_ value: some Encodable & Sendable) async throws(EngineError) -> Data {
         do { return try JSONEncoder.engine.encode(value) } catch { throw EngineError(.failed, error.localizedDescription) }
     }
 
-    private func decode<T: Decodable>(_ type: T.Type, from data: Data) throws(EngineError) -> T {
+    @concurrent
+    private nonisolated static func decode<T: Decodable & Sendable>(_ type: T.Type, from data: Data) async throws(EngineError) -> T {
         do { return try JSONDecoder.engine.decode(type, from: data) } catch { throw EngineError(.incompatibleVersion) }
     }
 }
@@ -602,8 +617,8 @@ private nonisolated final class ProgressRouter: NSObject, EngineClientXPCProtoco
     func removeList(_ id: String) { _ = lists.withLock { $0.removeValue(forKey: id) } }
 
     func operation(_ id: String, didListChunk data: Data) {
-        guard let chunk = try? JSONDecoder.engine.decode(ListChunk.self, from: data) else { return }
-        lists.withLock { $0[id] }?(chunk.entries)
+        guard let entries = PackedEntries.entries(in: data) else { return }
+        lists.withLock { $0[id] }?(entries)
     }
 
     private let handlers = Mutex<[String: @Sendable (Double) -> Void]>([:])

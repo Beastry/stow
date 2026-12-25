@@ -94,6 +94,10 @@ nonisolated struct WorkFolders: Sendable {
         if lstat(folder.path, &info) != 0, errno == ENOENT { forget(folder) }
     }
 
+    /// `remove`, off the main thread: what a stopped extraction leaves can be 100,000 files.
+    @concurrent
+    func discard(_ folder: URL) async { remove(folder) }
+
     /// Nothing is left of it, or people have been told where it is and what for.
     func forget(_ folder: URL) {
         try? FileManager.default.removeItem(at: file(for: folder))

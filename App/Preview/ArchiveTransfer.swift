@@ -116,7 +116,7 @@ final class ArchiveTransfer {
                                                skipSystemFiles: Preferences.current.skipSystemFiles,
                                                onProgress: onProgress)
         }
-        defer { staged.discard() }
+        defer { await staged.discard() }
         try check()
         if let password {
             level.password = password
@@ -125,10 +125,10 @@ final class ArchiveTransfer {
         }
         let delivered = parent.appending(path: "Delivered", directoryHint: .isDirectory)
         try FileManager.default.createDirectory(at: delivered, withIntermediateDirectories: false)
-        let items = staged.items(allFolder: .automatic, folderName: archive.name)
+        let items = await staged.items(allFolder: .automatic, folderName: archive.name)
         guard !items.isEmpty else { throw EngineError(.failed, String(localized: "Nothing was extracted.")) }
         let result = try await Placement.place(items, in: delivered, resolve: Placement.keepBoth)
-        if let sourceURL = archive.source?.url { Quarantine.propagate(from: sourceURL, to: result.added) }
+        if let sourceURL = archive.source?.url { await Quarantine.propagate(from: sourceURL, to: result.added) }
         try check()
         guard await target.importFiles(result.placed, into: folder, level: destination, present: present) else {
             throw EngineError(.cancelled)

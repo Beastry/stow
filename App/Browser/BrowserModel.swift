@@ -63,7 +63,7 @@ final class BrowserModel {
             edits = EditSession(base: base, url: archive.source?.url, name: archive.name, nested: entryPath != nil)
             self.password = password
             self.entryPath = entryPath
-            search = SearchIndex(total: archive.index.visible.count + archive.index.helpers.count)
+            search = SearchIndex(total: archive.index.count + archive.index.helpers.count)
         }
     }
 
@@ -510,9 +510,7 @@ final class BrowserModel {
         if isRoot { externalEdits.connect(target.edits) }
         var previousOperations = target.edits.operations
         var previousAmendments = target.edits.amendments
-        for (shown, stored) in target.archive.source?.storedPaths ?? [:] {
-            for path in stored { target.edits.displayedPaths[path] = shown }
-        }
+        target.edits.displayedPaths = target.archive.source?.storedPaths.shown ?? [:]
         target.edits.onURLChange = { [weak self, weak target] url in
             guard let self, let target else { return }
             self.adoptArchiveURL(url, on: target)
@@ -572,7 +570,7 @@ final class BrowserModel {
             }
             target.nestedTask?.cancel()
             target.nested = nil
-            target.search = SearchIndex(total: target.archive.index.visible.count + target.archive.index.helpers.count)
+            target.search = SearchIndex(total: target.archive.index.count + target.archive.index.helpers.count)
             target.indexed = 0
             if self.level === target {
                 self.folder = EditSession.nearestExistingParent(self.folder, in: target.edits.pending)
@@ -996,11 +994,8 @@ final class BrowserModel {
         let previous = target.archive
         target.archive = archive
         target.savedArchive = archive
-        target.edits.displayedPaths = [:]
-        for (shown, stored) in archive.source?.storedPaths ?? [:] {
-            for path in stored { target.edits.displayedPaths[path] = shown }
-        }
-        target.search = SearchIndex(total: archive.index.visible.count + archive.index.helpers.count)
+        target.edits.displayedPaths = archive.source?.storedPaths.shown ?? [:]
+        target.search = SearchIndex(total: archive.index.count + archive.index.helpers.count)
         target.indexed = 0
         target.nestedTask?.cancel()
         target.nested = nil
@@ -2134,7 +2129,7 @@ final class BrowserModel {
     }
 
     /// The entry as it is now, unsaved changes included, with its own permissions and Mac details.
-    private func extractForEditing(_ entry: ArchiveEntry, near folder: URL) async throws -> (file: URL, discard: () -> Void) {
+    private func extractForEditing(_ entry: ArchiveEntry, near folder: URL) async throws -> (file: URL, discard: () async -> Void) {
         let root = levels[0]
         if let staged = root.edits.source(for: entry.path) { return (staged, {}) }
         let archive = root.savedArchive
@@ -2149,7 +2144,7 @@ final class BrowserModel {
         }
         if let password { rememberPassword(password, in: root) }
         guard FileManager.default.fileExists(atPath: staged.url(for: saved).path) else {
-            staged.discard()
+            await staged.discard()
             throw EngineError(.failed, String(localized: "“\(entry.name)” couldn’t be read from the archive."))
         }
         return (staged.url(for: saved), staged.discard)
@@ -2268,12 +2263,9 @@ final class BrowserModel {
         level.savedArchive = Archive(listing: level.edits.base, url: source.url, name: archive.name,
                                      nameEncoding: encoding, aliasDropTargets: aliasTargets)
         level.savedArchive.source?.password = level.password
-        level.edits.displayedPaths = [:]
-        for (shown, stored) in reread.source?.storedPaths ?? [:] {
-            for path in stored { level.edits.displayedPaths[path] = shown }
-        }
+        level.edits.displayedPaths = reread.source?.storedPaths.shown ?? [:]
         level.archive = reread
-        level.search = SearchIndex(total: reread.index.visible.count + reread.index.helpers.count)
+        level.search = SearchIndex(total: reread.index.count + reread.index.helpers.count)
         level.indexed = 0
         level.nestedTask?.cancel()
         level.nested = nil
@@ -2476,12 +2468,12 @@ final class BrowserModel {
                                                     skipSystemFiles: Preferences.current.skipSystemFiles) { fraction in
                 if showsProgress { Task { @MainActor in self.advance(to: fraction) } }
             }
-            defer { staged.discard() }
+            defer { await staged.discard() }
             try await Extraction.publishPromise(staged.url(for: entry), to: target)
             if archive.id == sourceArchive.id {
                 archive.record(Checkup.findings(for: staged.report) + Checkup.findings(for: staged.restoredMetadata))
             }
-            if let origin = sourceArchive.source?.url { Quarantine.propagate(from: origin, to: [target]) }
+            if let origin = sourceArchive.source?.url { await Quarantine.propagate(from: origin, to: [target]) }
             guard showsProgress, !Task.isCancelled else { return }
             activity?.placed = [target]
             withAnimation(Motion.current(Motion.status)) { activity?.phase = .done }
@@ -2694,7 +2686,7 @@ final class BrowserModel {
                 let folder = TemporaryOpen.makeFolder()
                 defer { try? FileManager.default.removeItem(at: folder) }
                 let staged = try await Extraction.stage(archive, selection: [entry], near: folder) { _ in }
-                defer { staged.discard() }
+                defer { await staged.discard() }
                 let verdict = await Self.assess(staged.url(for: entry))
                 self?.signatures[entry.path] = verdict
                 self?.archive.record([Self.finding(verdict, app: entry.name)])
@@ -2724,7 +2716,7 @@ final class BrowserModel {
     private func pack(_ entries: [ArchiveEntry]) {
         let name = archive.name
         stageToPack(entries, as: .pack, itemCount: entries.outermost.count, name: entries.count == 1 ? entries[0].name : name) { staged in
-            staged.items(allFolder: .automatic, folderName: name).map(\.0)
+            await staged.items(allFolder: .automatic, folderName: name).map(\.0)
         } then: { [weak self] request in
             self?.onPack?(request)
         }
@@ -2738,7 +2730,7 @@ final class BrowserModel {
         lastRun = { [weak self] in self?.extractAndRepack(then: ask) }
         let folderName = Extraction.folderName(for: archive)
         stageToPack(nil, as: .extract, itemCount: archive.files.count, name: archive.name) { staged in
-            Extraction.contents(of: staged.root)
+            await staged.contents()
         } then: { request in
             var request = request
             request.suggestedNameOverride = folderName
@@ -2750,7 +2742,7 @@ final class BrowserModel {
     /// Extracts `entries` (everything when nil) for a Pack sheet, whose request then owns the folder.
     /// Stop works meanwhile, as for any step. `name` is what a failure is about.
     private func stageToPack(_ entries: [ArchiveEntry]?, as step: NextStep, itemCount: Int, name: String,
-                             items: @escaping (Extraction.Staged) -> [URL], then ask: @escaping (PackRequest) -> Void) {
+                             items: @escaping (Extraction.Staged) async -> [URL], then ask: @escaping (PackRequest) -> Void) {
         let archive = archive
         let directory = levels.first?.archive.source?.url.deletingLastPathComponent()
         activityTask?.cancel()
@@ -2769,9 +2761,10 @@ final class BrowserModel {
                         Task { @MainActor in if self?.runCount == run { self?.advance(to: fraction) } }
                     }
                 }
-                guard let self, !Task.isCancelled else { return staged.discard() }
+                guard let self, !Task.isCancelled else { return await staged.discard() }
                 if let password { rememberPassword(password) }
-                guard var request = try? await PackRequest.gather(items(staged), exclusions: .load()) else { return staged.discard() }
+                let packed = await items(staged)
+                guard var request = try? await PackRequest.gather(packed, exclusions: .load()) else { return await staged.discard() }
                 request.directory = directory
                 request.cleanupDirectory = staged.folder
                 activity = nil

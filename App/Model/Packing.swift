@@ -198,7 +198,10 @@ nonisolated struct PackRequest: Identifiable, Sendable {
             request.files.append(root)
             guard root.isFolder else { continue }
             var walk = PackExclusionWalk(matcher, root: url, choseChildren: groups.contains(url.standardizedFileURL.path))
+            let first = request.files.count
             try read(url, as: name, walk: &walk, into: &request)
+            // The report sorts them all, which is quick once these are, and the Pack window waits for it.
+            request.files[first...].sort { $0.path < $1.path }
         }
         request.leftOut.sort { $0.file.path < $1.file.path }
         return request
@@ -757,6 +760,23 @@ nonisolated struct PackReport: Equatable, Sendable {
     }
 }
 
+/// The report the Pack window last showed. The window asks for it each time it's drawn, a password being
+/// typed included, and with 100,000 files making it takes a second.
+final class LastPackReport {
+    private var last: (request: PackRequest.ID, files: Int, options: PackOptions, overrides: [String: String], report: PackReport)?
+
+    func report(for request: PackRequest, options: PackOptions, password: String, overrides: [String: String]) -> PackReport {
+        // The same request has more files once what the rules left out is read.
+        if var last, last.request == request.id, last.files == request.files.count, last.options == options, last.overrides == overrides {
+            last.report.notes = Compatibility.notes(for: options, password: password)
+            return last.report
+        }
+        let report = request.report(options: options, password: password, overrides: overrides)
+        last = (request.id, request.files.count, options, overrides, report)
+        return report
+    }
+}
+
 nonisolated enum Compatibility {
     private static let reservedWindowsNames: Set<String> = {
         var names: Set<String> = ["CON", "PRN", "AUX", "NUL"]
@@ -774,6 +794,7 @@ nonisolated enum Compatibility {
 
     /// A single path component made safe for Windows, or the same string if it already is.
     static func windowsSafeComponent(_ component: String) -> String {
+        if isPlainlySafe(component) { return component }
         var name = component.precomposedStringWithCanonicalMapping
         name = String(name.unicodeScalars.map { invalidWindowsCharacters.contains($0) ? "-" : Character($0) })
 
@@ -783,6 +804,19 @@ nonisolated enum Compatibility {
         let stem = name.split(separator: ".", maxSplits: 1).first.map(String.init) ?? name
         if reservedWindowsNames.contains(stem.uppercased()) { name = "_" + name }
         return name
+    }
+
+    /// Whether Windows takes the name as it is, told from its bytes: most names, and the rest takes long.
+    /// Those it reserves are three or four letters, before any dot.
+    private static func isPlainlySafe(_ name: String) -> Bool {
+        var stem: Int?, length = 0, last: UInt8 = 0
+        for byte in name.utf8 {
+            guard (0x20..<0x7F).contains(byte), !"<>:\"\\|?*/".utf8.contains(byte) else { return false }
+            if byte == UInt8(ascii: "."), stem == nil { stem = length }
+            length += 1
+            last = byte
+        }
+        return length > 0 && last != UInt8(ascii: ".") && last != UInt8(ascii: " ") && !(0...4).contains(stem ?? length)
     }
 
     static func windowsSafePath(_ path: String) -> String {
@@ -852,22 +886,23 @@ nonisolated enum Compatibility {
         func key(_ path: String) -> String { tellsCapitalsApart ? path : PathParts.diskKey(path) }
         func output(for original: String) -> String {
             if let known = mapped[original] { return known }
-            let parent = (original as NSString).deletingLastPathComponent
+            let parent = PathParts.folder(of: original)
             let prefix = parent.isEmpty ? "" : output(for: parent) + "/"
-            let name = (original as NSString).lastPathComponent
+            let name = PathParts.name(of: original)
             let suggested = component(name, for: audience)
             let typed = overrides[original].map { component($0.trimmingCharacters(in: .whitespaces), for: audience) }
             let wanted = typed.flatMap { $0 == "_" ? nil : $0 } ?? suggested
-            var candidate = wanted
+            var candidate = wanted, place = key(prefix + wanted)
             var attempt = 1
-            while let owner = owners[key(prefix + candidate)], owner != original {
+            while let owner = owners[place], owner != original {
                 attempt += 1
                 if sources.isEmpty { for case let (path, source?) in kept.map({ ($0.path, $0.source) }) { sources[path] = source } }
                 candidate = numbered(wanted, attempt, of: sources[original])
+                place = key(prefix + candidate)
             }
-            owners[key(prefix + candidate)] = original
+            owners[place] = original
             mapped[original] = prefix + candidate
-            if candidate.precomposedStringWithCanonicalMapping != name.precomposedStringWithCanonicalMapping {
+            if candidate != name { // the same letters stored in another way are no new name
                 renames.append(.init(path: original, from: name, suggested: suggested, to: candidate))
             }
             return prefix + candidate
@@ -968,6 +1003,7 @@ nonisolated enum Compatibility {
     /// The file itself, or a folder around it, is Mac-only (`__MACOSX/…`, `.Trashes/…`).
     /// `lookalikes` are paths known not to be.
     private static func isUnderHelperFile(_ path: String, except lookalikes: Set<String>) -> Bool {
+        guard MacHelperFiles.isInsideHelper(path) else { return false }
         var prefix = ""
         for component in PathParts.names(in: path) {
             prefix = prefix.isEmpty ? String(component) : prefix + "/" + component
@@ -976,7 +1012,7 @@ nonisolated enum Compatibility {
         return false
     }
 
-    private static func notes(for options: PackOptions, password: String) -> [PackReport.Note] {
+    fileprivate static func notes(for options: PackOptions, password: String) -> [PackReport.Note] {
         var notes: [PackReport.Note] = []
         if !options.audience.formats.contains(options.format) {
             notes.append(.init(tone: .caution,

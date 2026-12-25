@@ -45,7 +45,7 @@ nonisolated enum PathContainment {
 
     /// Already relative and clean — no empty, `.` or `..` components — so containment leaves it
     /// as it is. One pass over the bytes; most names in most archives take this path.
-    private static func isPlain(_ path: String) -> Bool {
+    static func isPlain(_ path: String) -> Bool {
         var componentLength = 0, dots = 0
         for byte in path.utf8 {
             if byte == UInt8(ascii: "/") {
@@ -92,35 +92,52 @@ nonisolated enum PathContainment {
     /// Clears set-user-ID and set-group-ID bits and keeps files readable by their owner (see
     /// `normalizeMode`). Paths in the result are relative to `root`.
     static func audit(staging root: URL) throws -> Audit {
-        let fileManager = FileManager.default
         let rootPath = resolvedPath(root.path)
         var audit = Audit()
-        let keys: [URLResourceKey] = [.isSymbolicLinkKey, .isRegularFileKey, .isDirectoryKey]
-        guard let walker = fileManager.enumerator(at: root, includingPropertiesForKeys: keys) else {
-            return audit
+        // Links and what doesn't belong wait until the walk is over: a link is judged by where it leads on
+        // disk. Files are most of what there is, and one look at each does.
+        var others: [(path: String, relative: String, isLink: Bool)] = []
+        try walk(root) { item, relative in
+            switch Int32(item.fts_info) {
+            case FTS_F: try normalizeMode(item.fts_statp.pointee.st_mode & 0o7777, of: item.fts_path)
+            case FTS_SL, FTS_SLNONE: others.append((String(cString: item.fts_path), String(cString: relative), true))
+            case FTS_DEFAULT: others.append((String(cString: item.fts_path), String(cString: relative), false))
+            case FTS_NS, FTS_ERR: throw POSIXError(.init(rawValue: item.fts_errno) ?? .EIO)
+            default: break
+            }
         }
-        // Collect first: removing while enumerating can skip siblings.
-        let items = walker.compactMap { item in
-            (item as? URL).map { (url: $0, path: $0.pathComponents.suffix(walker.level).joined(separator: "/")) }
-        }
-        // It lists no file whose name starts with "._".
-        for folder in [root] + items.map(\.url).filter(\.hasDirectoryPath) { try AppleDouble.files(in: folder).forEach(normalizeMode) }
-        for (item, relative) in items {
-            let values = try item.resourceValues(forKeys: Set(keys))
-            if values.isSymbolicLink == true {
-                let target = (try? fileManager.destinationOfSymbolicLink(atPath: item.path)) ?? ""
+        for (path, relative, isLink) in others {
+            let item = URL(filePath: path, directoryHint: .notDirectory)
+            if isLink {
+                let target = (try? FileManager.default.destinationOfSymbolicLink(atPath: path)) ?? ""
                 if !linkStaysInside(item, target: target, root: rootPath) {
-                    try fileManager.removeItem(at: item)
+                    try FileManager.default.removeItem(at: item)
                     audit.removedLinks.append(RemovedLink(path: relative, target: target))
                 }
-            } else if values.isRegularFile == true {
-                try normalizeMode(item)
-            } else if values.isDirectory != true {
-                try fileManager.removeItem(at: item)
+            } else {
+                try FileManager.default.removeItem(at: item)
                 audit.removedItems.append(relative)
             }
         }
         return audit
+    }
+
+    /// Everything in `root`, each folder before what's in it, with its path in there. Follows no links.
+    private static func walk(_ root: URL, _ visit: (FTSENT, UnsafePointer<CChar>) throws -> Void) throws {
+        let stream = root.path.withCString { path in
+            var paths = [UnsafeMutablePointer(mutating: path), nil]
+            return fts_open(&paths, FTS_PHYSICAL | FTS_NOCHDIR, nil)
+        }
+        guard let stream else { throw POSIXError(.init(rawValue: errno) ?? .EIO) }
+        defer { fts_close(stream) }
+        var rootLength = 0
+        errno = 0
+        while let item = fts_read(stream)?.pointee {
+            if item.fts_level == 0 { rootLength = Int(item.fts_pathlen) }
+            if item.fts_level > 0 { try visit(item, item.fts_path + rootLength + 1) }
+            errno = 0
+        }
+        guard errno == 0 else { throw POSIXError(.init(rawValue: errno) ?? .EIO) }
     }
 
     private static func linkStaysInside(_ link: URL, target: String, root: String) -> Bool {
@@ -177,11 +194,15 @@ nonisolated enum PathContainment {
     /// gives mode 000, which Stow couldn't hand over at all and nobody could open: such a file
     /// gets the ordinary 644. A file that records some permissions keeps them, owner read added.
     static func normalizeMode(_ file: URL) throws {
-        let attributes = try FileManager.default.attributesOfItem(atPath: file.path)
-        guard let mode = (attributes[.posixPermissions] as? NSNumber)?.uint16Value else { return }
-        var normalized = mode & ~UInt16(S_ISUID | S_ISGID)
-        if normalized & 0o777 == 0 { normalized |= 0o644 } else { normalized |= UInt16(S_IRUSR) }
+        var info = stat()
+        guard lstat(file.path, &info) == 0 else { throw POSIXError(.init(rawValue: errno) ?? .EIO) }
+        try normalizeMode(info.st_mode & 0o7777, of: file.path)
+    }
+
+    private static func normalizeMode(_ mode: mode_t, of path: UnsafePointer<CChar>) throws {
+        var normalized = mode & ~(S_ISUID | S_ISGID)
+        if normalized & 0o777 == 0 { normalized |= 0o644 } else { normalized |= S_IRUSR }
         guard normalized != mode else { return }
-        try FileManager.default.setAttributes([.posixPermissions: NSNumber(value: normalized)], ofItemAtPath: file.path)
+        try FileManager.default.setAttributes([.posixPermissions: NSNumber(value: normalized)], ofItemAtPath: String(cString: path))
     }
 }

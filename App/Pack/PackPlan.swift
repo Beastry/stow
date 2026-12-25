@@ -21,9 +21,9 @@ struct PackPlan {
     var access: PackDestinationAccess?
     var conflict = ArchiveCreation.Conflict.keepBoth
 
-    /// Everything in one archive.
-    func job() -> PackController.Job {
-        var job = job(named: name, request.report(options: options, password: password, overrides: overrides))
+    /// Everything in one archive. `report` is what the window showed for it, if there was one.
+    func job(_ report: PackReport? = nil) -> PackController.Job {
+        var job = job(named: name, report ?? request.report(options: options, password: password, overrides: overrides))
         job.conflict = conflict
         job.cleanupDirectory = request.cleanupDirectory
         job.cleanupOnlyOnSuccess = request.cleanupOnlyOnSuccess

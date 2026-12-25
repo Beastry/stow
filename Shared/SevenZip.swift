@@ -48,31 +48,15 @@ nonisolated struct SevenZip: Sendable {
             onEntries?(listing.entries)
             return listing
         }
-        let stream = ListingStream()
-        let cancelled = Mutex(false)
-        var onOutput: (@Sendable (Data) -> Void)?
-        if streamed {
-            onOutput = { @Sendable chunk in
-                guard !cancelled.withLock({ $0 }) else { return }
-                stream.consume(chunk)
-                if let onEntries {
-                    while !cancelled.withLock({ $0 }) {
-                        let entries = stream.takeEntries(minimum: 2_048)
-                        guard !entries.isEmpty else { break }
-                        onEntries(entries)
-                    }
-                }
-            }
+        let arguments = ["l", "-slt", "-sccUTF-8", input.path]
+        let stream = streamed ? ListingStream(onEntries: onEntries) : nil
+        var result = try await read(arguments, input: input, password: password, listing: stream)
+        let parsed = stream?.finish()
+        if stream?.isCut == true, result.status != 0 || parsed == nil {
+            // Rare: 7-Zip had something to say about the archive, or its text isn't what it seemed
+            // to be. Everything below goes by the whole text then.
+            result = try await read(arguments, input: input, password: password)
         }
-        let result: RunResult
-        do {
-            result = try await withTaskCancellationHandler {
-                try await read(["l", "-slt", "-sccUTF-8", input.path], input: input,
-                               password: password, onRetry: { stream.reset() }, onOutput: onOutput)
-            } onCancel: {
-                cancelled.withLock { $0 = true }
-            }
-        } catch { throw EngineError(error) }
         var recovered: (recovery: ZipRecovery, keeps: [Bool])?
         // Of numbered parts, the last one could be missing.
         let lacksEnd = (!isPart || input.hasEveryPart) && Self.lacksOnlyItsEnd(result, size: input.size)
@@ -83,7 +67,7 @@ nonisolated struct SevenZip: Sendable {
             recovered = try await recoverZIP(result, input: input)
             if recovered == nil { throw error }
         }
-        let fast = streamed ? stream.finish() : Self.parseListingFast(result.output)
+        let fast = parsed ?? (streamed ? nil : Self.parseListingFast(result.output))
         guard var listing = fast?.listing ?? Self.parseListing(result.output) else {
             throw EngineError(.notAnArchive)
         }
@@ -95,8 +79,7 @@ nonisolated struct SevenZip: Sendable {
         if listing.type == "tar" { Self.addStoredNames(to: &listing.entries) }
         if lacksEnd { listing.lacksEnd = true }
         if let onEntries, recovered == nil {
-            let remaining = streamed && fast != nil ? stream.takeEntries() : listing.entries
-            if !remaining.isEmpty { onEntries(remaining) }
+            if let stream, parsed != nil { stream.deliverRest() } else if !listing.entries.isEmpty { onEntries(listing.entries) }
         }
         if Task.isCancelled { throw EngineError(.cancelled) }
         let legacy = fast?.legacy ?? []
@@ -106,9 +89,9 @@ nonisolated struct SevenZip: Sendable {
             // rejects those names, so extraction keeps the UTF-8 locale and Stow renames afterwards.
             var latin1 = self
             latin1.locale = "en_US.ISO8859-1"
-            let raw = try await latin1.read(["l", "-slt", "-sccUTF-8", input.path], input: input,
-                                            password: password)
-            if raw.status == 0 || recovered != nil, let rawListing = Self.parseListing(raw.output),
+            let raw = try await latin1.read(arguments, input: input, password: password)
+            if raw.status == 0 || recovered != nil,
+               let rawListing = Self.parseListingFast(raw.output)?.listing ?? Self.parseListing(raw.output),
                rawListing.entries.count == listing.entries.count {
                 for index in legacy {
                     listing.entries[index].rawPath = rawListing.entries[index].path.data(using: .isoLatin1)
@@ -140,7 +123,7 @@ nonisolated struct SevenZip: Sendable {
         guard Self.isTarball(input, named: (input.path as NSString).lastPathComponent) else { return nil }
         let entries: [ListedEntry]?
         do {
-            entries = try await tarballEntries(input, mayLackParts: isPart && !input.hasEveryPart)
+            entries = try await tarballEntries(input, mayLackParts: isPart && !input.hasEveryPart, onEntries: onEntries)
         } catch {
             if isPart, error.failure != .failed { throw error }
             entries = nil
@@ -148,13 +131,8 @@ nonisolated struct SevenZip: Sendable {
         if Task.isCancelled { throw EngineError(.cancelled) }
         guard let entries else { return nil }
         var listing = stream // still "gzip", "xz"…: the format reads as TAR.GZ, TAR.XZ
-        listing.entries = entries.map { entry in
-            var entry = entry
-            entry.packedSize = nil // TAR blocks are not compressed entry sizes.
-            return entry
-        }
+        listing.entries = entries
         Self.addStoredNames(to: &listing.entries)
-        onEntries?(listing.entries)
         return listing
     }
 
@@ -491,22 +469,17 @@ nonisolated struct SevenZip: Sendable {
 
     /// Whether an entry's name uses "\\" between folders: only names written on DOS or Windows do.
     static func hasBackslashes(_ path: String, hostOS: String?) -> Bool? {
-        guard let hostOS, ["FAT", "VFAT", "NTFS", "HPFS"].contains(hostOS), path.utf8.contains(UInt8(ascii: "\\")) else { return nil }
+        guard let hostOS, isWindows(hostOS), path.utf8.contains(UInt8(ascii: "\\")) else { return nil }
         return true
     }
 
+    /// 7-Zip's "Host OS" for DOS and Windows.
+    static func isWindows(_ hostOS: String) -> Bool { ["FAT", "VFAT", "NTFS", "HPFS"].contains(hostOS) }
+
     /// "2026-10-20 00:13:47" or "2026-10-20 00:13:47.2028110", local time.
     static func parseDate(_ text: String) -> Date? {
-        let parts = text.split(whereSeparator: { $0 == "-" || $0 == " " || $0 == ":" || $0 == "." })
-        guard parts.count >= 6 else { return nil }
-        let numbers = parts.prefix(6).compactMap { Int($0) }
-        guard numbers.count == 6 else { return nil }
-        var components = DateComponents(year: numbers[0], month: numbers[1], day: numbers[2],
-                                        hour: numbers[3], minute: numbers[4], second: numbers[5])
-        if parts.count > 6, let fraction = Double("0." + parts[6]) {
-            components.nanosecond = Int(fraction * 1_000_000_000)
-        }
-        return Calendar(identifier: .gregorian).date(from: components)
+        var reader = DateReader(), text = text
+        return text.withUTF8 { reader.date($0) }
     }
 
     /// "ERROR: Dangerous link path was ignored : Docs/link : ../../../etc/passwd"
@@ -610,8 +583,10 @@ nonisolated struct SevenZip: Sendable {
     /// then says that the archive ended early. The file's size tells this from one that's cut off within a file.
     /// Cut off between two files it looks the same, so it's never taken for complete.
     static func lacksOnlyItsEnd(_ listing: RunResult, size: Int64) -> Bool {
-        guard listing.status == 2, listing.output.contains(earlyEnd), size > 0, size % 512 == 0, stoppingError(in: listing.errors) == nil,
-              !listing.output.contains("Headers Error"), let archive = parseSections(listing.output, item: { _ in () })?.archive else { return false }
+        guard listing.status == 2, size > 0, size % 512 == 0, stoppingError(in: listing.errors) == nil else { return false }
+        // 7-Zip says so before the first entry. Going through 100,000 of those as well took two seconds.
+        let start = listing.output.range(of: "\n----------\n").map { String(listing.output[..<$0.lowerBound]) } ?? listing.output
+        guard start.contains(earlyEnd), !start.contains("Headers Error"), let archive = parseSections(start, item: { _ in () })?.archive else { return false }
         return archive["Type"] == "tar" && archive["Physical Size"] == String(size)
     }
 
@@ -655,23 +630,22 @@ nonisolated struct SevenZip: Sendable {
     /// Normal autodetection refuses them under an archive extension. Only after an open failure,
     /// ask the ZIP handler to search the prepared file; it still validates the archive itself.
     /// Keep this in the sandboxed read path, never in archive creation or mutation.
-    func read(_ arguments: [String], input: Prepared, password: String?,
-              onRetry: (@Sendable () -> Void)? = nil,
+    func read(_ arguments: [String], input: Prepared, password: String?, listing: ListingStream? = nil,
               onOutput: (@Sendable (Data) -> Void)? = nil,
               outputLimit: Int? = nil) async throws(EngineError) -> RunResult {
         if Task.isCancelled { throw EngineError(.cancelled) }
-        var result = try await run(arguments, input: input, password: password, onOutput: onOutput, outputLimit: outputLimit)
+        var result = try await run(arguments, input: input, password: password, listing: listing, onOutput: onOutput, outputLimit: outputLimit)
         if Self.refusesInput(result, at: input.path), try input.copyParts() {
-            onRetry?()
-            result = try await run(arguments, input: input, password: password, onOutput: onOutput, outputLimit: outputLimit)
+            listing?.reset()
+            result = try await run(arguments, input: input, password: password, listing: listing, onOutput: onOutput, outputLimit: outputLimit)
         }
         let size = input.size
         guard Self.shouldScanForZIP(result), size > 0, input.parts.count < 2 || input.isNumbered,
               arguments.filter({ $0.hasPrefix("-t") }).allSatisfy({ $0 == "-tzip" }) else { return result }
         if Task.isCancelled { throw EngineError(.cancelled) }
-        onRetry?()
+        listing?.reset()
         return try await run(arguments.filter { $0 != "-tzip" } + ["-tzip:s\(size)b" + (input.isNumbered ? ".split" : "")],
-                             input: input, password: password, onOutput: onOutput, outputLimit: outputLimit)
+                             input: input, password: password, listing: listing, onOutput: onOutput, outputLimit: outputLimit)
     }
 
     /// Whether macOS kept 7-Zip from opening the archive at `path`, or a part of it, before anything in
@@ -713,7 +687,8 @@ nonisolated struct SevenZip: Sendable {
     /// `posix_spawn` rather than `Process`, which closes every descriptor but 0–2 in the child.
     /// `directory` is the child's working directory.
     /// The child gets the descriptors `input` has links to, under the numbers they have here.
-    func run(_ arguments: [String], input: Prepared?, password: String?, in directory: URL? = nil,
+    /// `listing` reads the output as it comes, and what it has read of the entries isn't in the result.
+    func run(_ arguments: [String], input: Prepared?, password: String?, in directory: URL? = nil, listing: ListingStream? = nil,
              onOutput: (@Sendable (Data) -> Void)? = nil, outputLimit: Int? = nil) async throws(EngineError) -> RunResult {
         var stdinPipe: [Int32] = [-1, -1], stdoutPipe: [Int32] = [-1, -1], stderrPipe: [Int32] = [-1, -1]
         guard pipe(&stdinPipe) == 0, pipe(&stdoutPipe) == 0, pipe(&stderrPipe) == 0 else {
@@ -753,6 +728,7 @@ nonisolated struct SevenZip: Sendable {
         let collected = Mutex((output: Data(), errors: Data()))
         let child = ChildProcess(pid)
         let outputDone = drain(fromChild) { chunk in
+            if let listing, !listing.consume(chunk) { return }
             let overflow = collected.withLock { data in
                 if let outputLimit {
                     data.output.append(chunk.prefix(max(0, outputLimit + 1 - data.output.count)))
@@ -775,6 +751,7 @@ nonisolated struct SevenZip: Sendable {
             await errorsDone.value
             return status
         } onCancel: {
+            listing?.cancel()
             child.terminate()
         }
 
@@ -804,22 +781,20 @@ nonisolated struct SevenZip: Sendable {
         return attributes
     }
 
-    /// Reads a pipe until EOF on GCD's handler queue; the returned task finishes at EOF.
+    /// Reads a pipe until EOF on GCD's handler queue; the returned task finishes at EOF. The next piece
+    /// is only read once `onChunk` is done with the last: 7-Zip waits when it's ahead.
     private func drain(_ handle: FileHandle, _ onChunk: @escaping @Sendable (Data) -> Void) -> Task<Void, Never> {
-        let stream = AsyncStream<Data> { continuation in
-            handle.readabilityHandler = { handle in
-                let chunk = handle.availableData
-                if chunk.isEmpty {
-                    handle.readabilityHandler = nil
-                    continuation.finish()
-                } else {
-                    continuation.yield(chunk)
-                }
+        let (ended, continuation) = AsyncStream<Never>.makeStream()
+        handle.readabilityHandler = { handle in
+            let chunk = handle.availableData
+            if chunk.isEmpty {
+                handle.readabilityHandler = nil
+                continuation.finish()
+            } else {
+                onChunk(chunk)
             }
         }
-        return Task {
-            for await chunk in stream { onChunk(chunk) }
-        }
+        return Task { for await _ in ended {} }
     }
 }
 

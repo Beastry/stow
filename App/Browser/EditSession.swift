@@ -387,14 +387,15 @@ final class EditSession {
     }
 
     private func accept(_ operation: EditOperation, action: String) {
-        guard requireEditable(), let format else { return }
+        guard requireEditable() else { return }
         do {
-            _ = try EditPlan.steps(for: operations + [operation], listing: base, format: format, sources: sourceEntries)
-            restore(operations + [operation], action: action)
+            let next = operations + [operation]
+            restore(next, to: try EditPlan.listing(after: next, of: base, sources: sourceEntries), action: action)
         } catch { message = error.message }
     }
 
-    private func restore(_ next: [EditOperation], action: String,
+    /// `listing` is what `next` makes of the archive, where that's known already.
+    private func restore(_ next: [EditOperation], to listing: ArchiveListing? = nil, action: String,
                          select: (() -> Void)? = nil, undoSelection: (() -> Void)? = nil) {
         let previous = operations
         let manager = undoManager
@@ -404,7 +405,7 @@ final class EditSession {
             MainActor.assumeIsolated { session.restore(previous, action: action, select: undoSelection, undoSelection: select) }
         }
         manager?.setActionName(action)
-        cachedPending = nil
+        cachedPending = listing
         operations = next
         onChange?()
         select?()
@@ -577,16 +578,16 @@ final class EditSession {
 
     private func stage(_ next: [EditOperation], sources: [String: StagedSource], action: String,
                        select: (() -> Void)? = nil, undoSelection: (() -> Void)? = nil) throws(EngineError) {
-        guard let format else { throw EngineError(.failed, readOnlyReason) }
+        guard format != nil else { throw EngineError(.failed, readOnlyReason) }
         let (entries, dates) = Self.listed(sources.values.flatMap(\.files))
-        _ = try EditPlan.steps(for: next, listing: base, format: format, sources: sourceEntries + entries)
+        let listing = try EditPlan.listing(after: next, of: base, sources: sourceEntries + entries)
         for (name, source) in sources {
             staged[name] = source.url
             sourceFiles[name] = source.files
             if source.scoped { scoped.append(source.url) }
         }
         sourceDates.merge(dates) { _, new in new }
-        restore(next, action: action, select: select, undoSelection: undoSelection)
+        restore(next, to: listing, action: action, select: select, undoSelection: undoSelection)
     }
 
     private static func listed(_ files: [PackFile]) -> (entries: [ListedEntry], dates: [String: Date]) {

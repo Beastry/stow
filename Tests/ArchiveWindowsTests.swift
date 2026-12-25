@@ -331,7 +331,7 @@ struct ArchiveTransferTests {
         let saved = try await ArchiveEngine.shared.list(target.archive.source!.url)
         let reopened = Archive(listing: saved, url: target.archive.source!.url)
         let output = try await Extraction.stage(reopened, selection: nil, near: temp.url, skipSystemFiles: false) { _ in }
-        defer { output.discard() }
+        defer { await output.discard() }
         #expect(try String(contentsOf: output.root.appending(path: "Dest/Folder/a.txt"), encoding: .utf8) == "alpha")
         #expect(try String(contentsOf: output.root.appending(path: "Dest/b.txt"), encoding: .utf8) == "beta")
         #expect(try Data(contentsOf: source.archive.source!.url) == original)

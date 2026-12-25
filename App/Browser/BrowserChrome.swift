@@ -305,7 +305,7 @@ extension BrowserModel {
     /// The whole archive is listed and holds nothing, as the message over the files says, so
     /// Extract All isn't what to do next. Not while it's still being listed (the entries may be on
     /// their way), and not in an empty folder: the rest of the archive is still there to extract.
-    var hasNothingToExtract: Bool { !isListing && archive.entries.isEmpty }
+    var hasNothingToExtract: Bool { !isListing && archive.index.count == 0 }
 
     /// Changes are pending or being saved. Saving them is then the one prominent action, so a
     /// selection's action and Extract All give up the accent in both windows (#497).

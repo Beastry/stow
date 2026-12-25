@@ -59,6 +59,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             ApplicationLifecycle.shared.install(app: app, backgroundLaunch: !openedByItself || receivedExternalRequest)
             DemoScene.apply(to: app)
             MemoryRun.start(app: app)
+            SpeedRun.start(app: app)
             // Finder, a hand-off or a Service already chose a window (#372). Don't add Welcome.
             guard !receivedExternalRequest else { return }
             if AppRestart.wasRelaunched() {

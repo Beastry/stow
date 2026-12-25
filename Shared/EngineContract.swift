@@ -18,7 +18,8 @@ nonisolated enum EngineContract {
     /// 5: streaming list chunks.
     /// 7: `addPart`.
     /// 8: `addPart` for numbered parts, which used to arrive joined.
-    static let version = 8
+    /// 9: `PackedEntries`, and listings without the entries that went ahead (`ArchiveListing.sentAhead`).
+    static let version = 9
 }
 
 @objc(StowEngineProtocol)
@@ -31,7 +32,7 @@ nonisolated protocol EngineXPCProtocol {
     func addPart(_ part: FileHandle, named name: String, operation: String, reply: @escaping @Sendable (NSError?) -> Void)
 
     /// `name` is the archive's file name, a hint for format detection. `request`: JSON `ListRequest`.
-    /// Replies with JSON `ArchiveListing`.
+    /// Replies with JSON `ArchiveListing`; its entries go ahead of it in `didListChunk`.
     func listArchive(_ archive: FileHandle, named name: String, request: Data,
                      reply: @escaping @Sendable (Data?, NSError?) -> Void)
 
@@ -66,15 +67,12 @@ nonisolated protocol EngineXPCProtocol {
 /// Exported by the app on the same connection so the engine can report progress.
 @objc(StowEngineClientProtocol)
 nonisolated protocol EngineClientXPCProtocol {
+    /// `data`: the next entries, as `PackedEntries`.
     func operation(_ id: String, didListChunk data: Data)
     func operation(_ id: String, didProgress fraction: Double)
 }
 
 // MARK: - Payloads
-
-nonisolated struct ListChunk: Codable, Sendable {
-    var entries: [ListedEntry]
-}
 
 nonisolated struct ListRequest: Codable, Sendable {
     var operationID: String
@@ -89,7 +87,8 @@ nonisolated struct ListRequest: Codable, Sendable {
     var isPart: Bool? = nil
 }
 
-nonisolated struct ListedEntry: Codable, Hashable, Sendable {
+/// `PackedEntries` holds every one of these fields: a new one goes there as well.
+nonisolated struct ListedEntry: Hashable, Sendable {
     /// Exactly as stored in the archive — may be hostile (`../../x`, `/etc/x`).
     var path: String
     var isFolder: Bool
@@ -112,12 +111,15 @@ nonisolated struct ListedEntry: Codable, Hashable, Sendable {
     var isSizeUnknown: Bool? = nil
 }
 
-nonisolated struct ArchiveListing: Codable, Sendable {
+nonisolated struct ArchiveListing: Sendable {
     var version = EngineContract.version
     /// 7-Zip's format name: "zip", "7z", "Rar5", "gzip", …
     var type: String
     var physicalSize: Int64?
     var entries: [ListedEntry]
+    /// Only between the engine and `ArchiveEngine`: the listing is exactly the entries that were sent
+    /// while it was read, this many, and `entries` is empty. Nil when they had to be sent again.
+    var sentAhead: Int? = nil
     /// Bytes before the archive starts: a self-extracting stub or other prepended data.
     var startOffset: Int64? = nil
     /// Bytes after the archive ends that aren't part of it.
@@ -130,6 +132,43 @@ nonisolated struct ArchiveListing: Codable, Sendable {
     var recovery: ZipRecovery? = nil
     /// Every file in the TAR is whole, but the empty blocks that end one are missing (`SevenZip.lacksOnlyItsEnd`).
     var lacksEnd: Bool? = nil
+}
+
+/// Written out only for the entries, which travel packed.
+nonisolated extension ArchiveListing: Codable {
+    private enum CodingKeys: CodingKey {
+        case version, type, physicalSize, entries, sentAhead, startOffset, tailSize, volumes, comment, recovery, lacksEnd
+    }
+
+    init(from decoder: any Decoder) throws {
+        let values = try decoder.container(keyedBy: CodingKeys.self)
+        self.init(version: try values.decode(Int.self, forKey: .version),
+                  type: try values.decode(String.self, forKey: .type),
+                  physicalSize: try values.decodeIfPresent(Int64.self, forKey: .physicalSize),
+                  entries: try values.decode(PackedEntries.self, forKey: .entries).entries,
+                  sentAhead: try values.decodeIfPresent(Int.self, forKey: .sentAhead),
+                  startOffset: try values.decodeIfPresent(Int64.self, forKey: .startOffset),
+                  tailSize: try values.decodeIfPresent(Int64.self, forKey: .tailSize),
+                  volumes: try values.decodeIfPresent(Int.self, forKey: .volumes),
+                  comment: try values.decodeIfPresent(Data.self, forKey: .comment),
+                  recovery: try values.decodeIfPresent(ZipRecovery.self, forKey: .recovery),
+                  lacksEnd: try values.decodeIfPresent(Bool.self, forKey: .lacksEnd))
+    }
+
+    func encode(to encoder: any Encoder) throws {
+        var values = encoder.container(keyedBy: CodingKeys.self)
+        try values.encode(version, forKey: .version)
+        try values.encode(type, forKey: .type)
+        try values.encodeIfPresent(physicalSize, forKey: .physicalSize)
+        try values.encode(PackedEntries(entries: entries), forKey: .entries)
+        try values.encodeIfPresent(sentAhead, forKey: .sentAhead)
+        try values.encodeIfPresent(startOffset, forKey: .startOffset)
+        try values.encodeIfPresent(tailSize, forKey: .tailSize)
+        try values.encodeIfPresent(volumes, forKey: .volumes)
+        try values.encodeIfPresent(comment, forKey: .comment)
+        try values.encodeIfPresent(recovery, forKey: .recovery)
+        try values.encodeIfPresent(lacksEnd, forKey: .lacksEnd)
+    }
 }
 
 nonisolated struct ExtractRequest: Codable, Sendable {

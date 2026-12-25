@@ -13,6 +13,11 @@ a Zstd-in-7Z decoder registration, and TAR pax reading fixes for archives made b
 - **Contract** (`Shared/EngineContract.swift`): versioned; requests and replies are JSON. No paths
   cross the boundary — Stow sends the archive as an open, read-only `FileHandle`, so the engine needs
   no access to people's files at all.
+- **Listings** (`Shared/PackedEntries.swift`): entries are packed as bytes, in the final reply too, since JSON
+  took several times as long and twice the memory for 500,000 of them. Stow checks every length and mark, as
+  the engine reads hostile archives. Entries go ahead 2,048 at a time while 7zz still lists; when those turn
+  out to be the whole listing, the reply says only how many there were (`sentAhead`) and Stow uses the ones it
+  has. When they don't (names repaired, another reading of the archive), the reply has all of them.
 - **Reading in place** (#508, `Shared/ArchiveInput.swift`): the engine gives 7zz a private folder with a
   link to `/dev/fd/N`, named like the archive, and the descriptor itself. Nothing is copied, so opening and
   checking need no free space, and extracting only what the files take. Three things follow from it:

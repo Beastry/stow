@@ -346,6 +346,7 @@ targets:
       - path: Preview
       - path: Shared
       - path: App/Model/Archive.swift
+      - path: App/Model/StoredNames.swift
       - path: App/Model/Checkup.swift
       - path: App/Model/NameEncoding.swift
       - path: App/Model/ArchiveComment.swift

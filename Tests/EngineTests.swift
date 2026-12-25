@@ -446,12 +446,12 @@ struct ExtractionTests {
         // Both nil and empty selections mean Extract All.
         for selection in [nil, []] as [[ArchiveEntry]?] {
             let staged = try await Extraction.stage(archive, selection: selection, near: folder.url) { _ in }
-            defer { staged.discard() }
+            defer { await staged.discard() }
             let contents = TemporaryFolder.contents(of: staged.root)
             #expect(!contents.contains(where: MacHelperFiles.matches))
             #expect(try String(contentsOf: staged.root.appending(path: ".env"), encoding: .utf8) == "environment")
             #expect(try String(contentsOf: staged.root.appending(path: ".gitignore"), encoding: .utf8) == "ignore")
-            #expect(staged.items(allFolder: .automatic, folderName: "helpers").count == 1)
+            #expect(await staged.items(allFolder: .automatic, folderName: "helpers").count == 1)
         }
     }
 
@@ -468,7 +468,7 @@ struct ExtractionTests {
         for path in ["__MACOSX/Support", ".Trashes", "Docs", "Demo.app"] {
             let entry = try #require(archive.entry(at: path))
             let staged = try await Extraction.stage(archive, selection: [entry], near: folder.url) { _ in }
-            defer { staged.discard() }
+            defer { await staged.discard() }
             if path == "__MACOSX/Support" {
                 #expect(try String(contentsOf: staged.root.appending(path: path + "/note.txt"), encoding: .utf8) == "support")
             } else if path == ".Trashes" {
@@ -481,7 +481,7 @@ struct ExtractionTests {
         let parent = try #require(archive.entry(at: "Docs"))
         let leaf = try #require(archive.entry(at: "Docs/.DS_Store"))
         let staged = try await Extraction.stage(archive, selection: [parent, leaf], near: folder.url) { _ in }
-        defer { staged.discard() }
+        defer { await staged.discard() }
         #expect(Extraction.exists(staged.root.appending(path: "Docs/.DS_Store")))
     }
 
