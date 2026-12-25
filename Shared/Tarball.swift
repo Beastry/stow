@@ -49,7 +49,7 @@ nonisolated extension SevenZip {
     /// Extracts from the tar inside, like `extract` (paths empty means everything).
     func extractTarball(_ input: Prepared, into directory: URL, paths: [String],
                         progress: @escaping @Sendable (Double) -> Void) async throws(EngineError) -> Extracted {
-        var arguments = ["x", "-y", "-aou", Self.linksOverLinks, "-bso0", "-sccUTF-8", "-si", "-ttar", "-o" + directory.path]
+        var arguments = ["x", "-y", "-aou", "-bso0", "-sccUTF-8", "-si", "-ttar", "-o" + directory.path]
         var listFile: URL?
         if !paths.isEmpty {
             let file = FileManager.default.temporaryDirectory.appending(path: "stow-\(UUID().uuidString).txt")
@@ -63,18 +63,22 @@ nonisolated extension SevenZip {
         }
         defer { if let listFile { try? FileManager.default.removeItem(at: listFile) } }
 
+        let restoration = ContainedLinkRestoration(in: directory)
         let result = try await pipeline(input, consumer: arguments, checksStream: true, progress: progress)
         let refused = Self.refusedLinks(in: result.errors)
-        for link in refused {
-            let placeholder = directory.appending(path: link.path)
-            if (try? placeholder.resourceValues(forKeys: [.fileSizeKey]).fileSize) == 0 {
-                try? FileManager.default.removeItem(at: placeholder)
-            }
-        }
         let unwritable = Self.unwritableOutputs(in: result.errors, under: directory)
         try Self.check(result, leaving: refused, unwritable)
         Self.removeEmptyFolders(leading: unwritable, in: directory)
-        return Extracted(refusedLinks: refused, unwritable: unwritable)
+        guard !refused.isEmpty, let restoration else { return Extracted(refusedLinks: refused, unwritable: unwritable) }
+        // Once more through the stream, for what the TAR itself says about those links.
+        var listed = ListedLinks()
+        do {
+            let listing = try await pipeline(input, consumer: ["l", "-slt", "-sccUTF-8", "-si", "-ttar"])
+            if listing.status == 0 { listed = Self.listed(refused, in: listing.output) }
+        } catch {
+            if error.failure == .cancelled { throw error }
+        }
+        return Extracted(refusedLinks: restoration.finish(refused, listed), unwritable: unwritable)
     }
 
     /// Reads the whole stream against its checksum and the tar inside to its end, writing nothing.

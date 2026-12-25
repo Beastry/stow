@@ -82,8 +82,11 @@ a Zstd-in-7Z decoder registration, and TAR pax reading fixes for archives made b
   volume, audits it again, and publishes with an exclusive rename. FSKit exFAT uses an exclusive,
   cancellable copy when that rename is unsupported; partial output is visible during copying.
   Rollback removes unchanged owned output and reports locations it cannot safely clean up.
-  Links to links, as in frameworks and Linux libraries, and links with ".." need `-snld10`: 7-Zip refuses
-  them otherwise. It still refuses the ones that lead out, and the audit follows every link on disk.
+  7-Zip refuses links that go through another link, as in frameworks and Linux libraries, and links with
+  "..". Stow makes those afterwards (`ContainedLinkRestoration`): only what the archive's own listing confirms,
+  through directory handles that follow no link, and only when the target is there and inside. The rest,
+  and hard links to symbolic links, stay out and are reported. 7-Zip's `-snld10` would make them itself,
+  but also links *through* links, which lets a TAR write outside the folder. The audit comes too late for that.
 - **A name that says TAR.GZ and a file that isn't one:** browsers unpack a download on the way and keep its
   name. The first bytes decide (`Prepared.start`), for listing, extracting and verifying alike.
 - **Checking** (#447): Verify Archive and the background disk image check are one engine request

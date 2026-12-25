@@ -3,7 +3,7 @@ import Foundation
 /// Keeps every extracted item inside the folder it was extracted into.
 ///
 /// Three layers, outermost first: the engine's sandbox can only write to the staging folder it was
-/// handed; 7-Zip rewrites `../` and absolute names and refuses links that point outside (`SevenZip.linksOverLinks`); and
+/// handed; 7-Zip rewrites `../` and absolute names and refuses links that point outside; and
 /// `audit(staging:)` checks what actually landed on disk before anything is moved into place.
 nonisolated enum PathContainment {
     /// The relative path an archive entry is written to: empty and `.` components dropped, `..`

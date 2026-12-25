@@ -162,6 +162,47 @@ struct FuzzTests {
         #expect(findings.isEmpty, "\(findings.joined(separator: "\n"))")
     }
 
+    /// Links to and through links, as no archiver writes them. Without the engine's sandbox, which would hide
+    /// that 7-Zip or Stow made something outside the folder.
+    @Test(.timeLimit(.minutes(60)))
+    func randomLinksStayInsideTheFolder() async throws {
+        let folder = try TemporaryFolder()
+        defer { folder.cleanUp() }
+        let sevenZip = try #require(SevenZip.bundled()), config = FuzzConfig.current
+        var random = SplitMix64(seed: config.seed), restored = 0
+        func path() -> String { (0 ..< Int.random(in: 1 ... 3, using: &random)).map { _ in ["a", "b", "c", "d"].randomElement(using: &random)! }.joined(separator: "/") }
+        func target() -> String {
+            let up = Array(repeating: "..", count: [0, 0, 1, 1, 2, 3].randomElement(using: &random)!)
+            let rest = (0 ..< Int.random(in: 0 ... 3, using: &random)).map { _ in ["a", "b", "c", "d", "..", "."].randomElement(using: &random)! }
+            return (up + rest).isEmpty ? "." : (up + rest).joined(separator: "/")
+        }
+        for index in 0 ..< config.iterations * 10 where !config.isOverBudget {
+            let entries = (0 ..< Int.random(in: 3 ... 9, using: &random)).map { _ -> LinkArchive.Entry in
+                switch Int.random(in: 0 ..< 9, using: &random) {
+                case 0, 1: .file(path(), "abc")
+                case 2: .folder(path())
+                case 3: .hard(path(), path())
+                default: .symbolic(path(), target())
+                }
+            }
+            let box = folder.url.appending(path: "\(index)/o1", directoryHint: .isDirectory), out = box.appending(path: "o2/dest", directoryHint: .isDirectory)
+            let archive = LinkArchive(entries), url = folder.url.appending(path: "links-\(index)." + ["tar", "tar.gz", "zip"][index % 3])
+            try FileManager.default.createDirectory(at: out, withIntermediateDirectories: true)
+            try Data("secret".utf8).write(to: box.appending(path: "a"))
+            try archive.write(to: url)
+            // Some fail as a whole: a file where another entry needs a folder. They must stay inside as well.
+            let extracted = try? await sevenZip.extract(url, into: out) { _ in }
+            let outside = LinkArchive.items(in: box).filter { !$0.key.hasPrefix("o2/dest/") }
+            #expect(outside == ["a": "file 1 secret", "o2": "folder", "o2/dest": "folder"], "\(archive.testDescription)")
+            if extracted != nil {
+                #expect(try PathContainment.audit(staging: out).removedLinks.isEmpty, "\(archive.testDescription)")
+                restored += LinkArchive.items(in: out).values.count { $0.hasPrefix("link ..") }
+            }
+            try? FileManager.default.removeItem(at: box.deletingLastPathComponent())
+        }
+        #expect(restored > 0)
+    }
+
     /// Malformed RARs from libarchive's regression suite (each once crashed or hung a RAR reader).
     @Test(.timeLimit(.minutes(10)))
     func knownBadRARsFailCleanly() async throws {

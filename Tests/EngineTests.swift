@@ -197,6 +197,8 @@ struct ListingParserTests {
     @Test func refusedLinksAreReadFromErrors() {
         let errors = "\nERROR: Dangerous link path was ignored : Docs/link : ../../../etc/passwd\n"
         #expect(SevenZip.refusedLinks(in: errors) == [RemovedLink(path: "Docs/link", target: "../../../etc/passwd")])
+        let through = "ERROR: Dangerous link via another link was ignored : F.framework/F : Versions/Current/F\n"
+        #expect(SevenZip.refusedLinks(in: errors + through).last == RemovedLink(path: "F.framework/F", target: "Versions/Current/F"))
     }
 
     @Test func progressReadsBackspacedFragments() {

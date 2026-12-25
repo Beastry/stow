@@ -5,6 +5,9 @@ import Foundation
 nonisolated final class ContainedLinkRestoration {
     private let descriptor: Int32
     private let directory: URL
+    /// Path components looked up so far. An archive can have its links in the worst order there is.
+    private var steps = 0
+    private static let mostSteps = 2_000_000
 
     init?(in directory: URL) {
         let descriptor = open(directory.path, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC)
@@ -21,7 +24,12 @@ nonisolated final class ContainedLinkRestoration {
 
     /// Diagnostics are suggestions, not authority. `verified` contains unique listed symlinks
     /// whose actual archived bytes matched the reported target. Unverified files stay untouched.
-    func finish(_ refused: [RemovedLink], verified: Set<RemovedLink>) -> [RemovedLink] {
+    func finish(_ refused: [RemovedLink], _ listed: SevenZip.ListedLinks) -> [RemovedLink] {
+        finish(refused, verified: Set(listed.symbolic.map(\.link)), leavingOut: Set(listed.hard))
+    }
+
+    /// `leavingOut`: verified as well, but not symbolic links. Only their placeholders go.
+    func finish(_ refused: [RemovedLink], verified: Set<RemovedLink>, leavingOut: Set<RemovedLink> = []) -> [RemovedLink] {
         var held = stat(), current = stat()
         guard fstat(descriptor, &held) == 0, lstat(directory.path, &current) == 0,
               held.st_dev == current.st_dev, held.st_ino == current.st_ino else { return refused }
@@ -31,7 +39,7 @@ nonisolated final class ContainedLinkRestoration {
         // A link can depend on a later refused link. Keep their placeholders unavailable as
         // targets until restored; cycles and chains ending at rejected links never become ready.
         var unavailable = Set(refused.map { PathParts.diskKey($0.path) })
-        while !pending.isEmpty {
+        while !pending.isEmpty, steps < Self.mostSteps, !Task.isCancelled {
             var changed = false
             pending.removeAll { link in
                 guard !link.target.isEmpty, !PathParts.isAbsolute(link.target), !link.target.contains("\0"),
@@ -50,9 +58,11 @@ nonisolated final class ContainedLinkRestoration {
                 return true
             }
             if !changed { break }
+            // Archives have links before or after the ones they go through. This way either takes two rounds.
+            pending.reverse()
         }
         // Remove only owned, verified placeholders. Colliding or untrusted files are never removed.
-        for link in pending {
+        for link in pending + refused.filter({ leavingOut.contains($0) && counts[PathParts.diskKey($0.path)]?.count == 1 }) {
             guard let parent = parent(of: link.path) else { continue }
             defer { close(parent.descriptor) }
             if placeholder(at: parent) != nil { _ = unlinkat(parent.descriptor, parent.name, 0) }
@@ -73,6 +83,7 @@ nonisolated final class ContainedLinkRestoration {
         var parent = fcntl(descriptor, F_DUPFD_CLOEXEC, 0)
         guard parent >= 0 else { return nil }
         for component in parts.dropLast() {
+            steps += 1
             let next = openat(parent, component, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC)
             close(parent)
             guard next >= 0 else { return nil }
@@ -100,7 +111,8 @@ nonisolated final class ContainedLinkRestoration {
         var links = 0, components = 0
         while !queue.isEmpty {
             components += 1
-            guard components <= 4_096 else { return false }
+            steps += 1
+            guard components <= 4_096, steps < Self.mostSteps else { return false }
             let component = queue.removeFirst()
             if component == "." { continue }
             if component == ".." {

@@ -78,6 +78,7 @@ nonisolated enum EngineMessage: String, Codable, CaseIterable, Sendable {
     case cannotOpenAsArchive = "Cannot open the file as"
     case cannotCreateFile = "Cannot open output file"
     case dangerousLink = "Dangerous link path was ignored"
+    case linkOverLink = "Dangerous link via another link was ignored"
     case outOfMemory = "Can't allocate required memory"
     case noSpace = "No space left on device"
     case permissionDenied = "Permission denied"

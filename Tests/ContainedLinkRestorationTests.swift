@@ -47,21 +47,6 @@ struct ContainedLinkRestorationTests {
         #expect(try String(contentsOf: out.appending(path: "copy"), encoding: .utf8) == "F.framework/Versions/A/F")
     }
 
-    /// A link 7-Zip makes itself doesn't take the place of a file with its name, whichever came first.
-    @Test(arguments: [("Bin/link", "Bin/link"), ("Bin/Straße", "Bin/STRASSE")], [false, true])
-    func aLinkAndAFileOfOneNameAreBothKept(names: (String, String), isLinkFirst: Bool) async throws {
-        let folder = try TemporaryFolder()
-        defer { folder.cleanUp() }
-        let zip = folder.url.appending(path: "a.zip"), out = folder.url.appending(path: "out", directoryHint: .isDirectory)
-        try FileManager.default.createDirectory(at: out, withIntermediateDirectories: false)
-        let link = ZipFixture.Entry.symlink(names.0, to: "../Resources/data"), file = ZipFixture.Entry.file(names.1, "mine")
-        try ZipFixture(entries: [.file("Resources/data", "payload")] + (isLinkFirst ? [link, file] : [file, link])).write(to: zip)
-        #expect(try await #require(SevenZip.bundled()).extract(zip, into: out) { _ in }.refusedLinks.isEmpty)
-        let made = try FileManager.default.contentsOfDirectory(at: out.appending(path: "Bin"), includingPropertiesForKeys: nil)
-        #expect(try made.map { try String(contentsOf: $0, encoding: .utf8) }.sorted() == ["mine", "payload"])
-        #expect(try String(contentsOf: out.appending(path: "Resources/data"), encoding: .utf8) == "payload")
-    }
-
     /// And none of them leads out, alone or through another.
     @Test func linksThroughLinksStayInside() async throws {
         let folder = try TemporaryFolder()
@@ -78,6 +63,57 @@ struct ContainedLinkRestorationTests {
         }
         #expect(try String(contentsOf: out.appending(path: "good"), encoding: .utf8) == "x")
         #expect(try FileManager.default.contentsOfDirectory(atPath: folder.url.appending(path: "out").path) == ["in"])
+    }
+
+    /// A link stored *through* a link lands where that one leads. With 7-Zip's `-snld10`, "a/c/d" was made in "a"
+    /// and led to the folder beside the destination, and the next entry was made, or replaced something, in there.
+    @Test(arguments: LinkArchive.attacks, ["tar", "tar.gz", "zip"])
+    func nothingIsMadeThroughALink(attack: LinkArchive, kind: String) async throws {
+        let folder = try TemporaryFolder()
+        defer { folder.cleanUp() }
+        let archive = folder.url.appending(path: "links." + kind), out = folder.url.appending(path: "box/dest", directoryHint: .isDirectory)
+        for name in ["dest", "v/dir"] { try FileManager.default.createDirectory(at: folder.url.appending(path: "box/" + name), withIntermediateDirectories: true) }
+        try write("full", "secret", in: folder.url.appending(path: "box/v"))
+        try write("empty", "", in: folder.url.appending(path: "box/v"))
+        try attack.write(to: archive)
+
+        // A TAR like this fails as a whole: "a/c" can't be a link and the folder of the next one. Without
+        // the engine's sandbox, which would hide what's made outside.
+        let sevenZip = try #require(SevenZip.bundled())
+        let extracted = try? await sevenZip.extract(archive, into: out) { _ in }
+        #expect(extracted?.refusedLinks.isEmpty != true)
+        #expect(try PathContainment.audit(staging: out).removedLinks.isEmpty)
+        #expect(LinkArchive.items(in: folder.url.appending(path: "box/v")) == ["dir": "folder", "empty": "file 1 ", "full": "file 1 secret"])
+        #expect(try FileManager.default.contentsOfDirectory(atPath: folder.url.appending(path: "box").path).sorted() == ["dest", "v"])
+    }
+
+    /// 7-Zip refuses it, Stow has nothing to restore it with, and an empty file in its place would look like the real one.
+    @Test(arguments: ["tar", "tar.gz"])
+    func aHardLinkToALinkIsLeftOut(kind: String) async throws {
+        let folder = try TemporaryFolder()
+        defer { folder.cleanUp() }
+        let archive = folder.url.appending(path: "links." + kind), out = folder.url.appending(path: "out", directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: out, withIntermediateDirectories: false)
+        try LinkArchive([.file("real.txt", "real"), .symbolic("sym", "real.txt"), .hard("hard", "sym"), .hard("twin", "real.txt")]).write(to: archive)
+        let extracted = try await #require(SevenZip.bundled()).extract(archive, into: out) { _ in }
+        #expect(extracted.refusedLinks == [RemovedLink(path: "hard", target: "sym")])
+        #expect(LinkArchive.items(in: out) == ["real.txt": "file 2 real", "sym": "link real.txt", "twin": "file 2 real"])
+    }
+
+    /// As package managers leave them: thousands of links with "..", each to a link further on.
+    @Test(arguments: ["tar", "tar.gz"])
+    func thousandsOfLinksComeOut(kind: String) async throws {
+        let folder = try TemporaryFolder()
+        defer { folder.cleanUp() }
+        let archive = folder.url.appending(path: "links." + kind), out = folder.url.appending(path: "out", directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: out, withIntermediateDirectories: false)
+        let entries = (0 ..< 1_500).flatMap { [LinkArchive.Entry.symbolic("bin/a\($0)", "../lib/b\($0)"), .symbolic("lib/b\($0)", "../lib/c")] }
+        try LinkArchive(entries + [.file("lib/c", "tool")]).write(to: archive)
+        let extracted = try await #require(SevenZip.bundled()).extract(archive, into: out) { _ in }
+        #expect(extracted.refusedLinks.isEmpty)
+        let items = LinkArchive.items(in: out)
+        #expect(items.count == 3_003 && items["bin/a1499"] == "link ../lib/b1499" && items["lib/b0"] == "link ../lib/c")
+        #expect(try PathContainment.audit(staging: out).removedLinks.isEmpty)
     }
 
     @Test func verifiesAPFSTargetTerminatorsWithoutAcceptingAmbiguousBytes() {
@@ -220,9 +256,8 @@ struct ContainedLinkRestorationTests {
         let folder = try TemporaryFolder()
         defer { folder.cleanUp() }
         let zip = folder.url.appending(path: "collision.zip")
-        // Out of a folder and in again: a link 7-Zip refuses, so that it's Stow's to restore.
         try ZipFixture(entries: [.file("Resources/data", "payload"),
-                                 .symlink("Bin/link", to: "../Resources/../Resources/data"),
+                                 .symlink("Bin/link", to: "../Resources/data"),
                                  .file("Bin/link", "")]).write(to: zip)
         let out = folder.url.appending(path: "out")
         try FileManager.default.createDirectory(at: out, withIntermediateDirectories: false)
@@ -238,7 +273,7 @@ struct ContainedLinkRestorationTests {
         defer { folder.cleanUp() }
         let zip = folder.url.appending(path: "aliases.zip")
         try ZipFixture(entries: [.file("Folder/" + names.0, ""),
-                                 .symlink("Folder/" + names.1, to: "../Folder/../target"),
+                                 .symlink("Folder/" + names.1, to: "../target"),
                                  .file("target", "sealed")]).write(to: zip)
         let out = folder.url.appending(path: "out")
         try FileManager.default.createDirectory(at: out, withIntermediateDirectories: false)
