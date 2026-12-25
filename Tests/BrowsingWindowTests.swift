@@ -163,6 +163,21 @@ struct BrowsingWindowTests {
         if browsing.table != nil { #expect(try browsing.room(aboveRow: 0) >= 0) }
     }
 
+    /// Icons at their top already were asked to go there again when a folder opened. That waited for the
+    /// next scroll, and undid it.
+    @Test(arguments: [KeyboardFocusTests.Place.grid, .glanceIcons])
+    func theFirstPageDownInAFolderCounts(place: KeyboardFocusTests.Place) async throws {
+        let browsing = try await BrowsingWindow((0..<400).map { "A/a\($0).txt" }, in: place)
+        defer { browsing.close() }
+        browsing.model.navigate(to: "A")
+        for _ in 0..<6 { try await browsing.window.settle() }
+        let start = try browsing.offset()
+        #expect(start <= 0)
+        try await browsing.window.press(.pageDown)
+        for _ in 0..<4 { try await browsing.window.settle() }
+        #expect(try browsing.offset() > start + 200)
+    }
+
     /// Going back to a search shows the results from the same one down, however often.
     @Test(arguments: KeyboardFocusTests.Place.allCases)
     func aSearchComesBackWhereItWas(place: KeyboardFocusTests.Place) async throws {

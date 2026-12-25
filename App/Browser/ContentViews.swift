@@ -104,7 +104,9 @@ struct ContentGrid: View {
                 }
                 .onTarget(\.historyScrollTarget, of: model) { target in
                     guard let index = model.position(of: target) else { return false }
-                    rows.scrollTo(index / metrics.columns, anchor: .top)
+                    // With the icons at their top already, `scrollTo` waited for the next scroll and undid it:
+                    // the first Page Down in a folder did nothing.
+                    if index < metrics.columns { scroller.scroll(.top) } else { rows.scrollTo(index / metrics.columns, anchor: .top) }
                     return true
                 }
                 .onTarget(\.scrollTarget, of: model) { target in
