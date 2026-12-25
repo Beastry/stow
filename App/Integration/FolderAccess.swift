@@ -163,8 +163,10 @@ final class FolderAccess {
         // A file that's gone needs no permission: the action says it's missing.
         if isReadable() || Self.isGone(file) { return true }
         let folder = file.deletingLastPathComponent()
-        guard let granted = await ask(for: folder, purpose: purpose, unless: isReadable) else { return false }
-        return granted == folder && isReadable()
+        // Its folder is allowed, so the file's own permissions are in the way: no panel changes those, and
+        // the action says so.
+        if covers(folder) { return true }
+        return await ask(for: folder, purpose: purpose, unless: isReadable) == folder
     }
 
     /// A first-volume grant does not authorize its siblings. The system panel grants the folder.

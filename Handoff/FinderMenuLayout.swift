@@ -27,6 +27,8 @@ nonisolated enum FinderSelection: String, CaseIterable, Identifiable, Sendable {
     static func archives(in paths: [String]) -> [String]? {
         var hasParts = false
         for path in paths {
+            // Marked by `FinderMenu.path(of:)`. Whatever it's called, a folder is packed, not unpacked.
+            if path.hasSuffix("/") { return nil }
             let name = (path as NSString).lastPathComponent
             if SplitArchive.baseName(name) != nil || LinkedPart(name).map({ $0.number > 0 }) == true {
                 hasParts = true

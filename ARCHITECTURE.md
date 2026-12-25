@@ -287,12 +287,17 @@ Stow stays sandboxed (user-selected files only) and asks for the narrowest acces
   entirely remains an opt-in setting ("Remove the quarantine flag").
 - **Disk images are never mounted.** The engine reads HFS+, APFS and ISO images directly, so a DMG
   is browsed read-only with nothing attached to detach.
+  A patch gives hard-linked HFS+ files their contents; without it 7-Zip writes them empty and reports
+  success. An image whose volumes 7-Zip can't open (ExFAT, or several of them) would list as raw partitions
+  and is refused instead, with Finder as the way out.
 - **Disk images with a password (#84).** `hdiutil create -encryption` and `diskutil image create
   --encrypt` mount a scratch image, which the App Sandbox refuses, so Stow makes a plain image and
   encrypts it with `hdiutil convert -encryption AES-256 -stdinpass`. The password goes through a pipe
   and never into the arguments, which every process can read. The staged files and the plain image stay
   in a private folder in Stow's container, never beside the destination, and are removed when packing
   ends, or at the next launch after a crash. A small disk needs room for them.
+- **Disk images on a disk without permissions** (exFAT, most servers) are staged in that private folder
+  too: copies staged beside the destination would all lose their permissions, and the image with them.
 
 ## Quitting
 

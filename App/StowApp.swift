@@ -365,7 +365,7 @@ final class AppState {
     func follow(_ action: Failure.Action, opening url: URL) {
         switch action {
         case .showInFinder: NSWorkspace.shared.activateFileViewerSelecting([url])
-        case .openInFinder: NSWorkspace.shared.open(url)
+        case .openInFinder: DiskImageCheck.openInFinder(url)
         case .tryAgain, .openInStow: open(url)
         case .chooseFolder: break
         }

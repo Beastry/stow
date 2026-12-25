@@ -1706,6 +1706,16 @@
         }
       }
     },
+    "“%@” is too long a name for a disk image. Rename it and try again.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "“%@”这个名称对磁盘映像来说过长。请重新命名后再试一次。"
+          }
+        }
+      }
+    },
     "Couldn’t make the disk image": {
       "localizations": {
         "zh-Hans": {
@@ -1716,12 +1726,12 @@
         }
       }
     },
-    "Double-clicking it shows the files in Finder; permissions and links stay. Windows and Linux need an extra app to open it.": {
+    "Double-clicking it shows the files in Finder; permissions and links stay, Finder tags don’t. Windows and Linux need an extra app to open it.": {
       "localizations": {
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "连按即可在“访达”中看到其中的文件，权限和链接都会保留。Windows 和 Linux 需要额外的应用才能打开。"
+            "value": "连按即可在“访达”中看到其中的文件，权限和链接都会保留，访达标签不会保留。Windows 和 Linux 需要额外的应用才能打开。"
           }
         }
       }
@@ -5270,6 +5280,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "加密的压缩包"
+          }
+        }
+      }
+    },
+    "Encrypted disk image": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "加密的磁盘映像"
           }
         }
       }
@@ -19853,12 +19873,12 @@
         }
       }
     },
-    "Finder asks for the password, then shows the files; permissions and links stay. Stow can’t look inside a disk image with a password yet, and Windows and Linux rarely can.": {
+    "Finder asks for the password, then shows the files; permissions and links stay, Finder tags don’t. Stow can’t look inside a disk image with a password yet, and Windows and Linux rarely can.": {
       "localizations": {
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "“访达”会要求输入密码，然后显示其中的文件，权限和链接都会保留。Stow 暂不支持查看带密码的磁盘映像，Windows 和 Linux 通常也打不开。"
+            "value": "“访达”会要求输入密码，然后显示其中的文件，权限和链接都会保留，访达标签不会保留。Stow 暂不支持查看带密码的磁盘映像，Windows 和 Linux 通常也打不开。"
           }
         }
       }

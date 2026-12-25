@@ -159,7 +159,7 @@ final class BatchQueue {
         case .showInFinder:
             NSWorkspace.shared.activateFileViewerSelecting([job.url])
         case .openInFinder:
-            NSWorkspace.shared.open(job.url)
+            DiskImageCheck.openInFinder(job.url)
         case .openInStow:
             jobs.removeAll { $0.id == id }
             onOpen?(job.url)
@@ -259,7 +259,7 @@ final class BatchQueue {
             return result.isComplete ? source : nil
         } catch {
             let error = EngineError(error)
-            let failure = Failure(error, .extract, name: job.name, destination: destination)
+            let failure = Failure.reading(job.url, error, .extract, destination: destination)
             if error.failure != .cancelled {
                 ProblemLog.shared.record(failure, in: .batch, progress: progress(of: job.id), stopRequested: task.isCancelled)
             }

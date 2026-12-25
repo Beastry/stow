@@ -1,0 +1,142 @@
+--- a/CPP/7zip/Archive/HfsHandler.cpp
++++ b/CPP/7zip/Archive/HfsHandler.cpp
+@@ -6,6 +6,7 @@
+ 
+ #include "../../Common/ComTry.h"
+ #include "../../Common/MyString.h"
++#include "../../Common/StringToInt.h"
+ 
+ #include "../../Windows/PropVariantUtils.h"
+ 
+@@ -391,9 +392,14 @@
+   // for compressed attribute (decmpfs)
+   int decmpfs_AttrIndex;
+   CCompressHeader CompressHeader;
++
++  bool IsHardLink; // Stow: the contents are in "iNode<LinkNum>" of the private folder
++  UInt32 LinkNum;
+ 
+   CItem():
+-      decmpfs_AttrIndex(-1)
++      decmpfs_AttrIndex(-1),
++      IsHardLink(false),
++      LinkNum(0)
+       {}
+   bool IsDir() const { return Type == RECORD_TYPE_FOLDER; }
+   // const CFork *GetFork(bool isResource) const { return (isResource ? &ResourceFork: &DataFork); }
+@@ -451,6 +457,7 @@
+   HRESULT LoadAttrs(const CFork &fork, IInStream *inStream, IArchiveOpenCallback *progress);
+   HRESULT LoadCatalog(const CFork &fork, const CObjectVector<CIdExtents> *overflowExtentsArray, IInStream *inStream, IArchiveOpenCallback *progress);
+   bool Parse_decmpgfs(unsigned attrIndex, CItem &item, bool &skip);
++  void ResolveHardLinks(int privateFolder);
+ public:
+   CRecordVector<CRef> Refs;
+   CObjectVector<CItem> Items;
+@@ -1028,6 +1035,57 @@
+ }
+ 
+ 
++// Stow: HFS+ keeps the contents of a file with several names once, as "iNode<N>" in the private
++// folder. Every name of it is an empty file that carries N, and extracted as such without a word.
++// This gives each name the contents, permissions and times of the file it stands for.
++void CDatabase::ResolveHardLinks(int privateFolder)
++{
++  CRecordVector<CIdIndexPair> targets;
++  if (privateFolder >= 0)
++  {
++    const UInt32 folderID = Items[(unsigned)privateFolder].ID;
++    FOR_VECTOR (i, Items)
++    {
++      const CItem &item = Items[i];
++      if (item.IsDir() || item.IsHardLink || item.ParentID != folderID
++          || !item.Name.IsPrefixedBy_Ascii_NoCase("iNode"))
++        continue;
++      const wchar_t *start = item.Name.Ptr(5);
++      const wchar_t *end;
++      CIdIndexPair pair;
++      pair.ID = ConvertStringToUInt32(start, &end);
++      if (end == start || *end != 0)
++        continue;
++      pair.Index = i;
++      targets.Add(pair);
++    }
++    targets.Sort2();
++  }
++
++  FOR_VECTOR (i, Items)
++  {
++    CItem &item = Items[i];
++    if (!item.IsHardLink)
++      continue;
++    const int index = FindItemIndex(targets, item.LinkNum);
++    if (index < 0)
++    {
++      HeadersError = true;
++      continue;
++    }
++    const CItem &target = Items[(unsigned)index];
++    item.FileMode = target.FileMode;
++    item.CTime = target.CTime;
++    item.MTime = target.MTime;
++    item.AttrMTime = target.AttrMTime;
++    item.ATime = target.ATime;
++    item.DataFork = target.DataFork;
++    item.ResourceFork = target.ResourceFork;
++    item.decmpfs_AttrIndex = target.decmpfs_AttrIndex;
++    item.CompressHeader = target.CompressHeader;
++  }
++}
++
+ HRESULT CDatabase::LoadCatalog(const CFork &fork, const CObjectVector<CIdExtents> *overflowExtentsArray, IInStream *inStream, IArchiveOpenCallback *progress)
+ {
+   CByteBuffer buf;
+@@ -1064,6 +1122,7 @@
+   UInt32 node = hr.FirstLeafNode;
+   UInt32 numFiles = 0;
+   UInt32 numFolders = 0;
++  int privateFolder = -1;
+   
+   while (node != 0)
+   {
+@@ -1125,6 +1184,8 @@
+       {
+         const Byte *name = r - (nameLen * 2);
+         LoadName(name, nameLen, item.Name);
++        // Stow: a slash in a name is a colon to everything but the Finder, as in APFS images.
++        item.Name.Replace(L'/', L':');
+         if (item.Name.Len() <= 1)
+         {
+           if (item.Name.IsEmpty() && nameLen == 21)
+@@ -1135,6 +1196,8 @@
+             {
+               // it's folder for "Hard Links" files
+               item.Name = "[HFS+ Private Data]";
++              if (type == RECORD_TYPE_FOLDER && parentID == kHfsID_RootFolder)
++                privateFolder = (int)(Items.Size() - 1);
+             }
+           }
+ 
+@@ -1165,6 +1228,14 @@
+       item.Point[0] = Get16(r + 0x3A); // v
+       item.Point[1] = Get16(r + 0x3C); // h
+       */
++
++      if (type == RECORD_TYPE_FILE
++          && Get32(r + 0x30) == 0x686C6E6B  // "hlnk"
++          && Get32(r + 0x34) == 0x6866732B) // "hfs+"
++      {
++        item.IsHardLink = true;
++        item.LinkNum = Get32(r + 0x2C);
++      }
+ 
+       // const refIndex = Refs.Size();
+       CIdIndexPair pair;
+@@ -1246,6 +1317,8 @@
+     }
+   }
+ 
++  ResolveHardLinks(privateFolder);
++
+   IdToIndexMap.ClearAndReserve(Items.Size());
+ 
+   {

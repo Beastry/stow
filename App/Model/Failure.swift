@@ -135,6 +135,19 @@ struct Failure: Equatable, Sendable {
         }
     }
 
+    /// A failure to read `url`. Disk images Stow can't read (encrypted, unusual formats) say so, and that
+    /// Finder can open them.
+    static func reading(_ url: URL, _ error: any Error, _ operation: Operation, destination: URL? = nil) -> Failure {
+        let failure = Failure(error, operation, name: url.lastPathComponent, destination: destination)
+        guard failure.kind == .notAnArchive, DiskImageCheck.isDiskImage(url) else { return failure }
+        var explained = Failure(kind: .notAnArchive, title: String(localized: "Stow can’t look inside “\(url.lastPathComponent)”"),
+                                advice: DiskImageCheck.explain(EngineError(error), for: url).message,
+                                action: .openInFinder, code: failure.code)
+        explained.diagnostic = failure.diagnostic
+        explained.facts = failure.facts
+        return explained
+    }
+
     /// A pack's failure. When something it was packing went away after it was chosen (#393), it
     /// says what's gone and offers no Try Again: packing the same list again can't succeed.
     static func packing(_ error: any Error, name: String, destination: URL?, needs bytes: Int64 = 0,

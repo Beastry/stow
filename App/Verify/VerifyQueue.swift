@@ -137,7 +137,7 @@ final class VerifyQueue {
             claim(job.url)
             update(id) { $0.phase = .waiting }
             startWorker()
-        case .openInFinder: NSWorkspace.shared.open(job.url)
+        case .openInFinder: DiskImageCheck.openInFinder(job.url)
         case .showInFinder, .openInStow, .chooseFolder: NSWorkspace.shared.activateFileViewerSelecting([job.url])
         }
     }
@@ -206,7 +206,7 @@ final class VerifyQueue {
                 guard !task.isCancelled, let refusal else { return update(job.id) { $0.phase = .cancelled } }
                 error = refusal
             }
-            let failure = Self.failure(error, for: job.url)
+            let failure = Failure.reading(job.url, error, .verify)
             ProblemLog.shared.record(failure, in: .verify, progress: progress(of: job.id), stopRequested: task.isCancelled)
             finish(job.id, [.notAnArchive, .unsupportedMethod].contains(failure.kind) ? .unsupported(failure) : .failed(failure))
         }
@@ -225,18 +225,6 @@ final class VerifyQueue {
     private func finish(_ id: Job.ID, _ result: Job.Phase, _ password: String? = nil) {
         update(id) { $0.phase = result }
         requests[id]?.onResult?(result, password)
-    }
-
-    /// Disk images Stow can't read (encrypted, unusual formats) say so in the words opening one uses.
-    private static func failure(_ error: any Error, for url: URL) -> Failure {
-        let failure = Failure(error, .verify, name: url.lastPathComponent)
-        guard failure.kind == .notAnArchive, DiskImageCheck.isDiskImage(url) else { return failure }
-        var explained = Failure(kind: .notAnArchive, title: String(localized: "Stow can’t look inside “\(url.lastPathComponent)”"),
-                                advice: DiskImageCheck.explain(EngineError(error), for: url).message,
-                                action: .openInFinder, code: failure.code)
-        explained.diagnostic = failure.diagnostic
-        explained.facts = failure.facts
-        return explained
     }
 
     private func advance(_ id: Job.ID, to fraction: Double) {

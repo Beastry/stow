@@ -121,8 +121,9 @@ final class SystemActions {
     /// Services › Send to Stow: archives open in the browser, everything else goes to the Tray.
     func send(_ urls: [URL]) {
         let urls = SplitArchive.archives(from: urls)
-        let archives = urls.filter { ArchiveTypes.type(forFileName: $0.lastPathComponent) != nil }
-        let others = urls.filter { ArchiveTypes.type(forFileName: $0.lastPathComponent) == nil }
+        // A folder can be called "Photos.zip" too.
+        func isArchive(_ url: URL) -> Bool { ArchiveTypes.type(forFileName: url.lastPathComponent) != nil && !Self.isDirectory(url) }
+        let archives = urls.filter(isArchive), others = urls.filter { !isArchive($0) }
         for archive in archives { app?.openPreferred(archive) }
         if !others.isEmpty, let tray = app?.tray {
             if tray.isEnabled {
@@ -326,7 +327,7 @@ final class SystemActions {
     private func explain(_ error: EngineError, archive: URL, destination: URL? = nil,
                          afterwards: Preferences.AfterwardsArchive? = nil) async {
         guard error.failure != .cancelled else { return }
-        let failure = Failure(error, .extract, name: archive.lastPathComponent, destination: destination ?? archive.deletingLastPathComponent())
+        let failure = Failure.reading(archive, error, .extract, destination: destination ?? archive.deletingLastPathComponent())
         guard let action = await explainer(failure, .finder) else { return }
         switch action {
         case .openInStow:
@@ -334,7 +335,7 @@ final class SystemActions {
         case .showInFinder:
             NSWorkspace.shared.activateFileViewerSelecting([archive])
         case .openInFinder:
-            NSWorkspace.shared.open(archive)
+            DiskImageCheck.openInFinder(archive)
         case .chooseFolder:
             perform(.extractTo, on: [archive])
         case .tryAgain:

@@ -19,6 +19,7 @@ struct DiskImageCreationTests {
                 == ["Report.pdf", "Notes", "Notes/x.txt"])
         #expect(DiskImageCreation.layout([item("Report.pdf")]).map(\.path) == ["Report.pdf"])
         #expect(DiskImageCreation.layout([item("Empty")]).map(\.path) == ["Empty"])
+        #expect(DiskImageCreation.layout([item("Tool.app"), item("Tool.app/Contents")]).map(\.path) == ["Tool.app", "Tool.app/Contents"])
     }
 
     @Test func levelsPickTheImageFormat() {
@@ -34,9 +35,9 @@ struct DiskImageCreationTests {
     @Test func passwordsStayOutOfTheArguments() {
         let raw = URL(filePath: "/tmp/raw.dmg"), image = URL(filePath: "/tmp/image.dmg")
         #expect(DiskImageCreation.convertArguments(raw, into: image, level: .maximum, encrypts: true)
-            == ["convert", "-quiet", "-format", "ULFO", "-encryption", "AES-256", "-stdinpass", "/tmp/raw.dmg", "-o", "/tmp/image.dmg"])
+            == ["convert", "-format", "ULFO", "-encryption", "AES-256", "-stdinpass", "/tmp/raw.dmg", "-o", "/tmp/image.dmg"])
         #expect(DiskImageCreation.convertArguments(raw, into: image, level: .store, encrypts: false)
-            == ["convert", "-quiet", "-format", "UDRO", "/tmp/raw.dmg", "-o", "/tmp/image.dmg"])
+            == ["convert", "-format", "UDRO", "/tmp/raw.dmg", "-o", "/tmp/image.dmg"])
     }
 
     @Test func dmgIsForMacsKeepsThePasswordAndIsAlwaysOneFile() {
@@ -69,6 +70,7 @@ struct DiskImageCreationTests {
         #expect(!DiskImageCreation.applicationsNameTaken(in: ["README.md", "Docs/a.txt"]))
         #expect(DiskImageCreation.applicationsNameTaken(in: ["Applications"]))
         #expect(DiskImageCreation.applicationsNameTaken(in: ["README.md", "Applications"]))
+        #expect(DiskImageCreation.applicationsNameTaken(in: ["README.md", "applications"]))
         #expect(!DiskImageCreation.applicationsNameTaken(in: ["Apps/Applications"]))
         #expect(!DiskImageCreation.applicationsNameTaken(in: ["Applications/nested"]))
     }

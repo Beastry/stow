@@ -348,47 +348,54 @@ final class ArchiveEngine {
 
     /// The files an archive is made of: every part of a split one, in order, readable. Asks for the
     /// folder when the parts can't be read without it.
-    static func parts(of archive: URL) async throws(EngineError) -> [URL] {
+    /// `ask` gets access to the folder they're in.
+    static func parts(of archive: URL, ask: AskForParts? = askForParts) async throws(EngineError) -> [URL] {
         // First of all: no folder has to be asked for to find that out.
         try await ArchiveFile.check(archive)
-        if let set = try await linkedSet(of: archive) { return set.urls }
+        if let set = try await linkedSet(of: archive, ask: ask) { return set.urls }
         guard SplitArchive.baseName(archive.lastPathComponent) != nil else { return [archive] }
         let folder = archive.deletingLastPathComponent()
-        #if !STOW_NO_ZSTD
-        // FolderAccess lives in the app target only; Quick Look already has the file grant.
         do {
             _ = try FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)
         } catch {
-            guard await FolderAccess.shared.readableParts(in: folder) else { throw EngineError(.cancelled) }
+            guard let ask else { throw otherPartsOutOfReach }
+            guard await ask(folder) else { throw EngineError(.cancelled) }
         }
-        #endif
         do {
             let parts = try SplitArchive.parts(for: archive)
-            #if !STOW_NO_ZSTD
-            if parts.contains(where: { !FileManager.default.isReadableFile(atPath: $0.path) }) {
-                guard await FolderAccess.shared.readableParts(in: folder) else { throw EngineError(.cancelled) }
+            if let ask, parts.contains(where: { !FileManager.default.isReadableFile(atPath: $0.path) }) {
+                guard await ask(folder) else { throw EngineError(.cancelled) }
             }
-            #endif
             return parts
         } catch { throw EngineError(error) }
     }
 
+    typealias AskForParts = (URL) async -> Bool
+
+    /// Quick Look is given the one file and has nobody to ask for the folder.
+    #if STOW_NO_ZSTD
+    static let askForParts: AskForParts? = nil
+    #else
+    static let askForParts: AskForParts? = { await FolderAccess.shared.readableParts(in: $0) }
+    #endif
+
+    private static var otherPartsOutOfReach: EngineError {
+        EngineError(.missingVolume, String(localized: "Stow can’t read the archive’s other parts from here."))
+    }
+
     /// The set of parts that can't be joined which `archive` is one of (#502), with the folder asked
     /// for like the above. Nil for any other archive.
-    private static func linkedSet(of archive: URL) async throws(EngineError) -> LinkedSet? {
+    private static func linkedSet(of archive: URL, ask: AskForParts? = askForParts) async throws(EngineError) -> LinkedSet? {
         do {
             do {
                 return try await LinkedSet.find(archive)
             } catch LinkedSet.Problem.noAccess {
-                #if !STOW_NO_ZSTD
-                guard await FolderAccess.shared.readableParts(in: archive.deletingLastPathComponent()) else { throw EngineError(.cancelled) }
+                guard let ask else { throw LinkedSet.Problem.noAccess }
+                guard await ask(archive.deletingLastPathComponent()) else { throw EngineError(.cancelled) }
                 return try await LinkedSet.find(archive)
-                #else
-                throw LinkedSet.Problem.noAccess
-                #endif
             }
         } catch LinkedSet.Problem.noAccess {
-            throw EngineError(.missingVolume, String(localized: "Stow can’t read the archive’s other parts from here."))
+            throw otherPartsOutOfReach
         } catch { throw EngineError(error) }
     }
 

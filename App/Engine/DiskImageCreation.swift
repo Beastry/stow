@@ -43,19 +43,39 @@ enum DiskImageCreation {
     }
 
     /// Where each item goes on the disk. With one folder chosen, its contents sit at the top;
-    /// otherwise the items keep their own names.
+    /// otherwise the items keep their own names. An app is one thing, not a folder of things: its insides
+    /// at the top would be a disk with nothing on it to open.
     nonisolated static func layout(_ items: [TreeStream.Item]) -> [(item: TreeStream.Item, path: String)] {
         let roots = Set(items.map { PathParts.first(of: $0.path).map(String.init) ?? $0.path })
-        guard roots.count == 1, let root = roots.first, items.contains(where: { $0.path != root && PathParts.contains($0.path, in: root) }) else {
+        guard roots.count == 1, let root = roots.first, !ArchiveEntry.isPackageName(root), items.contains(where: { $0.path != root && PathParts.contains($0.path, in: root) }) else {
             return items.map { ($0, $0.path) }
         }
         return items.compactMap { item in PathParts.path(of: item.path, inside: root).map { (item, $0) } }
     }
 
-    /// True when staging already has something named Applications (file, folder, or link).
+    /// True when staging already has something named Applications (file, folder, or link), in any case.
     nonisolated static func applicationsNameTaken(in stagedPaths: [String]) -> Bool {
-        stagedPaths.contains { ($0 as NSString).lastPathComponent == "Applications" && !PathParts.hasSlash($0) }
-            || stagedPaths.contains("Applications")
+        stagedPaths.contains { PathParts.diskKey($0) == PathParts.diskKey("Applications") }
+    }
+
+    /// The first name an HFS+ disk can't hold. It stores an accented or Korean letter as its parts, so a
+    /// name that fits on any other disk of a Mac can be too long for it, and hdiutil doesn't say which.
+    nonisolated static func nameTooLong(in stagedPaths: [String]) -> String? {
+        for path in stagedPaths {
+            for name in PathParts.names(in: path) where name.decomposedStringWithCanonicalMapping.utf16.count > PathParts.longestName {
+                return String(name)
+            }
+        }
+        return nil
+    }
+
+    /// Whether files copied to `folder`'s disk keep their permissions. On a USB stick (exFAT) or a server
+    /// every one of them becomes a program, and so it would be in the image.
+    nonisolated static func keepsDetails(_ folder: URL) -> Bool {
+        var info = statfs()
+        guard statfs(folder.path, &info) == 0 else { return false }
+        let type = withUnsafeBytes(of: info.f_fstypename) { String(decoding: $0.prefix { $0 != 0 }, as: UTF8.self) }
+        return ["apfs", "hfs"].contains(type)
     }
 
     static func run(_ items: [TreeStream.Item], request: CreateRequest, named name: String, in destination: URL,
@@ -70,8 +90,9 @@ enum DiskImageCreation {
         }
         defer { remove(staging) }
         let password = request.password.flatMap { $0.isEmpty ? nil : $0 }
-        let work = password == nil ? staging : try privateFolder()
-        defer { if password != nil { remove(work) } }
+        let isApart = password != nil || !keepsDetails(staging)
+        let work = isApart ? try privateFolder() : staging
+        defer { if isApart { remove(work) } }
         let volume = work.appending(path: "Volume", directoryHint: .isDirectory)
         let raw = work.appending(path: "raw.dmg")
         let image = staging.appending(path: "image.dmg")
@@ -83,7 +104,7 @@ enum DiskImageCreation {
             try await stage(items, in: volume, applicationsLink: request.diskImageApplicationsLink,
                             preserveRoot: portableNames)
         } catch {
-            throw password == nil ? error : error.onWorkingDisk
+            throw isApart ? error.onWorkingDisk : error
         }
         if Task.isCancelled { throw EngineError(.cancelled) }
         if request.diskImageFinderChrome { try DiskImageChrome.apply(to: volume) }
@@ -105,11 +126,14 @@ enum DiskImageCreation {
             }
         }
         if !usedCreate {
+            if let name = nameTooLong(in: portableNames ? items.map(\.path) : layout(items).map(\.path)) {
+                throw EngineError(.failed, String(localized: "“\(name)” is too long a name for a disk image. Rename it and try again."))
+            }
             do {
-                try await run(hdiutil, ["makehybrid", "-quiet", "-hfs", "-hfs-volume-name", volumeName,
-                               "-default-volume-name", volumeName, "-o", raw.path, volume.path])
+                try await run(hdiutil, ["makehybrid", "-hfs", "-hfs-volume-name", volumeName,
+                               "-default-volume-name", volumeName, "-o", raw.path, volume.path], writingTo: work)
             } catch {
-                throw password == nil ? error : error.fullDisk.onWorkingDisk
+                throw isApart ? error.onWorkingDisk : error
             }
             onProgress(0.6)
         }
@@ -132,14 +156,23 @@ enum DiskImageCreation {
                                       report: CreateReport(files: placed.map(\.lastPathComponent), size: size, verified: verified))
     }
 
-    /// Deletes a staging folder. A read-only folder in it has to be writable to be emptied.
+    /// Deletes a staging folder. A read-only folder in it has to be writable to be emptied, and a copy of
+    /// a locked file is locked too; so is one whose access list says it can't be deleted.
     nonisolated static func remove(_ folder: URL) {
         let manager = FileManager.default
+        let noList = acl_init(0)
+        defer { if let noList { acl_free(UnsafeMutableRawPointer(noList)) } }
         if let walker = manager.enumerator(atPath: folder.path) {
             for case let path as String in walker {
                 let full = folder.appending(path: path).path
                 var info = stat()
-                if lstat(full, &info) == 0, info.st_mode & S_IFMT == S_IFDIR { chmod(full, info.st_mode | 0o700) }
+                guard lstat(full, &info) == 0 else { continue }
+                if info.st_flags & UInt32(UF_IMMUTABLE | UF_APPEND) != 0 { lchflags(full, 0) }
+                if let noList, let list = acl_get_link_np(full, ACL_TYPE_EXTENDED) {
+                    acl_free(UnsafeMutableRawPointer(list))
+                    acl_set_link_np(full, ACL_TYPE_EXTENDED, noList)
+                }
+                if info.st_mode & S_IFMT == S_IFDIR { chmod(full, info.st_mode | 0o700) }
             }
         }
         try? manager.removeItem(at: folder)
@@ -154,8 +187,13 @@ enum DiskImageCreation {
         do {
             try manager.createDirectory(at: folder, withIntermediateDirectories: true)
             let placed = preserveRoot ? items.map { ($0, $0.path) } : layout(items)
+            var taken: [String: String] = [:]
             for (item, path) in placed {
                 if Task.isCancelled { throw EngineError(.cancelled) }
+                // Two folders would become one, without a word.
+                if let other = taken.updateValue(path, forKey: PathParts.diskKey(path)), other != path {
+                    throw EngineError(.failed, String(localized: "“\(PathParts.name(of: other))” and “\(PathParts.name(of: path))” can’t go in together: to a Mac’s disk their names are the same."))
+                }
                 let target = folder.appending(path: path)
                 let source = item.source.path
                 var info = stat()
@@ -193,26 +231,27 @@ enum DiskImageCreation {
     /// Unencrypted APFS via `hdiutil create -srcfolder`. Attaches briefly; fails in the App Sandbox.
     private static func createAPFS(_ volume: URL, named volumeName: String, into image: URL,
                                    level: CompressionLevel) async throws(EngineError) {
-        var arguments = ["create", "-quiet", "-ov", "-volname", volumeName,
+        var arguments = ["create", "-ov", "-volname", volumeName,
                          "-srcfolder", volume.path, "-fs", "APFS"]
         arguments += imageFormat(for: level)
         arguments += [image.path]
-        try await run(hdiutil, arguments)
+        try await run(hdiutil, arguments, writingTo: image.deletingLastPathComponent())
     }
 
     private static func convert(_ raw: URL, into image: URL, level: CompressionLevel,
                                 password: String?) async throws(EngineError) {
-        try await run(hdiutil, convertArguments(raw, into: image, level: level, encrypts: password != nil), input: password)
+        try await run(hdiutil, convertArguments(raw, into: image, level: level, encrypts: password != nil), input: password,
+                      writingTo: image.deletingLastPathComponent())
     }
 
     /// Every process on the Mac can read these, so they say only that there is a password.
     static func convertArguments(_ raw: URL, into image: URL, level: CompressionLevel, encrypts: Bool) -> [String] {
-        ["convert", "-quiet"] + imageFormat(for: level) + (encrypts ? ["-encryption", "AES-256", "-stdinpass"] : [])
+        ["convert"] + imageFormat(for: level) + (encrypts ? ["-encryption", "AES-256", "-stdinpass"] : [])
             + [raw.path, "-o", image.path]
     }
 
     private static func verify(_ image: URL, password: String?) async throws(EngineError) {
-        try await run(hdiutil, ["verify", "-quiet"] + (password == nil ? [] : ["-stdinpass"]) + [image.path], input: password)
+        try await run(hdiutil, ["verify"] + (password == nil ? [] : ["-stdinpass"]) + [image.path], input: password)
     }
 
     // MARK: - Files that aren't encrypted yet
@@ -235,7 +274,9 @@ enum DiskImageCreation {
     nonisolated static func removeLeftovers() { remove(privateParent) }
 
     /// Runs hdiutil, which reads `input` from its standard input. Cancelling the task stops it.
-    private static func run(_ executable: URL, _ arguments: [String], input: String? = nil) async throws(EngineError) {
+    /// `folder` is where it writes, to tell a full disk from any other failure.
+    private static func run(_ executable: URL, _ arguments: [String], input: String? = nil,
+                            writingTo folder: URL? = nil) async throws(EngineError) {
         let process = RunningTool(executable, arguments, input: input)
         let status: Int32
         do {
@@ -249,19 +290,21 @@ enum DiskImageCreation {
         }
         if Task.isCancelled { throw EngineError(.cancelled) }
         guard status == 0 else {
-            let tool = executable.lastPathComponent
-            let message = process.errors.trimmingCharacters(in: .whitespacesAndNewlines)
-            let verb = arguments.first ?? tool
-            let detail = message.isEmpty ? "\(tool) \(verb) exited with \(status)" : "\(tool) \(verb): \(message)"
-            throw EngineError(.failed, String(localized: "Couldn’t make the disk image") + " (" + detail + ")")
+            throw failure(of: arguments.first ?? "", status: status, errors: process.errors,
+                          diskIsFull: folder.map(TreeStream.isNearlyFull) ?? false)
         }
     }
-}
 
-private extension EngineError {
-    /// hdiutil says in words that a disk is full.
-    var fullDisk: EngineError {
-        failure == .failed && message.localizedCaseInsensitiveContains("no space left") ? EngineError(.diskFull) : self
+    /// What went wrong, from what hdiutil printed: warnings, then "hdiutil: convert failed - No space left
+    /// on device". Without `-quiet`: that keeps back the reason as well. `makehybrid` calls everything
+    /// "Operation not permitted", also a full disk, and it would pass for a folder Stow can't write to.
+    static func failure(of verb: String, status: Int32, errors: String, diskIsFull: Bool) -> EngineError {
+        let lines = errors.split(whereSeparator: \.isNewline).filter { !$0.contains("WARNING") }
+        let reason = lines.last.map { $0.trimmingPrefix("hdiutil: ").trimmingCharacters(in: .whitespaces) } ?? ""
+        if diskIsFull || reason.localizedCaseInsensitiveContains("no space left") { return EngineError(.diskFull) }
+        let says = reason.isEmpty || verb == "makehybrid" && reason.hasSuffix("Operation not permitted")
+            ? "hdiutil \(verb) exited with \(status)" : "hdiutil: \(reason)"
+        return EngineError(.failed, String(localized: "Couldn’t make the disk image") + " (" + says + ")")
     }
 }
 

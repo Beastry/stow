@@ -1000,8 +1000,8 @@ nonisolated enum Compatibility {
                 tone: .info,
                 title: String(localized: "Opens like a disk on any Mac"),
                 detail: options.usesPassword
-                    ? String(localized: "Finder asks for the password, then shows the files; permissions and links stay. Stow can’t look inside a disk image with a password yet, and Windows and Linux rarely can.")
-                    : String(localized: "Double-clicking it shows the files in Finder; permissions and links stay. Windows and Linux need an extra app to open it.")
+                    ? String(localized: "Finder asks for the password, then shows the files; permissions and links stay, Finder tags don’t. Stow can’t look inside a disk image with a password yet, and Windows and Linux rarely can.")
+                    : String(localized: "Double-clicking it shows the files in Finder; permissions and links stay, Finder tags don’t. Windows and Linux need an extra app to open it.")
             ))
             if options.diskImageFilesystem == .apfs {
                 notes.append(.init(
