@@ -253,21 +253,31 @@ nonisolated enum Quarantine {
     @concurrent
     static func propagate(from archive: URL, to added: [URL]) async {
         guard isQuarantined(archive), let flag = flag(of: archive) else { return }
+        forEachItem(in: added) { mark($0, with: flag) }
+    }
+
+    /// The files and bundles that `propagate` marks.
+    static func forEachItem(in added: [URL], _ visit: (URL) -> Void) {
+        let keys: Set<URLResourceKey> = [.isPackageKey, .isRegularFileKey, .isDirectoryKey]
         for item in added {
             guard Placement.isPlainFolder(item) else {
-                mark(item, with: flag)
+                visit(item)
                 continue
             }
-            guard let walker = FileManager.default.enumerator(at: item, includingPropertiesForKeys: [.isPackageKey, .isRegularFileKey]) else { continue }
+            guard let walker = FileManager.default.enumerator(at: item, includingPropertiesForKeys: Array(keys)) else { continue }
+            // It lists no file whose name starts with "._".
+            AppleDouble.ownFiles(in: item).forEach(visit)
             // Each turn leaves a URL behind that only goes with the pool: 100,000 of them took 100 MB.
             while autoreleasepool(invoking: {
                 guard let url = walker.nextObject() as? URL else { return false }
-                let values = try? url.resourceValues(forKeys: [.isPackageKey, .isRegularFileKey])
+                let values = try? url.resourceValues(forKeys: keys)
                 if values?.isPackage == true {
-                    mark(url, with: flag)
+                    visit(url)
                     walker.skipDescendants()
                 } else if values?.isRegularFile == true {
-                    mark(url, with: flag)
+                    visit(url)
+                } else if values?.isDirectory == true {
+                    AppleDouble.ownFiles(in: url).forEach(visit)
                 }
                 return true
             }) {}
