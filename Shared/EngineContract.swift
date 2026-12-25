@@ -144,7 +144,7 @@ nonisolated struct ExtractRequest: Codable, Sendable {
     var preservedHelperPaths: [String]? = nil
     /// Only checks the archive's data against its checksums (`7zz t`); nothing is kept.
     var testOnly = false
-    /// Reads Mac AppleDouble companions (`__MACOSX/…/._name`) into `ExtractReport.macMetadata`.
+    /// The archive has Mac AppleDouble companions (`__MACOSX/…/._name`): reads them into `ExtractReport.macMetadata`.
     var restoreMacMetadata = false
     /// For an archive listed with `ArchiveListing.recovery`: its `leftOut`. Nil keeps damage a failure.
     var leavingOut: [String]? = nil

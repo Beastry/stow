@@ -83,10 +83,16 @@ enum Extraction {
             throw EngineError(.failed, String(localized: "macOS can’t create “\(first)”: its name or path is too long, or a file in the archive has the same name as one of its folders."))
         }
         guard !items.isEmpty else { throw EngineError(.failed, String(localized: "Nothing was extracted.")) }
+        var restored = staged.restoredMetadata
+        if items.contains(where: { $0.0 == staged.root }) {
+            let top = AppleDouble.apply(["": staged.topFolderMetadata], in: staged.root)
+            restored.files += top.files
+            restored.attributes += top.attributes
+        }
         let placement = try await Placement.place(items, in: destination, resolve: options.resolve)
         if let source = archive.source?.url { Quarantine.propagate(from: source, to: placement.added) }
         return Result(placed: placement.placed, report: staged.report, placement: placement,
-                      restoredMetadata: staged.restoredMetadata)
+                      restoredMetadata: restored)
     }
 
     static func partialAdvice(_ result: Result) -> String {
@@ -264,6 +270,8 @@ enum Extraction {
         let selection: [ArchiveEntry]?
         let report: ExtractReport
         var restoredMetadata = AppleDouble.Restored()
+        /// The details of the archive's own top folder, for the folder Stow makes for its contents.
+        var topFolderMetadata: [String: Data] = [:]
 
         /// The selected entries as they landed, or the archive's top-level items.
         func items(allFolder: Preferences.ExtractAllFolder, folderName: String) -> [(URL, String)] {
@@ -332,13 +340,16 @@ enum Extraction {
             where !chosen.contains(where: { PathParts.contains($0, in: extra) }) {
                 try? FileManager.default.removeItem(at: root.appending(path: extra))
             }
-            let restored = AppleDouble.apply(output.report.macMetadata, in: root)
+            var metadata = output.report.macMetadata
+            let topFolderMetadata = metadata.removeValue(forKey: "") ?? [:]
+            let restored = AppleDouble.apply(metadata, in: root)
             var report = output.report
             report.macMetadata = [:]
             let second = try await audit(root)
             report.removedLinks += second.removedLinks.filter { !report.removedLinks.contains($0) }
             report.removedItems += second.removedItems.filter { !report.removedItems.contains($0) }
-            return Staged(folder: folder, root: root, selection: selection, report: report, restoredMetadata: restored)
+            return Staged(folder: folder, root: root, selection: selection, report: report, restoredMetadata: restored,
+                          topFolderMetadata: topFolderMetadata)
         } catch {
             WorkFolders.shared.remove(folder)
             let error = EngineError(error)

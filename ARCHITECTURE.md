@@ -84,6 +84,7 @@ a Zstd-in-7Z decoder registration, and TAR pax reading fixes for archives made b
   and extracting never counts as complete. Of several files with one name (`tar -r`) the last one is
   shown and extracted (`replacesRepeats`), unless replacing could lose another file. Names that aren't UTF-8
   come as U+EF80–U+EFFF, one for each byte (`addStoredNames`), and are read like those in a ZIP without the flag.
+  `tar -C Docs .` on a Mac keeps the top folder's details as `._.`; they go to the folder Stow makes for the contents.
 - **Extraction:** the engine extracts into its *own* container (the only place it can write) with
   `-bsp1` progress, removes links that point outside and device files, then streams the folder to
   Stow over a pipe as an Apple Archive. Stow unpacks it into private staging on the destination

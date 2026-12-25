@@ -134,7 +134,7 @@ final class EngineService: NSObject, EngineXPCProtocol, Sendable {
                         helpers = helpers.map { shown[$0] ?? $0 }
                     }
                     let metadata = request.restoreMacMetadata ? AppleDouble.collect(in: output, preserving: helpers) : [:]
-                    if request.excludeMacHelperFiles { MacHelperFiles.remove(in: output, preserving: helpers) }
+                    if request.excludeMacHelperFiles { MacHelperFiles.remove(in: output, preserving: helpers, hasAppleDoubles: request.restoreMacMetadata) }
                     let audit = try PathContainment.audit(staging: output)
                     let report = ExtractReport(removedLinks: extracted.refusedLinks + audit.removedLinks,
                                                removedItems: audit.removedItems, unwritableItems: extracted.unwritable,

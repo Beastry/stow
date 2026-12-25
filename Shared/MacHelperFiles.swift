@@ -34,16 +34,28 @@ nonisolated enum MacHelperFiles {
     }
 
     /// Deletes helper files except explicit helper selections and their required ancestors.
-    static func remove(in root: URL, preserving paths: [String] = []) {
+    /// `hasAppleDoubles`: the archive has `._` files. `AppleDouble.collect` finds those that belong to a file by
+    /// its name. The others have to be asked for, since `FileManager` doesn't list them.
+    static func remove(in root: URL, preserving paths: [String] = [], hasAppleDoubles: Bool = false) {
         let preserved = paths.map { PathContainment.containedPath(for: $0) }
         guard let walker = FileManager.default.enumerator(at: root, includingPropertiesForKeys: nil) else { return }
-        let matches = walker.compactMap { item -> URL? in
-            guard let url = item as? URL else { return nil }
-            let relative = url.pathComponents.suffix(walker.level).joined(separator: "/")
-            let isPreserved = preserved.contains { selected in
-                PathParts.contains(relative, in: selected) || PathParts.contains(selected, in: relative)
+        func isPreserved(_ relative: String) -> Bool {
+            preserved.contains { PathParts.contains(relative, in: $0) || PathParts.contains($0, in: relative) }
+        }
+        func appleDoubles(in folder: URL, at relative: String) -> [URL] {
+            guard hasAppleDoubles else { return [] }
+            return AppleDouble.files(in: folder).filter {
+                !AppleDouble.isLookalike($0) && !isPreserved((relative.isEmpty ? "" : relative + "/") + $0.lastPathComponent)
             }
-            return Self.matches(relative) && !isPreserved ? url : nil
+        }
+        var matches = appleDoubles(in: root, at: "")
+        for case let url as URL in walker {
+            let relative = url.pathComponents.suffix(walker.level).joined(separator: "/")
+            if Self.matches(relative), !isPreserved(relative) {
+                matches.append(url)
+            } else if url.hasDirectoryPath {
+                matches += appleDoubles(in: url, at: relative)
+            }
         }
         // Parents first is fine: removing a folder first makes its children's removal a harmless no-op.
         for url in matches { try? FileManager.default.removeItem(at: url) }

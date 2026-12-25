@@ -41,7 +41,10 @@ nonisolated enum AppleDouble {
     /// The files right inside `folder` that are only named like AppleDouble (#446). `FileManager`
     /// never lists a file whose name starts with "._", whatever it holds, so a scan has to ask for
     /// these by itself or lose them without a word. Folders and links it does list.
-    static func lookalikeFiles(in folder: URL) -> [URL] {
+    static func lookalikeFiles(in folder: URL) -> [URL] { files(in: folder).filter(isLookalike) }
+
+    /// The files right inside `folder` whose names start with "._", whatever they hold.
+    static func files(in folder: URL) -> [URL] {
         guard let directory = opendir(folder.path) else { return [] }
         defer { closedir(directory) }
         var found: [URL] = []
@@ -53,7 +56,7 @@ nonisolated enum AppleDouble {
             }
             let item = folder.appending(path: name, directoryHint: .notDirectory)
             var info = stat()
-            guard lstat(item.path, &info) == 0, info.st_mode & S_IFMT == S_IFREG, isLookalike(item) else { continue }
+            guard lstat(item.path, &info) == 0, info.st_mode & S_IFMT == S_IFREG else { continue }
             found.append(item)
         }
         return found
@@ -112,20 +115,23 @@ nonisolated enum AppleDouble {
 
     /// Engine side. Reads AppleDouble companions and deletes those not explicitly selected.
     /// Companions are found by exact path: inside a sandbox, directory listings hide `._` files
-    /// even though they exist. Keys are paths relative to `root`.
+    /// even though they exist. Keys are paths relative to `root`, which is "" itself.
     static func collect(in root: URL, preserving paths: [String] = []) -> [String: [String: Data]] {
         let fileManager = FileManager.default
         guard let walker = fileManager.enumerator(at: root, includingPropertiesForKeys: nil) else { return [:] }
         let rootPath = root.path.hasSuffix("/") ? root.path : root.path + "/"
-        let items = walker.compactMap { $0 as? URL }.map { String($0.path.dropFirst(rootPath.count)) }
-            .filter { !$0.hasPrefix("__MACOSX") }
+        let items = walker.compactMap { $0 as? URL }.map { (path: String($0.path.dropFirst(rootPath.count)), isFolder: $0.hasDirectoryPath) }
+            .filter { !$0.path.hasPrefix("__MACOSX") }
         var collected: [String: [String: Data]] = [:]
         var budget = transferLimit
-        for relative in items {
+        for (relative, isFolder) in [("", true)] + items {
             let name = (relative as NSString).lastPathComponent
             let parent = (relative as NSString).deletingLastPathComponent
             let inline = parent.isEmpty ? "._\(name)" : "\(parent)/._\(name)"
-            for companion in ["__MACOSX/" + inline, inline] {
+            var companions = relative.isEmpty ? [] : ["__MACOSX/" + inline, inline]
+            // `tar -C Docs .` stores the folder as ".", so its details are inside it, as "._.".
+            if isFolder { companions.append(relative.isEmpty ? "._." : relative + "/._.") }
+            for companion in companions {
                 let url = root.appending(path: companion)
                 guard let data = try? Data(contentsOf: url) else { continue }
                 let explicitlySelected = paths.contains {
@@ -149,7 +155,7 @@ nonisolated enum AppleDouble {
     static func apply(_ metadata: [String: [String: Data]], in root: URL) -> Restored {
         var restored = Restored()
         for (relative, attributes) in metadata {
-            let target = root.appending(path: relative)
+            let target = relative.isEmpty ? root : root.appending(path: relative)
             var applied = 0
             // The system lets nobody add attributes to a locked file, not even its owner.
             let locked = readOnlyMode(of: target.path)
