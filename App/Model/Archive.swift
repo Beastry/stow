@@ -125,9 +125,27 @@ nonisolated enum EntryKind: Sendable {
             return .archive
         case "wav", "mp3", "m4a", "aiff", "aif", "flac", "aac", "ogg", "opus", "caf", "m4b", "alac": return .audio
         case "mov", "mp4", "m4v", "avi", "mkv", "webm", "mpg", "mpeg", "3gp", "mts": return .video
-        default: return .other
+        default: return isTextName(name) ? .text : .other
         }
     }
+
+    /// Text files that go by their whole name. ".gitignore" and "LICENSE" have no extension to tell them by.
+    private static func isTextName(_ name: String) -> Bool {
+        let lower = name.lowercased()
+        // ".env.local", ".env.production"…
+        return lower.hasPrefix(".env.") || textNames.contains(lower.hasPrefix(".") ? String(lower.dropFirst()) : lower)
+    }
+
+    private static let textNames: Set<String> = [
+        "readme", "license", "licence", "copying", "copyright", "notice", "authors", "contributors", "maintainers",
+        "changelog", "changes", "news", "todo", "version", "codeowners",
+        "makefile", "gnumakefile", "dockerfile", "containerfile", "jenkinsfile", "vagrantfile", "gemfile", "rakefile",
+        "podfile", "fastfile", "brewfile", "procfile", "justfile",
+        "gitignore", "gitattributes", "gitmodules", "gitconfig", "mailmap", "dockerignore", "npmignore", "npmrc", "nvmrc",
+        "yarnrc", "editorconfig", "env", "prettierrc", "prettierignore", "eslintrc", "eslintignore", "babelrc",
+        "stylelintrc", "browserslistrc", "htaccess", "clang-format", "clang-tidy", "swift-format", "swift-version",
+        "profile", "bashrc", "bash_profile", "zshrc", "zshenv", "zprofile", "vimrc", "inputrc",
+    ]
 
     var label: String {
         switch self {
@@ -218,9 +236,19 @@ nonisolated struct ArchiveEntry: Identifiable, Hashable, Sendable {
     /// Something to step into: a plain folder, not a package.
     var isNavigable: Bool { isFolder && !isPackage }
 
+    /// Whether Details shows what's in it. Without a kind its name gives away, a small file is read to
+    /// see whether it's text, as "Cargo.lock" and "go.mod" are.
+    var isPreviewable: Bool {
+        kind.isPreviewable || (kind == .other && size > 0 && size <= Self.sniffLimit)
+    }
+
+    static let sniffLimit: Int64 = 8 << 20
+
     /// Finder's words for it ("JPEG image", "Swift Source"), falling back to Stow's own.
     var kindDescription: String {
         if isNavigable { return EntryKind.folder.label }
+        // macOS says "data" for a name without an extension.
+        if !isFolder, (name as NSString).pathExtension.isEmpty { return kind.label }
         return contentType.localizedDescription ?? kind.label
     }
 

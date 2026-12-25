@@ -416,18 +416,85 @@ struct GlanceTests {
         let frame = GlancePlacement.frame(size: Self.size, pointer: pointer, visible: visible)
         #expect(frame.midX == pointer.x)
         #expect(frame.maxY - pointer.y == GlancePlacement.pointerInset)
-        let anchor = GlancePlacement.anchor(pointer: pointer, in: frame)
-        #expect(anchor.x == 0.5)
-        #expect(abs(anchor.y - GlancePlacement.pointerInset / Self.size.height) < 0.0001)
     }
 
-    @Test func anchorStaysInsideTheWindowWhenClamped() {
+    // MARK: Coming in
+
+    /// Everything stands in its place from the first moment, the first time and when it comes back. The
+    /// content used to spring in from 96 % of its size; meanwhile the room of a title bar Glance doesn't
+    /// have pushed header and files down, and they jumped up when it ended.
+    @Test func headerAndFilesStandStillWhileItOpens() async throws {
+        let app = AppState()
+        app.glance.closeMainWindow = {}
+        app.glance.openMainWindow = {}
+        app.openArchive(named: "First.zip")
+        defer { app.glance.close() }
+
+        func files(in view: NSView) -> NSScrollView? {
+            view as? NSScrollView ?? view.subviews.lazy.compactMap(files).first
+        }
+        for visit in 1...2 {
+            app.glance.collapse(animated: true)
+            let window = try #require(app.glance.window)
+            #expect(window.alphaValue == 1)
+            var tops: [CGFloat] = []
+            for _ in 0..<60 {
+                let content = try #require(window.contentView)
+                if let files = files(in: content), files.bounds.height > 0 {
+                    tops.append(window.frame.height - files.convert(files.bounds, to: nil).maxY)
+                }
+                try await Task.sleep(for: .milliseconds(10))
+            }
+            #expect(Set(tops).count == 1, "visit \(visit), tops of the files: \(tops)")
+            #expect(window.frame.size == GlancePlacement.defaultSize)
+            app.glance.expand(byKeyboard: false)
+            #expect(!window.isVisible)
+        }
+    }
+
+    // MARK: Its own place
+
+    @Test func opensOverTheWindowItTakesOverFrom() {
         let visible = Self.screens[0]
-        let pointer = GlancePlacement.Edge.bottomRight.pointer(in: visible)
-        let frame = GlancePlacement.frame(size: Self.size, pointer: pointer, visible: visible)
-        let anchor = GlancePlacement.anchor(pointer: pointer, in: frame)
-        #expect((0...1).contains(anchor.x) && (0...1).contains(anchor.y))
-        #expect(anchor.x == 1 && anchor.y == 1)
+        let window = CGRect(x: 200, y: 100, width: 1120, height: 700)
+        let frame = GlancePlacement.frame(size: Self.size, last: nil, over: window, visible: visible)
+        #expect(frame.midX == window.midX && frame.midY == window.midY)
+        #expect(frame.size == Self.size)
+    }
+
+    @Test func opensMidScreenWithoutAWindow() {
+        for visible in Self.screens {
+            let frame = GlancePlacement.frame(size: Self.size, last: nil, over: nil, visible: visible)
+            #expect(frame.midX == visible.midX && frame.midY == visible.midY)
+        }
+    }
+
+    @Test func opensWhereItWasLeft() {
+        let visible = Self.screens[0]
+        let last = CGRect(x: 900, y: 300, width: 440, height: 500)
+        let window = CGRect(x: 200, y: 100, width: 1120, height: 700)
+        #expect(GlancePlacement.frame(size: last.size, last: last, over: window, visible: visible) == last)
+        // Another size since: the header stays where it was.
+        let taller = GlancePlacement.frame(size: CGSize(width: 480, height: 560), last: last, over: window, visible: visible)
+        #expect(taller.minX == last.minX && taller.maxY == last.maxY)
+    }
+
+    /// A display that's gone, or the archive's window on another one: Glance comes to where the work is.
+    @Test func aPlaceOnAnotherScreenDoesNotCount() {
+        let last = CGRect(x: -1500, y: 400, width: 440, height: 500), visible = Self.screens[0]
+        let window = CGRect(x: 200, y: 100, width: 1120, height: 700)
+        let frame = GlancePlacement.frame(size: Self.size, last: last, over: window, visible: visible)
+        #expect(frame.midX == window.midX)
+        #expect(GlancePlacement.frame(size: Self.size, last: last, over: nil, visible: Self.screens[1]).minX == last.minX)
+    }
+
+    @Test func itsOwnPlaceIsInsideTheVisibleArea() {
+        let visible = Self.screens[0], room = visible.insetBy(dx: GlancePlacement.margin, dy: GlancePlacement.margin)
+        // Left half under the Dock, and over a window that hangs off the screen.
+        let low = CGRect(x: 1200, y: -200, width: 440, height: 500)
+        #expect(room.contains(GlancePlacement.frame(size: Self.size, last: low, over: nil, visible: visible)))
+        let hanging = CGRect(x: 1300, y: -500, width: 1120, height: 700)
+        #expect(room.contains(GlancePlacement.frame(size: Self.size, last: nil, over: hanging, visible: visible)))
     }
 
     @Test func shrinksOnAScreenSmallerThanItself() {

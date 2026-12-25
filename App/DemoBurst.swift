@@ -13,9 +13,9 @@ import SwiftUI
 /// `body` (`.animation(Motion.presence…)`) doesn't see the key press here, though it does for a real
 /// one (checked with the event passed on, which delays the change too much to film). Those rows show the click's motion; check them with the keyboard itself.
 ///
-/// `-StowBurstCrop x,y,w,h` crops every frame, in points from the windows' top-left corner;
+/// `-StowBurstFrames <folder>` saves every frame as well. `-StowBurstCrop x,y,w,h` crops every frame, in points from the windows' top-left corner;
 /// negative x or y count from the right or bottom edge. Transitions:
-/// actions (scene next-steps), glance (list), glance-select (glance), archive-info and notices (details-planned),
+/// actions (scene next-steps), glance (list), glance-again and details (open), glance-select (glance), archive-info and notices (details-planned),
 /// notice (source-access-unsaved), lock (encrypted), tray (tray), tray-pin (tray), batch (batch),
 /// opening (browser-opening), draft-pack (draft), draft-quit (draft-empty).
 enum DemoBurst {
@@ -82,12 +82,25 @@ enum DemoBurst {
         if rest > 0 { try? await Task.sleep(for: .seconds(rest)) }
         windows.cancel()
         let frames = grabber.stop()
+        if let folder = UserDefaults.standard.string(forKey: "StowBurstFrames") { save(frames, steps: steps, to: URL(filePath: folder)) }
         let arrived = transition == "opening" && UserDefaults.standard.string(forKey: "StowOpen") != nil ? arrival.at : nil
         let rows = !steps.isEmpty ? steps
             : arrived.map { [Step(at: $0, name: "archive arrives", cause: .auto) {}] }
             ?? [Step(at: 0, name: "shown", cause: .auto) {}]
         let pixels = crop.map { CGRect(x: $0.minX * scale, y: $0.minY * scale, width: $0.width * scale, height: $0.height * scale) }
         return sheet(frames, rows: rows, crop: pixels, name: "\(label)-burst-\(transition)")
+    }
+
+    /// `-StowBurstFrames <folder>`: every frame as a picture named for its time, to compare one with the next.
+    private static func save(_ frames: [FrameGrabber.Frame], steps: [Step], to folder: URL) {
+        try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        for frame in frames {
+            let time = Int((frame.time * 1000).rounded())
+            let step = steps.lastIndex { $0.at <= time }
+            let name = String(format: "%05d", time) + (step.map { "-step\($0 + 1)+\(time - steps[$0].at)" } ?? "") + (frame.image == nil ? "-nothing" : "") + ".png"
+            let data = frame.image.flatMap { NSBitmapImageRep(cgImage: $0).representation(using: .png, properties: [:]) }
+            try? (data ?? Data()).write(to: folder.appending(path: name))
+        }
     }
 
     private static var crop: CGRect? {
@@ -130,13 +143,24 @@ enum DemoBurst {
                 Step(at: 3100, name: "fold (Esc)", cause: .key) { post("stack-close") },
             ]
         case "glance":
-            let window = NSApp.windows.first { $0.identifier?.rawValue.hasPrefix("main") == true && $0.isVisible }
-            let point = window.map { CGPoint(x: $0.frame.midX, y: $0.frame.midY) } ?? NSEvent.mouseLocation
             return [
-                Step(at: 300, name: "to Glance", cause: .click) { app.glance.collapse(near: point, animated: true) },
+                Step(at: 300, name: "to Glance", cause: .click) { app.glance.collapse(animated: true) },
                 Step(at: 1800, name: "to Browser", cause: .click) { app.glance.expand(byKeyboard: false) },
-                Step(at: 3300, name: "to Glance", cause: .key) { app.glance.collapse(near: point, animated: false) },
+                Step(at: 3300, name: "to Glance", cause: .key) { app.glance.collapse(animated: false) },
                 Step(at: 4800, name: "to Browser", cause: .key) { app.glance.expand(byKeyboard: true) },
+            ]
+        case "glance-again":
+            // Back to Glance after the selection changed in the Browser (scene open with `-StowSelect`):
+            // its bottom row must come up as it stays, not with the last visit's buttons first.
+            let chosen = browser?.selection ?? []
+            return [
+                Step(at: 300, name: "to Glance", cause: .click) { app.glance.collapse(animated: true) },
+                Step(at: 1500, name: "to Browser", cause: .click) { app.glance.expand(byKeyboard: false) },
+                Step(at: 2500, name: "clear the selection", cause: .click) { browser?.select([]) },
+                Step(at: 3300, name: "to Glance", cause: .click) { app.glance.collapse(animated: true) },
+                Step(at: 4500, name: "to Browser", cause: .click) { app.glance.expand(byKeyboard: false) },
+                Step(at: 5500, name: "select again", cause: .click) { browser?.select(chosen) },
+                Step(at: 6300, name: "to Glance", cause: .click) { app.glance.collapse(animated: true) },
             ]
         case "glance-select":
             // Selecting and clearing in Glance (scene glance): the selection's Extract stack and
@@ -148,6 +172,16 @@ enum DemoBurst {
                 Step(at: 1900, name: "clear (Esc)", cause: .key) { browser?.select([]) },
                 Step(at: 2700, name: "select (⌘A)", cause: .key) { browser?.select(photos) },
             ]
+        case "details":
+            // One file after another in Details, and back (scene open, `-StowBurstFiles "a.sh|b.c"`
+            // naming entries in the archive's top folder): its preview must neither blink nor jump.
+            let files = UserDefaults.standard.string(forKey: "StowBurstFiles")?.split(separator: "|").map(String.init) ?? []
+            return (files + files).enumerated().map { index, name in
+                Step(at: 300 + index * 900, name: name, cause: .click) {
+                    guard let browser, let entry = browser.visibleEntries.first(where: { $0.name == name }) else { return }
+                    browser.select([entry.id])
+                }
+            }
         case "archive-info":
             return [
                 Step(at: 300, name: "More Archive Information", cause: .click) { post("archive-info") },

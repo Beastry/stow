@@ -58,15 +58,19 @@ struct RichPreviewView: View {
     let playsMedia: Bool
     @Environment(\.reducesMotion) private var reduceMotion
 
-    /// What was read, and for which entry — a reused view never shows the last entry's content.
-    @State private var loaded: (id: String, preview: RichPreview)?
-    /// For `fitsContent`: the width on offer, and the height a page of text or a table needs.
-    @State private var width: CGFloat = 0
-    @State private var pageContentHeight: CGFloat = 0
+    /// What was read, and for which entry.
+    @State private var loaded: (id: String, entry: ArchiveEntry, preview: RichPreview)?
+    /// The entry whose reading takes longer than `patience`.
+    @State private var slow: String?
+    /// How tall the last content was, for the placeholder that stands in for the next.
+    @State private var lastHeight: CGFloat?
 
-    static let fittedMaxHeight: CGFloat = 260
+    /// How long the last entry's content stays while the next one's is read. Most files take a few hundredths
+    /// of a second; an icon and a spinner in between made Details blink and jump at every click.
+    static let patience = Duration.milliseconds(250)
+    nonisolated static let fittedMaxHeight: CGFloat = 260
     private static let fittedMinHeight: CGFloat = 44
-    private static let fittedPlaceholderHeight: CGFloat = 120
+    nonisolated fileprivate static let fittedPlaceholderHeight: CGFloat = 120
 
     init(entry: ArchiveEntry, model: BrowserModel, preview: RichPreview? = nil, fitsContent: Bool = false,
          playsMedia: Bool = false) {
@@ -74,7 +78,7 @@ struct RichPreviewView: View {
         self.model = model
         self.fitsContent = fitsContent
         self.playsMedia = playsMedia
-        _loaded = State(initialValue: preview.map { ("\(model.archive.id)\(entry.id)\(model.previewRevision)", $0) })
+        _loaded = State(initialValue: preview.map { ("\(model.archive.id)\(entry.id)\(model.previewRevision)", entry, $0) })
     }
 
     var body: some View {
@@ -83,27 +87,47 @@ struct RichPreviewView: View {
         ZStack {
             if archive.source == nil {
                 EntryThumbnail(entry: entry, style: .large)
-            } else if let loaded, loaded.id == id {
-                content(loaded.preview)
+            } else if let shown = shown(id: id) {
+                content(shown.preview, of: shown.entry)
+                    .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { lastHeight = $0 }
+                    .allowsHitTesting(shown.entry.id == entry.id)
+                    .accessibilityHidden(shown.entry.id != entry.id)
+            } else if entry.kind == .other {
+                // It may turn out to be text; until then it looks as it will if it isn't.
+                EntryThumbnail(entry: entry, style: .large)
             } else {
                 VStack(spacing: Space.s) {
                     NativeIcon(type: entry.contentType).frame(width: 64, height: 64)
                     ProgressView().controlSize(.small)
+                        .opacity(slow == id ? 1 : 0)
                 }
-                .previewFrame(fitting: fitsContent, height: Self.fittedPlaceholderHeight)
+                .previewFrame(fitting: fitsContent, height: lastHeight ?? Self.fittedPlaceholderHeight)
             }
         }
-        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
         .task(id: id) {
             guard archive.source != nil, loaded?.id != id else { return }
+            let wait = Task {
+                try? await Task.sleep(for: Self.patience)
+                if !Task.isCancelled { slow = id }
+            }
+            defer { wait.cancel() }
             let result = await model.previews.richPreview(for: entry, in: archive)
             guard !Task.isCancelled else { return }
-            loaded = (id, result)
+            loaded = (id, entry, result)
         }
     }
 
+    /// This entry's content when it's there, otherwise the last entry's for a moment (`patience`): the
+    /// name beside it has changed already, and the picture follows.
+    private func shown(id: String) -> (entry: ArchiveEntry, preview: RichPreview)? {
+        if let loaded, loaded.id == id { return (entry, loaded.preview) }
+        if let kept = model.previews.keptPreview(for: entry, in: model.archive) { return (entry, kept) }
+        guard slow != id, let loaded else { return nil }
+        return (loaded.entry, loaded.preview)
+    }
+
     @ViewBuilder
-    private func content(_ preview: RichPreview) -> some View {
+    private func content(_ preview: RichPreview, of entry: ArchiveEntry) -> some View {
         switch preview {
         case .image(let image), .thumbnail(let image):
             Image(nsImage: image)
@@ -111,7 +135,7 @@ struct RichPreviewView: View {
                 .interpolation(.high)
                 .aspectRatio(contentMode: .fit)
                 .clipShape(.rect(cornerRadius: Radius.chip))
-                .previewFrame(fitting: fitsContent, height: fittedHeight(for: image.size))
+                .previewFrame(fitting: fitsContent, picture: image.size)
         case .text(let text, let markdown):
             page {
                 Group {
@@ -226,7 +250,9 @@ struct RichPreviewView: View {
                         .padding(6)
                 }
             }
-            .previewFrame(fitting: fitsContent, height: frame.map { fittedHeight(for: $0.size) } ?? Self.fittedPlaceholderHeight)
+            .previewFrame(fitting: fitsContent, picture: frame?.size ?? .zero)
+        case .unavailable where entry.kind == .other:
+            EntryThumbnail(entry: entry, style: .large)
         case .unavailable(let reason):
             let isLocked = reason == String(localized: "Locked — needs the archive’s password")
             VStack(spacing: Space.s) {
@@ -291,38 +317,18 @@ struct RichPreviewView: View {
     }
 
     private func page(@ViewBuilder _ content: () -> some View) -> some View {
-        // The card takes exactly the space it's offered. Long text hangs below it and is cut off,
-        // instead of stretching the card past its frame and spilling over the views around it.
-        // Fitting content, the card is as tall as the page up to `fittedMaxHeight`.
-        let overflows = !fitsContent || pageContentHeight > Self.fittedMaxHeight
-        return Color.clear
-            .frame(height: fitsContent ? min(max(pageContentHeight, Self.fittedMinHeight), Self.fittedMaxHeight) : nil)
-            .overlay(alignment: .top) {
-                content()
-                    .foregroundStyle(.primary)
-                    // Measured at its own height, so the card's height never feeds back into it.
-                    .fixedSize(horizontal: false, vertical: fitsContent)
-                    .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { pageContentHeight = $0 }
-            }
-            .clipped()
-            .mask {
-                if overflows {
-                    // The page runs on past the card; fade the words out rather than cut a line in half.
-                    LinearGradient(stops: [.init(color: .black, location: 0.8), .init(color: .clear, location: 0.97)],
-                                   startPoint: .top, endPoint: .bottom)
-                } else {
-                    Color.black
-                }
-            }
-            .background(Color(nsColor: .textBackgroundColor))
-            .clipShape(.rect(cornerRadius: Radius.chip))
-            .overlay { RoundedRectangle(cornerRadius: Radius.chip).strokeBorder(.primary.opacity(contrastStyle.borderOpacity)) }
-    }
-
-    /// A picture's height at the width on offer, kept between a sliver and `fittedMaxHeight`.
-    private func fittedHeight(for size: CGSize) -> CGFloat {
-        guard width > 0, size.width > 0, size.height > 0 else { return Self.fittedPlaceholderHeight }
-        return min(max(width * size.height / size.width, 80), Self.fittedMaxHeight)
+        let paper = Color(nsColor: .textBackgroundColor)
+        return PageCard(height: fitsContent ? Self.fittedMinHeight...Self.fittedMaxHeight : nil) {
+            content()
+                .foregroundStyle(.primary)
+            // Where the page runs on past the card, the words fade out rather than being cut in half.
+            LinearGradient(stops: [.init(color: paper.opacity(0), location: 0), .init(color: paper, location: 0.85)],
+                           startPoint: .top, endPoint: .bottom)
+                .allowsHitTesting(false)
+        }
+        .background(paper)
+        .clipShape(.rect(cornerRadius: Radius.chip))
+        .overlay { RoundedRectangle(cornerRadius: Radius.chip).strokeBorder(.primary.opacity(contrastStyle.borderOpacity)) }
     }
 
     /// Enough Markdown for a glance: headings, bullets and inline styles, line by line.
@@ -357,6 +363,60 @@ private extension View {
             frame(maxWidth: .infinity).frame(height: height)
         } else {
             frame(maxWidth: .infinity, maxHeight: .infinity)
+        }
+    }
+
+    /// The same for a picture: fitting, it's as tall as its shape asks for at the width on offer.
+    @ViewBuilder
+    func previewFrame(fitting: Bool, picture: CGSize) -> some View {
+        if fitting {
+            PictureCard(picture: picture) { self }
+        } else {
+            frame(maxWidth: .infinity, maxHeight: .infinity)
+        }
+    }
+}
+
+/// A page and the fade over its last lines. The card is as tall as the page, within `height`; without
+/// one it takes the space it's offered. It's all worked out in one pass: measuring the page first and
+/// setting the card's height afterwards drew every page for one frame in the height of the page before.
+nonisolated private struct PageCard: Layout {
+    let height: ClosedRange<CGFloat>?
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let offered = proposal.replacingUnspecifiedDimensions(by: CGSize(width: 240, height: 120))
+        guard let height else { return offered }
+        let page = subviews[0].sizeThatFits(ProposedViewSize(width: offered.width, height: nil))
+        return CGSize(width: offered.width, height: min(max(page.height, height.lowerBound), height.upperBound))
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        // Long text hangs below the card, which clips it, and never stretches it.
+        let page = ProposedViewSize(width: bounds.width, height: height == nil ? bounds.height : nil)
+        let runsOn = height == nil || subviews[0].sizeThatFits(page).height > bounds.height
+        subviews[0].place(at: bounds.origin, anchor: .topLeading, proposal: page)
+        let fade = runsOn ? bounds.height * 0.2 : 0
+        subviews[1].place(at: CGPoint(x: bounds.minX, y: bounds.maxY - fade), anchor: .topLeading,
+                          proposal: ProposedViewSize(width: bounds.width, height: fade))
+    }
+}
+
+/// A picture as wide as the space on offer and as tall as its shape then asks for, between a sliver and
+/// `fittedMaxHeight`.
+nonisolated private struct PictureCard: Layout {
+    let picture: CGSize
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let width = proposal.replacingUnspecifiedDimensions(by: CGSize(width: 240, height: 120)).width
+        guard width.isFinite, picture.width > 0, picture.height > 0 else {
+            return CGSize(width: width, height: RichPreviewView.fittedPlaceholderHeight)
+        }
+        return CGSize(width: width, height: min(max(width * picture.height / picture.width, 80), RichPreviewView.fittedMaxHeight))
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        for view in subviews {
+            view.place(at: CGPoint(x: bounds.midX, y: bounds.midY), anchor: .center, proposal: ProposedViewSize(bounds.size))
         }
     }
 }

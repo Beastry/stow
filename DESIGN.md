@@ -31,12 +31,12 @@ window's frame is how it comes up:
 | Welcome | Centred, fixed 640 × 600 | Nothing to keep: it can't be resized |
 | Browser (first archive) | Where and as large as it was left (`NSWindow Frame Browser`); 1120 × 700 the first time | Size and place |
 | Browser (another archive) | The front Browser's size, 28 pt down and to the right of it; a step that would leave the visible area starts again from the near edge. With no Browser on screen, the saved Browser frame. Never placed from Settings, Welcome, Glance or a sheet that happens to be key | It doesn't write the saved frame |
-| Glance | At the pointer, pulled inside the visible area. A second archive's Glance that would land on another's steps 28 pt down and right, wrapping at the visible area's edges, so several opened at once don't hide each other when there is room | Its size (`GlanceWindowSize`), across archives and launches; the place is always the pointer's |
-| Glance, already on screen | Comes forward where it stands (the same archive opened again, Open Stow, a question before quitting). It goes to the pointer only when it opens | — |
+| Glance | Where it was last left (`GlanceWindowPlace`), whatever opens it; until it has been moved, or when that place isn't on the screen in use, centred over the full window it takes over from, or on the screen. Always inside the visible area. Never at the pointer: the switch to Glance is at the Browser's bottom left, so that put Glance in the screen's corner (user, 2026-12-25). A second archive's Glance that would land on another's steps 28 pt down and right, wrapping at the visible area's edges, so several opened at once don't hide each other when there is room | Its size (`GlanceWindowSize`), and its place, across archives and launches |
+| Glance, already on screen | Comes forward where it stands (the same archive opened again, Open Stow, a question before quitting) | — |
 | Create Archive | Where and as large as it was left (`NSWindow Frame Draft`); 980 × 620 the first time | Size and place |
 | Settings | Fixed width, 600 pt tall at least; pages never resize it | Its frame (the system's) |
 
-Design snapshots ignore the saved Glance size and draft frame.
+Design snapshots ignore the saved Glance size and place and the draft frame.
 
 ## Tray, creation and entry-point functional handoff — #286
 
@@ -88,7 +88,7 @@ And when packing: **"Will it work on their computer?"**
 | --- | --- | --- |
 | Main window | **Browser** | File workspace and a fixed Details pane; no left navigation pane in the current direction |
 | Information pane | **Details** | File preview, identity and properties; archive information when nothing is selected |
-| Compact quick window | **Glance** | Small floating window near the pointer for quick extract |
+| Compact quick window | **Glance** | Small floating window for a quick look and extract |
 | Context actions | **Actions** | Coherent floating action region for the current selection |
 | Drop shelf | **Tray** | Floating panel that collects files from anywhere |
 | Purpose presets | **"For…" destinations** | Windows PCs · Macs · Linux & servers · Web upload |
@@ -931,6 +931,7 @@ Values from Apple's fluid-interface guidance and Emil Kowalski's design-engineer
 | Actions stack fans out (pointer rests 140 ms on it, or its edges clicked) | Spring: each action rises out of its edge: it starts at the edge's top and width, behind the front button, and grows to full width on its way up while the edge travels with it and its tint fades off, so the edge becomes the button (its glass follows the rise rather than materializing). Folding sinks it back into the edge the same way; it's removed only once hidden there. Folds back with an ease-out 450 ms after the pointer leaves (ArcZip lingers 0.5–1 s; it also opens at once, which flashes on every pass, so Stow waits 140 ms). Choosing an action or a new selection folds it at once, unanimated. Fade only under Reduce Motion | `response 0.32, damping 1.0` in, 180 ms out |
 | Drop target on drag-over | Spring scale 1.0 → 1.015, accent tint fades in; on Welcome, Open and Create Archive fade to 35 % in place (nothing moves) so the drop is the one ask | `response 0.25, damping 0.9` |
 | Tray rows a drop (or Add Files…) brought in, new or already there | Accent ring and faint tint **at once**; fade out after 1.2 s; scrolled into view if below the fold (no scroll animation under Reduce Motion) | fade `Motion.status` 200 ms |
+| Details goes from one file to the next | **No animation**, and nothing in between: the last file's preview stays until the next is read (up to 250 ms; after that its icon and a spinner, in the same height), and one looked at before is there in the same frame. The page's height is worked out with its words, so nothing under it moves twice | — |
 | Hover preview | 450 ms delay for the first; **instant & unanimated** for neighbours while one is open; closes instantly | 140 ms fade |
 | Tray panel show/hide, including an outside click or app switch hiding it | Same edge in, same edge out: scale 0.96 → 1 from the menu bar + opacity (`Motion.presence`). Hiding on an outside click uses the same quick exit: the click has already reached what it was aimed at, and the Tray only gets out of its way | `appear` in, `exit` out; **none** for ⌥⌘T and Esc |
 | Keep Tray Open toggled | The pin's symbol swaps with the system replace effect, its accent ring fades in or out, and the note under it drops 4 pt into place (scale 0.96 → 1 from its top-trailing corner) and fades out 2 s later. **None** when Space toggled it (the note still shows, unanimated); under Reduce Motion the symbol swaps at once and the ring and note only fade | `status` 200 ms in, `exit` 180 ms out |
@@ -940,7 +941,7 @@ Values from Apple's fluid-interface guidance and Emil Kowalski's design-engineer
 | An archive's opening card (Browser, Glance) | A Liquid Glass card over the files' column: the format badge, the name, what's being read (“Reading the disk image…”, then “Preparing the installer window…” for a laid-out image; the words swap with a blur) and a soft accent band crossing its track, linear, 1.6 s a pass (resting mid-track under Reduce Motion), as ArcZip's opening card has. Waits 0.4 s, then settles in: 4 pt drop, scale 0.96 → 1 + opacity. The title bar and Details' column are already in place, so the window keeps its shape | `status` in; band linear |
 | The archive arrives after the card was seen | The window's first frame keeps the same card over the files, laid out but hidden; after 60 ms the card steps back (scale 0.97) and fades, and 60 ms later the files fade in (fade only: the list and columns are AppKit tables, which mustn't be scaled), about 300 ms in all. Glance's window controls stay put. An archive that arrives before the card shows appears at once | `exit` card, `status` files |
 | The panel for what runs behind Finder (#419) | After 0.5 s, rises 12 pt with scale 0.96 → 1 from its bottom edge + opacity; fades out with a 6 pt drop. A row of a second request fades in as the panel grows upwards. A question hides it at once, unanimated. The track fills linearly over 200 ms between 7-Zip's numbers. Under Reduce Motion the panel only fades, rows come and go without moving it, and the track jumps | `status` in, `exit` out |
-| Glance opens (click, Finder) | Content springs out of the pointer, scale 0.96 → 1 + opacity; glass fades in | `response 0.32, damping 1.0` |
+| Glance opens (click, Finder) | The system's own window opening, as the full window's, with everything inside laid out and at rest. Stow doesn't fade or scale it: that flashed a kept window up before it faded in, and made the header jump (2026-12-25). Closing is instant | the system's |
 | Glance via ⌥⌘G, Esc, Glance ↔ full window by keyboard | **None** | — |
 | Pack sentence token change | Blur-crossfade of the token text (the chevron stays put) | 180 ms |
 | Pack password check rows (re-enter, mismatch) appear or go | Ease-out fade, never a spring; **none** when typed | 200 ms |

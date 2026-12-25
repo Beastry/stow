@@ -33,7 +33,10 @@ final class PreviewCache {
     private var quitObserver: (any NSObjectProtocol)?
     private let engine: ArchiveEngine
 
-    private static let parent = FileManager.default.temporaryDirectory.appending(path: "Previews", directoryHint: .isDirectory)
+    nonisolated private static let parent = FileManager.default.temporaryDirectory.appending(path: "Previews", directoryHint: .isDirectory)
+    /// Pages and copies made only to be looked at: status pages, a folder's stand-in, text under a name Quick Look knows.
+    nonisolated static let placeholders = FileManager.default.temporaryDirectory
+        .appending(path: "Previews/Placeholders", directoryHint: .isDirectory)
     private static var swept = false
     private static let live = NSHashTable<PreviewCache>.weakObjects()
 
@@ -281,6 +284,9 @@ final class PreviewCache {
     }
 
     // MARK: - Files
+
+    /// Whether a file is one of Stow's own previews rather than somebody's file.
+    nonisolated static func owns(_ url: URL) -> Bool { PathParts.path(of: url.path, inside: parent.path) != nil }
 
     private static func makeReadOnly(_ url: URL) {
         guard let walker = FileManager.default.enumerator(at: url, includingPropertiesForKeys: [.isRegularFileKey]) else { return }
