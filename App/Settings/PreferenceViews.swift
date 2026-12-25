@@ -27,8 +27,16 @@ struct GeneralSettingsView: View {
 /// Stow's own language (#331), the same per-app choice as System Settings › Language & Region ›
 /// Applications. macOS applies it at launch, so a change offers a restart; the restart is an
 /// ordinary quit first: a running task refuses it, and unsaved changes ask first.
-private struct AppLanguageSection: View {
-    @State private var choice = AppLanguage.saved()
+struct AppLanguageSection: View {
+    private let store: UserDefaults
+    private let domain: String
+    @State private var choice: AppLanguage
+
+    init(store: UserDefaults = .standard, domain: String = AppLanguage.bundleIdentifier) {
+        self.store = store
+        self.domain = domain
+        _choice = State(initialValue: AppLanguage.saved(in: store, domain: domain))
+    }
 
     /// Saved, but not what this launch shows.
     private var waiting: AppLanguage? {
@@ -38,14 +46,17 @@ private struct AppLanguageSection: View {
 
     var body: some View {
         Section {
-            Picker("App Language", selection: $choice) {
+            Picker("App Language", selection: Binding(get: { choice }, set: { choice = $0; AppLanguage.save($0, in: store) })) {
                 Text("System").tag(AppLanguage.system)
                 Divider()
                 ForEach([AppLanguage.english, .simplifiedChinese]) { language in
                     Text(verbatim: language.endonym ?? language.rawValue).tag(language)
                 }
             }
-            .onChange(of: choice) { _, choice in AppLanguage.save(choice) }
+            // Back from System Settings, which the footer names, with another choice made there.
+            .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
+                choice = AppLanguage.saved(in: store, domain: domain)
+            }
             if let waiting {
                 LabeledContent {
                     Button("Restart Stow") { AppRestart.request() }
@@ -64,7 +75,7 @@ private struct AppLanguageSection: View {
 }
 
 /// Sparkle's two choices (#35). Off, and dimmed, in builds that never check (Debug, ad-hoc, tests).
-private struct UpdateSettingsSection: View {
+struct UpdateSettingsSection: View {
     let updater: AppUpdater
     var body: some View {
         Section {
@@ -83,6 +94,9 @@ private struct UpdateSettingsSection: View {
             }
         }
         .disabled(!updater.isAvailable)
+        // The window that offers an update has a switch of its own for installing them automatically.
+        .onAppear { updater.reload() }
+        .onReceive(NotificationCenter.default.publisher(for: NSWindow.didBecomeKeyNotification)) { _ in updater.reload() }
     }
 }
 
@@ -95,6 +109,7 @@ struct PackingSettingsView: View {
     @State private var editingCustom = false
 
     private var current: SplitSize { SplitSize.stored(Int64(volume)) }
+    private static let availableCores = ProcessInfo.processInfo.activeProcessorCount
     /// The Custom… item's tag: no real size is negative.
     private static let customTag = -1
 
@@ -132,9 +147,10 @@ struct PackingSettingsView: View {
                     SplitSizeEditor(initial: current) { volume = Int($0.rawValue) }
                 }
                 Toggle("Verify archive contents after packing", isOn: $verify)
-                Picker("CPU threads for packing", selection: $cores) {
+                // A Mac with more cores may have saved a number this one hasn't got: it uses all it has.
+                Picker("CPU threads for packing", selection: Binding(get: { min(cores, Self.availableCores) }, set: { cores = $0 })) {
                     Text("All").tag(0)
-                    ForEach(1...ProcessInfo.processInfo.activeProcessorCount, id: \.self) { Text("\($0)").tag($0) }
+                    ForEach(1...Self.availableCores, id: \.self) { Text("\($0)").tag($0) }
                 }
             }
             PackPresetsSection()

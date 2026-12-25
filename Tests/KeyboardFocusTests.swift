@@ -216,6 +216,8 @@ final class TestWindow {
     /// Somebody has the keyboard, rather than the window itself.
     var isHeld: Bool { window.firstResponder != nil && window.firstResponder !== window }
     var isEditingText: Bool { window.firstResponder is NSTextView }
+    /// What the keyboard types into.
+    var editor: NSTextView? { window.firstResponder as? NSTextView }
     /// All of what has the keyboard is within the part of the list that shows.
     func isFocusInView(of list: NSScrollView) -> Bool {
         guard let focused = window.firstResponder as? NSView else { return false }
@@ -318,10 +320,15 @@ final class TestWindow {
     }
 
     /// Esc, for a card's Cancel button: the window offers it to its buttons.
-    func cancel() throws {
+    func cancel() throws { try pressButton("\u{1b}", 53) }
+
+    /// The default button itself. Return typed into a field goes to the field first.
+    func pressDefaultButton() throws { try pressButton("\r", 36) }
+
+    private func pressButton(_ characters: String, _ code: UInt16) throws {
         let key = try #require(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0,
-                                                windowNumber: window.windowNumber, context: nil, characters: "\u{1b}",
-                                                charactersIgnoringModifiers: "\u{1b}", isARepeat: false, keyCode: 53))
+                                                windowNumber: window.windowNumber, context: nil, characters: characters,
+                                                charactersIgnoringModifiers: characters, isARepeat: false, keyCode: code))
         #expect(window.performKeyEquivalent(with: key))
     }
 

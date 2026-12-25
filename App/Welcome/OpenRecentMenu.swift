@@ -20,10 +20,13 @@ struct OpenRecentMenu: View {
         }
     }
 
-    /// Like Finder's own Open Recent: two archives with one name say which folder each is in.
+    /// Like Finder's own Open Recent: two archives with one name say which folder each is in, and all
+    /// of where that is when the folders have one name too.
     static func title(for entry: RecentArchives.Entry, among entries: [RecentArchives.Entry]) -> String {
-        let twins = entries.filter { $0.name == entry.name }.count > 1
-        return twins ? "\(entry.name) — \(entry.folder.lastPathComponent)" : entry.name
+        let twins = entries.filter { $0.name == entry.name && $0.path != entry.path }
+        guard !twins.isEmpty else { return entry.name }
+        let folder = entry.folder.lastPathComponent
+        return "\(entry.name) — \(twins.contains { $0.folder.lastPathComponent == folder } ? entry.folderDisplay : folder)"
     }
 
     /// The type's icon, so the menu needs no access to the file itself.

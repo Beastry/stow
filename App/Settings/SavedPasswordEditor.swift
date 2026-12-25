@@ -84,6 +84,7 @@ struct SavedPasswordEditor: View {
                             .onSubmit(save)
                     }
                     Toggle("Show password", isOn: Binding(get: { password.isRevealed }, set: {
+                        Composition.finish()
                         password.reveal($0)
                         focus = .password
                     }))
@@ -121,6 +122,7 @@ struct SavedPasswordEditor: View {
     }
 
     private func save() {
+        Composition.finish()
         guard canSave, case .success(let name) = newName else { return }
         do throws(ArchivePasswordVault.UpdateProblem) {
             try ArchivePasswordVault.update(entry, name: name, password: password.value)

@@ -130,8 +130,11 @@ struct PackPresetEditor: View {
     private let exampleName: String
     private let saved: (PackPreset) -> Void
     private let now = Date.now
+    private let store: UserDefaults
 
-    init(_ preset: PackPreset, isNew: Bool, editsOptions: Bool, exampleName: String, saved: @escaping (PackPreset) -> Void = { _ in }) {
+    init(_ preset: PackPreset, isNew: Bool, editsOptions: Bool, exampleName: String, store: UserDefaults = .standard,
+         saved: @escaping (PackPreset) -> Void = { _ in }) {
+        self.store = store
         _preset = State(initialValue: preset)
         _template = State(initialValue: preset.nameTemplate ?? "")
         var options = PackOptions()
@@ -156,7 +159,7 @@ struct PackPresetEditor: View {
     }
 
     private var invalid: PackPresets.Problem? {
-        var presets = PackPresets.load()
+        var presets = PackPresets.load(from: store)
         do throws(PackPresets.Problem) {
             try presets.save(candidate)
             return nil
@@ -343,10 +346,11 @@ struct PackPresetEditor: View {
     // MARK: Saving
 
     private func save() {
+        Composition.finish()
         guard invalid == nil else { return }
         let candidate = candidate
         do throws(PackPresets.Problem) {
-            let kept = try PackPresets.edit { presets throws(PackPresets.Problem) in try presets.save(candidate) }
+            let kept = try PackPresets.edit(in: store) { presets throws(PackPresets.Problem) in try presets.save(candidate) }
             saved(kept)
             dismiss()
         } catch {

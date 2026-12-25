@@ -176,6 +176,57 @@ struct RecentArchivesTests {
                 == ["Brand Kit.zip — Downloads", "Brand Kit.zip — Desktop", "Fonts.zip"])
     }
 
+    @Test func twinsInFoldersWithOneNameSayAllOfWhereTheyAre() {
+        func entry(_ path: String) -> RecentArchives.Entry { .init(path: path, openedAt: .now) }
+        let entries = [entry("/a/Harbor/Release/Site.zip"), entry("/a/Orchard/Release/Site.zip"), entry("/a/Desktop/Site.zip")]
+        #expect(entries.map { OpenRecentMenu.title(for: $0, among: entries) }
+                == ["Site.zip — /a/Harbor/Release", "Site.zip — /a/Orchard/Release", "Site.zip — Desktop"])
+    }
+
+    /// An archive on a disk image that was ejected: macOS would mount the image again only to list it.
+    @Test func onlyOpeningConnectsADiskAgain() throws {
+        let scratch = try Scratch()
+        let file = try scratch.file("a.zip")
+        RecentArchives(defaults: scratch.defaults).add(file)
+        var asked: [URL.BookmarkResolutionOptions] = []
+        let recents = RecentArchives(defaults: scratch.defaults) { _, options in
+            asked.append(options)
+            return (file, false)
+        }
+        recents.refresh()
+        #expect(asked.count == 2 && asked.allSatisfy { $0.contains(.withoutMounting) })
+        asked = []
+        let entry = try #require(recents.visible.first)
+        #expect(recents.url(for: entry) == file)
+        #expect(asked.count == 1 && asked.allSatisfy { !$0.contains(.withoutMounting) })
+    }
+
+    /// It's still on the list when it was deleted after the list was made.
+    @Test func openingOneThatHasGoneSaysSo() async throws {
+        let scratch = try Scratch()
+        let app = AppState()
+        app.presentsArchiveWindows = false
+        app.glance.presentsWindow = false
+        app.presentationDefaults = scratch.defaults
+        let gone = try scratch.file("gone.zip")
+        app.recents.add(gone)
+        try FileManager.default.removeItem(at: gone)
+        app.openRecent(try #require(app.recents.visible.first))
+        let deadline = ContinuousClock.now + .seconds(10)
+        while app.isOpening, ContinuousClock.now < deadline { try await Task.sleep(for: .milliseconds(10)) }
+        #expect(app.openFailure?.failure.kind == .fileGone)
+        #expect(app.openFailure?.failure.title.contains("gone.zip") == true)
+    }
+
+    @Test func aFolderDroppedOnTheWelcomeIsPackedWhateverItsName() throws {
+        let scratch = try Scratch()
+        let folder = scratch.folder.appending(path: "Photos.zip")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        #expect(!WelcomeView.isArchive(folder))
+        let archive = try scratch.file("a.zip"), text = try scratch.file("a.txt")
+        #expect(WelcomeView.isArchive(archive) && !WelcomeView.isArchive(text))
+    }
+
     @Test func displaysFolderAndDate() {
         let home = FolderAccess.home.path
         let entry = RecentArchives.Entry(path: "\(home)/Downloads/a.zip", openedAt: .now.addingTimeInterval(-5))

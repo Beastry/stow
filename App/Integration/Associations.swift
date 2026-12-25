@@ -67,6 +67,13 @@ final class Associations {
 
         var isSuccess: Bool { failed.isEmpty }
 
+        /// One line for each reason. Dozens of types can share one, and a line for each of them pushed the
+        /// page's buttons out of the window.
+        var failures: [(names: String, reason: String)] {
+            Dictionary(grouping: failed.keys) { failed[$0] ?? "" }
+                .map { (names: $0.value.sorted().formatted(.list(type: .and)), reason: $0.key) }
+                .sorted { $0.names < $1.names }
+        }
     }
 
     private(set) var rows: [Row] = []

@@ -135,8 +135,8 @@ private struct ReportLine: View {
             Label(report.summary, systemImage: report.isSuccess ? "checkmark.circle.fill" : "exclamationmark.triangle.fill")
                 .foregroundStyle(report.isSuccess ? Color.green : Color.yellow, .primary)
                 .font(.callout.weight(.medium))
-            ForEach(report.failed.sorted(by: { $0.key < $1.key }), id: \.key) { name, reason in
-                Text("\(name): \(reason)")
+            ForEach(report.failures, id: \.reason) { names, reason in
+                Text("\(names): \(reason)")
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }

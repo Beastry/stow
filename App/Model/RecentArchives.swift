@@ -31,9 +31,12 @@ final class RecentArchives {
     private let defaults: UserDefaults?
     /// Showing `preview` entries: their files don't exist, so they're never checked.
     private var isPreview = false
+    typealias Resolve = @MainActor (Data, URL.BookmarkResolutionOptions) throws -> (url: URL, isStale: Bool)
+    private let resolveBookmark: Resolve
 
-    init(defaults: UserDefaults? = .standard) {
+    init(defaults: UserDefaults? = .standard, resolving: @escaping Resolve = RecentArchives.resolve) {
         self.defaults = defaults
+        resolveBookmark = resolving
         if let data = defaults?.data(forKey: Self.key),
            let stored = try? JSONDecoder().decode([Entry].self, from: data) {
             entries = stored
@@ -86,7 +89,8 @@ final class RecentArchives {
         var refreshed: [Entry] = []
         missing = []
         for var entry in entries {
-            if let (url, isStale) = Self.resolve(entry) {
+            let found = resolve(entry)
+            if let (url, isStale) = found {
                 let path = Self.key(for: url)
                 if path != entry.path || isStale {
                     entry.path = path
@@ -98,7 +102,7 @@ final class RecentArchives {
             }
             // Two entries can end up pointing at the same file once a move is followed.
             guard seen.insert(entry.path).inserted else { changed = true; continue }
-            if !Self.exists(entry) { missing.insert(entry.path) }
+            if !Self.exists(found?.url ?? entry.url) { missing.insert(entry.path) }
             refreshed.append(entry)
         }
         entries = refreshed
@@ -107,8 +111,8 @@ final class RecentArchives {
 
     /// The URL to open, with its security scope ready to be claimed. Nil when the file is gone.
     func url(for entry: Entry) -> URL? {
-        let url = Self.resolve(entry)?.url ?? entry.url
-        guard Self.withScope(url, { FileManager.default.fileExists(atPath: $0.path) }), !Self.isInTrash(url) else {
+        let url = resolve(entry, mounting: true)?.url ?? entry.url
+        guard Self.exists(url) else {
             missing.insert(entry.path)
             return nil
         }
@@ -138,20 +142,24 @@ final class RecentArchives {
         url.standardizedFileURL.resolvingSymlinksInPath().path
     }
 
-    private static func resolve(_ entry: Entry) -> (url: URL, isStale: Bool)? {
+    /// Only opening an archive connects its disk again. Merely listing it mustn't: macOS would mount a
+    /// disk image that was just ejected, and Stow would stand still until it had.
+    private func resolve(_ entry: Entry, mounting: Bool = false) -> (url: URL, isStale: Bool)? {
         guard let bookmark = entry.bookmark else { return nil }
-        var isStale = false
         for options: URL.BookmarkResolutionOptions in [[.withSecurityScope, .withoutUI], [.withoutUI]] {
-            if let url = try? URL(resolvingBookmarkData: bookmark, options: options, bookmarkDataIsStale: &isStale) {
-                return (url, isStale)
-            }
+            if let found = try? resolveBookmark(bookmark, mounting ? options : options.union(.withoutMounting)) { return found }
         }
         return nil
     }
 
-    private static func exists(_ entry: Entry) -> Bool {
-        let url = resolve(entry)?.url ?? entry.url
-        return !isInTrash(url) && withScope(url) { FileManager.default.fileExists(atPath: $0.path) }
+    private static func resolve(_ bookmark: Data, _ options: URL.BookmarkResolutionOptions) throws -> (url: URL, isStale: Bool) {
+        var isStale = false
+        let url = try URL(resolvingBookmarkData: bookmark, options: options, bookmarkDataIsStale: &isStale)
+        return (url, isStale)
+    }
+
+    private static func exists(_ url: URL) -> Bool {
+        !isInTrash(url) && withScope(url) { FileManager.default.fileExists(atPath: $0.path) }
     }
 
     /// A trashed archive's bookmark still resolves; people think of it as gone.
