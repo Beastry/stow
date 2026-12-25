@@ -13,7 +13,7 @@ struct ContainedLinkRestorationTests {
         try write(names.0, "", in: folder.url)
         let first = RemovedLink(path: names.0, target: "target")
         let second = RemovedLink(path: names.1, target: "target")
-        #expect(ContainedLinkRestoration.collisionKey(names.0) == ContainedLinkRestoration.collisionKey(names.1))
+        #expect(PathParts.diskKey(names.0) == PathParts.diskKey(names.1))
         #expect(capability.finish([first, second], verified: [first, second]) == [first, second])
         #expect(try Data(contentsOf: folder.url.appending(path: names.0)).isEmpty)
     }

@@ -806,6 +806,42 @@ struct TarballTests {
         }
     }
 
+    /// Broken before its first file, a stream gives 7-Zip an empty tar and no error. Stow showed an empty
+    /// archive; it's the one file it is, as when no tar can be read from it.
+    @Test(arguments: [("-cjf", "tar.bz2"), ("-czf", "tar.gz")])
+    func aTarballBrokenAtItsStartIsNotEmpty(form: (flag: String, suffix: String)) async throws {
+        let folder = try TemporaryFolder()
+        defer { folder.cleanUp() }
+        let (source, _) = try Self.noise(in: folder)
+        let tarball = folder.url.appending(path: "noise." + form.suffix)
+        try Self.run("/usr/bin/tar", ["--no-mac-metadata", form.flag, tarball.path, "-C", source.path, "noise.bin"])
+        var bytes = try Data(contentsOf: tarball)
+        for index in 60..<90 { bytes[index] ^= 0xff }
+        try bytes.write(to: tarball)
+        #expect(try await !ArchiveEngine.shared.list(tarball).entries.isEmpty)
+
+        // One that really is empty stays so.
+        let empty = folder.url.appending(path: "empty.tar")
+        try Data(count: 10_240).write(to: empty)
+        try Self.run(form.suffix == "tar.gz" ? "/usr/bin/gzip" : "/usr/bin/bzip2", [empty.path])
+        let listing = try await ArchiveEngine.shared.list(empty.appendingPathExtension((form.suffix as NSString).pathExtension))
+        #expect(listing.type == "tar" && listing.entries.isEmpty)
+    }
+
+    /// To a Mac's disk "ß" is "ss", so one of these was shown as the other.
+    @Test func previewsOfNamesADiskTakesForOneStayApart() async throws {
+        let folder = try TemporaryFolder()
+        defer { folder.cleanUp() }
+        let zip = folder.url.appending(path: "names.zip"), files = ["Straße.txt": "1", "Strasse.txt": "22", "ΛΌΓΟΣ.txt": "333", "λόγος.txt": "4444"]
+        try ZipFixture(entries: files.sorted { $0.key < $1.key }.map { .file($0.key, $0.value) }).write(to: zip)
+        let archive = Archive(listing: try await ArchiveEngine.shared.list(zip), url: zip), cache = PreviewCache()
+        let shown = try await cache.files(for: archive.files, in: archive)
+        for (name, text) in files {
+            let url = try #require(shown[name])
+            #expect(try String(contentsOf: url, encoding: .utf8) == text, "\(name)")
+        }
+    }
+
     /// Padding or a signature after the compressed stream is an error to 7-Zip, but not damage.
     @Test func dataAfterATarballsStreamIsNotDamage() async throws {
         let folder = try TemporaryFolder()

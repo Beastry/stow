@@ -49,6 +49,7 @@ nonisolated enum PathParts {
     static func diskKey(_ name: String) -> String {
         if name.utf8.allSatisfy({ $0 < 0x80 }) { return name.lowercased() }
         return name.precomposedStringWithCanonicalMapping.folding(options: .caseInsensitive, locale: nil)
+            .precomposedStringWithCanonicalMapping // folding can leave an accent apart
     }
 
     /// Whether `path`, or a folder it's in, is one of `roots`. As quick with many of them as with one.

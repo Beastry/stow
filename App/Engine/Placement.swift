@@ -35,7 +35,7 @@ enum Placement {
 
         /// "Report.txt" and "report.txt" are one name on most disks. Where they aren't, this only
         /// ever keeps both.
-        private static func key(_ path: String) -> String { path.precomposedStringWithCanonicalMapping.lowercased() }
+        private static func key(_ path: String) -> String { PathParts.diskKey(path) }
     }
 
     /// Asked once per conflict; throwing (`.cancelled`) stops and undoes the whole placement.

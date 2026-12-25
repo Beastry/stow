@@ -94,6 +94,18 @@ struct MissingArchiveTests {
         #expect(!bench.edits.changedOnDisk && !bench.edits.isGone)
     }
 
+    /// The same goes for "ß" and "ss", which are more than other capitals.
+    @Test func aNameTheDiskTakesForTheOldOneIsANewNameToo() async throws {
+        let bench = try await Bench()
+        defer { bench.close() }
+        for name in ["Straße.zip", "STRASSE.zip", "Strasse.zip"] {
+            try FileManager.default.moveItem(at: bench.edits.url ?? bench.url, to: bench.folder.url.appending(path: name))
+            try await wait("the window has the name \(name)") { bench.model.archive.name == name }
+            #expect(!bench.edits.changedOnDisk && !bench.edits.isGone)
+            try await Task.sleep(for: .milliseconds(50))
+        }
+    }
+
     /// The file itself doesn't hear of that, so Stow looks when it comes to the front.
     @Test func anArchiveInAMovedFolderIsFollowedOnceStowIsBack() async throws {
         let bench = try await Bench()

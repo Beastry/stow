@@ -31,7 +31,7 @@ nonisolated struct SevenZip: Sendable {
     /// the way Stow did before, for the benchmark in PerformanceTests. `recovering` lists what can be
     /// proven of a ZIP whose list of files is damaged (`ZipRecovery`); entries handed over on the way
     /// are provisional then, as they are for any listing that hasn't finished.
-    /// `isPart`: the archive is all there is of a numbered set, so when it ends early, parts are missing.
+    /// `isPart`: the archive is all there is of a numbered set, so when it ends early, parts can be missing.
     func list(_ archive: ArchiveInput, password: String? = nil, streamed: Bool = true, recovering: Bool = false,
               isPart: Bool = false, onEntries: (@Sendable ([ListedEntry]) -> Void)? = nil) async throws(EngineError) -> ArchiveListing {
         try await reading(archive) { input throws(EngineError) in
@@ -120,15 +120,16 @@ nonisolated struct SevenZip: Sendable {
     }
 
     /// The tar inside a compressed stream's listing; nil when the name or the contents say it isn't one.
-    /// A damaged stream then shows as the one file it is, except in numbered parts: there a part is missing.
+    /// A damaged stream that no tar can be read from shows as the one file it is, also in numbered parts,
+    /// unless they could be cut off: then a part is missing.
     private func tarballListing(_ stream: ArchiveListing, input: Prepared, isPart: Bool,
                                 onEntries: (@Sendable ([ListedEntry]) -> Void)?) async throws(EngineError) -> ArchiveListing? {
         guard Self.isTarball(name: (input.path as NSString).lastPathComponent) else { return nil }
         let entries: [ListedEntry]?
         do {
-            entries = try await tarballEntries(input, isPart: isPart)
+            entries = try await tarballEntries(input, mayLackParts: isPart && !input.hasEveryPart)
         } catch {
-            if isPart { throw error }
+            if isPart, error.failure != .failed { throw error }
             entries = nil
         }
         if Task.isCancelled { throw EngineError(.cancelled) }
@@ -242,13 +243,13 @@ nonisolated struct SevenZip: Sendable {
         }
         guard result.status == 0 || recovering, let listing = Self.parseListing(result.output) else { return [] }
         let entries = Dictionary(grouping: listing.entries) {
-            ContainedLinkRestoration.collisionKey(PathContainment.containedPath(for: $0.path))
+            PathParts.diskKey(PathContainment.containedPath(for: $0.path))
         }
         var verified = Set<RemovedLink>()
         for link in refused {
             guard !link.path.contains(where: \.isNewline), !link.path.contains("\0"),
                   PathContainment.containedPath(for: link.path) == link.path,
-                  let matches = entries[ContainedLinkRestoration.collisionKey(link.path)], matches.count == 1,
+                  let matches = entries[PathParts.diskKey(link.path)], matches.count == 1,
                   let entry = matches.first, entry.path == link.path, entry.isSymlink, !entry.isFolder,
                   (1...4_096).contains(entry.size),
                   !link.target.contains("\u{FFFD}"),

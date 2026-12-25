@@ -97,6 +97,9 @@ nonisolated extension SevenZip {
         /// Numbered parts, which are one file cut into pieces.
         var isNumbered: Bool { parts.count > 1 && SplitArchive.baseName(parts[0].name) != nil }
 
+        /// Whether the sizes of numbered parts say that the last one is there.
+        var hasEveryPart: Bool { isNumbered && SplitArchive.hasEveryPart(stamps.map(\.size)) }
+
         /// Not for numbered parts: the first one says nothing about the rest.
         var isLZ4: Bool { !isNumbered && LZ4.isStream(atPath: path) }
 

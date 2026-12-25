@@ -25,12 +25,12 @@ nonisolated final class ContainedLinkRestoration {
         var held = stat(), current = stat()
         guard fstat(descriptor, &held) == 0, lstat(directory.path, &current) == 0,
               held.st_dev == current.st_dev, held.st_ino == current.st_ino else { return refused }
-        let counts = Dictionary(grouping: refused, by: { Self.collisionKey($0.path) })
-        var pending = refused.filter { verified.contains($0) && counts[Self.collisionKey($0.path)]?.count == 1 }
+        let counts = Dictionary(grouping: refused, by: { PathParts.diskKey($0.path) })
+        var pending = refused.filter { verified.contains($0) && counts[PathParts.diskKey($0.path)]?.count == 1 }
         var restored = Set<RemovedLink>()
         // A link can depend on a later refused link. Keep their placeholders unavailable as
         // targets until restored; cycles and chains ending at rejected links never become ready.
-        var unavailable = Set(refused.map { Self.collisionKey($0.path) })
+        var unavailable = Set(refused.map { PathParts.diskKey($0.path) })
         while !pending.isEmpty {
             var changed = false
             pending.removeAll { link in
@@ -45,7 +45,7 @@ nonisolated final class ContainedLinkRestoration {
                       unlinkat(parent.descriptor, parent.name, 0) == 0,
                       symlinkat(link.target, parent.descriptor, parent.name) == 0 else { return false }
                 restored.insert(link)
-                unavailable.remove(Self.collisionKey(link.path))
+                unavailable.remove(PathParts.diskKey(link.path))
                 changed = true
                 return true
             }
@@ -58,11 +58,6 @@ nonisolated final class ContainedLinkRestoration {
             if placeholder(at: parent) != nil { _ = unlinkat(parent.descriptor, parent.name, 0) }
         }
         return refused.filter { !restored.contains($0) }
-    }
-
-    static func collisionKey(_ path: String) -> String {
-        path.folding(options: .caseInsensitive, locale: Locale(identifier: "en_US_POSIX"))
-            .precomposedStringWithCanonicalMapping
     }
 
     private struct Parent {
@@ -115,7 +110,7 @@ nonisolated final class ContainedLinkRestoration {
                 continue
             }
             let relative = (names + [component]).joined(separator: "/")
-            guard !unavailable.contains(Self.collisionKey(relative)) else { return false }
+            guard !unavailable.contains(PathParts.diskKey(relative)) else { return false }
             var info = stat()
             let parent = handles.last!
             guard fstatat(parent, component, &info, AT_SYMLINK_NOFOLLOW) == 0 else { return false }

@@ -198,6 +198,23 @@ struct CheckupFormatEngineTests {
         #expect(archive.checkup.first?.title == "Named .rar, but it’s really ZIP")
     }
 
+    /// "Straße" and "Strasse" are one name to a Mac's disk, though they differ in more than capitals.
+    @Test(arguments: [(["Straße.txt", "Strasse.txt"], "2 names are the same to a Mac’s disk"), (["λόγος", "λόγοσ", "a.txt", "A.txt"], "4 names are the same to a Mac’s disk"),
+                      (["a.txt", "A.txt"], "1 name differs only by capital letters"), (["Maße.txt", "Masse2.txt", "ı.txt", "i.txt"], nil)] as [([String], String?)])
+    func namesAMacsDiskTakesForOneAreFound(names: [String], title: String?) async throws {
+        let folder = try TemporaryFolder()
+        defer { folder.cleanUp() }
+        let url = folder.url.appending(path: "Names.zip"), out = folder.url.appending(path: "out", directoryHint: .isDirectory)
+        try ZipFixture(entries: names.map { .file($0, $0) }).write(to: url)
+        let archive = Archive(listing: try await sevenZip.list(url), url: url)
+        #expect(archive.checkup.first { $0.severity == .caution }?.title == title)
+        // As the finding says: all are kept.
+        try FileManager.default.createDirectory(at: out, withIntermediateDirectories: false)
+        _ = try await sevenZip.extract(url, into: out) { _ in }
+        let texts = try FileManager.default.contentsOfDirectory(at: out, includingPropertiesForKeys: nil).map { try String(contentsOf: $0, encoding: .utf8) }
+        #expect(texts.sorted() == names.sorted())
+    }
+
     @Test func honestZipSaysNothingAboutFormat() async throws {
         let folder = try TemporaryFolder()
         defer { folder.cleanUp() }

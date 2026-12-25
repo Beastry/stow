@@ -190,12 +190,12 @@ final class PreviewCache {
 
     // MARK: - Extraction
 
-    /// Files whose names differ only in case land on each other on a Mac's disk, and one was shown as
-    /// the other. They're read one after another; everything else goes together.
+    /// Files whose names are one to a Mac's disk, such as "a" and "A", land on each other there, and one was
+    /// shown as the other. They're read one after another; everything else goes together.
     private static func apart(_ wanted: [(entry: ArchiveEntry, key: String)]) -> [[(entry: ArchiveEntry, key: String)]] {
         var rounds: [[(entry: ArchiveEntry, key: String)]] = [], seen: [String: Int] = [:]
         for item in wanted {
-            let name = item.entry.path.lowercased()
+            let name = PathParts.diskKey(item.entry.path)
             let round = seen[name, default: 0]
             seen[name] = round + 1
             if round == rounds.count { rounds.append([]) }

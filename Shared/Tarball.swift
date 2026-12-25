@@ -16,11 +16,29 @@ nonisolated extension SevenZip {
         return ArchiveTypes.compressedTarEndings.first { lower.hasSuffix($0) }
     }
 
-    /// The tar's entries; nil when the stream doesn't hold a tar after all. `isPart`: throws when the
-    /// stream is cut off or damaged, which doesn't always keep 7-Zip from listing a tar, even an empty one.
-    func tarballEntries(_ input: Prepared, isPart: Bool = false) async throws(EngineError) -> [ListedEntry]? {
-        let result = try await pipeline(input, consumer: ["l", "-slt", "-sccUTF-8", "-si", "-ttar"], needsWholeStream: isPart)
+    /// The tar's entries; nil when the stream doesn't hold a tar after all. `mayLackParts`: numbered parts
+    /// that could be missing their last one, which throws `missingVolume`. 7-Zip can list a tar that's cut off.
+    func tarballEntries(_ input: Prepared, mayLackParts: Bool = false) async throws(EngineError) -> [ListedEntry]? {
+        let consumer = ["l", "-slt", "-sccUTF-8", "-si", "-ttar"]
+        if mayLackParts {
+            do throws(EngineError) {
+                let result = try await pipeline(input, consumer: consumer, needsWholeStream: true)
+                // Z doesn't always notice its own end missing, but the tar in it ends early then.
+                if result.status != 0, (result.output + "\n" + result.errors).split(whereSeparator: \.isNewline).contains("Unexpected end of archive") {
+                    throw EngineError(.missingVolume)
+                }
+                return result.status == 0 ? Self.parseListing(result.output)?.entries : nil
+            } catch {
+                guard error.failure == .failed else { throw error }
+                let name = (input.path as NSString).lastPathComponent
+                if SplitArchive.canBeCutOff(error.message, name: name) { throw EngineError(.missingVolume) }
+                // Damaged, and all there: like a whole archive.
+            }
+        }
+        let result = try await pipeline(input, consumer: consumer)
         guard result.status == 0, let listing = Self.parseListing(result.output) else { return nil }
+        // Nothing at all is what's left of a stream broken before its first file, too, not only an empty tar.
+        if listing.entries.isEmpty { _ = try await pipeline(input, consumer: consumer, checksStream: true) }
         return listing.entries
     }
 

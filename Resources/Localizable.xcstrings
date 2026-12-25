@@ -3469,6 +3469,17 @@
         }
       }
     },
+    "%lld names are the same to a Mac’s disk": {
+      "comment": "Checkup: files in one folder such as “Straße” and “Strasse”. At least 2.",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mac 的磁盘会把 %lld 个名称视为相同"
+          }
+        }
+      }
+    },
     "%lld names will be adjusted": {
       "localizations": {
         "zh-Hans": {

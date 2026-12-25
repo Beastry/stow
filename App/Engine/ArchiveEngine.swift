@@ -46,7 +46,7 @@ final class ArchiveEngine {
             } onCancel: { connection.proxy?.cancel(operation: id) }
             if Task.isCancelled { throw EngineError(.cancelled) }
             return try decode(ArchiveListing.self, from: reply)
-        } catch { throw SplitArchive.recover(EngineError(error), name: archive.lastPathComponent) }
+        } catch { throw SplitArchive.recover(EngineError(error), name: archive.lastPathComponent, hasEveryPart: source.hasEveryPart) }
     }
 
     /// An extraction waiting inside the engine: `receive` it, then `discard` it.
@@ -92,7 +92,7 @@ final class ArchiveEngine {
                 connection.proxy?.cancel(operation: id)
             }
         } catch {
-            throw SplitArchive.recover(EngineError(error), name: archive.lastPathComponent)
+            throw SplitArchive.recover(EngineError(error), name: archive.lastPathComponent, hasEveryPart: source.hasEveryPart)
         }
         return Output(operationID: id, report: try decode(ExtractReport.self, from: reply))
     }
@@ -290,7 +290,7 @@ final class ArchiveEngine {
             if Task.isCancelled { throw EngineError(.cancelled) }
             guard let report = try decode(ExtractReport.self, from: reply).integrity else { throw EngineError(.failed) }
             return report
-        } catch { throw SplitArchive.recover(EngineError(error), name: archive.lastPathComponent) }
+        } catch { throw SplitArchive.recover(EngineError(error), name: archive.lastPathComponent, hasEveryPart: source.hasEveryPart) }
     }
 
     /// Streams the extracted files into `folder` (which must exist).
@@ -400,6 +400,9 @@ final class ArchiveEngine {
         /// Parts that go ahead of `file` (`send`): every other one of a split archive, numbered or not.
         var others: [LinkedSet.Member] = []
 
+        /// Numbered parts whose sizes say that the last one is there: what's wrong is damage then.
+        var hasEveryPart = false
+
         var parts: Int? { others.isEmpty ? nil : others.count }
     }
 
@@ -413,7 +416,8 @@ final class ArchiveEngine {
             let parts = try await parts(of: archive)
             guard let first = parts.first else { throw EngineError(.missingVolume) }
             return Source(file: SendableHandle(try await openPart(first)), name: parts.count == 1 ? whole : first.lastPathComponent,
-                          others: parts.dropFirst().map { .init(url: $0, name: $0.lastPathComponent) })
+                          others: parts.dropFirst().map { .init(url: $0, name: $0.lastPathComponent) },
+                          hasEveryPart: SplitArchive.hasEveryPart(parts.map { SevenZip.Prepared.size(atPath: $0.path) }))
         }
         do { return Source(file: SendableHandle(try FileHandle(forReadingFrom: archive)), name: archive.lastPathComponent) }
         catch { throw EngineError(.failed, error.localizedDescription) }

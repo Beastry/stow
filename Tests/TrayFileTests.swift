@@ -53,6 +53,21 @@ struct TrayFileTests {
         #expect(packed.map(\.lastPathComponent) == ["a.txt", "b.txt", "c.txt"])
     }
 
+    /// The disk still finds a file under its old name when the new one is the same to it, so a hard link
+    /// that was renamed got a second row.
+    @Test(arguments: ["STRASSE.txt", "Strasse.txt"])
+    func aRenamedHardLinkIsNoOtherFile(name: String) throws {
+        let folder = try TemporaryFolder()
+        defer { folder.cleanUp() }
+        let old = folder.url.appending(path: "Straße.txt"), other = folder.url.appending(path: "other.txt"), new = folder.url.appending(path: name)
+        try write("same", to: old)
+        #expect(link(old.path, other.path) == 0)
+        let before = TrayItem(url: old), beside = TrayItem(url: other)
+        try FileManager.default.moveItem(at: old, to: new)
+        #expect(TrayRules.isSameFile(before, TrayItem(url: new)))
+        #expect(!TrayRules.isSameFile(before, beside))
+    }
+
     @Test func aDeletedFileWhoseNameAnotherRowTookIsMissing() async throws {
         let folder = try TemporaryFolder()
         defer { folder.cleanUp() }

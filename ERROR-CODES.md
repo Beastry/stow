@@ -30,7 +30,7 @@ Codes are `<area>-<reason>`. Numbers are never reused or renumbered; new reasons
 | --- | --- | --- |
 | `100` | Not an archive Stow can read | engine (`notAnArchive`) |
 | `101` | macOS doesn't let Stow read the file (e.g. kept in another app's storage, like WeChat's); when packing, a file or folder whose permissions keep people out | Stow's read check before opening or packing (`EACCES`, `EPERM`) |
-| `102` | Archive parts are missing or inconsistent. Numbered parts, TARs included: collect all of them and open any one; a gap is named. RAR and `.z01` sets: the message names the missing part (#502) | split-volume discovery or engine recovery (`missingVolume`) |
+| `102` | Archive parts are missing or inconsistent. Numbered parts, TARs included: collect all of them and open any one; a gap is named, and a set whose last part is shorter than the others has all of them, so it's `120` or `121` when it can't be read. RAR and `.z01` sets: the message names the missing part (#502) | split-volume discovery or engine recovery (`missingVolume`) |
 | `103` | A file being packed was moved or deleted after it was chosen; packing the same list again can't succeed, so there's no Try Again | Stow's check of the pack's sources after a failure (`ENOENT`) |
 | `104` | Packed with a compression method Stow has no decoder for; that isn't damage | 7-Zip "Unsupported Method" |
 | `105` | The archive was moved, renamed or deleted, or its disk isn't connected | Stow's look at the file before opening it (`fileGone`: `ENOENT`, `ENOTDIR`) |
