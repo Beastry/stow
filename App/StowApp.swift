@@ -40,7 +40,18 @@ final class AppState {
     var archiveDraft: ArchiveDraft?
     var showCreationWindow: () -> Void = {}
     var closeCreationWindow: () -> Void = {}
-    var packRequest: PackRequest?
+    /// What the open Pack sheet packs. Asked for with `askToPack`: another request in its place would
+    /// close the sheet, with everything set up in it.
+    var packRequest: PackRequest? {
+        didSet { if packRequest == nil { openNextPackRequest() } }
+    }
+    /// Asked for while the sheet was open. Each comes up when the one before it has closed.
+    private var waitingPackRequests: [PackRequest] = []
+    @ObservationIgnored private var openingNextPackRequest: Task<Void, Never>?
+    /// The Pack sheet's window, which is still closing for a moment after `packRequest` is nil.
+    @ObservationIgnored weak var packSheetWindow: NSWindow?
+    /// The open one and those behind it.
+    var packRequests: [PackRequest] { (packRequest.map { [$0] } ?? []) + waitingPackRequests }
     private(set) var pendingCommands = 0
     private struct FinishingArchive {
         var model: BrowserModel
@@ -59,7 +70,7 @@ final class AppState {
     }
     private var finishingBrowsers: [FinishingArchive] = []
     var hasLifetimeWork: Bool {
-        additionalSessions.contains(where: \.hasLifetimeWork) || isBusy || packRequest != nil
+        additionalSessions.contains(where: \.hasLifetimeWork) || isBusy || !packRequests.isEmpty
             || tray.hasRelatedInteraction || archiveDraft?.packRequest != nil
             || archiveDraft?.isChoosingSources == true
             || finishingBrowsers.contains { if case .failed = $0.model.activity?.phase { true } else { false } }
@@ -394,7 +405,41 @@ final class AppState {
             }
             let owner = workspaceOwner == nil ? mostRecentArchiveSession : self
             owner.presentArchive()
-            owner.packRequest = request
+            owner.askToPack(request)
+        }
+    }
+
+    /// Opens the Pack sheet for `request`, once the one that's open has closed.
+    func askToPack(_ request: PackRequest) {
+        if packRequests.isEmpty, !packSheetIsOnScreen {
+            packRequest = request
+        } else {
+            waitingPackRequests.append(request)
+            openNextPackRequest()
+        }
+    }
+
+    private var packSheetIsOnScreen: Bool { packSheetWindow?.sheetParent?.isVisible == true }
+
+    /// SwiftUI never opens a sheet it's asked for while the last one is still on the window, which it
+    /// can be for a turn or two after `packRequest` is nil. `onDismiss` may not come at all once the
+    /// window is gone, so this looks at the windows.
+    private func openNextPackRequest() {
+        guard packRequest == nil, !waitingPackRequests.isEmpty, openingNextPackRequest == nil else { return }
+        openingNextPackRequest = Task {
+            repeat { try? await Task.sleep(for: .milliseconds(50)) } while packSheetIsOnScreen
+            openingNextPackRequest = nil
+            guard packRequest == nil, !waitingPackRequests.isEmpty else { return }
+            if workspaceOwner != nil, !usesBrowserWindow, !glance.isShown {
+                // This archive's window is gone. They come up where a new request would.
+                let requests = waitingPackRequests, owner = workspace.mostRecentArchiveSession
+                waitingPackRequests = []
+                owner.presentArchive()
+                requests.forEach(owner.askToPack)
+            } else {
+                if mainWindowDismissed { presentArchive() }
+                packRequest = waitingPackRequests.removeFirst()
+            }
         }
     }
 
@@ -419,7 +464,7 @@ final class AppState {
                     request.suggestedNameOverride = Extraction.folderName(for: archive)
                     request.initialFormat = .zip
                     request.cleanupDirectory = staged.folder
-                    packRequest = request
+                    askToPack(request)
                 } catch { staged.discard(); throw error }
             } catch { model.editSession.message = EngineError(error).message }
         }
@@ -558,7 +603,7 @@ final class AppState {
         // The Pack sentence is a sheet on the full window, so Glance hands over to it first.
         model.onPack = { [weak self] request in
             self?.glance.expand(byKeyboard: false)
-            self?.packRequest = request
+            self?.askToPack(request)
         }
         return model
     }
@@ -599,6 +644,8 @@ final class AppState {
             if workspaceOwner != nil {
                 mainWindowDismissed = true
                 archiveWindow?.close()
+                // A Pack sheet goes with its window. Left set, it would keep the next ones waiting unseen.
+                packRequest = nil
             }
             if wasGlance { workspace.presentMostRecentArchive() }
         }

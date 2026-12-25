@@ -700,11 +700,10 @@ final class TrayController {
     /// Checks rows again right before an action uses them, and returns them as they are now.
     @discardableResult
     func revalidate(_ rows: [TrayItem]) -> [TrayItem] {
-        let results = rows.compactMap(availabilityRequest).map {
+        apply(rows.compactMap(availabilityRequest).map {
             TrayLocator.Result(request: $0, outcome: TrayLocator.locate($0.url, identity: $0.identity, bookmark: $0.bookmark))
-        }
-        apply(results)
-        return rows.map { row in currentRow(row.id) ?? row }
+        })
+        return zip(rows, currentRows(rows.map(\.id))).map { $1 ?? $0 }
     }
 
     private func availabilityRequest(_ item: TrayItem) -> TrayLocator.Request? {
@@ -712,59 +711,53 @@ final class TrayController {
         return TrayLocator.Request(id: item.id, url: url, identity: item.identity, bookmark: bookmarks[item.id])
     }
 
-    /// The row as the Tray has it now: at the top level, or in the folder browsed into.
-    private func currentRow(_ id: UUID) -> TrayItem? {
-        items.first { $0.id == id } ?? browsedFolderItems?.first { $0.id == id }
+    /// The rows as the Tray has them now: at the top level, or in the folder browsed into.
+    private func currentRows(_ ids: [UUID]) -> [TrayItem?] {
+        let rows = Dictionary((items + (browsedFolderItems ?? [])).map { ($0.id, $0) }) { first, _ in first }
+        return ids.map { rows[$0] }
     }
 
     private var browsedFolderItems: [TrayItem]? {
         path.last?.url.flatMap { browsed[$0] }
     }
 
-    private func updateRow(_ id: UUID, _ change: (inout TrayItem) -> Void) -> Bool {
-        if let index = items.firstIndex(where: { $0.id == id }) {
-            var row = items[index]
-            change(&row)
-            if row != items[index] { items[index] = row }
-            return true
-        }
-        guard let folder = path.last?.url, var children = browsed[folder],
-              let index = children.firstIndex(where: { $0.id == id }) else { return false }
-        change(&children[index])
-        browsed[folder] = children
-        return true
-    }
-
+    /// In one pass, and set once: looking for each row, and drawing after each, took longer than the check.
     private func apply(_ results: [TrayLocator.Result]) {
+        var top = items, children = browsedFolderItems ?? []
+        let places = Dictionary(top.indices.map { (top[$0].id, (isTop: true, index: $0)) }
+            + children.indices.map { (children[$0].id, (isTop: false, index: $0)) }) { first, _ in first }
         for result in results {
             let id = result.request.id
             var scope: URL?
             if case .available(let found) = result.outcome { scope = found.scope }
             // A row removed or relinked since the check began: the answer is about something else now.
-            guard let row = currentRow(id), row.url == result.request.url, row.identity == result.request.identity else {
+            guard let place = places[id], case let row = place.isTop ? top[place.index] : children[place.index],
+                  row.url == result.request.url, row.identity == result.request.identity else {
                 scope?.stopAccessingSecurityScopedResource()
                 continue
             }
             // Another row's file has taken the name of this row's, which is gone.
             let isOthers = if case .available(let found) = result.outcome, let identity = found.identity,
                               row.identity?.isSame(as: identity) == false {
-                items.contains { $0.id != id && $0.identity?.isSame(as: identity) == true }
+                top.contains { $0.id != id && $0.identity?.isSame(as: identity) == true }
             } else { false }
-            _ = updateRow(id) { row in
-                switch isOthers ? .unavailable(.missing, at: nil) : result.outcome {
-                case .available(let found):
-                    row.update(to: found)
-                case .unavailable(let state, let place):
-                    row.availability = state
-                    // Moved where Stow can't read it, or into the Trash: the row says where it went.
-                    if let place {
-                        row.url = place
-                        row.name = place.lastPathComponent
-                    }
+            var changed = row
+            switch isOthers ? .unavailable(.missing, at: nil) : result.outcome {
+            case .available(let found):
+                changed.update(to: found)
+            case .unavailable(let state, let place):
+                changed.availability = state
+                // Moved where Stow can't read it, or into the Trash: the row says where it went.
+                if let place {
+                    changed.url = place
+                    changed.name = place.lastPathComponent
                 }
             }
-            if let scope { keepAccess(scope, for: id) } else if !(currentRow(id)?.isAvailable ?? false) { releaseAccess(for: [id]) }
+            if place.isTop { top[place.index] = changed } else { children[place.index] = changed }
+            if let scope { keepAccess(scope, for: id) } else if !changed.isAvailable { releaseAccess(for: [id]) }
         }
+        if top != items { items = top }
+        if let folder = path.last?.url, children != browsed[folder] ?? [] { browsed[folder] = children }
         // Browsing into a folder that's no longer there: back to the Tray's top level.
         if let top = path.first, let row = items.first(where: { $0.id == top.id }), !row.isAvailable {
             path = []
@@ -778,7 +771,7 @@ final class TrayController {
     /// rows can: both counted afresh, so Locate and Remove show at once.
     var noticeRows: (unavailable: [TrayItem], usable: Int) {
         guard let notice else { return ([], 0) }
-        let rows = notice.targets.compactMap(currentRow)
+        let rows = currentRows(notice.targets).compactMap(\.self)
         return (rows.filter { !$0.isAvailable }, rows.filter(\.isAvailable).count)
     }
 
@@ -1681,10 +1674,10 @@ final class TrayController {
         let path = folder.resolvingSymlinksInPath().standardizedFileURL.path
         return app?.archiveSessions.contains { session in
             session.pendingCommands > 0 || session.packing.separate.protects(folder)
-                || (session.packRequest?.origins.contains {
+                || session.packRequests.flatMap(\.origins).contains {
                     let source = $0.standardizedFileURL.path
                     return source == path || source.hasPrefix(path + "/")
-                } ?? false)
+                }
         } ?? false
     }
 
@@ -1694,7 +1687,7 @@ final class TrayController {
         // for packing to finish/dismiss instead of racing its source removal with export.
         // Read the concrete states, not AppState.isBusy (which itself includes Tray saving).
         let hasPackingWork = app?.archiveSessions.contains {
-            $0.pendingCommands > 0 || $0.packRequest != nil || $0.packing.hasActivity
+            $0.pendingCommands > 0 || !$0.packRequests.isEmpty || $0.packing.hasActivity
                 || $0.archiveDraft?.packRequest != nil || $0.archiveDraft?.isSaving == true
         } ?? false
         guard !hasPackingWork, path.isEmpty, targets.count == 1, let item = targets.first,
@@ -1967,7 +1960,8 @@ private final class StatusDropTarget: NSObject, NSWindowDelegate, NSDraggingDest
     }
 }
 
-private final class StatusTarget: NSObject, NSMenuItemValidation {
+/// What the menu-bar icon's menu does. Its commands run from the main queue, once the menu has closed.
+final class StatusTarget: NSObject, NSMenuItemValidation {
     enum Command { case openStow, createArchive, settings, quit }
     var pendingCommand: Command?
     weak var tray: TrayController?
@@ -1988,7 +1982,7 @@ private final class StatusTarget: NSObject, NSMenuItemValidation {
         case .openStow: tray?.app?.presentMostRecentArchive()
         case .createArchive: tray?.app?.beginNewArchive()
         case .settings: SettingsRouter.shared.show(.tray)
-        case .quit: NSApp.terminate(nil)
+        case .quit: ApplicationLifecycle.quit()
         }
     }
 

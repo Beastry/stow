@@ -127,7 +127,8 @@ nonisolated enum ZipCommentSave {
 
         let staging = try makeStaging(for: url)
         defer { staging.cleanup() }
-        let fd = open(staging.file.path, O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC, 0o600)
+        // Beside the archive it's there already, empty.
+        let fd = open(staging.file.path, O_WRONLY | O_CREAT | O_NOFOLLOW | O_CLOEXEC, 0o600)
         guard fd >= 0 else { throw Failure(EngineError(errno: errno)) }
         let output = FileHandle(fileDescriptor: fd, closeOnDealloc: true)
         defer { try? output.close() }
@@ -334,12 +335,10 @@ nonisolated enum ZipCommentSave {
             }
             try? manager.removeItem(at: directory)
         }
-        let temporary = url.deletingLastPathComponent().appending(path: ".\(url.lastPathComponent).stow-comment-\(UUID().uuidString)")
-        let probe = open(temporary.path, O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC, 0o600)
-        guard probe >= 0 else { throw Failure(EngineError(errno: errno)) }
-        close(probe)
-        unlink(temporary.path)
-        return (temporary, { try? FileManager.default.removeItem(at: temporary) })
+        do {
+            let temporary = try WorkFolders.shared.makeFile(.comment, beside: url)
+            return (temporary, { WorkFolders.shared.remove(temporary) })
+        } catch { throw Failure(EngineError(errno: error.code.rawValue)) }
     }
 
     private static func u16(_ data: Data, _ offset: Int) -> UInt32 {
