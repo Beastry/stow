@@ -114,6 +114,37 @@ struct ArchiveWindowsTests {
         #expect(!first.editSession.isEdited)
     }
 
+    /// SwiftUI aborted when a closed window was laid out while its toolbar's items went with the archive
+    /// (#460): the window has to lose its toolbar first, and get it back with its next archive.
+    @Test func aClosedWindowLosesItsToolbarBeforeItsArchive() async throws {
+        let app = AppState()
+        app.presentsArchiveWindows = false
+        app.openArchive(named: "First.zip")
+        let other = app.sessionForOpening(URL(filePath: "/tmp/Second.zip"))
+        other.openArchive(named: "Second.zip")
+        let controller = ArchiveWindowController(session: other)
+        other.archiveWindowController = controller
+        let window = try #require(controller.window)
+        window.animationBehavior = .none
+        window.orderFront(nil)
+        defer { window.close() }
+        try await until { (window.toolbar?.items.count ?? 0) > 1 }
+
+        var toolbarOutlastedArchive: Bool?
+        withObservationTracking { _ = other.browser } onChange: {
+            MainActor.assumeIsolated { toolbarOutlastedArchive = window.isVisible || window.toolbar != nil }
+        }
+        window.performClose(nil)
+        try await until { other.browser == nil }
+        #expect(toolbarOutlastedArchive == false)
+        #expect(other.mainWindowDismissed && !window.isVisible)
+
+        other.openArchive(named: "Third.zip")
+        window.orderFront(nil)
+        try await until { (window.toolbar?.items.count ?? 0) > 1 }
+        #expect(other.browser?.archive.name == "Third.zip" && !other.mainWindowDismissed)
+    }
+
     /// The first archive's window goes back to the welcome; the others had nothing to show and stayed
     /// open, empty, once the failure card was dismissed.
     @Test(arguments: [false, true])

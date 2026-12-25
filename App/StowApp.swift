@@ -684,9 +684,7 @@ final class AppState {
                                        glanceIsShown: glance.isShown) else { return }
         mainWindowDismissed = true
         guard host == .browser else { clearArchive(); return }
-        // This runs inside AppKit's close, and without its archive the Browser's title bar is another
-        // toolbar. Swapping it here pulls the items out from under the window's last layout pass, and
-        // SwiftUI aborts (macOS 27.3). The next turn of the run loop is after the close.
+        // This runs inside AppKit's close, which still uses the toolbar `clearArchive` takes away.
         let opening = openingID
         closingArchive = Task {
             // Opened or shown again in the meantime: it's no longer this close's to clear.
@@ -776,6 +774,10 @@ final class AppState {
 
     private func clearArchive() {
         releaseFinishedWork()
+        // A closed window is laid out a few more times. When the archive's toolbar items go in one of
+        // those passes, SwiftUI may still measure them, and aborts (macOS 27.3, #460). So the toolbar
+        // goes first. SwiftUI brings it back with the window's next archive.
+        if let archiveWindow, !archiveWindow.isVisible { archiveWindow.toolbar = nil }
         browser?.cancelTransfers()
         if let browser, browser.isTransferring || {
             if case .running = browser.activity?.phase { return true }
