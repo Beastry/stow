@@ -246,6 +246,7 @@ final class BrowserModel {
         unlockTask?.cancel()
         installerCanvasTask?.cancel()
         searchTask?.cancel()
+        rereading?.cancel()
     }
 
     /// A disk image's own window (#344), once read: nil while it's read, for other archives, and
@@ -290,6 +291,7 @@ final class BrowserModel {
 
     func cancelTransfers() {
         isClosed = true
+        rereading?.cancel()
         installerCanvasTask?.cancel()
         searchTask?.cancel()
         for level in levels + history.flatMap(\.levels) { level.nestedTask?.cancel() }
@@ -579,7 +581,10 @@ final class BrowserModel {
                 self.runSearch()
             }
             self.editingWindow?.isDocumentEdited = self.levels.contains { $0.edits.isEdited }
+            // Edits that were given up no longer stand in the way of what's on disk.
+            if isRoot, target.edits.canReadAgain { self.readAgainOnceIdle() }
         }
+        if isRoot { target.edits.onSettledChange = { [weak self] in self?.readAgainOnceIdle() } }
         previews.originalFile = { [weak self] entry, archive in
             guard let target = self?.levels.first(where: { $0.archive.id == archive.id }), target.edits.isEdited else { return nil }
             let original = target.edits.originalPath(for: entry.path)
@@ -875,47 +880,166 @@ final class BrowserModel {
     /// Reloads the open archive from disk and discards staged edits (external-change banner).
     @discardableResult func reloadArchive() async -> Bool {
         renamingPath = nil
-        let target = level
-        let folderBefore = folder, selectionBefore = selection, historyBefore = history
-        guard await target.edits.reload(password: target.password) else { return false }
-        guard let url = target.edits.url ?? target.archive.source?.url else { return false }
-        var archive = Archive(listing: target.edits.base, url: url,
-                              name: target.edits.name, nameEncoding: target.archive.source?.nameEncoding)
+        let target = level, edits = target.edits
+        guard !edits.isSaving, let source = edits.url else { return false }
+        let reading: EditSession.Reading
+        do {
+            // Another app may have given it another password.
+            (reading, target.password) = try await passwords.retrying(edits.name, known: target.password,
+                                                                      vaultURL: target.entryPath == nil ? source : nil) { password in
+                try await edits.read(password: password)
+            }
+        } catch {
+            if error.failure != .cancelled { edits.message = error.message }
+            return false
+        }
+        guard !edits.isSaving, let url = edits.url else { return false }
+        // Edits that go take their names with them first.
+        edits.adopt(reading, refreshing: false)
+        // Shown at once, before the next suspension: what's on show must never keep an install
+        // destination from a file that changed on disk.
+        let fresh = Self.archive(reading.listing, url: url, in: target)
+        replaceArchive(of: target, with: fresh)
+        guard !isClosed, level === target else { return false }
+        let archive = await DiskImageAliasLoader.prepare(fresh, password: target.password)
+        guard !Task.isCancelled, !isClosed, level === target, target.archive.id == fresh.id else { return false }
+        if archive.id != fresh.id { replaceArchive(of: target, with: archive) }
+        if levels.first === target { loadInstallerCanvas() }
+        return true
+    }
+
+    // MARK: - An archive that another app changed
+
+    @ObservationIgnored private var rereading: Task<Void, Never>?
+    /// The icons' first row on show, to keep them in their place.
+    @ObservationIgnored private var topEntry: ArchiveEntry.ID?
+
+    /// Nobody is in the middle of something here that new files would pull away.
+    private var isIdle: Bool {
+        if case .running = activity?.phase { return false }
+        return levels.count == 1 && !isListing && !isSearching && renamingPath == nil && !isChoosingEncoding
+            && !isTransferring && !resolvingImport && !isUnlocking && !passwords.isAsking && checkingSignature == nil
+            && !externalEdits.isPlacing && !quickLook.isActive && !dragOut.started && NSEvent.pressedMouseButtons == 0
+    }
+
+    /// As Finder and Preview do: with nothing unsaved, the changed archive is read again without a word, once
+    /// nobody is in the middle of something. What can't be read leaves the files as they are, and a bar says so.
+    private func readAgainOnceIdle() {
+        rereading?.cancel()
+        rereading = Task { [weak self] in
+            // Idle on two looks in a row, so not between two clicks either.
+            var wasIdle = false
+            while !Task.isCancelled, let isIdle = self?.isIdleForReading {
+                if isIdle, wasIdle {
+                    if await self?.readAgain() != false { return }
+                    wasIdle = false
+                } else {
+                    wasIdle = isIdle
+                }
+                try? await Task.sleep(for: .milliseconds(500), tolerance: .milliseconds(100))
+            }
+        }
+    }
+
+    /// Nil: there's nothing to read again any more.
+    private var isIdleForReading: Bool? { !isClosed && levels[0].edits.canReadAgain ? isIdle : nil }
+
+    /// False when somebody began something meanwhile, so it waits for them.
+    private func readAgain() async -> Bool {
+        let target = levels[0], edits = target.edits
+        let reading: EditSession.Reading
+        do {
+            guard let found = try await edits.readSettled(password: target.password) else { return true }
+            reading = found
+        } catch {
+            if error.failure != .cancelled, !Task.isCancelled { edits.noteUnreadable(error) }
+            return true
+        }
+        guard let url = edits.url else { return true }
+        let archive = await Self.preparedArchive(reading.listing, url: url, name: edits.name,
+                                                 encoding: target.archive.source?.nameEncoding, password: target.password)
+        let canvas = await InstallerCanvasLoader.prepare(archive, password: target.password)
+        guard !Task.isCancelled, levels[0] === target, edits.url == url, isIdleForReading == true else {
+            canvas.cancel()
+            return Task.isCancelled
+        }
+        edits.adopt(reading, refreshing: false)
+        replaceArchive(of: target, with: archive)
+        loadInstallerCanvas(canvas)
+        verifyDiskImage()
+        return true
+    }
+
+    private static func archive(_ listing: ArchiveListing, url: URL, in target: Level) -> Archive {
+        var archive = Archive(listing: listing, url: url, name: target.edits.name, nameEncoding: target.archive.source?.nameEncoding)
         archive.source?.password = target.password
-        // `reload` already notified onChange, which carried aliases from the previous bytes.
-        // Publish the fresh, unclassified listing before another suspension so cancellation can
-        // never retain an old install destination for a file that changed on disk.
+        return archive
+    }
+
+    @concurrent
+    private static func preparedArchive(_ listing: ArchiveListing, url: URL, name: String, encoding: NameEncoding?,
+                                        password: String?) async -> Archive {
+        var archive = Archive(listing: listing, url: url, name: name, nameEncoding: encoding)
+        archive.source?.password = password
+        return await DiskImageAliasLoader.prepare(archive, password: password)
+    }
+
+    /// `archive`, read from the same file again, takes the place of `target`'s. The folder, the selection, the
+    /// folders open in place and the scroll position stay as far as they still exist.
+    private func replaceArchive(of target: Level, with archive: Archive) {
+        var archive = archive
+        // Without anything locked in it, files added later mustn't be locked with the old password.
+        if !archive.isEncrypted {
+            target.password = nil
+            archive.source?.password = nil
+        }
+        let previous = target.archive
         target.archive = archive
         target.savedArchive = archive
+        target.edits.displayedPaths = [:]
+        for (shown, stored) in archive.source?.storedPaths ?? [:] {
+            for path in stored { target.edits.displayedPaths[path] = shown }
+        }
         target.search = SearchIndex(total: archive.index.visible.count + archive.index.helpers.count)
         target.indexed = 0
-        guard !isClosed, level === target else { return false }
-        folder = EditSession.nearestExistingParent(folderBefore, in: target.edits.base)
-        selection = Set(selectionBefore.filter { target.archive.entry(at: $0) != nil })
-        history = historyBefore.map { location in
+        target.nestedTask?.cancel()
+        target.nested = nil
+        func nearest(_ folder: String) -> String {
+            if folder == previous.volumeRoot { return archive.volumeRoot }
+            var folder = folder
+            while !folder.isEmpty, archive.entry(at: folder)?.isNavigable != true { folder = ArchiveEntry.parent(of: folder) }
+            return folder
+        }
+        history = history.map { location in
+            guard location.levels.last === target else { return location }
             var location = location
-            if location.levels.last === target {
-                location.folder = EditSession.nearestExistingParent(location.folder, in: target.edits.base)
-            }
+            location.folder = nearest(location.folder)
             return location
         }
-        refresh()
-        runSearch()
-        let freshID = archive.id
-        archive = await DiskImageAliasLoader.prepare(archive, password: target.password)
-        guard !Task.isCancelled, !isClosed, level === target, target.archive.id == freshID else { return false }
-        if archive.id != freshID {
-            target.archive = archive
-            target.savedArchive = archive
-            target.search = SearchIndex(total: archive.index.visible.count + archive.index.helpers.count)
-            target.indexed = 0
-            selection = selection.filter { archive.entry(at: $0) != nil }
-            refresh()
-            runSearch()
-        }
-        if levels.first === target { loadInstallerCanvas() }
         editingWindow?.isDocumentEdited = levels.contains { $0.edits.isEdited }
-        return true
+        guard level === target else { return }
+        // They were about the old files.
+        signatures = [:]
+        selection = selection.filter { archive.entry(at: $0) != nil }
+        if nearest(folder) == folder {
+            refreshInPlace()
+        } else {
+            folder = nearest(folder)
+            scrollToTop()
+        }
+        if let id = cursor, positions[id] == nil { cursor = selection.min { (positions[$0] ?? .max) < (positions[$1] ?? .max) } }
+        if let id = anchor, positions[id] == nil { anchor = cursor }
+        if isSearching { runSearch() }
+    }
+
+    /// Rows that came or went leave the others where they are on screen. At the very top, the top stays.
+    private func refreshInPlace() {
+        let before = visibleEntries, rowOf = positions
+        refresh(keepingPlace: true)
+        guard shownAs == .grid, gridColumns > 0, let top = topEntry.flatMap({ rowOf[$0] }), top >= gridColumns,
+              let kept = before[top...].first(where: { positions[$0.id] != nil }), let now = positions[kept.id],
+              now / gridColumns != top / gridColumns else { return }
+        historyScrollTarget = kept.id
     }
 
     /// Writes the archive comment shown in Archive Info (#396). Nil when the file now holds that
@@ -1267,7 +1391,8 @@ final class BrowserModel {
 
     // MARK: - Contents
 
-    private func refresh() {
+    /// `keepingPlace`: however short the list, its rows stay where they are on screen.
+    private func refresh(keepingPlace: Bool = false) {
         // The canvas renders install destinations separately, not as selectable archive files.
         // Keep keyboard, range selection and Select All on the same entries as its file controls.
         let showsHelpers = showHelperItems && !showsInstallerCanvas
@@ -1295,7 +1420,7 @@ final class BrowserModel {
         // So is a shorter one in another order: moving its rows one by one takes longer still.
         let isReordered = shownSort != listSort
         shownSort = listSort
-        if isListOnShow, max(rows.count, visibleEntries.count) > (isReordered ? Self.reorderedListSize : Self.rebuiltListSize),
+        if isListOnShow, keepingPlace || max(rows.count, visibleEntries.count) > (isReordered ? Self.reorderedListSize : Self.rebuiltListSize),
            !rows.lazy.map(\.id).elementsEqual(visibleEntries.lazy.map(\.id)) {
             NotificationCenter.default.post(name: Self.rowsWillChange, object: self)
             listGeneration += 1
@@ -1481,9 +1606,12 @@ final class BrowserModel {
             self.nestedHits = Dictionary(hits.map { ($0.entry.id, $0) }, uniquingKeysWith: { first, _ in first })
             self.searchResults = results + hits.map(\.entry)
             self.refresh()
-            // Best matches first, for each new search; not again as its results grow.
-            if self.shownQuery != query { self.scrollToTop() }
-            self.shownQuery = query
+            // Best matches first, for each new search; not again as its results grow. A first look that
+            // found nothing doesn't count: what comes next would stay where the folder was scrolled to.
+            if self.shownQuery != query, !self.visibleEntries.isEmpty {
+                self.scrollToTop()
+                self.shownQuery = query
+            }
             if let restore = self.pendingSearchRestore {
                 // A restored target may be missing from a partial index. Resolve the whole
                 // snapshot once indexing and nested inspection finish.
@@ -1554,6 +1682,7 @@ final class BrowserModel {
     private var location: Location { Location(levels: levels, folder: folder) }
 
     func recordSearchScrollAnchor(_ id: ArchiveEntry.ID) {
+        topEntry = id
         guard isSearching, pendingSearchRestore == nil, historyScrollTarget == nil, positions[id] != nil else { return }
         searchScrollAnchor = id
     }

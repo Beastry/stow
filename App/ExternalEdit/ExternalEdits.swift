@@ -55,6 +55,9 @@ final class ExternalEdits {
     /// Whether closing or quitting has something to settle first, a save made a moment ago included.
     var needsReview: Bool { copies.contains(where: \.needsAttention) }
 
+    /// A saved file is on its way into the archive's changes, or somebody is being asked about one.
+    var isPlacing: Bool { applying != nil }
+
     // MARK: - The archive's changes
 
     /// The streaming listing replaces the session; copies exist only once it's complete.

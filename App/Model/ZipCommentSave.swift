@@ -34,7 +34,9 @@ nonisolated enum ZipCommentSave {
 
     /// Replaces the archive comment with `comment`. Empty data removes it. `tailSize` is the
     /// number of bytes after the archive that are not part of it (`ArchiveListing.tailSize`).
+    /// Where `url` is a link, the file it leads to gets the comment and the link stays.
     static func replace(comment: Data, at url: URL, tailSize: Int64 = 0, fault: Fault = .none) throws(Failure) {
+        let url = ArchiveSaver.file(at: url)
         guard comment.count <= ZipComment.maximumLength else { throw .tooLong }
         if Thread.isMainThread {
             let box = FailureBox()

@@ -104,7 +104,9 @@ struct ContentGrid: View {
                 }
                 .onTarget(\.historyScrollTarget, of: model) { target in
                     guard let index = model.position(of: target) else { return false }
-                    rows.scrollTo(index / metrics.columns, anchor: .top)
+                    // With the icons at their top already, `scrollTo` waited for the next scroll and undid it:
+                    // the first Page Down in a folder did nothing.
+                    if index < metrics.columns { scroller.scroll(.top) } else { rows.scrollTo(index / metrics.columns, anchor: .top) }
                     return true
                 }
                 .onTarget(\.scrollTarget, of: model) { target in
@@ -484,7 +486,7 @@ struct TableClickSelection: NSViewRepresentable {
         /// scrolled to before the next: the rows in view from the top down, each with how far it's
         /// scrolled past, and the inset for what floats over the list.
         private(set) var generation: Int
-        private var place: (rows: [(id: ArchiveEntry.ID, offset: CGFloat)], inset: CGFloat)?
+        private var place: (rows: [(id: ArchiveEntry.ID, offset: CGFloat)], inset: CGFloat, isTop: Bool)?
         /// The old table had the keyboard, so the new one takes it. Someone typing a search keeps it.
         private var hadKeyboard = false
         /// The new table is in place but for that inset, which moves the rows when it comes.
@@ -555,10 +557,11 @@ struct TableClickSelection: NSViewRepresentable {
         }
 
         /// The list was built again because rows came or went: the same rows stay in view, and the
-        /// keyboard stays with the files. By row, since heights out of view are only estimates.
+        /// keyboard stays with the files. By row, since heights out of view are only estimates. A list at
+        /// its top stays there, so new first rows show.
         private func takePlace(in table: NSTableView) {
             // The topmost of the rows that were in view may be the one that went.
-            guard let place, let kept = place.rows.first(where: { model.position(of: $0.id) != nil }),
+            guard let place, !place.isTop, let kept = place.rows.first(where: { model.position(of: $0.id) != nil }),
                   let row = model.position(of: kept.id), row < table.numberOfRows,
                   let scroll = table.enclosingScrollView else { return }
             awaitsInset = scroll.contentInsets.top != place.inset
@@ -579,7 +582,8 @@ struct TableClickSelection: NSViewRepresentable {
             let top = scroll.contentView.bounds.minY
             let shown = table.rows(in: table.visibleRect)
             let rows = (shown.location..<shown.location + shown.length).filter(entries.indices.contains)
-            place = (rows.map { (entries[$0].id, top - table.rect(ofRow: $0).minY) }, scroll.contentInsets.top)
+            place = (rows.map { (entries[$0].id, top - table.rect(ofRow: $0).minY) }, scroll.contentInsets.top,
+                     top <= 1 - Self.covered(in: table))
         }
 
         private func stopTrackingScroll() {

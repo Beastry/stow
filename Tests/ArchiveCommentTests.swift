@@ -515,10 +515,9 @@ struct ArchiveCommentSaveTests {
         let link = folder.appending(path: "link.zip")
         try original.write(to: archive)
         try FileManager.default.createSymbolicLink(at: link, withDestinationURL: archive)
-        #expect(throws: ZipCommentSave.Failure.unsafe) {
-            try ZipCommentSave.replace(comment: Data("x".utf8), at: link)
-        }
-        #expect(try Data(contentsOf: archive) == original)
+        try ZipCommentSave.replace(comment: Data("x".utf8), at: link)
+        #expect(ZipComment.read(atPath: archive.path) == Data("x".utf8))
+        #expect(try FileManager.default.destinationOfSymbolicLink(atPath: link.path) == archive.path)
         #expect(throws: ZipCommentSave.Failure.io) {
             try ZipCommentSave.replace(comment: Data("x".utf8), at: folder)
         }

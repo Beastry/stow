@@ -161,6 +161,9 @@ enum DemoScene {
             Task { WorkingCopies.shared.present() }
         case "external":
             BrowseDemo.externalChange(in: app)
+        case "archive-unreadable":
+            app.openArchive(named: SampleArchive.make().name)
+            app.browser?.editSession.revealUnreadableForDemo()
         case "archive-gone":
             app.openArchive(named: SampleArchive.make().name)
             app.browser?.editSession.revealGoneForDemo()

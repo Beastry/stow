@@ -11,14 +11,18 @@ final class BrowsingWindow {
     private let app: AppState
     private let root = AppState()
 
-    init(_ paths: [String], in place: KeyboardFocusTests.Place) async throws {
+    convenience init(_ paths: [String], in place: KeyboardFocusTests.Place) async throws {
+        try await self.init(Archive(listing: ArchiveListing(type: "zip", entries: paths.map {
+            ListedEntry(path: $0, isFolder: $0.hasSuffix("/"), size: 10, packedSize: 10)
+        }), url: URL(filePath: "/tmp/BrowsingWindow-\(UUID().uuidString).zip")), in: place)
+    }
+
+    init(_ archive: Archive, in place: KeyboardFocusTests.Place) async throws {
         app = AppState(workspaceOwner: root)
         root.additionalSessions.append(app)
         app.glance.presentsWindow = false
         app.glance.closeMainWindow = {}
-        app.openDemo(Archive(listing: ArchiveListing(type: "zip", entries: paths.map {
-            ListedEntry(path: $0, isFolder: $0.hasSuffix("/"), size: 10, packedSize: 10)
-        }), url: URL(filePath: "/tmp/BrowsingWindow-\(UUID().uuidString).zip")))
+        app.openDemo(archive)
         model = try #require(app.browser)
         if place.isGlance {
             model.glanceViewMode = place == .glanceList ? .list : .icons
@@ -157,6 +161,21 @@ struct BrowsingWindowTests {
         for _ in 0..<4 { try await browsing.window.settle() }
         #expect(try browsing.offset() <= 0)
         if browsing.table != nil { #expect(try browsing.room(aboveRow: 0) >= 0) }
+    }
+
+    /// Icons at their top already were asked to go there again when a folder opened. That waited for the
+    /// next scroll, and undid it.
+    @Test(arguments: [KeyboardFocusTests.Place.grid, .glanceIcons])
+    func theFirstPageDownInAFolderCounts(place: KeyboardFocusTests.Place) async throws {
+        let browsing = try await BrowsingWindow((0..<400).map { "A/a\($0).txt" }, in: place)
+        defer { browsing.close() }
+        browsing.model.navigate(to: "A")
+        for _ in 0..<6 { try await browsing.window.settle() }
+        let start = try browsing.offset()
+        #expect(start <= 0)
+        try await browsing.window.press(.pageDown)
+        for _ in 0..<4 { try await browsing.window.settle() }
+        #expect(try browsing.offset() > start + 200)
     }
 
     /// Going back to a search shows the results from the same one down, however often.

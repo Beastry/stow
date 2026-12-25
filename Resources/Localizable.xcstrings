@@ -20028,6 +20028,46 @@
         }
       }
     },
+    "Reload it to see what’s in it now.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "重新载入即可查看现在的内容。"
+          }
+        }
+      }
+    },
+    "It’s locked now. Reload it to enter its password.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "它现在已锁定。重新载入即可输入密码。"
+          }
+        }
+      }
+    },
+    "Stow can’t read it now. You see what was in it before.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Stow 现在无法读取它。你看到的是之前的内容。"
+          }
+        }
+      }
+    },
+    "Show the archive as it is on disk now": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "显示磁盘上当前的压缩包"
+          }
+        }
+      }
+    },
     "Put it back or connect its disk to go on.": {
       "localizations": {
         "zh-Hans": {

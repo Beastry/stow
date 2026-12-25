@@ -18,6 +18,33 @@ struct BrowsingFaultTests {
         try #require(condition(), sourceLocation: sourceLocation)
     }
 
+    // MARK: Search
+
+    /// The first look can find nothing: names are still being read, or the archives inside. What it finds
+    /// next still starts at the top. The files stayed where the folder was scrolled to if a slow Mac drew
+    /// both at once, without "No Results" in between.
+    @Test func resultsThatComeLaterStartAtTheirTop() async throws {
+        let model = BrowserModel(archive: listed((0..<50).map { "a\($0).txt" } + ["inner 1.zip", "inner 2.zip"]))
+        var read: CheckedContinuation<[ArchiveEntry], any Error>?
+        func found(_ names: [String]) throws {
+            let waiting = try #require(read)
+            read = nil
+            waiting.resume(returning: names.map { ArchiveEntry(path: $0, isFolder: false, size: 1, packedSize: 1, modified: .now) })
+        }
+        model.nestedLoader = { _, _ in try await withCheckedThrowingContinuation { read = $0 } }
+        model.query = "hidden"
+        try await wait { read != nil && model.visibleEntries.isEmpty }
+        #expect(model.historyScrollTarget == nil)
+        try found(["hidden 1.txt", "hidden 2.txt"])
+        try await wait { read != nil && model.visibleEntries.count == 2 }
+        #expect(model.historyScrollTarget != nil && model.historyScrollTarget == model.visibleEntries.first?.id)
+        // The view has done it. More results don't pull it back up.
+        model.historyScrollTarget = nil
+        try found(["hidden 3.txt"])
+        try await wait { model.visibleEntries.count == 3 }
+        #expect(model.historyScrollTarget == nil)
+    }
+
     // MARK: Columns
 
     @Test func columnsArrowsLeaveAnEmptyFolder() {
