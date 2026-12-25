@@ -1706,16 +1706,6 @@
         }
       }
     },
-    "“%@” is too long a name for a disk image. Rename it and try again.": {
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "“%@”这个名称对磁盘映像来说过长。请重新命名后再试一次。"
-          }
-        }
-      }
-    },
     "Couldn’t make the disk image": {
       "localizations": {
         "zh-Hans": {

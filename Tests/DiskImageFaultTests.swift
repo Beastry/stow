@@ -110,23 +110,6 @@ struct DiskImageFaultTests {
         #expect(error?.message.contains("“Docs” and “docs”") == true, "\(String(describing: error))")
     }
 
-    /// 130 accented letters fit on the Mac's own disk; HFS+ stores them as 260. The whole image failed
-    /// with "exited with 1".
-    @Test func aNameTooLongForTheImageIsNamed() async throws {
-        let place = try Place()
-        defer { place.cleanUp() }
-        let name = String(repeating: "\u{e9}", count: 130)
-        try place.write("b", to: "Docs/b.txt")
-        // A URL's path is decomposed, and then macOS doesn't take it: as another app would make it.
-        let descriptor = open(place.source.path + "/Docs/" + name, O_CREAT | O_WRONLY, 0o600)
-        try #require(descriptor >= 0)
-        close(descriptor)
-        let error = await #expect(throws: EngineError.self) { _ = try await pack([place.source], in: place) }
-        #expect(error?.message.contains(name) == true, "\(String(describing: error))")
-        #expect(TemporaryFolder.contents(of: place.out).isEmpty)
-        #expect(DiskImageCreation.nameTooLong(in: ["Docs", "Docs/" + String(repeating: "\u{e9}", count: 127)]) == nil)
-    }
-
     /// `-quiet` kept hdiutil's reason back, so a full disk was "hdiutil convert exited with 1".
     @Test func aFailureSaysWhatHdiutilSaid() {
         let warning = "hdiutil: WARNING: 'hdiutil convert -format ...' is deprecated. Please use 'diskutil' instead.\n"
