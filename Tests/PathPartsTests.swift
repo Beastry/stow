@@ -224,6 +224,24 @@ struct PathPartsTests {
         }
     }
 
+    // MARK: Names a disk takes for one
+
+    /// What this Mac's own disk says about them, so the rule is held against that.
+    @Test(arguments: [("Straße", "STRASSE"), ("ẞ", "ß"), ("ς", "Σ"), ("ﬁ", "FI"), ("ŉ", "ʼN"), ("µ", "Μ"), ("ᾳ", "ΑΙ"), ("ᾷ", "Α\u{342}Ι"), ("ῇ", "Η\u{342}Ι"),
+                      ("ῷ", "Ω\u{342}Ι"), ("é", "E\u{301}"), ("İ", "i"), ("ı", "I"), ("Ａ", "A"), ("ア", "ｱ"), ("a\u{200D}b", "ab"), ("ø", "o")])
+    func theRuleForNamesIsTheDisks(names: (String, String)) throws {
+        let folder = try TemporaryFolder()
+        defer { folder.cleanUp() }
+        // On a disk that tells capitals apart there's nothing to compare with.
+        guard try folder.url.resourceValues(forKeys: [.volumeSupportsCaseSensitiveNamesKey]).volumeSupportsCaseSensitiveNames == false else { return }
+        try Data().write(to: folder.url.appending(path: names.0))
+        let isOne = FileManager.default.fileExists(atPath: folder.url.appending(path: names.1).path)
+        #expect((PathParts.diskKey(names.0) == PathParts.diskKey(names.1)) == isOne)
+        var placed = Placement.Placed()
+        placed.insert(folder.url.appending(path: names.0))
+        #expect(placed.covers(folder.url.appending(path: names.1 + "/inside.txt")) == isOne)
+    }
+
     // MARK: Packing
 
     @Test func aFolderIsPackedWithItsOwnNames() throws {

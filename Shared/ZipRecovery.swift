@@ -167,7 +167,7 @@ nonisolated extension SevenZip {
         guard result.status == 2, stoppingError(in: result.errors) == nil, !ranOutOfSpace(result.errors),
               let problems = RecoveryProblems(result.errors) else { return try check(result) }
         // Refused links and entries this Mac can't create are reported on their own, as ever.
-        if let problem = problems.files.first(where: { !$0.isUnwritable && $0.reason != "Dangerous link path was ignored" }) {
+        if let problem = problems.files.first(where: { !$0.isUnwritable && !refusals.contains($0.reason) }) {
             throw EngineError(.failed, "\(problem.reason) : \(problem.path)")
         }
     }

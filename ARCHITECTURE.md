@@ -37,7 +37,10 @@ a Zstd-in-7Z decoder registration, and TAR pax reading fixes for archives made b
   first. Numbered parts (`.001`) are one file cut up: 7-Zip lists that file as an archive around the real one,
   a level both listing parsers skip. They can be cut from a ZIP, a 7Z or any TAR but LZ4's, and open from any
   part. Nothing says how many there are, so the last one missing shows only as data that ends early: a TAR
-  in parts is listed only when its whole stream reads. The parts of a RAR or `.z01` set each have headers of their own (#502).
+  in parts that could be cut off is listed only when its whole stream reads. Only the end of an archive
+  is shorter than its other parts, so a set with a short last part is damaged when it can't be read, and shows
+  what a whole one would; with parts of one size, or one part, 7-Zip's words decide whether one is missing
+  (`SplitArchive.hasEveryPart`, `canBeCutOff`). The parts of a RAR or `.z01` set each have headers of their own (#502).
   `LinkedSet` works out which files belong together from what they say, not only from their names. A RAR's
   last part says it's the last and a ZIP's says how many there are, so a missing part has a name.
 - **Listing:** `7zz l -slt`, parsed into `ArchiveListing`, mapped into `Archive` with names shown
@@ -79,6 +82,13 @@ a Zstd-in-7Z decoder registration, and TAR pax reading fixes for archives made b
   volume, audits it again, and publishes with an exclusive rename. FSKit exFAT uses an exclusive,
   cancellable copy when that rename is unsupported; partial output is visible during copying.
   Rollback removes unchanged owned output and reports locations it cannot safely clean up.
+  7-Zip refuses links that go through another link, as in frameworks and Linux libraries, and links with
+  "..". Stow makes those afterwards (`ContainedLinkRestoration`): only what the archive's own listing confirms,
+  through directory handles that follow no link, and only when the target is there and inside. The rest,
+  and hard links to symbolic links, stay out and are reported. 7-Zip's `-snld10` would make them itself,
+  but also links *through* links, which lets a TAR write outside the folder. The audit comes too late for that.
+- **A name that says TAR.GZ and a file that isn't one:** browsers unpack a download on the way and keep its
+  name. The first bytes decide (`Prepared.start`), for listing, extracting and verifying alike.
 - **Checking** (#447): Verify Archive and the background disk image check are one engine request
   (`testOnly`, `SevenZip.test`); editing uses the same test for passwords, and packing runs its
   own `7zz t` on what it just made. `7zz t` reads everything and nothing is kept. Compressed TARs
@@ -518,7 +528,7 @@ whether the app is running. Editing a file in a signed JAR gives the same warnin
 - **The longest names:** a file whose name leaves no room for "._" before it (255 UTF-16 units on APFS) is
   packed without its details.
 - **Capitals:** the engine and the disk image staging work on a disk that takes "a.txt" and "A.txt" for
-  one file, and "ß" for "ss" (`PathParts.diskKey`), so names that differ only in that are numbered. For
+  one file, and "ß" for "ss" (`PathParts.diskKey`, the one rule for names that clash), so names that differ only in that are numbered. For
   Linux they stay, except in a disk image: one of the files goes by another name until 7-Zip has written
   the archive, and `7zz rn` gives it its own (`StagedNames`). Parts are cut after that, by Stow.
 - **Line breaks in names:** Finder's `Icon\r` goes to `7zz` on the command line, as a list file has one name

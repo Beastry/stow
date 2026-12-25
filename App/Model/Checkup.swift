@@ -9,7 +9,8 @@ nonisolated enum Checkup {
         var helperFiles = 0
         var installerExtras = 0
         var encryptedFiles = 0
-        var caseCollisions: [[String]] = []
+        /// Files whose names a Mac's disk takes for one (`PathParts.diskKey`), together.
+        var nameClashes: [[String]] = []
         /// Files with something in them that have the same path as a folder: only the folder is listed.
         var filesNamedLikeFolders: [String] = []
         var totalSize: Int64 = 0
@@ -127,10 +128,12 @@ nonisolated enum Checkup {
             ))
         }
 
-        if let collision = scan.caseCollisions.first, collision.count > 1 {
+        if let collision = scan.nameClashes.first, collision.count > 1 {
+            let areOnlyCapitals = scan.nameClashes.allSatisfy { Set($0.map { $0.lowercased() }).count == 1 }
             findings.append(CheckupFinding(
                 severity: .caution,
-                title: String(localized: "\(scan.caseCollisions.count) names differ only by capital letters"),
+                title: areOnlyCapitals ? String(localized: "\(scan.nameClashes.count) names differ only by capital letters")
+                    : String(localized: "\(scan.nameClashes.reduce(0) { $0 + $1.count }) names are the same to a Mac’s disk"),
                 detail: String(localized: "“\(collision[0])” and “\(collision[1])” can’t sit side by side on this Mac. Both are kept; the second gets a number added.")
             ))
         }
@@ -420,7 +423,7 @@ nonisolated extension Archive {
 
         scan.totalSize = files.values.reduce(0) { $0 + $1.size }
         scan.filesNamedLikeFolders = files.values.filter { $0.size > 0 && ancestors.contains($0.path) }.map(\.path).sorted()
-        scan.caseCollisions = Dictionary(grouping: files.keys) { $0.lowercased() }
+        scan.nameClashes = Dictionary(grouping: files.keys, by: PathParts.diskKey)
             .values.filter { $0.count > 1 }.map { $0.sorted() }.sorted { $0[0] < $1[0] }
 
         let recovery = listing.recovery.map { Checkup.findings(for: $0) } ?? []

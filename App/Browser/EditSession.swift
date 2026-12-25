@@ -266,10 +266,10 @@ final class EditSession {
         ArchiveFile.isGone(url) ? (false, nil) : (true, try? FileIdentity(of: url))
     }
 
-    /// The new name, when only its capitals changed: most disks still find such a file under the old one.
+    /// The new name, when it's the old one to a disk (`PathParts.diskKey`), which still finds the file under that.
     private func renamedInPlace(_ url: URL) -> URL? {
         guard let name = watcher.current?.url.lastPathComponent, name != url.lastPathComponent,
-              name.lowercased() == url.lastPathComponent.lowercased() else { return nil }
+              PathParts.diskKey(name) == PathParts.diskKey(url.lastPathComponent) else { return nil }
         return url.deletingLastPathComponent().appending(path: name, directoryHint: .notDirectory)
     }
 

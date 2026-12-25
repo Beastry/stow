@@ -147,7 +147,7 @@ nonisolated extension SevenZip {
         }
         let arguments = ["t", "-bso0", "-bsp1", "-sccUTF-8"]
         var types = type.map { ["-t" + $0] } ?? []
-        if type == nil, Self.isTarball(name: name) {
+        if type == nil, Self.isTarball(input, named: name) {
             let result = try await testTarball(input, progress: progress)
             try await check(result, input: input, types: [], password: password)
             if let stream = result.lz4 { return IntegrityReport(stream) }
@@ -165,7 +165,9 @@ nonisolated extension SevenZip {
                     result = plain
                 }
             }
-            try await check(result, input: input, types: types, password: password)
+            if input.start != .stream || !Self.isIntact(result) {
+                try await check(result, input: input, types: types, password: password)
+            }
         }
         return try await report(input: input, types: types, password: password)
     }

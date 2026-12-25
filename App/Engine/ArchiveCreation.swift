@@ -75,9 +75,21 @@ enum ArchiveCreation {
 
     /// Names in `destination` that packing `name` would collide with: the archive, or any of its volumes.
     static func existing(named name: String, format: PackFormat, in destination: URL) -> [URL] {
-        let base = name + "." + format.fileExtension
+        let base = name + "." + format.fileExtension, key = PathParts.diskKey(base)
         let contents = (try? FileManager.default.contentsOfDirectory(atPath: destination.path)) ?? []
-        return contents.filter { $0 == base || isVolume($0, of: base) }.sorted().map { destination.appending(path: $0) }
+        return contents.filter { found in
+            if found == base || isVolume(found, of: base) { return true }
+            // "project.zip" is in the way of "Project.zip" as well, where the disk takes one for the other.
+            let other = PathParts.diskKey(found)
+            guard other == key || isVolume(other, of: key) else { return false }
+            return isOneFile(destination.appending(path: found), destination.appending(path: base + other.dropFirst(key.count)))
+        }.sorted().map { destination.appending(path: $0) }
+    }
+
+    nonisolated private static func isOneFile(_ one: URL, _ other: URL) -> Bool {
+        var first = stat(), second = stat()
+        return lstat(one.path, &first) == 0 && lstat(other.path, &second) == 0
+            && first.st_dev == second.st_dev && first.st_ino == second.st_ino
     }
 
     /// "Project.zip.001", "Project.zip.002", …
@@ -97,9 +109,9 @@ enum ArchiveCreation {
     /// portable rules: a case- and normalization-insensitive match of the archive, or of any volume
     /// (`Report.zip.001`). `names` are file names, not paths.
     nonisolated static func portableNameCollides(stem: String, format: PackFormat, among names: some Sequence<String>) -> Bool {
-        let base = collisionKey(stem + "." + format.fileExtension)
+        let base = PathParts.diskKey(stem + "." + format.fileExtension)
         for name in names {
-            let key = collisionKey(name)
+            let key = PathParts.diskKey(name)
             if key == base || isVolume(key, of: base) { return true }
         }
         return false
@@ -138,7 +150,7 @@ enum ArchiveCreation {
             try destinationIdentity?.verify(destination)
             if conflict == .replace {
                 let existingFiles = existing(named: name, format: format, in: destination)
-                for old in existingFiles where !ordinarySizeSplit || old.lastPathComponent == name + "." + format.fileExtension {
+                for old in existingFiles where !ordinarySizeSplit || PathParts.diskKey(old.lastPathComponent) == PathParts.diskKey(name + "." + format.fileExtension) {
                     try destinationIdentity?.verify(destination)
                     var trashed: NSURL?
                     do {
@@ -194,11 +206,6 @@ enum ArchiveCreation {
             if !retained.isEmpty { throw PublicationRecovery.retained(retained) }
             throw PublicationRecovery.engineError(error)
         }
-    }
-
-    nonisolated private static func collisionKey(_ name: String) -> String {
-        name.folding(options: .caseInsensitive, locale: Locale(identifier: "en_US_POSIX"))
-            .precomposedStringWithCanonicalMapping
     }
 
     nonisolated private static func exists(_ url: URL) -> Bool {

@@ -122,20 +122,40 @@ nonisolated extension SplitArchive {
         return input
     }
 
-    static func recover(_ error: EngineError, name: String) -> EngineError {
+    /// Whether parts of these sizes, without a gap, are all there are: only the end of an archive is
+    /// shorter than the rest. False when that can't be told: one part, or parts of one size. Those made
+    /// by count differ by a byte.
+    static func hasEveryPart(_ sizes: [Int64]) -> Bool {
+        guard let last = sizes.last, let longest = sizes.max() else { return false }
+        return longest - last > 1
+    }
+
+    /// Whether 7-Zip's complaint can be about an archive that only ends early. It says so for every format
+    /// Stow splits, but GZIP and Z can also give a data error then. A checksum that's wrong was reached.
+    static func canBeCutOff(_ message: String, name: String) -> Bool {
+        let text = message.lowercased(), archive = (baseName(name) ?? name).lowercased()
+        if ["unexpected end", "headers error", "cannot find volume", "missing volume", "7-zip couldn’t finish"].contains(where: text.contains) {
+            return true
+        }
+        return text.contains("data error") && [".gz", ".tgz", ".z", ".taz"].contains(where: archive.hasSuffix)
+    }
+
+    /// `error` as it is for numbered parts: something 7-Zip can't read may only lack its last part.
+    /// `hasEveryPart` is what their sizes say.
+    static func recover(_ error: EngineError, name: String, hasEveryPart: Bool = false) -> EngineError {
         guard baseName(name) != nil else { return error }
         // A check that named the damaged files read every part in order: nothing is missing.
         if error.damage != nil { return error }
-        if error.failure == .notAnArchive || error.failure == .missingVolume { return EngineError(.missingVolume) }
+        if error.failure == .missingVolume { return EngineError(.missingVolume) }
+        if hasEveryPart { return error }
+        if error.failure == .notAnArchive { return EngineError(.missingVolume) }
         if error.failure == .failed {
             let text = error.message.lowercased()
             // A complete split archive may use an unavailable codec (#316). The generic
             // 7-Zip failure prefix is not evidence that a volume is missing in that case.
             // Nor is the Mac's own error, such as a disk that can't be read (#426).
             if text.contains("unsupported method") || text.contains("errno=") { return error }
-            if ["unexpected end", "headers error", "data error", "crc failed", "cannot find volume", "missing volume", "7-zip couldn’t finish"].contains(where: text.contains) {
-                return EngineError(.missingVolume)
-            }
+            if canBeCutOff(text, name: name) { return EngineError(.missingVolume) }
         }
         return error
     }

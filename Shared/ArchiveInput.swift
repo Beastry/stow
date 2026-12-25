@@ -97,8 +97,26 @@ nonisolated extension SevenZip {
         /// Numbered parts, which are one file cut into pieces.
         var isNumbered: Bool { parts.count > 1 && SplitArchive.baseName(parts[0].name) != nil }
 
+        /// Whether the sizes of numbered parts say that the last one is there.
+        var hasEveryPart: Bool { isNumbered && SplitArchive.hasEveryPart(stamps.map(\.size)) }
+
         /// Not for numbered parts: the first one says nothing about the rest.
         var isLZ4: Bool { !isNumbered && LZ4.isStream(atPath: path) }
+
+        /// What the first bytes say, whatever the name: one compressed file, or an archive with files of its own.
+        enum Start { case stream, archive }
+
+        var start: Start? {
+            let descriptor = parts.first?.handle.fileDescriptor ?? open(path, O_RDONLY | O_CLOEXEC)
+            guard descriptor >= 0 else { return nil }
+            defer { if parts.isEmpty { close(descriptor) } }
+            var bytes = [UInt8](repeating: 0, count: 262)
+            guard pread(descriptor, &bytes, bytes.count, 0) >= 4 else { return nil }
+            let streams: [[UInt8]] = [[0x1F, 0x8B], Array("BZh".utf8), [0xFD, 0x37, 0x7A, 0x58], [0x28, 0xB5, 0x2F, 0xFD], [0x1F, 0x9D]]
+            if streams.contains(where: { bytes.starts(with: $0) }) { return .stream }
+            let archives = ["PK\u{3}\u{4}", "PK\u{5}\u{6}", "7z\u{BC}\u{AF}", "Rar!"].map { $0.unicodeScalars.map { UInt8($0.value) } }
+            return archives.contains { bytes.starts(with: $0) } || bytes[257...].elementsEqual("ustar".utf8) ? .archive : nil
+        }
 
         /// How long the archive is. Of a `LinkedSet`, the file 7-Zip opens first.
         var size: Int64 {

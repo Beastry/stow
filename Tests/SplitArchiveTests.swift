@@ -122,6 +122,29 @@ struct SplitArchiveTests {
         #expect(SplitArchive.recover(EngineError(.notAnArchive), name: "a.7z.001").failure == .missingVolume)
         #expect(SplitArchive.recover(EngineError(.notAnArchive), name: "a.7z").failure == .notAnArchive)
     }
+
+    /// Only the end of an archive is shorter than its other parts, so then nothing is missing.
+    @Test func aShorterLastPartIsTheLastOne() {
+        #expect(SplitArchive.hasEveryPart([3000, 3000, 12]) && SplitArchive.hasEveryPart([3000, 2998]))
+        // One part, parts of one size, and "into 3 parts", whose sizes differ by a byte.
+        for sizes in [[], [3000], [3000, 3000], [3334, 3333, 3333], [3000, 3001]] as [[Int64]] { #expect(!SplitArchive.hasEveryPart(sizes)) }
+        for failure in [EngineError(.notAnArchive), EngineError(.failed, "Data Error"), EngineError(.failed, "Unexpected end of archive")] {
+            #expect(SplitArchive.recover(failure, name: "a.7z.001", hasEveryPart: true) == failure)
+        }
+        #expect(SplitArchive.recover(EngineError(.missingVolume), name: "a.7z.001", hasEveryPart: true).failure == .missingVolume)
+    }
+
+    /// When the sizes don't tell, 7-Zip's words do: a wrong checksum means that the end was reached.
+    @Test func damageIsToldFromAnEarlyEnd() {
+        func recovered(_ message: String, _ name: String) -> EngineFailure { SplitArchive.recover(EngineError(.failed, message), name: name).failure }
+        for name in ["a.7z.001", "a.zip.002", "a.tar.gz.001", "a.tar.xz.001"] {
+            #expect(recovered("ERROR: Unexpected end of data", name) == .missingVolume)
+            #expect(recovered("ERROR: CRC Failed : a.txt", name) == .failed)
+        }
+        // GZIP can call its missing end a data error.
+        #expect(recovered("ERROR: Data Error : a.tar", "a.tar.gz.001") == .missingVolume && recovered("ERROR: Data Error : a.tar", "a.tgz.001") == .missingVolume)
+        #expect(recovered("ERROR: Data Error : a.tar", "a.tar.xz.001") == .failed && recovered("ERROR: Data Error : a.txt", "a.7z.001") == .failed)
+    }
 }
 
 @Suite("Split archive engine", .enabled(if: SevenZip.bundled() != nil, "7zz isn't bundled"))
@@ -250,6 +273,50 @@ struct SplitArchiveEngineTests {
         #expect(gap.message.contains(report.files[2]))
         // The first one alone looks like a whole archive that is cut off.
         for part in parts.dropFirst() { try? FileManager.default.removeItem(at: part) }
+        await expectEngineFailure(.missingVolume) { try await ArchiveEngine.shared.list(parts[0]) }
+        await expectEngineFailure(.missingVolume) { try await ArchiveEngine.shared.verify(parts[0]) }
+    }
+
+    /// A damaged set showed nothing, where the same archive in one piece still shows what can be read.
+    @Test(arguments: PackFormat.allCases.filter { $0.supportsSplit && !$0.supportsPassword && $0 != .tar }, [false, true])
+    func aDamagedSplitTarShowsWhatAWholeOneDoes(format: PackFormat, isEven: Bool) async throws {
+        let folder = try TemporaryFolder()
+        defer { folder.cleanUp() }
+        let input = folder.url.appending(path: "input"), output = folder.url.appending(path: "out"), work = folder.url.appending(path: "work")
+        for url in [input, output, work] { try FileManager.default.createDirectory(at: url, withIntermediateDirectories: false) }
+        var random = SystemRandomNumberGenerator()
+        for name in ["a.bin", "b.bin", "c.bin"] { try Data((0..<6_000).map { _ in random.next() as UInt8 }).write(to: input.appending(path: name)) }
+        let report = try await SevenZip.bundled()!.create(
+            CreateRequest(operationID: UUID().uuidString, archiveName: "Trip", format: format, verify: true), from: input, into: output, work: work) { _ in }
+        let whole = output.appending(path: try #require(report.files.first))
+        let intact = try Data(contentsOf: whole)
+        var bytes = intact
+        // GZIP's own checksum is what tells its damage from a missing end when the sizes don't.
+        bytes[isEven && format == .tarGz ? bytes.count - 6 : bytes.count / 2] ^= 0xff
+        try bytes.write(to: whole)
+        // Even parts could be followed by another one; a short last one couldn't.
+        let size = isEven ? bytes.count / 3 : 5_000
+        var starts = Array(stride(from: 0, to: bytes.count, by: size))
+        if isEven { starts = Array(starts.prefix(3)) }
+        let parts = starts.indices.map { output.appending(path: "Trip.\(format.fileExtension).00\($0 + 1)") }
+        func cut(_ bytes: Data) throws {
+            for (index, start) in starts.enumerated() {
+                try bytes[start..<(index + 1 < starts.count ? starts[index + 1] : bytes.count)].write(to: parts[index])
+            }
+        }
+        try cut(bytes)
+
+        let expected = try await ArchiveEngine.shared.list(whole), listing = try await ArchiveEngine.shared.list(parts[0])
+        #expect(!expected.entries.isEmpty && listing.entries.map(\.path) == expected.entries.map(\.path))
+        for damaged in [whole, parts[0]] {
+            let check = try #require(await expectEngineFailure(.failed) { try await ArchiveEngine.shared.verify(damaged) })
+            #expect(Failure(check, .verify, name: damaged.lastPathComponent).kind == .damaged)
+            let extraction = try #require(await expectEngineFailure(.failed) { try await ArchiveEngine.shared.extract(damaged, paths: []) { _ in } })
+            #expect(Failure(extraction, .extract, name: damaged.lastPathComponent).kind == .damaged)
+        }
+        // And a good one without its end still says that a part is missing.
+        try cut(intact)
+        try FileManager.default.removeItem(at: parts[parts.count - 1])
         await expectEngineFailure(.missingVolume) { try await ArchiveEngine.shared.list(parts[0]) }
         await expectEngineFailure(.missingVolume) { try await ArchiveEngine.shared.verify(parts[0]) }
     }

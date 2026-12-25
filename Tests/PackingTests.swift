@@ -727,6 +727,26 @@ struct PackingTests {
         #expect(TemporaryFolder.contents(of: out) == ["Project 2.tar.gz", "Project.tar.gz"])
     }
 
+    /// "PROJECT.zip" and "Project.zip" are one file on most disks. Nobody was asked, and Replace kept both.
+    @Test func aNameTheDiskTakesForTheSameIsTaken() async throws {
+        let tree = try SourceTree()
+        defer { tree.cleanUp() }
+        let out = tree.folder.url.appending(path: "Out", directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: out, withIntermediateDirectories: false)
+        func write(_ names: String...) throws { for name in names { try Data("old".utf8).write(to: out.appending(path: name)) } }
+        func existing(_ name: String) -> [String] { ArchiveCreation.existing(named: name, format: .tarGz, in: out).map(\.lastPathComponent) }
+        try write("Straße.tar.gz", "Straße.tar.gz.001", "Straße.tar", "Straße 2.tar.gz", "PROJECT.tar.gz")
+        #expect(existing("STRASSE") == ["Straße.tar.gz", "Straße.tar.gz.001"] && existing("Strase").isEmpty)
+        #expect(existing("Project") == ["PROJECT.tar.gz"])
+
+        let before = TemporaryFolder.contents(of: out).filter { $0 != "PROJECT.tar.gz" }
+        let (both, _) = try await pack(tree, audience: .linux, format: .tarGz, into: out)
+        #expect(both.placed.map(\.lastPathComponent) == ["Project 2.tar.gz"])
+        let (replaced, _) = try await pack(tree, audience: .linux, format: .tarGz, conflict: .replace, into: out)
+        #expect(replaced.placed.map(\.lastPathComponent) == ["Project.tar.gz"])
+        #expect(TemporaryFolder.contents(of: out) == (before + ["Project 2.tar.gz", "Project.tar.gz"]).sorted())
+    }
+
     /// #395: packing a ZIP stores the comment, and Archive Info reads the same text back.
     @Test func zipCommentRoundTripsThroughPacking() async throws {
         let tree = try SourceTree()

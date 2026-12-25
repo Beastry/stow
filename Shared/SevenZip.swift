@@ -31,7 +31,7 @@ nonisolated struct SevenZip: Sendable {
     /// the way Stow did before, for the benchmark in PerformanceTests. `recovering` lists what can be
     /// proven of a ZIP whose list of files is damaged (`ZipRecovery`); entries handed over on the way
     /// are provisional then, as they are for any listing that hasn't finished.
-    /// `isPart`: the archive is all there is of a numbered set, so when it ends early, parts are missing.
+    /// `isPart`: the archive is all there is of a numbered set, so when it ends early, parts can be missing.
     func list(_ archive: ArchiveInput, password: String? = nil, streamed: Bool = true, recovering: Bool = false,
               isPart: Bool = false, onEntries: (@Sendable ([ListedEntry]) -> Void)? = nil) async throws(EngineError) -> ArchiveListing {
         try await reading(archive) { input throws(EngineError) in
@@ -129,15 +129,16 @@ nonisolated struct SevenZip: Sendable {
     }
 
     /// The tar inside a compressed stream's listing; nil when the name or the contents say it isn't one.
-    /// A damaged stream then shows as the one file it is, except in numbered parts: there a part is missing.
+    /// A damaged stream that no tar can be read from shows as the one file it is, also in numbered parts,
+    /// unless they could be cut off: then a part is missing.
     private func tarballListing(_ stream: ArchiveListing, input: Prepared, isPart: Bool,
                                 onEntries: (@Sendable ([ListedEntry]) -> Void)?) async throws(EngineError) -> ArchiveListing? {
-        guard Self.isTarball(name: (input.path as NSString).lastPathComponent) else { return nil }
+        guard Self.isTarball(input, named: (input.path as NSString).lastPathComponent) else { return nil }
         let entries: [ListedEntry]?
         do {
-            entries = try await tarballEntries(input, isPart: isPart)
+            entries = try await tarballEntries(input, mayLackParts: isPart && !input.hasEveryPart)
         } catch {
-            if isPart { throw error }
+            if isPart, error.failure != .failed { throw error }
             entries = nil
         }
         if Task.isCancelled { throw EngineError(.cancelled) }
@@ -167,16 +168,22 @@ nonisolated struct SevenZip: Sendable {
         var hasShownNames = false
     }
 
+    /// What 7-Zip says of a link it doesn't make: one that leads out or up ("../lib/a" too), and one that goes
+    /// through another link, as in every framework. Its `-snld` switch would allow them, and must stay out: from
+    /// 10 on, a TAR can have links made *through* links, which puts them and hard links outside the folder.
+    /// `ContainedLinkRestoration` makes the ones that stay inside.
+    static let refusals = ["Dangerous link path was ignored", "Dangerous link via another link was ignored"]
+
     /// Extracts with full paths into `directory`. `paths` empty means everything. 7-Zip refuses
-    /// contained parent-relative links; verified ones are restored without enabling its unsafe-link
-    /// extraction switch. `leavingOut` is set for a recovered ZIP (`ZipRecovery.leftOut`): the damage
+    /// links like "a/../b" even when they stay inside; verified ones are restored without enabling its
+    /// unsafe-link extraction switch (`refusals`). `leavingOut` is set for a recovered ZIP (`ZipRecovery.leftOut`): the damage
     /// it was opened with is accepted, a problem with any file that isn't left out isn't.
     /// `names` are the ones Stow shows, for a ZIP whose own say something else to 7-Zip (`ZipNames`).
     func extract(_ archive: ArchiveInput, into directory: URL, paths: [String] = [], leavingOut: [String]? = nil,
                  names: [ZipNames.Name] = [], password: String? = nil,
                  progress: @escaping @Sendable (Double) -> Void) async throws(EngineError) -> Extracted {
         try await reading(archive) { input throws(EngineError) in
-            Self.isTarball(name: archive.name)
+            Self.isTarball(input, named: archive.name)
                 ? try await extractTarball(input, into: directory, paths: paths, progress: progress)
                 : try await extract(input, into: directory, paths: paths, leavingOut: leavingOut, names: names,
                                     password: password, progress: progress)
@@ -228,53 +235,94 @@ nonisolated struct SevenZip: Sendable {
         let refused = Self.refusedLinks(in: result.errors)
         let unwritable = Self.unwritableOutputs(in: result.errors, under: directory)
         // 7-Zip exits 2 when it refused a link; that alone is containment working, not a failure.
-        if leavingOut == nil { try Self.check(result, leaving: refused, unwritable) } else { try Self.check(recovering: result) }
+        // Nor is what follows a compressed file: gunzip leaves out padding and signatures as well.
+        let isWhole = input.start == .stream && Self.isIntact(result)
+        if leavingOut != nil { try Self.check(recovering: result) } else if !isWhole { try Self.check(result, leaving: refused, unwritable) }
         Self.removeEmptyFolders(leading: unwritable, in: directory)
         guard !refused.isEmpty, let restoration else {
             return Extracted(refusedLinks: refused, unwritable: unwritable, hasShownNames: hasShownNames)
         }
-        let verified = try await verifiedRefusedLinks(refused, input: input, password: password, recovering: leavingOut != nil)
-        return Extracted(refusedLinks: restoration.finish(refused, verified: verified), unwritable: unwritable, hasShownNames: hasShownNames)
+        let listed = try await confirm(refused, input: input, password: password, recovering: leavingOut != nil)
+        return Extracted(refusedLinks: restoration.finish(refused, listed), unwritable: unwritable, hasShownNames: hasShownNames)
     }
 
     /// Never trust a diagnostic to replace a file. Confirm a unique clean listed symlink and
     /// compare its actual bounded bytes; HFS+ listings do not include symbolic-link targets.
-    private func verifiedRefusedLinks(_ refused: [RemovedLink], input: Prepared, password: String?,
-                                      recovering: Bool = false) async throws(EngineError) -> Set<RemovedLink> {
-        guard refused.count <= 2_048 else { return [] }
-        let result: RunResult
+    private func confirm(_ refused: [RemovedLink], input: Prepared, password: String?,
+                         recovering: Bool) async throws(EngineError) -> ListedLinks {
         do {
-            result = try await read(["l", "-slt", "-sccUTF-8", input.path], input: input, password: password)
+            let result = try await read(["l", "-slt", "-sccUTF-8", input.path], input: input, password: password)
+            guard result.status == 0 || recovering else { return ListedLinks() }
+            var links = Self.listed(refused, in: result.output)
+            if !links.areTargetsListed {
+                let unread = links.symbolic.count > 2_048 ? [] : links.symbolic
+                links.symbolic = try await matching(unread[...], input: input, password: password, recovering: recovering)
+            }
+            return links
         } catch {
             if error.failure == .cancelled { throw error }
-            return []
+            return ListedLinks()
         }
-        guard result.status == 0 || recovering, let listing = Self.parseListing(result.output) else { return [] }
-        let entries = Dictionary(grouping: listing.entries) {
-            ContainedLinkRestoration.collisionKey(PathContainment.containedPath(for: $0.path))
-        }
-        var verified = Set<RemovedLink>()
-        for link in refused {
-            guard !link.path.contains(where: \.isNewline), !link.path.contains("\0"),
-                  PathContainment.containedPath(for: link.path) == link.path,
-                  let matches = entries[ContainedLinkRestoration.collisionKey(link.path)], matches.count == 1,
-                  let entry = matches.first, entry.path == link.path, entry.isSymlink, !entry.isFolder,
-                  (1...4_096).contains(entry.size),
-                  !link.target.contains("\u{FFFD}"),
-                  entry.linkTarget == nil || entry.linkTarget == link.target else { continue }
-            do {
-                // An include switch keeps a leading '-' or '@' in the entry name literal.
-                let bytes = try await read(["x", "-so", "-bd", "-sns-", "-spd", input.path, "-i!" + entry.path],
-                                           input: input, password: password, outputLimit: 4_096)
-                if recovering { try Self.check(recovering: bytes) }
-                if bytes.status == 0 || recovering, Self.refusedLinkBytesMatch(link, entry: entry, bytes: bytes.output) {
-                    verified.insert(link)
-                }
-            } catch {
-                if error.failure == .cancelled { throw error }
+    }
+
+    /// Refused links that the archive's own listing knows, in its order.
+    struct ListedLinks: Sendable {
+        var symbolic: [(link: RemovedLink, entry: ListedEntry)] = []
+        /// Not restored: one 7-Zip refuses is to a symbolic link, or stored through one.
+        var hard: [RemovedLink] = []
+        /// A TAR has the target in the entry's header, which is what the listing shows.
+        var areTargetsListed = false
+    }
+
+    /// Only where the archive has one entry for the place, as a disk sees it: 7-Zip numbers the second.
+    static func listed(_ refused: [RemovedLink], in output: String) -> ListedLinks {
+        let links = Dictionary(grouping: refused) { PathParts.diskKey($0.path) }
+        guard refused.count <= 50_000, let (archive, entries) = parseSections(output, item: { fields in
+            entry(from: fields).map { (entry: $0, isHardLink: fields["Hard Link"]?.isEmpty == false) }
+        }) else { return ListedLinks() }
+        let keys = entries.map { PathParts.diskKey(PathContainment.containedPath(for: $0.entry.path)) }
+        let counts = Dictionary(keys.lazy.filter { links[$0] != nil }.map { ($0, 1) }, uniquingKeysWith: +)
+        var listed = ListedLinks(areTargetsListed: archive["Type"] == "tar")
+        for ((entry, isHardLink), key) in zip(entries, keys) where counts[key] == 1 {
+            guard let link = links[key], link.count == 1, let link = link.first,
+                  !link.path.contains(where: \.isNewline), !link.path.contains("\0"), !link.target.contains("\u{FFFD}"),
+                  PathContainment.containedPath(for: entry.path) == link.path, !entry.isFolder else { continue }
+            if isHardLink {
+                listed.hard.append(link)
+            } else if entry.isSymlink, (1...4_096).contains(entry.size),
+                      entry.linkTarget == link.target || (entry.linkTarget == nil && !listed.areTargetsListed) {
+                listed.symbolic.append((link, entry))
             }
         }
-        return verified
+        return listed
+    }
+
+    /// The links whose stored bytes are the target 7-Zip named. Read in one go, since in a solid archive
+    /// one costs as much as all of them; in halves when they don't add up, to find the wrong one.
+    private func matching(_ links: ArraySlice<(link: RemovedLink, entry: ListedEntry)>, input: Prepared, password: String?,
+                          recovering: Bool) async throws(EngineError) -> [(link: RemovedLink, entry: ListedEntry)] {
+        guard !links.isEmpty else { return [] }
+        let size = links.reduce(0) { $0 + Int($1.entry.size) }
+        do {
+            let list = try NameList(links.map(\.entry.path))
+            defer { list.remove() }
+            let result = try await read(["x", "-so", "-bd", "-sns-"] + NameList.literally + [input.path] + list.including,
+                                        input: input, password: password, outputLimit: size)
+            if recovering { try Self.check(recovering: result) }
+            var bytes = Array(result.output.utf8)[...]
+            if result.status == 0 || recovering, bytes.count == size {
+                return links.filter { link, entry in
+                    defer { bytes = bytes.dropFirst(Int(entry.size)) }
+                    return Self.refusedLinkBytesMatch(link, entry: entry, bytes: String(decoding: bytes.prefix(Int(entry.size)), as: UTF8.self))
+                }
+            }
+        } catch {
+            if error.failure == .cancelled { throw error }
+        }
+        guard links.count > 1 else { return [] }
+        let middle = links.startIndex + links.count / 2
+        return try await matching(links[..<middle], input: input, password: password, recovering: recovering)
+            + matching(links[middle...], input: input, password: password, recovering: recovering)
     }
 
     /// APFS stores a terminating NUL in the symlink data fork and counts it in Size. Its explicit
@@ -450,7 +498,7 @@ nonisolated struct SevenZip: Sendable {
     /// "ERROR: Dangerous link path was ignored : Docs/link : ../../../etc/passwd"
     static func refusedLinks(in errors: String) -> [RemovedLink] {
         errors.split(whereSeparator: \.isNewline).compactMap { line in
-            guard let range = line.range(of: "Dangerous link path was ignored : ") else { return nil }
+            guard let range = refusals.lazy.compactMap({ line.range(of: $0 + " : ") }).first else { return nil }
             let rest = line[range.upperBound...]
             guard let separator = rest.range(of: " : ") else { return nil }
             return RemovedLink(path: PathContainment.containedPath(for: String(rest[..<separator.lowerBound])),
@@ -520,7 +568,7 @@ nonisolated struct SevenZip: Sendable {
     /// are what's left out of the output, not a failure. Stopped early, it left out more than those.
     static func check(_ result: RunResult, leaving refused: [RemovedLink], _ unwritable: [String]) throws(EngineError) {
         let otherErrors = result.errors.split(whereSeparator: \.isNewline).filter {
-            $0.hasPrefix("ERROR:") && !$0.contains("Dangerous link path was ignored") && !isUnwritable($0)
+            $0.hasPrefix("ERROR:") && !refusals.contains(where: $0.contains) && !isUnwritable($0)
         }
         let accounted = (!refused.isEmpty || !unwritable.isEmpty) && stoppingError(in: result.errors) == nil
         guard result.status != 0, !(result.status == 2 && otherErrors.isEmpty && accounted) else { return }

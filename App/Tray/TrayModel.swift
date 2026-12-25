@@ -354,7 +354,7 @@ nonisolated enum TrayRules {
         guard let first = one.identity, let second = other.identity, first.isSame(as: second) else { return false }
         guard let here = one.url, let there = other.url else { return true }
         return !(TrayLocator.isHardLink(here, to: first) && TrayLocator.isHardLink(there, to: second)
-                 && TrayLocator.canonical(here.path).caseInsensitiveCompare(TrayLocator.canonical(there.path)) != .orderedSame)
+                 && PathParts.diskKey(TrayLocator.canonical(here.path)) != PathParts.diskKey(TrayLocator.canonical(there.path)))
     }
 
     /// Click selection, Finder style: plain replaces, ⌘ toggles, ⇧ extends from the anchor.

@@ -10,17 +10,39 @@ nonisolated extension SevenZip {
     /// Numbered parts go by the name of the archive they were cut from.
     static func isTarball(name: String) -> Bool { tarSuffix(of: SplitArchive.baseName(name) ?? name) != nil }
 
+    /// The same for a file that can be read. Browsers unpack a download on the way and keep its name, so
+    /// "a.tar.gz" can be the TAR itself. Read as a stream it listed fine and then gave nothing.
+    static func isTarball(_ input: Prepared, named name: String) -> Bool { isTarball(name: name) && input.start != .archive }
+
     /// ".tar.zst" for "logs.tar.zst"; nil for a name that isn't a compressed TAR's.
     static func tarSuffix(of name: String) -> String? {
         let lower = name.lowercased()
         return ArchiveTypes.compressedTarEndings.first { lower.hasSuffix($0) }
     }
 
-    /// The tar's entries; nil when the stream doesn't hold a tar after all. `isPart`: throws when the
-    /// stream is cut off or damaged, which doesn't always keep 7-Zip from listing a tar, even an empty one.
-    func tarballEntries(_ input: Prepared, isPart: Bool = false) async throws(EngineError) -> [ListedEntry]? {
-        let result = try await pipeline(input, consumer: ["l", "-slt", "-sccUTF-8", "-si", "-ttar"], needsWholeStream: isPart)
+    /// The tar's entries; nil when the stream doesn't hold a tar after all. `mayLackParts`: numbered parts
+    /// that could be missing their last one, which throws `missingVolume`. 7-Zip can list a tar that's cut off.
+    func tarballEntries(_ input: Prepared, mayLackParts: Bool = false) async throws(EngineError) -> [ListedEntry]? {
+        let consumer = ["l", "-slt", "-sccUTF-8", "-si", "-ttar"]
+        if mayLackParts {
+            do throws(EngineError) {
+                let result = try await pipeline(input, consumer: consumer, needsWholeStream: true)
+                // Z doesn't always notice its own end missing, but the tar in it ends early then.
+                if result.status != 0, (result.output + "\n" + result.errors).split(whereSeparator: \.isNewline).contains("Unexpected end of archive") {
+                    throw EngineError(.missingVolume)
+                }
+                return result.status == 0 ? Self.parseListing(result.output)?.entries : nil
+            } catch {
+                guard error.failure == .failed else { throw error }
+                let name = (input.path as NSString).lastPathComponent
+                if SplitArchive.canBeCutOff(error.message, name: name) { throw EngineError(.missingVolume) }
+                // Damaged, and all there: like a whole archive.
+            }
+        }
+        let result = try await pipeline(input, consumer: consumer)
         guard result.status == 0, let listing = Self.parseListing(result.output) else { return nil }
+        // Nothing at all is what's left of a stream broken before its first file, too, not only an empty tar.
+        if listing.entries.isEmpty { _ = try await pipeline(input, consumer: consumer, checksStream: true) }
         return listing.entries
     }
 
@@ -41,18 +63,22 @@ nonisolated extension SevenZip {
         }
         defer { if let listFile { try? FileManager.default.removeItem(at: listFile) } }
 
+        let restoration = ContainedLinkRestoration(in: directory)
         let result = try await pipeline(input, consumer: arguments, checksStream: true, progress: progress)
         let refused = Self.refusedLinks(in: result.errors)
-        for link in refused {
-            let placeholder = directory.appending(path: link.path)
-            if (try? placeholder.resourceValues(forKeys: [.fileSizeKey]).fileSize) == 0 {
-                try? FileManager.default.removeItem(at: placeholder)
-            }
-        }
         let unwritable = Self.unwritableOutputs(in: result.errors, under: directory)
         try Self.check(result, leaving: refused, unwritable)
         Self.removeEmptyFolders(leading: unwritable, in: directory)
-        return Extracted(refusedLinks: refused, unwritable: unwritable)
+        guard !refused.isEmpty, let restoration else { return Extracted(refusedLinks: refused, unwritable: unwritable) }
+        // Once more through the stream, for what the TAR itself says about those links.
+        var listed = ListedLinks()
+        do {
+            let listing = try await pipeline(input, consumer: ["l", "-slt", "-sccUTF-8", "-si", "-ttar"])
+            if listing.status == 0 { listed = Self.listed(refused, in: listing.output) }
+        } catch {
+            if error.failure == .cancelled { throw error }
+        }
+        return Extracted(refusedLinks: restoration.finish(refused, listed), unwritable: unwritable)
     }
 
     /// Reads the whole stream against its checksum and the tar inside to its end, writing nothing.
