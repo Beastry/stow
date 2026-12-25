@@ -12,8 +12,8 @@ struct SettingsFaultTests {
     private static let page = CGSize(width: SettingsLayout.width - SettingsLayout.sidebarWidth, height: SettingsLayout.minHeight)
 
     /// SwiftUI draws the menus itself, so what they show is only in the picture.
-    private func picture(of window: HostedWindow) throws -> Data {
-        let view = try #require(window.window.contentView), image = try #require(view.bitmapImageRepForCachingDisplay(in: view.bounds))
+    private func picture(of window: NSWindow) throws -> Data {
+        let view = try #require(window.contentView), image = try #require(view.bitmapImageRepForCachingDisplay(in: view.bounds))
         view.cacheDisplay(in: view.bounds, to: image)
         return try #require(image.tiffRepresentation)
     }
@@ -28,7 +28,7 @@ struct SettingsFaultTests {
             defer { window.close() }
             try await window.settle()
             #expect(PackPreferences.threads == min(threads, cores))
-            return try picture(of: window)
+            return try picture(of: window.window)
         }
         let most = try await packing(cores)
         #expect(try await packing(1) != most)
@@ -47,16 +47,16 @@ struct SettingsFaultTests {
         }
         let window = try await section()
         defer { window.close() }
-        let before = try picture(of: window)
+        let before = try picture(of: window.window)
         let chosen = AppLanguage.running == .english ? ["zh-Hans-US", "en-US"] : ["en-US", "zh-Hans-US"]
         store.set(chosen, forKey: AppLanguage.key)
         NotificationCenter.default.post(name: NSApplication.didBecomeActiveNotification, object: NSApp)
         try await window.settle()
         let opened = try await section()
         defer { opened.close() }
-        let after = try picture(of: window)
+        let after = try picture(of: window.window)
         #expect(after != before)
-        #expect(try after == picture(of: opened))
+        #expect(try after == picture(of: opened.window))
         // Shown, not chosen again: System Settings' own list stays.
         #expect(store.persistentDomain(forName: name)?[AppLanguage.key] as? [String] == chosen)
     }
@@ -88,8 +88,9 @@ struct SettingsFaultTests {
         func bundleIdentifier(of app: URL) -> String? { "app.stow.Stow" }
     }
 
-    /// Every type is switched back to an app that's been deleted: why is said once, and the page still fits.
-    @Test func aLongReportLeavesTheButtonsInTheWindow() async throws {
+    /// Every type is switched back to an app that's been deleted. With a line for each, the list had no
+    /// height left and the buttons were below the window.
+    @Test func aLongReportLeavesTheListAndTheButtonsInTheWindow() async throws {
         let name = "SettingsFaultTests.\(UUID().uuidString)"
         let store = try #require(UserDefaults(suiteName: name))
         defer { store.removePersistentDomain(forName: name) }
@@ -97,15 +98,18 @@ struct SettingsFaultTests {
                   forKey: "PreviousDefaultApps")
         let model = Associations(registry: Registry(), stow: Registry.stow, stowIdentifier: "app.stow.Stow", defaults: store)
         model.selection = Set(ArchiveTypes.all.map(\.id))
-        func height() -> CGFloat {
-            NSHostingController(rootView: AssociationsView(model: model, showsTitle: false).frame(width: Self.page.width))
-                .sizeThatFits(in: Self.page).height
-        }
-        #expect(height() <= Self.page.height)
+        let window = HostedWindow(AssociationsView(model: model, showsTitle: false), size: Self.page)
+        defer { window.close() }
+        try await window.settle()
         await model.restorePrevious()
+        try await window.settle()
         let report = try #require(model.report)
         #expect(report.failed.count == ArchiveTypes.all.count)
-        #expect(height() <= Self.page.height)
+        func list(in view: NSView?) -> NSScrollView? {
+            view as? NSScrollView ?? view?.subviews.lazy.compactMap { list(in: $0) }.first
+        }
+        let list = try #require(list(in: window.window.contentView))
+        #expect(list.frame.height > Self.page.height / 3)
         #expect(report.failures.count == 2)
         #expect(report.failures.allSatisfy { $0.reason.contains("isn’t installed") })
     }
