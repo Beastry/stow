@@ -21,6 +21,8 @@ final class EditSession {
     var isListing = false
     /// True once the file on disk no longer matches `identity` (watcher or a failed Save).
     private(set) var changedOnDisk = false
+    /// Nothing is where the archive was, and it couldn't be followed: it was deleted, or its disk is gone.
+    private(set) var isGone = false
     var displayedPaths: [String: String] = [:]
     var undoManager: UndoManager?
     var onChange: (() -> Void)?
@@ -42,6 +44,16 @@ final class EditSession {
     @ObservationIgnored private var cachedPending: ArchiveListing? { didSet { cachedLinks = nil } }
     @ObservationIgnored private var cachedLinks: Set<String>?
     @ObservationIgnored private var watcher = ArchiveWatcher()
+    @ObservationIgnored private let bookmarks: FolderAccess.Bookmarks
+    /// Made while Stow may read the archive. macOS says where a moved file is, but lets a sandboxed app
+    /// read it there only through one of these.
+    @ObservationIgnored private var bookmark: Data?
+    @ObservationIgnored private var bookmarking: Task<Void, Never>?
+    /// Where the archive was followed to, while Stow may read it there.
+    @ObservationIgnored private var followed: URL?
+    @ObservationIgnored private var search: Task<Void, Never>?
+    /// An inner archive is Stow's own copy, which nobody moves.
+    private let isNested: Bool
     /// The archive as a saved password is filed under it, to take the password along when it's moved.
     @ObservationIgnored private var filed: ArchivePasswordIdentity?
     private var scoped: [URL] = []
@@ -67,8 +79,11 @@ final class EditSession {
     /// write as an external change.
     private var externalWriteDepth = 0
 
-    init(base: ArchiveListing, url: URL?, name: String? = nil, nested: Bool = false) {
+    init(base: ArchiveListing, url: URL?, name: String? = nil, nested: Bool = false,
+         bookmarks: FolderAccess.Bookmarks = .withoutMounting) {
         self.base = base
+        self.bookmarks = bookmarks
+        isNested = nested
         rawPaths = base.entries.filter { $0.rawPath != nil }.map(\.path)
         self.url = url
         let resolvedName = name ?? url?.lastPathComponent ?? "Archive"
@@ -80,14 +95,17 @@ final class EditSession {
 
     isolated deinit {
         for url in scoped { url.stopAccessingSecurityScopedResource() }
+        if let followed { bookmarks.stop(followed) }
+        search?.cancel()
         watcher.stop()
         removeTransferDirectories()
     }
 
     var isEdited: Bool { !operations.isEmpty }
     /// Shared command enablement for menus and toolbar controls.
-    var canSave: Bool { isEdited && !isSaving && !changedOnDisk }
-    var canSaveCopy: Bool { isEdited && !isSaving }
+    var canSave: Bool { isEdited && !isSaving && !changedOnDisk && !isGone }
+    /// A copy takes what wasn't edited from the archive, so it needs that too.
+    var canSaveCopy: Bool { isEdited && !isSaving && !isGone }
     var canRevert: Bool { isEdited && !isSaving }
 
     /// Shared Delete command enablement; invocation still explains read-only or path refusals.
@@ -98,7 +116,7 @@ final class EditSession {
     var changeCount: Int { operations.count }
     var summary: String { String(localized: "\(changeCount) unsaved changes") }
     /// Banner: edits pending and the file on disk no longer matches what Stow opened.
-    var showsExternalChange: Bool { changedOnDisk && isEdited && !isSaving }
+    var showsExternalChange: Bool { changedOnDisk && isEdited && !isSaving && !isGone }
 
     private var sourceEntries: [ListedEntry] {
         sourceFiles.values.flatMap { $0 }.map {
@@ -168,26 +186,141 @@ final class EditSession {
         guard let url else { return }
         identity = try? FileIdentity(of: url)
         if !isEdited { changedOnDisk = false }
+        // The new file took the old one's place, and that one was being watched.
+        startWatching(url)
     }
 
     private func startWatching(_ url: URL) {
         watcher.onChange = { [weak self] in
             guard let self, !self.isSaving, self.externalWriteDepth == 0 else { return }
             guard let current = self.url, current.standardizedFileURL == url.standardizedFileURL else { return }
-            self.followMove()
+            if self.identity != nil, !self.isNested, self.isGone || ArchiveFile.isGone(current) || self.renamedInPlace(current) != nil {
+                self.lookForFile(after: Self.settling)
+                return
+            }
             guard let identity = self.identity else {
                 self.markChangedOnDisk()
                 return
             }
-            if (try? FileIdentity(of: current)) != identity {
-                self.markChangedOnDisk()
+            let now = try? FileIdentity(of: current)
+            if now != identity {
+                if let now, now.mark != identity.mark { self.markChangedOnDisk() }
+                // It may be another file, to be watched instead of the old one, or readable by then.
+                self.lookForFile(after: Self.settling)
             }
         }
+        watcher.onPlaceChange = { [weak self] in self?.lookForFile() }
         watcher.watch(url)
         filed = ArchivePasswordIdentity.make(url: url)
+        bookmarking?.cancel()
+        guard !isNested, identity != nil else { return }
+        // Once the archive is on show, which needn't wait for this.
+        bookmarking = Task { [weak self, create = bookmarks.createAside] in
+            guard let made = await create(url), !Task.isCancelled, let self, self.url == url else { return }
+            self.bookmark = made
+        }
     }
 
-    /// Moved or renamed in Finder. The window doesn't go along, but the saved password does, or Stow would
+    // MARK: - An archive that goes away
+
+    /// An app that writes the archive again may move the old file aside before the new one is in its place.
+    private static let settling = Duration.milliseconds(500)
+
+    /// Has `findFile` look, on any word of the archive or when a step couldn't read it. A wait that has
+    /// begun isn't cut short, or Stow would go along with the old file.
+    func lookForFile(after delay: Duration = .zero) {
+        guard identity != nil, !isNested else { return }
+        let delay = search == nil ? delay : max(delay, Self.settling)
+        search?.cancel()
+        search = Task { [weak self] in
+            if delay > .zero { try? await Task.sleep(for: delay) }
+            guard !Task.isCancelled else { return }
+            await self?.findFile()
+            if !Task.isCancelled { self?.search = nil }
+        }
+    }
+
+    /// Looks whether the archive is still where it was and the same file, and where it went if not.
+    func findFile() async {
+        guard let known = identity, !isNested, let url else { return }
+        let (isThere, now) = await Self.look(at: url)
+        // Stow itself may have written it meanwhile.
+        guard !Task.isCancelled, self.url == url, identity == known, !isSaving, externalWriteDepth == 0 else { return }
+        followMove()
+        if !isThere {
+            if !follow(), !isGone { isGone = true }
+        } else if let now {
+            if let renamed = renamedInPlace(url) {
+                move(to: renamed, as: now)
+            } else if isGone || changedOnDisk || now != known {
+                isGone = false
+                settle(at: url, as: now)
+            }
+        }
+        // There, but not to be read just now, as on a disk that doesn't answer: that says nothing about
+        // what's in it, so all stays as it is until Stow looks again.
+    }
+
+    /// Off the main thread: a server that went away can take a while to say so.
+    @concurrent private static func look(at url: URL) async -> (isThere: Bool, identity: FileIdentity?) {
+        ArchiveFile.isGone(url) ? (false, nil) : (true, try? FileIdentity(of: url))
+    }
+
+    /// The new name, when only its capitals changed: most disks still find such a file under the old one.
+    private func renamedInPlace(_ url: URL) -> URL? {
+        guard let name = watcher.current?.url.lastPathComponent, name != url.lastPathComponent,
+              name.lowercased() == url.lastPathComponent.lowercased() else { return nil }
+        return url.deletingLastPathComponent().appending(path: name, directoryHint: .notDirectory)
+    }
+
+    /// Goes along with an archive that was renamed or moved, if macOS says where it is and lets Stow read
+    /// it there. Not into the Trash: whoever put it there is done with it.
+    private func follow() -> Bool {
+        if let bookmark, let place = try? bookmarks.resolve(bookmark).url {
+            let isScoped = bookmarks.start(place)
+            if let now = identity(followingTo: place) {
+                if let followed { bookmarks.stop(followed) }
+                followed = isScoped ? place : nil
+                move(to: place, as: now)
+                return true
+            }
+            if isScoped { bookmarks.stop(place) }
+        }
+        // In a folder Stow may read anyway.
+        guard let place = watcher.current?.url, let now = identity(followingTo: place) else { return false }
+        move(to: place, as: now)
+        return true
+    }
+
+    /// The file at `place`, if the archive can be followed there.
+    private func identity(followingTo place: URL) -> FileIdentity? {
+        guard !place.pathComponents.contains(where: { $0 == ".Trash" || $0 == ".Trashes" }) else { return nil }
+        return try? FileIdentity(of: place)
+    }
+
+    private func move(to place: URL, as now: FileIdentity) {
+        isGone = false
+        url = place
+        name = place.lastPathComponent
+        settle(at: place, as: now)
+        onURLChange?(place)
+    }
+
+    /// The archive is at `url`, after it was away, moved or written again. A disk that's connected again gives
+    /// its files other identifiers, so this goes by what's in the file.
+    private func settle(at url: URL, as now: FileIdentity) {
+        if now.mark == identity?.mark {
+            identity = now
+            changedOnDisk = false
+        } else {
+            // It may lead to the old file, wherever that is.
+            bookmark = nil
+            markChangedOnDisk()
+        }
+        startWatching(url)
+    }
+
+    /// Moved or renamed in Finder: the saved password goes along, also where the window can't, or Stow would
     /// ask for it when the archive is opened again. A file that took its place means another app replaced
     /// the archive: that one keeps the name and the password's entry.
     private func followMove() {
@@ -217,6 +350,8 @@ final class EditSession {
     func revealExternalChangeForDemo() {
         markChangedOnDisk()
     }
+
+    func revealGoneForDemo() { isGone = true }
 
     @discardableResult func requireEditable() -> Bool {
         guard !isListing else { return false }
@@ -582,6 +717,8 @@ final class EditSession {
     private func clearAfterSuccessfulWrite(listing: ArchiveListing, at url: URL) {
         let settled = onSettle?(.saved)
         base = listing
+        // It leads to the archive this is a copy of.
+        if self.url != url { bookmark = nil }
         self.url = url
         name = url.lastPathComponent
         identity = try? FileIdentity(of: url)
@@ -603,6 +740,10 @@ final class EditSession {
     func save(password: String?, asksAgain: Bool = false) async -> Bool {
         refusedPassword = false
         guard requireEditable(), isEdited, let url else { return false }
+        if isGone {
+            message = EngineError(.fileGone).message
+            return false
+        }
         if changedOnDisk {
             message = String(localized: "The archive changed on disk. Reload it or save a copy.")
             return false
@@ -646,6 +787,7 @@ final class EditSession {
                     _ = await Prompts.explain(failure, in: .editing)
                 }
             }
+            lookForFile()
             return false
         }
     }
@@ -661,6 +803,7 @@ final class EditSession {
             if base.recovery != nil { format = EditableFormat(listing: listing, fileName: name) }
             base = listing
             identity = try? FileIdentity(of: url)
+            isGone = false
             changedOnDisk = false
             cachedPending = nil
             operations = []
@@ -686,6 +829,10 @@ final class EditSession {
                                      replacing: Bool = false) async -> Bool {
         refusedPassword = false
         guard requireEditable(), isEdited, let url else { return false }
+        if isGone {
+            message = EngineError(.fileGone).message
+            return false
+        }
         progress = 0
         isSaving = true
         defer { isSaving = false }
@@ -709,6 +856,10 @@ final class EditSession {
     @discardableResult func renameArchive(to newName: String) async -> Bool {
         guard !isListing else { return false }
         guard !isSaving, let url else { return false }
+        if isGone {
+            message = EngineError(.fileGone).message
+            return false
+        }
         let parent = url.deletingLastPathComponent()
         guard await FolderAccess.shared.writableFolder(
             parent,

@@ -94,7 +94,9 @@ struct ContentGrid: View {
                     .scrolls(with: scroller)
                 }
                 .onScrollGeometryChange(for: Int.self) { geometry in
-                    let offset = geometry.visibleRect.minY - metrics.inset
+                    // The first row below the path and the notices, which lie over the icons. One scrolled
+                    // right to the top there can be a fraction off.
+                    let offset = geometry.visibleRect.minY + geometry.contentInsets.top - metrics.inset + 1
                     return max(0, Int(offset / (metrics.tileHeight + metrics.spacing)))
                 } action: { _, row in
                     let index = row * metrics.columns
@@ -327,12 +329,19 @@ struct ContentList: View {
     /// while someone is typing (#177).
     @FocusState private var isFocused: Bool
 
+    /// A header's click arrives as the new order; the table draws its arrow from the model's.
+    private var sortOrder: Binding<[ListSort]> {
+        Binding { [model.listSort] } set: { order in
+            if let sort = order.first { model.sortList(by: sort) }
+        }
+    }
+
     var body: some View {
         // The reader keeps a new `listGeneration` to the table. Without it that made the watcher in the
         // table's background again too, which remembers where the list was; the watcher does the scrolling.
         ScrollViewReader { _ in
-            Table(of: ArchiveEntry.self, selection: $model.selection) {
-                TableColumn(String(localized: "Name")) { entry in
+            Table(of: ArchiveEntry.self, selection: $model.selection, sortOrder: sortOrder) {
+                TableColumn(String(localized: "Name"), sortUsing: ListSort(.name)) { entry in
                     HStack(spacing: Space.s) {
                         RowIcon(entry: entry, model: model)
                             .accessibilityHidden(true)
@@ -364,7 +373,7 @@ struct ContentList: View {
                 // `BrowserView.minFilesWidth`, so no column is cut off in the smallest window.
                 .width(min: 130, ideal: 320)
 
-                TableColumn(String(localized: "Size")) { entry in
+                TableColumn(String(localized: "Size"), sortUsing: ListSort(.size)) { entry in
                     Text(entry.sizeFigure)
                         .monospacedDigit()
                         .foregroundStyle(.secondary)
@@ -372,13 +381,13 @@ struct ContentList: View {
                 .width(min: 70, ideal: 84, max: 110)
                 .alignment(.trailing)
 
-                TableColumn(String(localized: "Kind")) { entry in
-                    Text(model.archive.dropTarget(at: entry.path) != nil ? String(localized: "Shortcut") : entry.kindDescription.capitalizedFirst)
+                TableColumn(String(localized: "Kind"), sortUsing: ListSort(.kind)) { entry in
+                    Text(model.kind(of: entry))
                         .foregroundStyle(.secondary).lineLimit(1)
                 }
                 .width(min: 64, ideal: 150, max: 220)
 
-                TableColumn(String(localized: "Modified")) { entry in
+                TableColumn(String(localized: "Modified"), sortUsing: ListSort(.modified)) { entry in
                     Text(entry.modified, format: .dateTime.day().month(.abbreviated).year())
                         .monospacedDigit()
                         .foregroundStyle(.secondary)
@@ -583,12 +592,12 @@ struct TableClickSelection: NSViewRepresentable {
             guard let clip = table.enclosingScrollView?.contentView else { return }
             clip.postsBoundsChangedNotifications = true
             boundsMonitor = NotificationCenter.default.addObserver(forName: NSView.boundsDidChangeNotification,
-                                                                   object: clip, queue: .main) { [weak self, weak table] _ in
+                                                                   object: clip, queue: .main) { [weak self, weak table, weak clip] _ in
                 MainActor.assumeIsolated {
-                    guard let self, let table else { return }
+                    guard let self, let table, let clip else { return }
                     if self.awaitsInset, table.enclosingScrollView?.contentInsets.top == self.place?.inset { self.takePlace(in: table) }
                     guard self.model.isSearching else { return }
-                    let row = table.rows(in: table.visibleRect).location
+                    let row = table.row(at: NSPoint(x: 1, y: max(0, clip.bounds.minY + Self.covered(in: table)) + 1))
                     if self.model.visibleEntries.indices.contains(row) {
                         self.model.recordSearchScrollAnchor(self.model.visibleEntries[row].id)
                     }
@@ -623,6 +632,11 @@ struct TableClickSelection: NSViewRepresentable {
             }
         }
 
+        /// How much of the list's top lies under the path, the notices and its own header.
+        private static func covered(in table: NSTableView) -> CGFloat {
+            (table.enclosingScrollView?.contentInsets.top ?? 0) + (table.headerView?.frame.height ?? 0)
+        }
+
         /// Where the list is scrolled to once the row shows, or nil while the table isn't ready.
         private func scroll(to id: ArchiveEntry.ID, atTop: Bool) -> CGFloat? {
             installDragSource()
@@ -631,16 +645,17 @@ struct TableClickSelection: NSViewRepresentable {
             // The place kept from before the list was built again gives way to the row.
             place = nil
             awaitsInset = false
-            let clip = scroll.contentView, insets = scroll.contentInsets
+            let clip = scroll.contentView, insets = scroll.contentInsets, covered = Self.covered(in: table)
             let frame = table.rect(ofRow: row)
             var y = clip.bounds.minY
-            if atTop || frame.minY < y + insets.top {
-                y = frame.minY - insets.top
+            if atTop || frame.minY < y + covered {
+                // With the first row comes the room above it.
+                y = (row == 0 ? 0 : frame.minY) - covered
             } else if frame.maxY > clip.bounds.maxY - insets.bottom {
                 y = frame.maxY + insets.bottom - clip.bounds.height
             }
-            let bottom = max(-insets.top, table.frame.height + insets.bottom - clip.bounds.height)
-            y = min(max(y, -insets.top), bottom)
+            let bottom = max(-covered, table.frame.height + insets.bottom - clip.bounds.height)
+            y = min(max(y, -covered), bottom)
             if y != clip.bounds.minY {
                 clip.scroll(to: NSPoint(x: clip.bounds.minX, y: y))
                 scroll.reflectScrolledClipView(clip)

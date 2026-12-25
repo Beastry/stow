@@ -86,7 +86,8 @@ struct BrowserView: View {
             .safeAreaInset(edge: .bottom, spacing: 0) {
                 VStack(spacing: 0) {
                     ExternalEditsBar(model: model)
-                    if model.editSession.showsExternalChange { ExternalChangeBar(model: model) }
+                    if let name = model.missingArchiveName { ArchiveGoneBar(name: name, isEdited: model.editSession.isEdited) }
+                    else if model.editSession.showsExternalChange { ExternalChangeBar(model: model) }
                     // Save is in the title bar; the bar says what's pending and offers Revert.
                     else if model.editSession.isEdited { UnsavedChangesBar(model: model, showsSave: false) }
                 }
@@ -225,11 +226,12 @@ struct BrowserView: View {
         Button("Archive Info", systemImage: "info.circle") { showsArchiveInfo = true }
         if let url = model.levels.first?.archive.source?.url {
             Button("Show in Finder", systemImage: "folder") { NSWorkspace.shared.activateFileViewerSelecting([url]) }
+                .disabled(model.missingArchiveName != nil)
         }
         Button("Verify Archive", systemImage: "checkmark.circle") { app.verifyOpenArchive() }
             .disabled(!model.canVerifySavedArchive)
         Button("Rename Archive…", systemImage: "pencil") { Task { await model.renameArchive() } }
-            .disabled(model.archive.source == nil || model.editSession.isSaving || model.levels.count != 1)
+            .disabled(model.archive.source == nil || model.editSession.isSaving || model.levels.count != 1 || model.missingArchiveName != nil)
         Divider()
         Button("Close Archive", systemImage: "xmark") { app.closeArchive() }
     }

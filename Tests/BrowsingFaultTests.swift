@@ -304,7 +304,8 @@ struct BrowsingFaultTests {
         let start = ContinuousClock.now
         let preview = await PreviewService.read(file, kind: EntryKind.infer(fromName: file.lastPathComponent))
         let took = ContinuousClock.now - start
-        #expect(took < .seconds(3))
+        // Only a hang would take this long; a busy machine took over 3 s.
+        #expect(took < .seconds(20))
         switch preview {
         case .image, .font, .table: Issue.record("Nonsense shown as \(preview)")
         default: break
@@ -408,12 +409,18 @@ struct BrowsingFaultTests {
         let findings = model.archive.checkup.map(\.title)
         if how == "delete" { try FileManager.default.removeItem(at: zip) }
         else { try FileManager.default.moveItem(at: zip, to: folder.url.appending(path: "Gone.zip")) }
-        try await Task.sleep(for: .milliseconds(600))
+        try await wait { how == "delete" ? model.missingArchiveName != nil : model.archive.name == "Gone.zip" }
         #expect(model.archive.files.count == 2)
         #expect(Set(model.archive.checkup.map(\.title)).isSubset(of: findings))
         let now = try #require(model.archive.entry(at: "a.txt"))
         #expect(now.modified == a.modified)
         let b = try #require(model.archive.entry(at: "b.txt"))
+        // Renamed, it's read under its new name.
+        guard how == "delete" else {
+            let file = try await model.previews.file(for: b, in: model.archive)
+            #expect(try String(contentsOf: file, encoding: .utf8) == "second")
+            return
+        }
         do {
             _ = try await model.previews.file(for: b, in: model.archive)
             Issue.record("read a file from an archive that isn't there")

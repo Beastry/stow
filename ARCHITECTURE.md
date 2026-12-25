@@ -44,6 +44,14 @@ a Zstd-in-7Z decoder registration, and TAR pax reading fixes for archives made b
   where they would actually be written, plus listing-time Checkup findings. A size the archive doesn't
   store (BZIP2, Z, streamed RAR or LZ4) is `isSizeUnknown`, with `size` 0: totals say "At least", and nothing
   is worked out from it.
+- **While open:** `ArchiveWatcher` hears of the file through a descriptor, which also says where it was
+  moved, but the sandbox refuses to read it there. `EditSession` keeps a security-scoped bookmark from when the
+  archive was opened and follows with that. Nothing is sent when a folder above the file moves, so it
+  looks again when Stow comes to the front, and when a disk is connected, ejected or renamed. Half a second's
+  wait tells a deleted or moved archive from one that another app is writing again: with a new file in the
+  old one's place, that one is watched and counts as changed. The saved password goes along after the
+  same wait. An app that takes longer to write the new file is followed to its old one. A disk connected again gives its files other
+  identifiers, so size, date and contents decide whether it's the same archive.
 - **Before opening:** `ArchiveFile.check` tells a file that's gone (105) or empty (106) from a damaged one,
   before any folder is asked for.
 - **Embedded ZIP compatibility:** after an unrecognized-input failure, listing, extraction and

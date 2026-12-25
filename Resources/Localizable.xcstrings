@@ -11,12 +11,32 @@
         }
       }
     },
+    "Ascending": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "升序"
+          }
+        }
+      }
+    },
     "Collapse %@": {
       "localizations": {
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
             "value": "折叠 %@"
+          }
+        }
+      }
+    },
+    "Descending": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "降序"
           }
         }
       }
@@ -67,6 +87,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "已折叠"
+          }
+        }
+      }
+    },
+    "Sort By": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "排序方式"
           }
         }
       }
@@ -19973,6 +20003,26 @@
           "stringUnit": {
             "state": "translated",
             "value": "它已被移动、重新命名或删除，或者所在的磁盘未连接。请将它放回原处或连接磁盘，然后重试。"
+          }
+        }
+      }
+    },
+    "Put it back or connect its disk to go on.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "请将它放回原处，或连接它所在的磁盘以继续。"
+          }
+        }
+      }
+    },
+    "Put it back or connect its disk to save your changes.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "请将它放回原处，或连接它所在的磁盘以存储更改。"
           }
         }
       }

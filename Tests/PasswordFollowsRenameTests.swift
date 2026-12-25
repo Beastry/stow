@@ -1,4 +1,4 @@
-import Foundation
+import AppKit
 import Testing
 @testable import Stow
 
@@ -109,19 +109,40 @@ extension VaultTests {
                 try FileManager.default.createDirectory(at: trash, withIntermediateDirectories: false)
                 let trashed = trash.appending(path: "Handoff.zip")
                 try FileManager.default.moveItem(at: archive, to: trashed)
-                #expect(try await eventually { session.changedOnDisk })
+                #expect(try await eventually { session.isGone })
                 #expect(ArchivePasswordVault.recalled(for: trashed) == nil)
                 try FileManager.default.moveItem(at: trashed, to: archive)
                 #expect(ArchivePasswordVault.recalled(for: archive) == "one")
             }
         }
 
-        /// Another app saves by moving the old file aside. The new one is the archive people know.
-        @Test func aFileMovedAsideForANewOneIsNotFollowed() async throws {
+        /// The file hears nothing of that, so Stow looks when it comes to the front.
+        @Test func aMovedFolderTakesThePasswordAlong() async throws {
+            try await with { session, archive, folder in
+                let id = try #require(saved.entries.first).id
+                let inside = folder.appending(path: "Projects", directoryHint: .isDirectory), moved = folder.appending(path: "Done")
+                try FileManager.default.createDirectory(at: inside, withIntermediateDirectories: false)
+                let first = inside.appending(path: "Handoff.zip")
+                try FileManager.default.moveItem(at: archive, to: first)
+                #expect(try await eventually { ArchivePasswordVault.recalled(for: first) == "one" })
+                try FileManager.default.moveItem(at: inside, to: moved)
+                NotificationCenter.default.post(name: NSApplication.didBecomeActiveNotification, object: NSApp)
+                let place = moved.appending(path: "Handoff.zip")
+                #expect(try await eventually { ArchivePasswordVault.recalled(for: place) == "one" })
+                expectOne(id, for: place, name: nil)
+                withExtendedLifetime(session) {}
+            }
+        }
+
+        /// Another app saves by moving the old file aside. The new one, there at once or a moment later, is
+        /// the archive people know.
+        @Test(arguments: [0, 80])
+        func aFileMovedAsideForANewOneIsNotFollowed(milliseconds: Int) async throws {
             try await with { session, archive, folder in
                 let aside = folder.appending(path: "Handoff (old).zip")
                 let path = saved.entries.first?.identity.path
                 try FileManager.default.moveItem(at: archive, to: aside)
+                try await Task.sleep(for: .milliseconds(milliseconds))
                 try ZipFixture(entries: [.file("a.txt", "a newer version")]).write(to: archive)
                 #expect(try await eventually { session.changedOnDisk })
                 #expect(saved.entries.map(\.identity.path) == [path])

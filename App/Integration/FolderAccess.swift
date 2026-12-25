@@ -19,6 +19,9 @@ final class FolderAccess {
         var create: @MainActor (URL) throws -> Data
         var start: @MainActor (URL) -> Bool
         var stop: @MainActor (URL) -> Void
+        /// `create` for a file nobody waits for. macOS asks the file's disk, so not on the main thread: a slow
+        /// server would hold up the window.
+        var createAside: @Sendable (URL) async -> Data? = { await Self.bookmarkData(for: $0) }
         /// Where a bookmark that doesn't resolve leads, when that's on a disk that isn't connected.
         /// macOS fails for it exactly as for a deleted folder.
         var offline: @MainActor (Data) -> URL? = { _ in nil }
@@ -31,6 +34,10 @@ final class FolderAccess {
         }, create: { try $0.bookmarkData(options: .withSecurityScope) },
         start: { $0.startAccessingSecurityScopedResource() }, stop: { $0.stopAccessingSecurityScopedResource() },
         offline: offlineFolder)
+
+        @concurrent private nonisolated static func bookmarkData(for url: URL) async -> Data? {
+            try? url.bookmarkData(options: .withSecurityScope)
+        }
 
         /// The bookmark remembers its volume, which is or isn't mounted now.
         private static func offlineFolder(_ data: Data) -> URL? {
