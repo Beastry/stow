@@ -423,7 +423,10 @@ final class ArchiveEngine {
                           others: parts.dropFirst().map { .init(url: $0, name: $0.lastPathComponent) })
         }
         do { return Source(file: SendableHandle(try FileHandle(forReadingFrom: archive)), name: archive.lastPathComponent) }
-        catch { throw EngineError(.failed, error.localizedDescription) }
+        catch CocoaError.fileWriteNoPermission, CocoaError.fileReadNoPermission {
+            // macOS words it as a file that can't be saved, and Stow then blamed the folder it was extracting to.
+            throw .unreadable(archive.lastPathComponent)
+        } catch { throw EngineError(.failed, error.localizedDescription) }
     }
 
     /// Sends the other parts to the engine, one after another, for the operation that follows. Whatever

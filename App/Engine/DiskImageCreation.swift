@@ -59,7 +59,8 @@ enum DiskImageCreation {
     }
 
     /// The first name an HFS+ disk can't hold. It stores an accented or Korean letter as its parts, so a
-    /// name that fits on any other disk of a Mac can be too long for it, and hdiutil doesn't say which.
+    /// name that fits on any other disk of a Mac can be too long for it. Copying the file fails too, and
+    /// neither macOS nor hdiutil says that the name is why.
     nonisolated static func nameTooLong(in stagedPaths: [String]) -> String? {
         for path in stagedPaths {
             for name in PathParts.names(in: path) where name.decomposedStringWithCanonicalMapping.utf16.count > PathParts.longestName {
@@ -81,6 +82,9 @@ enum DiskImageCreation {
     static func run(_ items: [TreeStream.Item], request: CreateRequest, named name: String, in destination: URL,
                     conflict: ArchiveCreation.Conflict, portableNames: Bool = false,
                     onProgress: @escaping @Sendable (Double) -> Void) async throws(EngineError) -> ArchiveCreation.Result {
+        if let name = nameTooLong(in: portableNames ? items.map(\.path) : layout(items).map(\.path)) {
+            throw EngineError(.failed, String(localized: "“\(name)” is too long a name for a disk image. Rename it and try again."))
+        }
         let staging: URL
         do {
             staging = try FileManager.default.url(for: .itemReplacementDirectory, in: .userDomainMask,
@@ -126,9 +130,6 @@ enum DiskImageCreation {
             }
         }
         if !usedCreate {
-            if let name = nameTooLong(in: portableNames ? items.map(\.path) : layout(items).map(\.path)) {
-                throw EngineError(.failed, String(localized: "“\(name)” is too long a name for a disk image. Rename it and try again."))
-            }
             do {
                 try await run(hdiutil, ["makehybrid", "-hfs", "-hfs-volume-name", volumeName,
                                "-default-volume-name", volumeName, "-o", raw.path, volume.path], writingTo: work)

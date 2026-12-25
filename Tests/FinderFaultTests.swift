@@ -61,7 +61,7 @@ struct FinderFaultTests {
     }
 
     /// Its folder is allowed, but the archive's own permissions say no. Stow asked for the folder again,
-    /// and then stopped without saying anything.
+    /// and then stopped without saying anything. Elsewhere it said "Stow can't save to" the folder.
     @Test func anArchiveThatMayNotBeReadIsExplained() async throws {
         let place = try TemporaryFolder()
         let archive = place.url.appending(path: "Locked.zip")
@@ -90,7 +90,11 @@ struct FinderFaultTests {
             while actions.pendingRequests > 0, ContinuousClock.now < deadline { try await Task.sleep(for: .milliseconds(10)) }
         }
         #expect(failures.map(\.kind) == [.noReadAccess, .noReadAccess])
+        #expect(failures.first?.title.contains("Locked.zip") == true && failures.first?.action == .showInFinder, "\(failures)")
         #expect(asked == 1, "the folder is allowed by then")
+        let content = try await ArchivePreviewLoader.load(archive) { try await ArchiveEngine.shared.list($0) }
+        guard case .fallback(let fallback) = content else { Issue.record("listed"); return }
+        #expect(fallback.message == EngineError.unreadable("Locked.zip").message)
     }
 
     /// Quick Look is given the one file. For "a.zip.001" it said that the folder may not be viewed.

@@ -195,6 +195,15 @@ struct Failure: Equatable, Sendable {
             return
         }
         let engine = EngineError(error)
+        if engine.unreadableItem == name, operation != .pack {
+            // The archive itself, whatever folder it was being extracted to.
+            self.init(kind: .noReadAccess, title: String(localized: "Stow isn’t allowed to read “\(name)”"),
+                      advice: String(localized: "Stow still can’t read this file. Check its permissions in Finder, or save a copy to Downloads and open that copy."),
+                      action: .showInFinder, code: ErrorCode(operation.area, .noReadAccess))
+            diagnostic = ErrorReport.diagnostic(for: error, message: engine.message)
+            facts = ProblemFacts(error, message: engine.message, fileName: name)
+            return
+        }
         if let item = engine.unreadableItem {
             // Before looking for a cause: the folder being written to has nothing to do with it.
             self.init(kind: .sourceUnreadable, title: String(localized: "Stow can’t read “\(item)”"),

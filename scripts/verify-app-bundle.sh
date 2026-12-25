@@ -60,6 +60,15 @@ for p in "$app/Contents/XPCServices/StowEngine.xpc" \
          "$sparkle_b/Updater.app"; do
   [[ -e $p ]] || fail "missing ${p#"$app"/}"
 done
+# The source that ships with 7zz holds each of Stow's patches and every file they change.
+while IFS= read -r -d '' source_archive; do
+  members=$(tar -tJf "$source_archive") || fail "unreadable 7-Zip corresponding source"
+  for patch in scripts/patches/7zip/*.patch; do
+    for member in "./${patch##*/}" $(sed -n 's|^+++ b/\([^[:space:]]*\).*|./\1|p' "$patch"); do
+      grep -Fxq "$member" <<< "$members" || fail "corresponding source omits $member"
+    done
+  done
+done < <(find "$app/Contents" -type f -name 7-Zip-Stow-Source.tar.xz -print0)
 # Stow 0.1.16-0.1.19 embedded a menu-bar Tray helper here; Stow no longer has one (#440).
 [[ ! -e "$app/Contents/Helpers" ]] || fail "unexpected Contents/Helpers (the Tray helper was removed in #440)"
 
@@ -77,7 +86,6 @@ while IFS= read -r -d '' engine; do
                   ./CPP/7zip/Bundles/Alone2/makefile.gcc ./C/var_mac_arm64.mak \
                   ./C/var_mac_x64.mak ./DOC/License.txt ./DOC/copying.txt ./build-stow-7zip.sh \
                   ./CPP/7zip/Archive/Tar/TarIn.cpp ./CPP/7zip/Archive/Tar/TarHandler.cpp \
-                  ./CPP/7zip/Archive/HfsHandler.cpp ./hfs-hard-links.patch \
                   ./STOW-MODIFICATIONS.txt ./zstd-7z-decoder.patch ./tar-pax-headers.patch; do
       grep -Fxq "$member" <<< "$members" || fail "corresponding source omits $member"
     done
