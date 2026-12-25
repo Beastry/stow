@@ -267,7 +267,7 @@ private struct EntryDetail: View {
             // As tall as what it shows: a few lines of text take a few lines, a photo its own shape,
             // not a fixed poster with empty space around it.
             Group {
-                if model.archive.source != nil, entry.kind.isPreviewable {
+                if model.archive.source != nil, entry.isPreviewable {
                     RichPreviewView(entry: entry, model: model, fitsContent: true)
                 } else if let target = model.archive.dropTarget(at: entry.path) {
                     DropTargetIcon(target: target)

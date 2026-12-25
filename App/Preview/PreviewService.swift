@@ -3,6 +3,7 @@ import AVFoundation
 import CoreText
 import ImageIO
 import QuickLookThumbnailing
+import UniformTypeIdentifiers
 
 /// What a hover or inspector preview shows, read from the entry's real bytes.
 enum RichPreview: @unchecked Sendable {
@@ -15,6 +16,33 @@ enum RichPreview: @unchecked Sendable {
     case video(frame: NSImage?, duration: Double?, media: URL? = nil)
     case thumbnail(NSImage)
     case unavailable(String)
+
+    /// The file a player needs, for audio and video.
+    var media: URL? {
+        switch self {
+        case .audio(_, _, _, _, let media), .video(_, _, let media): media
+        default: nil
+        }
+    }
+
+    /// About how much memory it holds.
+    var bytes: Int {
+        func size(_ image: NSImage?) -> Int {
+            (image?.representations ?? []).reduce(0) { $0 + $1.pixelsWide * $1.pixelsHigh * 4 }
+        }
+        return switch self {
+        case .image(let image), .thumbnail(let image): size(image)
+        case .audio(let artwork, _, _, _, _): size(artwork)
+        case .video(let frame, _, _): size(frame)
+        case .text(let text, _): text.utf8.count
+        case .table, .font, .unavailable: 4_096
+        }
+    }
+}
+
+private final class KeptPreview {
+    let preview: RichPreview
+    init(_ preview: RichPreview) { self.preview = preview }
 }
 
 /// Thumbnails and previews of a window's archive. Files come from its `PreviewCache`; nothing is
@@ -33,6 +61,8 @@ final class PreviewService {
     var stagedSource: (ArchiveEntry, Archive) -> URL? = { _, _ in nil }
 
     private let thumbnails = NSCache<NSString, NSImage>()
+    /// The last few files looked at, so going back to one shows it at once instead of reading it again.
+    private let previews = NSCache<NSString, KeptPreview>()
     private var failed = Set<String>()
     private var batch: [ArchiveEntry] = []
     private var batchTask: Task<[String: URL], Never>?
@@ -45,6 +75,7 @@ final class PreviewService {
 
     func releaseCachedImages() {
         thumbnails.removeAllObjects()
+        previews.removeAllObjects()
         appIcons.removeAllObjects()
     }
 
@@ -60,6 +91,8 @@ final class PreviewService {
     init(cache: PreviewCache = PreviewCache()) {
         self.cache = cache
         thumbnails.countLimit = 2_000
+        previews.countLimit = 24
+        previews.totalCostLimit = 24 << 20
     }
 
     /// Whether a tile should try for a real thumbnail rather than the type's icon.
@@ -100,7 +133,7 @@ final class PreviewService {
             url = await batchedFile(for: entry, in: archive)
         }
         guard let url, !Task.isCancelled else { return nil }
-        let image = await Self.quickLookThumbnail(of: url, side: side)
+        let image = await Self.quickLookThumbnail(of: Self.quickLookFile(for: url), side: side)
         guard !Task.isCancelled else { return nil }
         if let image {
             thumbnails.setObject(image, forKey: key as NSString)
@@ -199,7 +232,30 @@ final class PreviewService {
 
     // MARK: - Rich previews
 
+    /// Read before and still in memory: shown in the same frame, with nothing in between.
+    func keptPreview(for entry: ArchiveEntry, in archive: Archive) -> RichPreview? {
+        guard let key = cache.key(for: entry, in: archive).map({ $0 as NSString }),
+              let kept = previews.object(forKey: key)?.preview else { return nil }
+        // A player's file may have made room for others since.
+        if let media = kept.media, !FileManager.default.fileExists(atPath: media.path) {
+            previews.removeObject(forKey: key)
+            return nil
+        }
+        return kept
+    }
+
     func richPreview(for entry: ArchiveEntry, in archive: Archive) async -> RichPreview {
+        if let kept = keptPreview(for: entry, in: archive) { return kept }
+        let preview = await readPreview(for: entry, in: archive)
+        // What couldn't be shown is asked for again: a password may have opened it since.
+        if case .unavailable = preview { return preview }
+        if let key = cache.key(for: entry, in: archive) {
+            previews.setObject(KeptPreview(preview), forKey: key as NSString, cost: preview.bytes)
+        }
+        return preview
+    }
+
+    private func readPreview(for entry: ArchiveEntry, in archive: Archive) async -> RichPreview {
         guard archive.source != nil else { return .unavailable(String(localized: "Sample content")) }
         guard archive.entry(at: entry.path) != nil else {
             return .unavailable(String(localized: "Inside another archive — open it to preview"))
@@ -233,7 +289,7 @@ final class PreviewService {
         switch kind {
         case .image:
             if let image = downsampled(url, maxPixels: 900) { return .image(image) }
-        case .text where ext != "rtf", .data where ext != "plist":
+        case .text where ext != "rtf", .data where ext != "plist", .other:
             if ext == "csv" || ext == "tsv", let rows = table(url, tabs: ext == "tsv") { return .table(rows) }
             if let text = textPrefix(url) { return .text(text, markdown: ext == "md" || ext == "markdown") }
         case .font:
@@ -258,6 +314,36 @@ final class PreviewService {
         ]
         guard let image = CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary) else { return nil }
         return NSImage(cgImage: image, size: CGSize(width: CGFloat(image.width) / 2, height: CGFloat(image.height) / 2))
+    }
+
+    // MARK: - Files for Quick Look
+
+    /// What Quick Look is handed for a file. It goes by the name, so ".gitignore" and "Cargo.lock" came up
+    /// as a blank icon and "index.ts" as a broken video. When what's inside is text, it gets a copy whose
+    /// name says so (on APFS that takes no space); the panel's title stays the file's own name.
+    nonisolated static func quickLookFile(for url: URL) -> URL {
+        let name = url.lastPathComponent
+        guard hidesItsText(name), textPrefix(url) != nil else { return url }
+        // Beside a file read for a preview, so both are removed together. Somebody's own file isn't touched.
+        let folder = PreviewCache.owns(url)
+            ? url.deletingLastPathComponent().appending(path: ".stow-as-text", directoryHint: .isDirectory)
+            : PreviewCache.placeholders.appending(path: UUID().uuidString, directoryHint: .isDirectory)
+        let copy = folder.appending(path: name + ".txt")
+        if FileManager.default.fileExists(atPath: copy.path) { return copy }
+        do {
+            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+            try FileManager.default.copyItem(at: url.resolvingSymlinksInPath(), to: copy)
+        } catch {
+            return url
+        }
+        return copy
+    }
+
+    /// Whether macOS can't tell from the name alone that a file is text.
+    nonisolated static func hidesItsText(_ name: String) -> Bool {
+        let ext = (name as NSString).pathExtension
+        guard !ext.isEmpty, let type = UTType(filenameExtension: ext), !type.isDynamic else { return true }
+        return EntryKind.infer(fromName: name) == .text && !type.conforms(to: .text)
     }
 
     /// The first few kilobytes, as text — enough to fill a preview card.

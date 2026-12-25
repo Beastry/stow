@@ -1,9 +1,12 @@
 import AppKit
 import SwiftUI
 
-/// Where Glance opens: centred on the pointer with the pointer in its header, so it seems to grow
-/// out of what was clicked — then pulled back inside the screen's visible area (menu bar and Dock
-/// excluded) so no edge or corner is ever off screen.
+/// Where Glance opens: where it was last left, and until it has been moved, centred over the window it
+/// takes over from, or on the screen. Always inside the screen's visible area (menu bar and Dock
+/// excluded), so no edge or corner is ever off screen.
+///
+/// It used to open at the pointer. The button that switches to Glance is at the window's bottom left, so
+/// that put Glance in the screen's corner, and from Finder it opened somewhere else every time.
 nonisolated enum GlancePlacement {
     static let defaultSize = CGSize(width: 440, height: 500)
     static let minimumSize = CGSize(width: 400, height: 320)
@@ -12,14 +15,29 @@ nonisolated enum GlancePlacement {
     /// How far above the pointer the window's top edge sits: the pointer lands in the header.
     static let pointerInset: CGFloat = 24
 
-    /// The window frame in screen coordinates (AppKit: origin bottom-left, y up).
+    /// Glance's own place, in screen coordinates (AppKit: origin bottom-left, y up). `last` is the frame it
+    /// was left at, used on the screen that holds its middle; `window` is the one it takes over from. The
+    /// top-left corner is what stays when the size has changed since.
+    static func frame(size: CGSize, last: CGRect?, over window: CGRect?, visible: CGRect) -> CGRect {
+        if let last, visible.contains(CGPoint(x: last.midX, y: last.midY)) {
+            return frame(size: size, topLeft: CGPoint(x: last.minX, y: last.maxY), visible: visible)
+        }
+        let middle = window ?? visible
+        return frame(size: size, topLeft: CGPoint(x: middle.midX - size.width / 2, y: middle.midY + size.height / 2), visible: visible)
+    }
+
+    /// Centred on a point with the point in the header (design snapshots, which check every edge).
     static func frame(size: CGSize, pointer: CGPoint, visible: CGRect) -> CGRect {
+        let width = min(size.width, visible.insetBy(dx: margin, dy: margin).width)
+        return frame(size: size, topLeft: CGPoint(x: pointer.x - width / 2, y: pointer.y + pointerInset), visible: visible)
+    }
+
+    private static func frame(size: CGSize, topLeft: CGPoint, visible: CGRect) -> CGRect {
         let room = visible.insetBy(dx: margin, dy: margin)
         let width = min(size.width, room.width)
         let height = min(size.height, room.height)
-        let x = clamp(pointer.x - width / 2, room.minX, room.maxX - width)
-        let y = clamp(pointer.y + pointerInset - height, room.minY, room.maxY - height)
-        return CGRect(x: x, y: y, width: width, height: height)
+        return CGRect(x: clamp(topLeft.x, room.minX, room.maxX - width),
+                      y: clamp(topLeft.y - height, room.minY, room.maxY - height), width: width, height: height)
     }
 
     /// How far a Glance opens from another that already stands where it would: enough for the
@@ -27,8 +45,8 @@ nonisolated enum GlancePlacement {
     static let cascadeStep: CGFloat = 28
 
     /// `frame` moved down and to the right until its top-left corner is clear of every frame in
-    /// `others`, wrapping at the visible area's edges. Several archives opened at once (one pointer, one
-    /// spot) would otherwise stand exactly on top of each other and read as a single window.
+    /// `others`, wrapping at the visible area's edges. Several archives opened one after another would
+    /// otherwise stand exactly on top of each other and read as a single window.
     static func cascaded(_ frame: CGRect, clearOf others: [CGRect], visible: CGRect) -> CGRect {
         let room = visible.insetBy(dx: margin, dy: margin)
         var result = frame
@@ -56,14 +74,6 @@ nonisolated enum GlancePlacement {
         let size = NSSizeFromString(saved)
         guard size.width.isFinite, size.height.isFinite, size.width > 0, size.height > 0 else { return defaultSize }
         return CGSize(width: max(size.width.rounded(), minimumSize.width), height: max(size.height.rounded(), minimumSize.height))
-    }
-
-    /// The pointer as a point in the window's own top-left space, kept inside it — where the
-    /// opening scale is anchored.
-    static func anchor(pointer: CGPoint, in frame: CGRect) -> UnitPoint {
-        guard frame.width > 0, frame.height > 0 else { return .center }
-        return UnitPoint(x: clamp((pointer.x - frame.minX) / frame.width, 0, 1),
-                         y: clamp((frame.maxY - pointer.y) / frame.height, 0, 1))
     }
 
     /// Edges and corners of the visible area, for `-StowGlanceEdge` and the placement tests.
@@ -130,10 +140,6 @@ final class GlanceController: NSObject, NSWindowDelegate {
     }
     /// The archive being opened into Glance (from Finder or Quick Look) until it's listed.
     var pendingName: String?
-    /// Bumped on every animated appearance; the view springs its content in from `anchor`.
-    private(set) var appearance = 0
-    private(set) var anchor = UnitPoint.center
-
     /// Closes the full window. A seam for tests; Glance and the full window never both show the browser.
     @ObservationIgnored var closeMainWindow: () -> Void = {}
     /// Brings the full window back (AppState's `showMainWindow` unless a test swaps it).
@@ -183,8 +189,8 @@ final class GlanceController: NSObject, NSWindowDelegate {
 
     // MARK: - Switching
 
-    /// Full window → Glance, near the pointer. Clicking animates; the keyboard shortcut doesn't.
-    func collapse(near pointer: CGPoint = NSEvent.mouseLocation, animated: Bool = !GlanceController.isKeyboardEvent) {
+    /// Full window → Glance. Clicking animates; the keyboard shortcut doesn't.
+    func collapse(near pointer: CGPoint? = nil, animated: Bool = !GlanceController.isKeyboardEvent) {
         guard let model else { return }
         // Columns shows a selected folder in the preceding column while `folder` names its
         // contents. Glance has one list: show that folder in its parent so the highlighted row
@@ -199,11 +205,13 @@ final class GlanceController: NSObject, NSWindowDelegate {
     }
 
     /// Present a retained archive without changing its selection or remembered preference.
-    func presentArchive(near pointer: CGPoint = NSEvent.mouseLocation, animated: Bool = false) {
+    func presentArchive(near pointer: CGPoint? = nil, animated: Bool = false) {
         // Transfer ownership before the full window emits willCloseNotification.
         isShown = true
+        // The archive's own full window; a welcome window that happens to be up isn't what it takes over from.
+        let replaced = model == nil ? nil : ownedMainWindows.first(where: \.isVisible)?.frame
         closeMainWindow()
-        show(near: pointer, animated: animated)
+        show(near: pointer, over: replaced, animated: animated)
     }
 
     /// Glance → full window, same browser. By keyboard the full window appears without AppKit's
@@ -240,8 +248,8 @@ final class GlanceController: NSObject, NSWindowDelegate {
         window.animationBehavior = mainWindowAnimation
     }
 
-    /// Opens an archive from Finder or Quick Look straight into Glance: the window appears at the
-    /// pointer right away and says what it's opening; the archive fills it once listed.
+    /// Opens an archive from Finder or Quick Look straight into Glance: the window appears right away and
+    /// says what it's opening; the archive fills it once listed.
     func open(_ url: URL) {
         guard let app else { return }
         pendingName = url.lastPathComponent
@@ -251,48 +259,42 @@ final class GlanceController: NSObject, NSWindowDelegate {
 
     // MARK: - Window
 
-    func show(near pointer: CGPoint, size: CGSize? = nil, animated: Bool) {
-        let visible = Self.screen(containing: pointer).visibleFrame
-        var frame = GlancePlacement.frame(size: size ?? window?.frame.size ?? Self.rememberedSize,
-                                          pointer: pointer, visible: visible)
+    /// At its own place (`GlancePlacement`) on the screen of the full window it takes over from, or the one
+    /// being worked on. `pointer` puts it at a point instead, for design snapshots.
+    func show(near pointer: CGPoint? = nil, over replaced: CGRect? = nil, size: CGSize? = nil, animated: Bool) {
+        let visible = Self.screen(containing: pointer ?? replaced.map { CGPoint(x: $0.midX, y: $0.midY) } ?? NSEvent.mouseLocation).visibleFrame
+        let size = size ?? window?.frame.size ?? Self.rememberedSize
+        var frame = pointer.map { GlancePlacement.frame(size: size, pointer: $0, visible: visible) }
+            ?? GlancePlacement.frame(size: size, last: Self.lastFrame, over: replaced, visible: visible)
         // Another archive's Glance already stands there (several opened at once): step aside.
         frame = GlancePlacement.cascaded(frame, clearOf: otherGlanceFrames, visible: visible)
-        anchor = GlancePlacement.anchor(pointer: pointer, in: frame)
         isShown = true
         guard presentsWindow else { return }
+        isPlacing = true
+        defer { isPlacing = false }
         let window = window ?? makeWindow()
         self.window = window
         window.level = isPinned ? .floating : .normal
         window.setFrame(frame, display: false)
-        let reduceMotion = DisplayPreferences.reducesMotionNow
-        if animated {
-            appearance += 1
-            window.alphaValue = 0
-            NSApp.activate()
-            window.makeKeyAndOrderFront(nil)
-            NSAnimationContext.runAnimationGroup { context in
-                // The glass arrives with the content's spring (DESIGN.md › Motion: response 0.32, damping 1).
-                context.duration = reduceMotion ? 0.15 : 0.2
-                context.timingFunction = CAMediaTimingFunction(name: .easeOut)
-                window.animator().alphaValue = 1
-            }
-        } else {
-            window.alphaValue = 1
-            NSApp.activate()
-            window.makeKeyAndOrderFront(nil)
-        }
+        // The system's own opening, as the full window has, or none. It moves the finished window as one
+        // piece. Stow's own faded the window and sprang the content in separately: a window kept from the
+        // last visit flashed up before it faded in, and the header jumped when the spring ended.
+        window.animationBehavior = animated ? .documentWindow : .none
+        window.layoutIfNeeded()
+        window.displayIfNeeded()
+        NSApp.activate()
+        window.makeKeyAndOrderFront(nil)
         // Each time it shows, so they stay hidden whatever the window went through since.
         updateWindowControls()
     }
 
-    /// Brings Glance forward where it stands. Only opening it (a click, Finder, the switch from
-    /// the full window) puts it at the pointer; asking for a Glance that's already on screen (the
+    /// Brings Glance forward where it stands. Asking for a Glance that's already on screen (the
     /// same archive opened again, Open Stow in the Tray's menu, a question before quitting) must
-    /// not move the window from where it was left.
+    /// not move the window, even one that stepped aside from another.
     func bringForward() {
         guard isShown else { return }
         guard presentsWindow, let window, window.isVisible || window.isMiniaturized || NSApp.isHidden else {
-            return show(near: NSEvent.mouseLocation, animated: false)
+            return show(animated: false)
         }
         if window.isMiniaturized { window.deminiaturize(nil) }
         NSApp.activate()
@@ -308,13 +310,15 @@ final class GlanceController: NSObject, NSWindowDelegate {
         }
     }
 
-    // MARK: - Remembered size
+    // MARK: - Remembered size and place
 
-    /// Glance's size is window state, as the Browser's frame is (`NSWindow Frame Browser`), not a
-    /// preference: it isn't in Settings and no reset touches it.
+    /// Glance's size and place are window state, as the Browser's frame is (`NSWindow Frame Browser`), not
+    /// preferences: they aren't in Settings and no reset touches them.
     static let sizeKey = "GlanceWindowSize"
+    /// The frame Glance was left at after it was moved (`NSStringFromRect`).
+    static let placeKey = "GlanceWindowPlace"
 
-    /// Design snapshots and tests always get the default size, whatever this Mac's Glance was left at.
+    /// Design snapshots and tests always get the default size and place, whatever this Mac's Glance was left at.
     private static var remembersSize: Bool {
         UserDefaults.standard.string(forKey: "StowScene") == nil && NSClassFromString("XCTestCase") == nil
     }
@@ -323,10 +327,25 @@ final class GlanceController: NSObject, NSWindowDelegate {
         remembersSize ? GlancePlacement.size(saved: UserDefaults.standard.string(forKey: sizeKey)) : GlancePlacement.defaultSize
     }
 
+    private static var lastFrame: CGRect? {
+        guard remembersSize, let saved = UserDefaults.standard.string(forKey: placeKey) else { return nil }
+        let frame = NSRectFromString(saved)
+        return frame.isEmpty ? nil : frame
+    }
+
     /// Resized by hand: the next Glance (another archive's, or after a relaunch) opens at this size.
     func windowDidEndLiveResize(_ notification: Notification) {
         guard Self.remembersSize, let window, notification.object as? NSWindow === window else { return }
         UserDefaults.standard.set(NSStringFromSize(window.frame.size), forKey: Self.sizeKey)
+    }
+
+    /// Stow is putting the window in its place, which nobody chose.
+    @ObservationIgnored private var isPlacing = false
+
+    /// Moved by hand (or tiled): the next Glance opens there.
+    func windowDidMove(_ notification: Notification) {
+        guard Self.remembersSize, isShown, !isPlacing, let window, notification.object as? NSWindow === window else { return }
+        UserDefaults.standard.set(NSStringFromRect(window.frame), forKey: Self.placeKey)
     }
 
     /// Glance is borderless (#159): its own Close, Pin on Top and Open in Full Window are along the
@@ -353,6 +372,8 @@ final class GlanceController: NSObject, NSWindowDelegate {
         isShown = false
         pendingName = nil
         model?.quickLook.close()
+        // Closing is instant.
+        window?.animationBehavior = .none
         window?.orderOut(nil)
         app?.glanceDidClose()
     }
@@ -394,14 +415,14 @@ final class GlanceController: NSObject, NSWindowDelegate {
         window.contentMinSize = GlancePlacement.minimumSize
         window.collectionBehavior.insert(.fullScreenAuxiliary)
         window.tabbingMode = .disallowed
-        // Glance has its own entrance (springing out of the pointer) and none by keyboard; AppKit's
-        // window zoom would play on top of both. Closing is instant.
-        window.animationBehavior = .none
         window.delegate = self
         let host = NSHostingController(rootView: GlanceRoot(glance: self).environment(app ?? AppState()))
         // SwiftUI's title becomes the window's own (Window menu, Mission Control); there's no toolbar.
         host.sceneBridgingOptions = [.title]
         host.sizingOptions = []
+        // The window takes the view's size when it gets it. Left to itself that's the smallest one, and the
+        // list's first frame was still drawn for that width.
+        host.view.frame = CGRect(origin: .zero, size: size)
         window.contentViewController = host
         window.setContentSize(size)
         updateWindowControls(of: window)

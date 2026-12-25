@@ -4,10 +4,8 @@ import SwiftUI
 struct GlanceRoot: View {
     let glance: GlanceController
     @Environment(AppState.self) private var app
-    @Environment(\.reducesMotion) private var reduceMotion
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     @AppStorage(SettingsKeys.glanceMaterial) private var materialPreference = SettingsKeys.GlanceMaterialPreference.liquidGlass.rawValue
-    @State private var settled = true
 
     var body: some View {
         Group {
@@ -19,17 +17,8 @@ struct GlanceRoot: View {
                 Color.clear
             }
         }
-        .scaleEffect(settled || reduceMotion ? 1 : 0.96, anchor: glance.anchor)
-        .opacity(settled ? 1 : 0)
         .frame(minWidth: GlancePlacement.minimumSize.width, minHeight: GlancePlacement.minimumSize.height)
         .background { background.ignoresSafeArea() }
-        .onChange(of: glance.appearance) {
-            // Spatial and rare: the content springs out of the pointer (DESIGN.md › Motion).
-            var start = Transaction()
-            start.disablesAnimations = true
-            withTransaction(start) { settled = false }
-            withAnimation(Motion.resolved(Motion.appear, reduceMotion: reduceMotion)) { settled = true }
-        }
         .onChange(of: app.isOpening) { _, opening in
             guard !opening, glance.pendingName != nil else { return }
             glance.pendingName = nil
@@ -124,7 +113,8 @@ struct GlanceView: View {
         .preference(key: BottomControlsHeight.self, value: floatingHeight + Space.s + editingBarHeight)
         .arrivalCard(arrival, name: model.archive.name, phase: app.openingPhase, showsCancel: false, reduceMotion: reduceMotion)
         .task { await arrival.play(reduceMotion: reduceMotion) }
-        // The header takes the title bar's place, so it starts at the window's top edge.
+        // The header takes the title bar's place, so it starts at the window's top edge. This doesn't hold
+        // while the view is scaled, so nothing around it may scale.
         .ignoresSafeArea(.container, edges: .top)
         // The window keeps its title for the Window menu, Mission Control and accessibility;
         // the header shows it.

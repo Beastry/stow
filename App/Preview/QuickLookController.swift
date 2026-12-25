@@ -81,7 +81,7 @@ final class QuickLookController: NSResponder, QLPreviewPanelDataSource, QLPrevie
             guard let view = QLPreviewView(frame: rect, style: .normal) else { return }
             host.contentView = view
             view.autostarts = false
-            view.previewItem = url as NSURL
+            view.previewItem = PreviewService.quickLookFile(for: url) as NSURL
             prepared = true
             try? await Task.sleep(for: .seconds(2))
             host.close()
@@ -216,7 +216,7 @@ final class QuickLookController: NSResponder, QLPreviewPanelDataSource, QLPrevie
         let entry = item.entry, archive = model.archive
         if let url = model.previews.cache.cachedFile(for: entry, in: archive) {
             keep(url)
-            item.url = url
+            item.url = PreviewService.quickLookFile(for: url)
             item.isPending = false
         } else if entry.isNavigable {
             item.url = Self.folderPlaceholder(for: entry)
@@ -298,7 +298,7 @@ final class QuickLookController: NSResponder, QLPreviewPanelDataSource, QLPrevie
                 }
                 guard !Task.isCancelled, let self else { return }
                 keep(url)
-                item.url = url
+                item.url = PreviewService.quickLookFile(for: url)
                 item.isPending = false
                 if !presentAfterLoading { refreshPreview(item) }
             }
@@ -337,12 +337,9 @@ final class QuickLookController: NSResponder, QLPreviewPanelDataSource, QLPrevie
 
     // MARK: - Placeholders
 
-    private static let placeholders = FileManager.default.temporaryDirectory
-        .appending(path: "Previews/Placeholders", directoryHint: .isDirectory)
-
     /// An empty folder with the entry's name: Quick Look shows a folder's icon and name.
     private static func folderPlaceholder(for entry: ArchiveEntry) -> URL {
-        let folder = placeholders.appending(path: UUID().uuidString, directoryHint: .isDirectory)
+        let folder = PreviewCache.placeholders.appending(path: UUID().uuidString, directoryHint: .isDirectory)
         let url = folder.appending(path: entry.name, directoryHint: .isDirectory)
         try? FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
         return url
@@ -351,7 +348,7 @@ final class QuickLookController: NSResponder, QLPreviewPanelDataSource, QLPrevie
     /// A page Quick Look can draw: the entry's icon, name, kind and size, and `status`. The panel's
     /// title is still the entry's name (`previewItemTitle`).
     static func statusPage(for entry: ArchiveEntry, status: String) -> URL {
-        let folder = placeholders.appending(path: UUID().uuidString, directoryHint: .isDirectory)
+        let folder = PreviewCache.placeholders.appending(path: UUID().uuidString, directoryHint: .isDirectory)
         let url = folder.appending(path: "Preview.html")
         try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         let png = iconPNG(for: entry.contentType)
