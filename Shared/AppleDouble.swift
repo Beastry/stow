@@ -38,10 +38,30 @@ nonisolated enum AppleDouble {
         return count < start.count || u32(start, 0) != magic
     }
 
+    /// `isLookalike` for what was just extracted. Some tools store a file without any permissions, and
+    /// nobody can tell what's in it before it has those `PathContainment.audit` would give it.
+    static func isExtractedLookalike(_ item: URL) -> Bool {
+        var info = stat()
+        if lstat(item.path, &info) == 0, info.st_mode & S_IFMT == S_IFREG, info.st_mode & S_IRUSR == 0 {
+            try? PathContainment.normalizeMode(item)
+        }
+        return isLookalike(item)
+    }
+
     /// The files right inside `folder` that are only named like AppleDouble (#446). `FileManager`
     /// never lists a file whose name starts with "._", whatever it holds, so a scan has to ask for
     /// these by itself or lose them without a word. Folders and links it does list.
     static func lookalikeFiles(in folder: URL) -> [URL] { files(in: folder).filter(isLookalike) }
+
+    /// The files right inside `folder` that `FileManager` doesn't list and that aren't another file's
+    /// details, which macOS itself moves along where a disk keeps them in such files.
+    static func ownFiles(in folder: URL) -> [URL] {
+        files(in: folder).filter { file in
+            let partner = folder.appending(path: String(file.lastPathComponent.dropFirst(2))).path
+            var info = stat()
+            return isLookalike(file) || lstat(partner, &info) != 0
+        }
+    }
 
     /// The files right inside `folder` whose names start with "._", whatever they hold.
     static func files(in folder: URL) -> [URL] {
@@ -113,7 +133,8 @@ nonisolated enum AppleDouble {
     /// At most this much attribute data travels back from the engine (resource forks can be big).
     static let transferLimit = 32 << 20
 
-    /// Engine side. Reads AppleDouble companions and deletes those not explicitly selected.
+    /// Engine side. Reads AppleDouble companions and deletes those not explicitly selected. A file that
+    /// is only named like one is somebody's own and stays (#446).
     /// Companions are found by exact path: inside a sandbox, directory listings hide `._` files
     /// even though they exist. Keys are paths relative to `root`, which is "" itself.
     static func collect(in root: URL, preserving paths: [String] = []) -> [String: [String: Data]] {
@@ -133,7 +154,7 @@ nonisolated enum AppleDouble {
             if isFolder { companions.append(relative.isEmpty ? "._." : relative + "/._.") }
             for companion in companions {
                 let url = root.appending(path: companion)
-                guard let data = try? Data(contentsOf: url) else { continue }
+                guard access(url.path, F_OK) == 0, !isExtractedLookalike(url), let data = try? Data(contentsOf: url) else { continue }
                 let explicitlySelected = paths.contains {
                     let selected = PathContainment.containedPath(for: $0)
                     return PathParts.contains(companion, in: selected)

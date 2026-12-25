@@ -144,24 +144,6 @@ struct FinderCommentTests {
         #expect(!TemporaryFolder.contents(of: out).contains { $0.contains("._") || $0.contains("__MACOSX") })
     }
 
-    /// Every name on disk. `FileManager` leaves out files that start with "._".
-    private func names(in folder: URL) throws -> [String] {
-        let directory = try #require(opendir(folder.path))
-        defer { closedir(directory) }
-        var found: [String] = []
-        while let entry = readdir(directory) {
-            let name = withUnsafePointer(to: &entry.pointee.d_name) {
-                $0.withMemoryRebound(to: CChar.self, capacity: Int(entry.pointee.d_namlen) + 1) { String(cString: $0) }
-            }
-            if name == "." || name == ".." { continue }
-            found.append(name)
-            var info = stat()
-            let item = folder.appending(path: name)
-            if lstat(item.path, &info) == 0, info.st_mode & S_IFMT == S_IFDIR { found += try names(in: item).map { name + "/" + $0 } }
-        }
-        return found.sorted()
-    }
-
     /// `tar -C Docs .` stores the folder as "." and its details as "._.", which came out as a file of that name.
     @Test(arguments: [("Docs", ".", "Trip"), ("Docs", "./", "Trip"), (".", "Docs/.", "Docs")], ["tar", "tar.gz"])
     func theTopFoldersOwnDetailsAreNoFile(form: (from: String, path: String, name: String), kind: String) async throws {
@@ -177,7 +159,7 @@ struct FinderCommentTests {
             let out = folder.url.appending(path: UUID().uuidString, directoryHint: .isDirectory)
             try FileManager.default.createDirectory(at: out, withIntermediateDirectories: false)
             let result = try await Extraction.run(archive, selection: nil, to: out, options: .init(skipSystemFiles: !keepsSystemFiles)) { _ in }
-            #expect(try names(in: out) == ["", "/Inner", "/Inner/c.txt", "/a.txt", "/b.txt"].map { form.name + $0 })
+            #expect(TemporaryFolder.contents(of: out) == ["", "/Inner", "/Inner/c.txt", "/a.txt", "/b.txt"].map { form.name + $0 })
             #expect(attribute(Self.commentName, of: out.appending(path: form.name)) == top)
             #expect(try attribute(Self.commentName, of: out.appending(path: form.name + "/Inner")) == Self.comment("The folder"))
             #expect(result.restoredMetadata.files == 3)
@@ -187,7 +169,7 @@ struct FinderCommentTests {
         let out = folder.url.appending(path: "Out", directoryHint: .isDirectory)
         try FileManager.default.createDirectory(at: out, withIntermediateDirectories: false)
         let result = try await Extraction.run(archive, selection: [inner], to: out) { _ in }
-        #expect(try names(in: out) == ["Inner", "Inner/c.txt"] && result.restoredMetadata.files == 1)
+        #expect(TemporaryFolder.contents(of: out) == ["Inner", "Inner/c.txt"] && result.restoredMetadata.files == 1)
     }
 
     /// With one item in the archive, Stow makes no folder that the details could go to.
@@ -202,7 +184,7 @@ struct FinderCommentTests {
         let out = folder.url.appending(path: "Out", directoryHint: .isDirectory)
         try FileManager.default.createDirectory(at: out, withIntermediateDirectories: false)
         let result = try await Extraction.run(open(url), selection: nil, to: out) { _ in }
-        #expect(try names(in: out) == ["only.txt"] && result.restoredMetadata.files == 0)
+        #expect(TemporaryFolder.contents(of: out) == ["only.txt"] && result.restoredMetadata.files == 0)
         #expect(attribute(Self.commentName, of: out) == nil && attribute(Self.commentName, of: out.appending(path: "only.txt")) == nil)
     }
 
@@ -224,7 +206,7 @@ struct FinderCommentTests {
             try FileManager.default.createDirectory(at: out, withIntermediateDirectories: false)
             let chosen = selection.map { paths in archive.index.helpers.filter { paths.contains($0.path) } }
             _ = try await Extraction.run(archive, selection: chosen, to: out, options: .init(skipSystemFiles: skips)) { _ in }
-            #expect(try names(in: out) == expected)
+            #expect(TemporaryFolder.contents(of: out) == expected)
         }
     }
 

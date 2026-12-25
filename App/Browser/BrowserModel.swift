@@ -2607,7 +2607,7 @@ final class BrowserModel {
         lastRun = { [weak self] in self?.extractAndRepack(then: ask) }
         let folderName = Extraction.folderName(for: archive)
         stageToPack(nil, as: .extract, itemCount: archive.files.count, name: archive.name) { staged in
-            (try? FileManager.default.contentsOfDirectory(at: staged.root, includingPropertiesForKeys: nil)) ?? []
+            Extraction.contents(of: staged.root)
         } then: { request in
             var request = request
             request.suggestedNameOverride = folderName

@@ -323,6 +323,19 @@ struct PackRequestTests {
         app.packRequest = nil
     }
 
+    /// Someone's own "._notes" at the top of the archive wasn't among the files to pack.
+    @Test func extractAndRepackTakesFilesNamedLikeAMacsHelpers() async throws {
+        let folder = try TemporaryFolder()
+        defer { folder.cleanUp() }
+        let url = folder.url.appending(path: "Trip.zip")
+        try ZipFixture(entries: [.file("notes", "notes"), .file("._notes", "my own"), .file("Docs/._deep", "deep")]).write(to: url)
+        let (app, model) = try await opened(url)
+        app.extractAndRepack(model)
+        try await until("the request") { app.packRequest != nil }
+        #expect(try #require(app.packRequest).files.map(\.path).sorted() == ["._notes", "Docs", "Docs/._deep", "notes"])
+        app.packRequest = nil
+    }
+
     /// It only said what was wrong, in a card without a next step.
     @Test func aFailedExtractAndRepackCanBeTriedAgain() async throws {
         let folder = try TemporaryFolder()

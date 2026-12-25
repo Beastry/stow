@@ -463,14 +463,15 @@ nonisolated extension Archive {
         finderComment = FinderComment.text(at: url)
     }
 
-    /// The archive's own names for these entries; a folder stands for everything under it.
+    /// The archive's own names for these entries; a folder stands for everything under it. That includes
+    /// files that may only be named like a Mac's helper files: the engine looks into them.
     func storedPaths(for selection: [ArchiveEntry]) -> [String] {
         guard let source else { return [] }
         var paths: [String] = []
         for entry in selection {
             paths += source.storedPaths[entry.path] ?? []
             if entry.isFolder {
-                for (path, stored) in source.storedPaths where PathParts.path(of: path, inside: entry.path) != nil && (MacHelperFiles.isInsideHelper(entry.path) || !MacHelperFiles.matches(path)) {
+                for (path, stored) in source.storedPaths where PathParts.path(of: path, inside: entry.path) != nil && (MacHelperFiles.isInsideHelper(entry.path) || !MacHelperFiles.matches(path) || MacHelperFiles.dependsOnContents(path)) {
                     paths += stored
                 }
             }

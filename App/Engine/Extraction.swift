@@ -122,9 +122,12 @@ enum Extraction {
                                           options: Options, passwords: PasswordHook, candidates: [String],
                                           onProgress: @escaping @Sendable (Double) -> Void) async throws(EngineError) -> Result {
         let selected = selection.flatMap { $0.isEmpty ? nil : topmost($0) }
-        let entries = archive.entries + archive.index.helpers.filter { helper in
+        let kept = archive.index.helpers.filter { helper in
             !options.skipSystemFiles || (selection ?? []).contains { $0.path == helper.path }
         }
+        // Somebody's own, or a Mac's? That shows once they're out.
+        let unsure = Set(archive.index.helpers.map(\.path).filter(MacHelperFiles.dependsOnContents)).subtracting(kept.map(\.path))
+        let entries = archive.entries + kept + archive.index.helpers.filter { unsure.contains($0.path) }
         let parents = Set(entries.map(\.parent))
         let chosen = selected.map { Set($0.map(\.path)) }, folders = Set((selected ?? []).filter(\.isFolder).map(\.path))
         let targets = entries.sorted { $0.path < $1.path }.filter { entry in
@@ -136,6 +139,7 @@ enum Extraction {
         let root = stageFolder.appending(path: "Contents", directoryHint: .isDirectory)
         var accepted: [String] = []
         var skipped: [String] = []
+        var helpers: [String] = []
         var report = ExtractReport()
         var restored = AppleDouble.Restored()
         var folderAttributes: [URL: [FileAttributeKey: Any]] = [:]
@@ -153,6 +157,8 @@ enum Extraction {
                 while true {
                     let password: String?
                     if available.isEmpty {
+                        // Nobody is asked about what may be a Mac's, but the result names it.
+                        if unsure.contains(entry.path) { skipped.append(entry.path); break }
                         while passwords.isAsking { try await Task.sleep(for: .milliseconds(40)) }
                         if Task.isCancelled { throw EngineError(.cancelled) }
                         let answer = await passwords.answer(.init(archiveName: entry.path, purpose: .zipEntry, isRetry: hasTyped,
@@ -175,7 +181,9 @@ enum Extraction {
                         restored.files += part.restoredMetadata.files
                         restored.attributes += part.restoredMetadata.attributes
                         let source = part.url(for: entry)
-                        if exists(source) {
+                        if unsure.contains(entry.path), exists(source), !AppleDouble.isLookalike(source) {
+                            helpers.append(entry.path)
+                        } else if exists(source) {
                             let target = root.appending(path: entry.path)
                             var parent = root
                             for component in PathParts.names(in: entry.path).dropLast() {
@@ -230,7 +238,7 @@ enum Extraction {
                 !PathParts.contains(root.appending(path: entry).path, inAnyOf: skippedSources)
             }
             result.passwordSkipped = skipped
-            let accountedFor = Set(result.passwordCompleted + skipped)
+            let accountedFor = Set(result.passwordCompleted + skipped + helpers)
             result.unplacedZIPEntries = targets.map(\.path).filter { !accountedFor.contains($0) }
             return result
         } catch {
@@ -280,7 +288,7 @@ enum Extraction {
                     .map { (root.appending(path: $0.path), $0.name) }
                     .filter { Extraction.exists($0.0) }
             }
-            let top = (try? FileManager.default.contentsOfDirectory(at: root, includingPropertiesForKeys: nil)) ?? []
+            let top = Extraction.contents(of: root)
             guard !top.isEmpty else { return [] }
             if top.count == 1 {
                 let only = top[0]
@@ -428,6 +436,11 @@ enum Extraction {
 
     /// Drops entries already covered by a selected folder.
     private static func topmost(_ entries: [ArchiveEntry]) -> [ArchiveEntry] { entries.outermost }
+
+    /// What's right inside a staged folder, with the files `FileManager` never lists (`AppleDouble.files`).
+    nonisolated static func contents(of folder: URL) -> [URL] {
+        ((try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)) ?? []) + AppleDouble.ownFiles(in: folder)
+    }
 
     /// Without following links: a staged link pointing at a sibling still counts.
     nonisolated static func exists(_ url: URL) -> Bool {

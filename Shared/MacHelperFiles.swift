@@ -2,7 +2,8 @@ import Foundation
 
 /// System metadata that means nothing once extracted: Finder's `.DS_Store` and AppleDouble `._`
 /// files, `__MACOSX`, volume bookkeeping, and Windows' `Thumbs.db` / `desktop.ini`. Ordinary
-/// dotfiles (`.gitignore`, `.env`, `.editorconfig`) are content and always kept.
+/// dotfiles (`.gitignore`, `.env`, `.editorconfig`) are content and always kept. So is an item that
+/// is only named like an AppleDouble file, which a name can't tell (`AppleDouble.isLookalike`).
 nonisolated enum MacHelperFiles {
     private static let names: Set<String> = [
         ".DS_Store", ".localized", "Icon\r", ".Spotlight-V100", ".fseventsd", ".Trashes",
@@ -19,6 +20,13 @@ nonisolated enum MacHelperFiles {
         return name.utf8.starts(with: "._".utf8)
     }
 
+    /// Whether what's in the item decides: its name starts with "._", and it isn't in a `__MACOSX` folder,
+    /// which goes with everything in it.
+    static func dependsOnContents(_ path: String) -> Bool {
+        let components = PathParts.names(in: path)
+        return components.last?.utf8.starts(with: "._".utf8) == true && !components.contains("__MACOSX")
+    }
+
     /// Folders the system keeps on a disk for itself.
     static func isVolumeBookkeeping(_ name: String) -> Bool {
         [".Spotlight-V100", ".fseventsd", ".Trashes", ".TemporaryItems", ".DocumentRevisions-V100"].contains(name)
@@ -33,7 +41,8 @@ nonisolated enum MacHelperFiles {
         }
     }
 
-    /// Deletes helper files except explicit helper selections and their required ancestors.
+    /// Deletes helper files except explicit helper selections and their required ancestors, and items
+    /// that are only named like one.
     /// `hasAppleDoubles`: the archive has `._` files. `AppleDouble.collect` finds those that belong to a file by
     /// its name. The others have to be asked for, since `FileManager` doesn't list them.
     static func remove(in root: URL, preserving paths: [String] = [], hasAppleDoubles: Bool = false) {
@@ -45,13 +54,13 @@ nonisolated enum MacHelperFiles {
         func appleDoubles(in folder: URL, at relative: String) -> [URL] {
             guard hasAppleDoubles else { return [] }
             return AppleDouble.files(in: folder).filter {
-                !AppleDouble.isLookalike($0) && !isPreserved((relative.isEmpty ? "" : relative + "/") + $0.lastPathComponent)
+                !AppleDouble.isExtractedLookalike($0) && !isPreserved((relative.isEmpty ? "" : relative + "/") + $0.lastPathComponent)
             }
         }
         var matches = appleDoubles(in: root, at: "")
         for case let url as URL in walker {
             let relative = url.pathComponents.suffix(walker.level).joined(separator: "/")
-            if Self.matches(relative), !isPreserved(relative) {
+            if Self.matches(relative), !isPreserved(relative), !(dependsOnContents(relative) && AppleDouble.isLookalike(url)) {
                 matches.append(url)
             } else if url.hasDirectoryPath {
                 matches += appleDoubles(in: url, at: relative)
