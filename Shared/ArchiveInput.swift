@@ -100,8 +100,8 @@ nonisolated extension SevenZip {
         /// Whether the sizes of numbered parts say that the last one is there.
         var hasEveryPart: Bool { isNumbered && SplitArchive.hasEveryPart(stamps.map(\.size)) }
 
-        /// Not for numbered parts: the first one says nothing about the rest.
-        var isLZ4: Bool { !isNumbered && LZ4.isStream(atPath: path) }
+        /// LZ4, or LZIP, which Stow reads itself as well. Not for numbered parts: the first one says nothing about the rest.
+        var isLZ4: Bool { !isNumbered && (LZ4.isStream(atPath: path) || Lzip.isStream(atPath: path)) }
 
         /// What the first bytes say, whatever the name: one compressed file, or an archive with files of its own.
         enum Start { case stream, archive }

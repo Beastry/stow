@@ -128,6 +128,8 @@ nonisolated struct ArchiveListing: Codable, Sendable {
     var comment: Data? = nil
     /// Set when the ZIP's list of files is damaged: `entries` are then only the files that were proven.
     var recovery: ZipRecovery? = nil
+    /// Every file in the TAR is whole, but the empty blocks that end one are missing (`SevenZip.lacksOnlyItsEnd`).
+    var lacksEnd: Bool? = nil
 }
 
 nonisolated struct ExtractRequest: Codable, Sendable {
@@ -148,6 +150,8 @@ nonisolated struct ExtractRequest: Codable, Sendable {
     var leavingOut: [String]? = nil
     /// The names of a ZIP's entries that Stow reads differently from 7-Zip. See `ZipNames`.
     var names: [ZipNames.Name]? = nil
+    /// A TAR's listing had several files with one name (`SevenZip.replacesRepeats`).
+    var hasRepeats: Bool? = nil
     /// How many parts were sent with `addPart`; nil for an archive in one file.
     var parts: Int? = nil
 }
@@ -170,7 +174,8 @@ nonisolated struct ExtractReport: Codable, Sendable {
     var macMetadata: [String: [String: Data]] = [:]
     /// What a `testOnly` request compared; nil for an extraction.
     var integrity: IntegrityReport?
-    /// These files came out of a damaged ZIP that may have held more: never a complete extraction.
+    /// These files came out of a damaged ZIP or a TAR without its end, which may have held more: never a
+    /// complete extraction.
     var isRecovered: Bool? = nil
     /// The files already have the names in `ExtractRequest.names`; otherwise they have 7-Zip's.
     var hasShownNames: Bool? = nil

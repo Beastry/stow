@@ -213,7 +213,7 @@ final class PreviewCache {
         }
         guard !paths.isEmpty else { return [:] }
         let output = try await engine.extract(source.url, paths: paths, password: password, recovery: source.recovery,
-                                              names: source.names) { onProgress?($0) }
+                                              names: source.names, hasRepeats: source.hasRepeats) { onProgress?($0) }
         defer { engine.discard(output) }
 
         let incoming = root.appending(path: ".incoming-\(UUID().uuidString)", directoryHint: .isDirectory)

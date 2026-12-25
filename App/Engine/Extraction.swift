@@ -305,6 +305,7 @@ enum Extraction {
         let engine = ArchiveEngine.shared
         let output = try await engine.extract(
             source.url, paths: paths, password: source.password, recovery: source.recovery, names: source.names,
+            hasRepeats: source.hasRepeats,
             excludeMacHelperFiles: skipSystemFiles,
             preservedHelperPaths: preservedHelpers, restoreMacMetadata: restoreMetadata,
             onProgress: onProgress)

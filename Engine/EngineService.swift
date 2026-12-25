@@ -121,7 +121,8 @@ final class EngineService: NSObject, EngineXPCProtocol, Sendable {
                     outputs.withLock { $0[id] = output }
                     let extracted = try await Self.sevenZip().extract(
                         input, into: output, paths: request.paths,
-                        leavingOut: request.leavingOut, names: request.names ?? [], password: request.password
+                        leavingOut: request.leavingOut, names: request.names ?? [], hasRepeats: request.hasRepeats == true,
+                        password: request.password
                     ) { fraction in
                         client.progress(id, fraction)
                     }
@@ -137,7 +138,7 @@ final class EngineService: NSObject, EngineXPCProtocol, Sendable {
                     let audit = try PathContainment.audit(staging: output)
                     let report = ExtractReport(removedLinks: extracted.refusedLinks + audit.removedLinks,
                                                removedItems: audit.removedItems, unwritableItems: extracted.unwritable,
-                                               macMetadata: metadata, isRecovered: request.leavingOut != nil,
+                                               macMetadata: metadata, isRecovered: request.leavingOut != nil || extracted.lacksEnd,
                                                hasShownNames: extracted.hasShownNames)
                     reply(try JSONEncoder.engine.encode(report), nil)
                 } catch {

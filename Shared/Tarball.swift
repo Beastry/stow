@@ -3,8 +3,8 @@ import Foundation
 /// Compressed tarballs (`.tar.gz`, `.tgz`, `.tar.xz`, `.tar.bz2`, `.tar.zst`, …) browse as the tar
 /// inside, not as one compressed stream. 7-Zip can't open a tar through a gzip or xz stream (it
 /// isn't seekable), so two `7zz` run as a pipeline: one decompresses to standard output, the other
-/// reads the tar from standard input. Nothing is written to disk on the way. For LZ4, which 7-Zip
-/// can't read, Stow's own reader (`LZ4`) takes the first one's place.
+/// reads the tar from standard input. Nothing is written to disk on the way. For LZ4 and LZIP, which
+/// 7-Zip can't read, Stow's own readers (`LZ4`, `Lzip`) take the first one's place.
 nonisolated extension SevenZip {
     /// Decided by name, the same way for listing and extracting, so what's shown is what extracts.
     /// Numbered parts go by the name of the archive they were cut from.
@@ -18,6 +18,43 @@ nonisolated extension SevenZip {
     static func tarSuffix(of name: String) -> String? {
         let lower = name.lowercased()
         return ArchiveTypes.compressedTarEndings.first { lower.hasSuffix($0) }
+    }
+
+    /// 7-Zip reads a TAR's names as UTF-8. Every byte that isn't becomes U+EF80 to U+EFFF, in the listing, on
+    /// disk and in what it's asked for, so an older encoding's bytes are all there. Once one name has some, none
+    /// that isn't ASCII is sure to be UTF-8, as in a ZIP without the flag for it.
+    static func addStoredNames(to entries: inout [ListedEntry]) {
+        let escape = { (path: String) in path.utf8.contains(0xEE) && path.unicodeScalars.contains { (0xEF80...0xEFFF).contains($0.value) } }
+        let stored = { (path: String) in
+            Data(path.unicodeScalars.flatMap { (0xEF80...0xEFFF).contains($0.value) ? [UInt8($0.value - 0xEF00)] : Array(String($0).utf8) })
+        }
+        guard entries.contains(where: { escape($0.path) && String(data: stored($0.path), encoding: .utf8) == nil }) else { return }
+        for index in entries.indices where entries[index].path.utf8.contains(where: { $0 >= 0x80 }) {
+            entries[index].rawPath = stored(entries[index].path)
+        }
+    }
+
+    /// `-aou` numbers a file whose name is taken. In a TAR with a newer version added at its end (`tar -r`), that's the
+    /// newer one, while Stow lists it under the name. Then a later file has to replace the earlier one, as with `tar`.
+    /// Not if it could take another file along: names that only a disk takes for the same, a folder, and links.
+    static func replacesRepeats(in output: String) -> Bool {
+        guard let (archive, items) = parseSections(output, item: { fields in
+            fields["Path"].map { (path: PathContainment.containedPath(for: $0), isFolder: fields["Folder"] == "+",
+                                  isLink: fields["Symbolic Link"]?.isEmpty == false, hardLink: fields["Hard Link"].flatMap { $0.isEmpty ? nil : $0 }) }
+        }), archive["Type"] == "tar" else { return false }
+        var files: [String: String] = [:], repeated = Set<String>()
+        for item in items where !item.isFolder {
+            let key = PathParts.diskKey(item.path)
+            if let other = files.updateValue(item.path, forKey: key) {
+                guard other.utf8.elementsEqual(item.path.utf8) else { return false }
+                repeated.insert(key)
+            }
+        }
+        return !repeated.isEmpty && !items.contains { item in
+            let key = PathParts.diskKey(item.path)
+            return item.isFolder ? files[key] != nil : (item.isLink || item.hardLink != nil) && repeated.contains(key)
+                || item.hardLink.map { repeated.contains(PathParts.diskKey(PathContainment.containedPath(for: $0))) } == true
+        }
     }
 
     /// The tar's entries; nil when the stream doesn't hold a tar after all. `mayLackParts`: numbered parts
@@ -47,9 +84,11 @@ nonisolated extension SevenZip {
     }
 
     /// Extracts from the tar inside, like `extract` (paths empty means everything).
-    func extractTarball(_ input: Prepared, into directory: URL, paths: [String],
+    func extractTarball(_ input: Prepared, into directory: URL, paths: [String], hasRepeats: Bool = false,
                         progress: @escaping @Sendable (Double) -> Void) async throws(EngineError) -> Extracted {
-        var arguments = ["x", "-y", "-aou", "-bso0", "-sccUTF-8", "-si", "-ttar", "-o" + directory.path]
+        let listing = ["l", "-slt", "-sccUTF-8", "-si", "-ttar"]
+        let replaces = hasRepeats ? Self.replacesRepeats(in: try await pipeline(input, consumer: listing).output) : false
+        var arguments = ["x", "-y", replaces ? "-aoa" : "-aou", "-bso0", "-sccUTF-8", "-si", "-ttar", "-o" + directory.path]
         var listFile: URL?
         if !paths.isEmpty {
             let file = FileManager.default.temporaryDirectory.appending(path: "stow-\(UUID().uuidString).txt")
@@ -73,7 +112,7 @@ nonisolated extension SevenZip {
         // Once more through the stream, for what the TAR itself says about those links.
         var listed = ListedLinks()
         do {
-            let listing = try await pipeline(input, consumer: ["l", "-slt", "-sccUTF-8", "-si", "-ttar"])
+            let listing = try await pipeline(input, consumer: listing)
             if listing.status == 0 { listed = Self.listed(refused, in: listing.output) }
         } catch {
             if error.failure == .cancelled { throw error }
@@ -212,7 +251,7 @@ nonisolated extension SevenZip {
                                   progress: @escaping @Sendable (Double) -> Void) async -> Result<LZ4.Summary, LZ4.Failure> {
         defer { close(pipe) }
         do throws(LZ4.Failure) {
-            return .success(try await LZ4.read(path, progress: progress) { bytes throws(LZ4.Failure) in
+            return .success(try await unpack(path, progress: progress) { bytes throws(LZ4.Failure) in
                 try LZ4.write(bytes, to: pipe)
             })
         } catch {

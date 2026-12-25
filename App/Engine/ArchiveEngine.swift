@@ -59,7 +59,7 @@ final class ArchiveEngine {
     /// listing's, for a damaged ZIP that was opened with one. `names` are `ArchiveSource.names`; whether
     /// the files got them is in the report (`LegacyNames.repair`).
     func extract(_ archive: URL, paths: [String], password: String? = nil, recovery: ZipRecovery? = nil,
-                 names: [ZipNames.Name] = [],
+                 names: [ZipNames.Name] = [], hasRepeats: Bool = false,
                  excludeMacHelperFiles: Bool = true,
                  preservedHelperPaths: [String] = [], restoreMacMetadata: Bool = false, onProgress: @escaping @Sendable (Double) -> Void) async throws(EngineError) -> Output {
         calls += 1
@@ -72,6 +72,7 @@ final class ArchiveEngine {
                                                  preservedHelperPaths: preservedHelperPaths,
                                                  restoreMacMetadata: restoreMacMetadata,
                                                  leavingOut: recovery?.leftOut, names: names.isEmpty ? nil : names,
+                                                 hasRepeats: hasRepeats ? true : nil,
                                                  parts: source.parts))
         progress.register(id, onProgress)
         defer { progress.remove(id) }

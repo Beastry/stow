@@ -260,6 +260,8 @@ nonisolated struct ArchiveSource: Sendable {
     var renamed: [String: String] = [:]
     /// Those names for the engine, which puts them into its copy of a ZIP before it extracts.
     var names: [ZipNames.Name] = []
+    /// A TAR has several files with one name. The last one is listed, and the engine has to extract that one.
+    var hasRepeats = false
     /// Up to 200 stored names that aren't valid UTF-8, for the encoding picker's preview.
     var legacyNames: [Data] = []
     /// The encoding that suits those names together, which reading them automatically goes by.

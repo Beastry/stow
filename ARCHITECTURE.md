@@ -76,6 +76,14 @@ a Zstd-in-7Z decoder registration, and TAR pax reading fixes for archives made b
   block's structure is checked first and must unpack to exactly the size that gives. A `.tar.lz4` runs
   the same pipeline as other compressed TARs, with this reader in place of the first `7zz`. Legacy
   frames and frames without checksums can hide damage, which Verify Archive says.
+- **LZIP:** 7-Zip has no reader for it either, but knows the LZMA inside. `Shared/Lzip.swift` finds the members
+  from the end of the file, where each says how long it is, passes their data to `7zz` as LZMA files through pipes,
+  and compares size and CRC-32. It stands in `LZ4.read`'s place everywhere, TARs included.
+- **TARs that aren't as 7-Zip expects them:** without the empty blocks at the end, every file is listed and then
+  an early end is reported. When the file's size fits (`SevenZip.lacksOnlyItsEnd`), it opens with a caution, read-only,
+  and extracting never counts as complete. Of several files with one name (`tar -r`) the last one is
+  shown and extracted (`replacesRepeats`), unless replacing could lose another file. Names that aren't UTF-8
+  come as U+EF80–U+EFFF, one for each byte (`addStoredNames`), and are read like those in a ZIP without the flag.
 - **Extraction:** the engine extracts into its *own* container (the only place it can write) with
   `-bsp1` progress, removes links that point outside and device files, then streams the folder to
   Stow over a pipe as an Apple Archive. Stow unpacks it into private staging on the destination
