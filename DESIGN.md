@@ -633,6 +633,11 @@ display/motion preferences.
 
 ## Archive workflows (#366, #367, #377)
 
+**One Pack sheet at a time.** What's set up in an open Pack sheet is never replaced. Another request
+for the same window (Finder's menu, the Tray, a folder dropped on the Dock icon) brings that window
+forward and opens its own sheet once this one closes. An archive opened while the welcome has a
+Pack sheet gets a window of its own.
+
 **One archive or one per item (#366).** Said in the Pack sentence and, since the user couldn't
 find it there (2026-12-21), also by a segmented **One Archive / One per Item** at the end of the
 Save as row, where the name or names it leads to are listed. Its chosen side is grey, so the accent

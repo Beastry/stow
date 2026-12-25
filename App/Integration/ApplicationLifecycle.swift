@@ -144,8 +144,20 @@ final class ApplicationLifecycle {
             if NSApp.activationPolicy() != .accessory { NSApp.setActivationPolicy(.accessory) }
         case .wait: break
         case .terminate:
-            NSApp.terminate(nil)
+            Self.quit()
         }
+    }
+
+    /// `NSApp.terminate` for code that runs in a task or a block on the main queue. When something has
+    /// to be asked first, AppKit waits for the answer inside `terminate`; called from there, that keeps
+    /// every other task waiting as well, the one that asks included, and Stow hangs.
+    static func quit() { outsideTasks { terminate() } }
+    /// Tests put their own in.
+    static var terminate: () -> Void = { NSApp.terminate(nil) }
+
+    /// Runs `action` from the run loop, once the task or block that's running lets go.
+    static func outsideTasks(_ action: @escaping @MainActor () -> Void) {
+        RunLoop.main.perform(inModes: [.common]) { MainActor.assumeIsolated { action() } }
     }
 
     /// Caches always; with nothing on screen and nothing running, everything the idle trim lets go.

@@ -125,6 +125,21 @@ extension VaultTests {
             #expect(try ArchivePasswordVault.entries().count == 1)
         }
 
+        /// It would have gone along with the saved archive, beside the one that opens it.
+        @Test func aSavedPasswordThatSavingRefusesIsNotKeptForTheArchive() async throws {
+            let scene = try Scene(.save)
+            defer { scene.close() }
+            ArchivePasswordVault.remember("stale", for: scene.archive)
+            let isIn = try await scene.start(.save)
+            let question = try await scene.question()
+            #expect(question.isRetry && question.refused == ["stale"])
+            scene.prompt.answer(secret, to: question.id)
+            try await scene.wait { isIn() }
+            let entries = try ArchivePasswordVault.entries()
+            #expect(entries.compactMap(ArchivePasswordVault.passwordForPacking) == [secret])
+            #expect(ArchivePasswordVault.recalled(for: scene.archive) == secret)
+        }
+
         /// A typo stayed with the window, and every later Save failed with it without asking. Here the save
         /// fails because the archive changed meanwhile, which needs no alert.
         @Test func aPasswordThatDidNotSaveAnythingIsAskedForAgain() async throws {

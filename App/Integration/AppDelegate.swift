@@ -83,6 +83,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     private var checkingTermination = false
+    // What a quit asks and says; tests put their own in.
+    var confirmEdits: (AppState) async -> Bool = { await $0.browser?.confirmDiscardingEdits() ?? true }
+    var sayStillRunning: () -> Void = {
+        let alert = NSAlert()
+        alert.messageText = String(localized: "An operation is still running")
+        alert.informativeText = String(localized: "Wait for it to finish, or cancel it in Stow before quitting.")
+        alert.addButton(withTitle: String(localized: "OK"))
+        alert.runModal()
+    }
+    var replyToQuit: (Bool) -> Void = { NSApp.reply(toApplicationShouldTerminate: $0) }
+
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
         let reply = terminationReply(sender)
         // A refused quit also refuses a language restart (AppRestart); a later ⌘Q only quits.
@@ -103,43 +114,51 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     private func terminationReply(_ sender: NSApplication) -> NSApplication.TerminateReply {
         guard !checkingTermination else { return .terminateLater }
-        if app?.isBusy == true {
-            if app?.archiveDraft?.isSaving == true || app?.archiveDraft?.isImporting == true {
-                app?.showCreationWindow()
-            } else {
-                let busy = app?.archiveSessions.last(where: { $0.isBusy })
-                busy?.presentArchive()
-            }
-            let alert = NSAlert()
-            alert.messageText = String(localized: "An operation is still running")
-            alert.informativeText = String(localized: "Wait for it to finish, or cancel it in Stow before quitting.")
-            alert.addButton(withTitle: String(localized: "OK"))
-            alert.runModal()
+        guard app?.isBusy != true else {
+            refuseQuit()
             return .terminateCancel
         }
         if let app, let draft = app.archiveDraft, draft.isEdited {
             app.showCreationWindow()
             guard draft.allowDiscardOrSave(quitting: true) else { return .terminateCancel }
+            // Finder still reaches Stow while a question is up, and may have started something.
+            guard !app.isBusy else {
+                refuseQuit()
+                return .terminateCancel
+            }
             app.discardArchiveDraft()
         }
-        let dirty = app?.archiveSessions.filter { $0.browser?.asksBeforeClosing == true } ?? []
-        guard !dirty.isEmpty else { return .terminateNow }
-        guard !checkingTermination else { return .terminateLater }
+        guard app?.archiveSessions.contains(where: { $0.browser?.asksBeforeClosing == true }) == true else { return .terminateNow }
         checkingTermination = true
         Task {
-            var allowed = true
-            for session in dirty {
-                session.presentArchive()
-                if !(await session.browser?.confirmDiscardingEdits() ?? true) {
-                    allowed = false
-                    break
-                }
-            }
+            let confirmed = await confirmAllEdits(), isBusy = app?.isBusy == true
             checkingTermination = false
-            if !allowed { AppRestart.cancel() }
-            sender.reply(toApplicationShouldTerminate: allowed)
+            if !confirmed || isBusy { AppRestart.cancel() }
+            replyToQuit(confirmed && !isBusy)
+            if confirmed, isBusy { ApplicationLifecycle.outsideTasks { self.refuseQuit() } }
         }
         return .terminateLater
+    }
+
+    /// One archive after the other, also one that's edited while another's question is up.
+    private func confirmAllEdits() async -> Bool {
+        var asked: Set<UUID> = []
+        while let session = app?.archiveSessions.first(where: { !asked.contains($0.sessionID) && $0.browser?.asksBeforeClosing == true }) {
+            asked.insert(session.sessionID)
+            session.presentArchive()
+            guard await confirmEdits(session) else { return false }
+        }
+        return true
+    }
+
+    /// Shows what's running, and says that Stow stays open for it.
+    private func refuseQuit() {
+        if app?.archiveDraft?.isSaving == true || app?.archiveDraft?.isImporting == true {
+            app?.showCreationWindow()
+        } else {
+            app?.archiveSessions.last(where: { $0.isBusy })?.presentArchive()
+        }
+        sayStillRunning()
     }
 
     /// Clicking Stow in Finder, Launchpad or the Dock with no window open brings the window back.

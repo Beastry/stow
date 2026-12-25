@@ -46,6 +46,14 @@ nonisolated enum Quarantine {
 /// The app notes these folders in its container, which a command line tool hasn't got.
 nonisolated struct WorkFolders: Sendable {
     static let shared = WorkFolders()
+    enum SaveFile: String { case archive = ".stow-saving-", comment = ".stow-comment-" }
+    func makeFile(_ kind: SaveFile, beside archive: URL) throws(POSIXError) -> URL {
+        let file = archive.deletingLastPathComponent().appending(path: ".\(archive.lastPathComponent)\(kind.rawValue)\(UUID().uuidString)")
+        let made = open(file.path, O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC, 0o600)
+        guard made >= 0 else { throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO) }
+        close(made)
+        return file
+    }
     func note(_ folder: URL) {}
     func remove(_ folder: URL) { try? FileManager.default.removeItem(at: folder) }
 }

@@ -258,7 +258,9 @@ Stow stays sandboxed (user-selected files only) and asks for the narrowest acces
   without replacing existing names. Installer packages are unpacked the same way beside the archive;
   Stow doesn't quit by itself while Installer has one, and leaves it there when it's told to.
   `WorkFolders` lists these folders while they exist, with a bookmark, and the next launch removes
-  what a crash or a power cut left.
+  what a crash or a power cut left. It does the same for the file a save writes beside an archive on
+  a disk with no replacement folder (`.Name.zip.stow-saving-…`), unless the archive itself is gone:
+  then that file can be the only copy, and stays.
 - **Replace is for what was there before.** Archives of one batch or Finder request, and items or
   fonts chosen together, can share a name. `Placement` and `ConflictPolicy` know what the same
   request has just put in place and number the later one instead of trashing the earlier.
@@ -283,6 +285,13 @@ Stow stays sandboxed (user-selected files only) and asks for the narrowest acces
   and never into the arguments, which every process can read. The staged files and the plain image stay
   in a private folder in Stow's container, never beside the destination, and are removed when packing
   ends, or at the next launch after a crash. A small disk needs room for them.
+
+## Quitting
+
+macOS keeps delivering files and Finder requests while Stow waits for the answer to a question on the
+way out, so `AppDelegate` looks for running work again after the last one, and stays open for it.
+Code in a task or a main-queue block quits with `ApplicationLifecycle.quit()`: `NSApp.terminate` waits
+inside the call for those answers, and from there it would hold up the tasks that ask.
 
 ## Extract commands
 

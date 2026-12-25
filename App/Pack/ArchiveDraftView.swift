@@ -142,7 +142,7 @@ struct ArchiveDraftView: View {
                     let quitting = draft.quitAfterSave
                     dismissWindow(id: "creation")
                     if app.archiveDraft === draft { app.archiveDraft = nil }
-                    if quitting { NSApp.terminate(nil) }
+                    if quitting { ApplicationLifecycle.quit() }
                     else if let first = urls.first {
                         app.openInBrowser(first)
                     }

@@ -41,7 +41,7 @@ grep -qF "$service" App/Engine/ArchiveEngine.swift || { echo "ArchiveEngine.swif
 swiftc "${flags[@]}" -default-isolation MainActor -module-name FullDiskCheck -I "$work" -L "$work" -lEngineKit \
   -o "$work/check" Shared/*.swift "$work/ArchiveEngine.swift" \
   App/Engine/{ArchiveCreation,ArchiveSaver,ExclusivePublication,Extraction,LegacyNames,Placement,PublicationRecovery}.swift \
-  App/Model/{Archive,ArchiveComment,Checkup,DiskImage,NameEncoding,SearchIndex,Preferences,ZipCommentSave}.swift \
+  App/Model/{Archive,ArchiveComment,Checkup,DiskImage,NameEncoding,NameOrder,SearchIndex,Preferences,ZipCommentSave}.swift \
   scripts/stress-full-disk/{Main,Stubs,Temporary}.swift
 cp Vendor/7zip/7zz "$work/7zz"
 

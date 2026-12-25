@@ -27,9 +27,20 @@ nonisolated struct ArchivePasswordIdentity: Hashable, Sendable {
         if let type = attrs[.type] as? FileAttributeType, type != .typeRegular { return nil }
         let size = (attrs[.size] as? NSNumber)?.int64Value ?? 0
         let modified = (attrs[.modificationDate] as? Date)?.timeIntervalSince1970 ?? 0
+        return of(path: path, size: size, modified: modified)
+    }
+
+    private static func of(path: String, size: Int64, modified: TimeInterval) -> ArchivePasswordIdentity {
         let digest = SHA256.hash(data: Data("\(path)|\(size)|\(modified)".utf8))
             .map { String(format: "%02x", $0) }.joined()
         return ArchivePasswordIdentity(account: digest, path: path, size: size, modified: modified)
+    }
+
+    /// This file after somebody moved or renamed it, which changes neither its size nor its date. Nil
+    /// where nobody reopens it: in the Trash, or a temporary folder that another app saves through.
+    func moved(to url: URL) -> ArchivePasswordIdentity? {
+        guard Self.isVaultable(url), !url.pathComponents.contains(where: { $0 == ".Trash" || $0 == ".Trashes" }) else { return nil }
+        return Self.of(path: url.standardizedFileURL.resolvingSymlinksInPath().path, size: size, modified: modified)
     }
 
     /// Preview-cache extracts and Mail/chat received drops live under `temporaryDirectory`;
@@ -160,13 +171,22 @@ nonisolated enum ArchivePasswordVault {
         try? store.save(password, for: identity, displayName: url.lastPathComponent, reference: isTaken ? UUID().uuidString : nil)
     }
 
-    /// Saving edits makes the archive another file, which the saved password still opens, so its entry goes
-    /// along. That saves nothing new, so it also happens while Stow doesn't remember passwords.
+    /// Saving edits makes the archive another file, and renaming or moving it puts it elsewhere. The saved
+    /// password still opens it, so its entry goes along. That saves nothing new, so it also happens while
+    /// Stow doesn't remember passwords.
     @MainActor static func follow(_ url: URL, from before: ArchivePasswordIdentity) {
-        guard let now = ArchivePasswordIdentity.make(url: url), now.path == before.path, now.account != before.account,
-              let entries = try? store.entries(), !entries.contains(where: { $0.identity.account == now.account }),
+        if let now = ArchivePasswordIdentity.make(url: url) { follow(now, from: before) }
+    }
+
+    @MainActor static func follow(_ now: ArchivePasswordIdentity, from before: ArchivePasswordIdentity) {
+        guard now.account != before.account else { return }
+        // One that somebody removed isn't saved again under the archive's new name.
+        if now.path != before.path, removed.remove(before.path) != nil { removed.insert(now.path) }
+        guard let entries = try? store.entries(), !entries.contains(where: { $0.identity.account == now.account }),
               let entry = entries.first(where: { $0.identity.account == before.account }) else { return }
-        try? store.change(entry.identity, .init(reference: entry.id, identity: now))
+        // Without a name of its own it goes by the archive's, also by its new one.
+        let displayName = entry.name == nil ? (now.path as NSString).lastPathComponent : nil
+        try? store.change(entry.identity, .init(displayName: displayName, reference: entry.id, identity: now))
         SavedPasswords.shared.changed()
     }
 
