@@ -166,17 +166,49 @@ struct MissingArchiveTests {
         #expect(!bench.edits.isGone)
     }
 
-    /// Many apps save that way: the old file steps aside, the new one takes its name.
-    @Test func anArchiveWrittenAgainIsntFollowedToItsOldFile() async throws {
+    /// Many apps save that way: the old file steps aside, the new one takes its name. The window stays with
+    /// the name, says that the archive changed, and watches the new file from then on. Coming to the front
+    /// makes Stow look at once, but not while it waits for the new file.
+    @Test(arguments: [false, true], ["", "while it's aside", "afterwards"])
+    func anArchiveWrittenAgainIsntFollowedToItsOldFile(edited: Bool, comesToFront: String) async throws {
+        let bench = try await Bench()
+        defer { bench.close() }
+        func comeToFront() { NotificationCenter.default.post(name: NSApplication.didBecomeActiveNotification, object: NSApp) }
+        if edited { bench.edits.delete(["c.txt"]) }
+        try FileManager.default.moveItem(at: bench.url, to: bench.folder.url.appending(path: "Harbor.zip.old"))
+        // Well within Stow's half second, also on a busy machine.
+        try await Task.sleep(for: .milliseconds(40))
+        if comesToFront == "while it's aside" { comeToFront() }
+        try await Task.sleep(for: .milliseconds(40))
+        try ZipFixture(entries: [.file("new.txt", "new")]).write(to: bench.url)
+        if comesToFront == "afterwards" { comeToFront() }
+        try await wait("it changed") { bench.edits.changedOnDisk }
+        #expect(isSame(bench.edits.url, bench.url) && !bench.edits.isGone)
+        #expect(bench.edits.showsExternalChange == edited && !bench.edits.canSave)
+        try await Task.sleep(for: .milliseconds(100))
+        let place = try bench.place("Elsewhere/Harbor.zip")
+        try FileManager.default.moveItem(at: bench.url, to: place)
+        try await wait("the new file is followed") { isSame(bench.edits.url, place) }
+        #expect(bench.edits.changedOnDisk)
+    }
+
+    /// Others put the new file in its place in one step. That changes the archive at once, unless it's the
+    /// same one again, and either way it's the new file that is watched.
+    @Test(arguments: [false, true])
+    func aFilePutInItsPlaceIsWatchedFromThenOn(isSameArchive: Bool) async throws {
         let bench = try await Bench()
         defer { bench.close() }
         bench.edits.delete(["c.txt"])
-        try FileManager.default.moveItem(at: bench.url, to: bench.folder.url.appending(path: "Harbor.zip.old"))
-        try await Task.sleep(for: .milliseconds(100))
-        try ZipFixture(entries: [.file("new.txt", "new")]).write(to: bench.url)
-        NotificationCenter.default.post(name: NSApplication.didBecomeActiveNotification, object: NSApp)
+        let new = bench.folder.url.appending(path: "New.zip")
+        if isSameArchive { try FileManager.default.copyItem(at: bench.url, to: new) }
+        else { try ZipFixture(entries: [.file("new.txt", "new")]).write(to: new) }
+        try #require(rename(new.path, bench.url.path) == 0)
         try await Task.sleep(for: .seconds(1))
-        #expect(isSame(bench.edits.url, bench.url) && !bench.edits.isGone)
+        #expect(bench.edits.changedOnDisk == !isSameArchive && bench.edits.canSave == isSameArchive && !bench.edits.isGone)
+        let place = try bench.place("Elsewhere/Harbor.zip")
+        try FileManager.default.moveItem(at: bench.url, to: place)
+        try await wait("the new file is followed") { isSame(bench.edits.url, place) }
+        #expect(bench.edits.changedOnDisk == !isSameArchive)
     }
 
     /// macOS would lead there, but whoever put it in the Trash is done with it. Put Back is another matter.
