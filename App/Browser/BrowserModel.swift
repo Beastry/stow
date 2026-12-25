@@ -816,6 +816,8 @@ final class BrowserModel {
         while !(await write(answer != nil)) {
             guard let given = answer, target.edits.refusedPassword else { return false }
             refused.insert(given.password)
+            // As when extracting: a saved one that doesn't open its archive isn't kept for it.
+            if given.isSaved, let url = target.savedArchive.source?.url { ArchivePasswordVault.forget(given.password, for: url) }
             guard let another = await askForPassword(toSave: target, refused: refused) else { return false }
             answer = another
         }

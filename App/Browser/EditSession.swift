@@ -53,6 +53,8 @@ final class EditSession {
     @ObservationIgnored private var search: Task<Void, Never>?
     /// An inner archive is Stow's own copy, which nobody moves.
     private let isNested: Bool
+    /// The archive as a saved password is filed under it, to take the password along when it's moved.
+    @ObservationIgnored private var filed: ArchivePasswordIdentity?
     private var scoped: [URL] = []
     private var transferDirectories: [URL] = []
 
@@ -191,6 +193,7 @@ final class EditSession {
         watcher.onChange = { [weak self] in
             guard let self, !self.isSaving, self.externalWriteDepth == 0 else { return }
             guard let current = self.url, current.standardizedFileURL == url.standardizedFileURL else { return }
+            self.followMove()
             if self.identity != nil, !self.isNested, self.isGone || ArchiveFile.isGone(current) || self.renamedInPlace(current) != nil {
                 self.lookForFile(after: .milliseconds(500))
                 return
@@ -205,6 +208,7 @@ final class EditSession {
         }
         watcher.onPlaceChange = { [weak self] in self?.lookForFile() }
         watcher.watch(url)
+        filed = ArchivePasswordIdentity.make(url: url)
         guard !isNested, identity != nil else { return }
         // Once the archive is on show, which needn't wait for this.
         Task { [weak self] in
@@ -276,6 +280,7 @@ final class EditSession {
     }
 
     private func move(to place: URL) {
+        followMove()
         isGone = false
         url = place
         name = place.lastPathComponent
@@ -292,6 +297,20 @@ final class EditSession {
             changedOnDisk = false
         } else { markChangedOnDisk() }
         startWatching(url)
+    }
+
+    /// Moved or renamed in Finder. The window doesn't go along, but the saved password does, or Stow would
+    /// ask for it when the archive is opened again. A file that took its place means another app replaced
+    /// the archive: that one keeps the name and the password's entry.
+    private func followMove() {
+        guard let before = filed, let (place, file) = watcher.current, let now = before.moved(to: place), now != before else { return }
+        let modified = Double(file.st_mtimespec.tv_sec) + Double(file.st_mtimespec.tv_nsec) / 1_000_000_000
+        guard Int64(file.st_size) == before.size, abs(modified - before.modified) < 0.001 else { return }
+        // Still there under other capitals is the same file.
+        var there = stat()
+        if stat(before.path, &there) == 0, (there.st_dev, there.st_ino) != (file.st_dev, file.st_ino) { return }
+        ArchivePasswordVault.follow(now, from: before)
+        filed = now
     }
 
     private func markChangedOnDisk() {
@@ -825,8 +844,10 @@ final class EditSession {
             parent,
             for: .explained(String(localized: "Stow needs access to this folder to rename the archive."))
         ) != nil else { return false }
+        let before = ArchivePasswordIdentity.make(url: url)
         do {
             let destination = try ArchiveSaver.renameArchive(at: url, to: newName)
+            if let before { ArchivePasswordVault.follow(destination, from: before) }
             self.url = destination
             name = destination.lastPathComponent
             identity = try? FileIdentity(of: destination)
