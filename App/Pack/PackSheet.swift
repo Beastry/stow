@@ -606,7 +606,6 @@ struct PackSheet: View {
     }
 
     private func useSavedPassword(_ entry: ArchivePasswordEntry) {
-        Composition.finish()
         password.pick(entry, from: savedPasswords)
         if password.note != .unreadable { focus = .password }
     }
@@ -626,7 +625,6 @@ struct PackSheet: View {
 
     private var suggestButton: some View {
         Button("Suggest") {
-            Composition.finish()
             password.suggest(Self.suggestedPassword())
             focus = .password
         }
