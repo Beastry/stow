@@ -471,30 +471,7 @@ final class AppState {
     }
 
     func extractAndRepack(_ model: BrowserModel) {
-        // Snapshot/sample scenes must never start extraction or packing work.
-        guard !model.isListing, model.archive.source != nil else { return }
-        Task {
-            do {
-                let archive = model.archive
-                let (staged, password) = try await model.passwords.retrying(archive.name, for: .extract, known: model.level.password,
-                                                                            vaultURL: archive.source?.url) { password in
-                    var input = archive
-                    input.source?.password = password
-                    return try await Extraction.stage(input, selection: nil, near: FileManager.default.temporaryDirectory,
-                                                       skipSystemFiles: false, onProgress: { _ in })
-                }
-                model.level.password = password
-                do {
-                    let urls = try FileManager.default.contentsOfDirectory(at: staged.root, includingPropertiesForKeys: nil)
-                    var request = try await PackRequest.gather(urls, exclusions: .load())
-                    request.directory = model.levels.first?.archive.source?.url.deletingLastPathComponent()
-                    request.suggestedNameOverride = Extraction.folderName(for: archive)
-                    request.initialFormat = .zip
-                    request.cleanupDirectory = staged.folder
-                    askToPack(request)
-                } catch { staged.discard(); throw error }
-            } catch { model.editSession.message = EngineError(error).message }
-        }
+        model.extractAndRepack { [weak self] in self?.askToPack($0) }
     }
 
     func beginNewArchive() {

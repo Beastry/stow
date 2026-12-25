@@ -291,6 +291,55 @@ struct PackRequestTests {
         try await until("its folder is gone") { !isThere(request) }
     }
 
+    private func opened(_ url: URL) async throws -> (app: AppState, model: BrowserModel) {
+        let app = AppState()
+        app.presentsArchiveWindows = false
+        app.showMainWindow = {}
+        app.open(url)
+        try await until("the archive") { app.browser?.isListing == false && app.browser?.archive.source != nil }
+        return (app, try #require(app.browser))
+    }
+
+    /// Nothing said that Stow was extracting, and nothing could stop it, however long it took.
+    @Test func extractAndRepackShowsItsProgressAndCanBeStopped() async throws {
+        let folder = try TemporaryFolder()
+        defer { folder.cleanUp() }
+        let (app, model) = try await opened(try archive("Big.zip", in: folder))
+        app.extractAndRepack(model)
+        #expect(model.activity?.step == .extract && model.activity?.phase == .running(0) && model.isRunningStep)
+        #expect(app.isBusy)
+        model.cancelActivity()
+        #expect(model.activity == nil)
+        try await Task.sleep(for: .seconds(2))
+        #expect(app.packRequests.isEmpty)
+
+        // Left alone, the Pack sheet takes over from the capsule.
+        app.extractAndRepack(model)
+        try await until("the request") { app.packRequest != nil }
+        #expect(model.activity == nil)
+        let request = try #require(app.packRequest)
+        #expect(request.suggestedName == "Big" && request.initialFormat == .zip && request.files.map(\.path) == ["Inside.txt"])
+        #expect(request.directory?.standardizedFileURL.path == folder.url.standardizedFileURL.path)
+        app.packRequest = nil
+    }
+
+    /// It only said what was wrong, in a card without a next step.
+    @Test func aFailedExtractAndRepackCanBeTriedAgain() async throws {
+        let folder = try TemporaryFolder()
+        defer { folder.cleanUp() }
+        let url = try archive("Away.zip", in: folder)
+        let (app, model) = try await opened(url)
+        let bytes = try Data(contentsOf: url)
+        try Data("no archive any more".utf8).write(to: url)
+        app.extractAndRepack(model)
+        try await until("the failure") { if case .failed? = model.activity?.phase { true } else { false } }
+        #expect(model.editSession.message == nil && app.packRequests.isEmpty)
+        try bytes.write(to: url)
+        model.follow(.tryAgain)
+        try await until("the request") { app.packRequest != nil }
+        app.packRequest = nil
+    }
+
     /// After a crash the next launch removes it: `WorkFolders` has a note of it from the start.
     @Test func theNextLaunchRemovesWhatACrashLeft() async throws {
         let folder = try TemporaryFolder(), notes = try TemporaryFolder()
