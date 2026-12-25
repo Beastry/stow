@@ -50,7 +50,7 @@ a Zstd-in-7Z decoder registration, and TAR pax reading fixes for archives made b
   looks again when Stow comes to the front, and when a disk is connected, ejected or renamed. Half a second's
   wait tells a deleted or moved archive from one that another app is writing again: with a new file in the
   old one's place, that one is watched and counts as changed. The saved password goes along after the
-  same wait, never to a file that was only set aside. A disk connected again gives its files other
+  same wait. An app that takes longer to write the new file is followed to its old one. A disk connected again gives its files other
   identifiers, so size, date and contents decide whether it's the same archive.
 - **Before opening:** `ArchiveFile.check` tells a file that's gone (105) or empty (106) from a damaged one,
   before any folder is asked for.
