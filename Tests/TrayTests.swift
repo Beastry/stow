@@ -31,8 +31,8 @@ struct TrayTests {
 
     @Test func addingSkipsDuplicates() {
         let a = URL(filePath: "/tmp/a.txt"), b = URL(filePath: "/tmp/b.txt")
-        let fresh = TrayRules.newURLs([a, b, URL(filePath: "/tmp/./b.txt"), b], existing: [a])
-        #expect(fresh == [b])
+        let result = TrayRules.add([a, b, URL(filePath: "/tmp/./b.txt"), b], to: [TrayItem(url: a)])
+        #expect(result.added.map(\.url) == [b] && result.rows.map(\.url) == [a, b])
     }
 
     @Test func selectionFollowsFinder() {
@@ -105,8 +105,8 @@ struct TrayTests {
     @Test func dropPointsOutNewAndRepeatedItems() {
         let a = TrayItem(url: URL(filePath: "/tmp/a.txt")), b = TrayItem(url: URL(filePath: "/tmp/b.txt"))
         let sample = TrayItem(name: "Sample.pdf", size: 1)
-        #expect(TrayRules.matching([URL(filePath: "/tmp/./b.txt")], in: [a, b, sample]) == [b.id])
-        #expect(TrayRules.matching([], in: [a, b]).isEmpty)
+        #expect(TrayRules.add([URL(filePath: "/tmp/./b.txt")], to: [a, b, sample]).named == [b])
+        #expect(TrayRules.add([], to: [a, b]).named.isEmpty)
     }
 
     @Test @MainActor func trayMarksWhatADropBrought() throws {

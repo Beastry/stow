@@ -23,22 +23,44 @@ nonisolated struct TrayFileIdentity: Hashable, Codable, Sendable {
         self.volumeName = volumeName
     }
 
+    init?(of url: URL) {
+        var volumes = Volumes()
+        self.init(of: url, volumes: &volumes)
+    }
+
     /// Nil when the item can't be read at all. A link is taken as itself, the way it was dropped,
     /// so its volume is its folder's; anything else is asked directly (a dropped disk is its own volume).
-    init?(of url: URL) {
+    /// Files taken together share `volumes`: asking for a volume takes ten times as long as for a file.
+    init?(of url: URL, volumes: inout Volumes) {
         var info = stat()
-        var volume = statfs()
         guard lstat(url.path, &info) == 0 else { return nil }
         let isLink = info.st_mode & S_IFMT == S_IFLNK
-        guard statfs(isLink ? url.deletingLastPathComponent().path : url.path, &volume) == 0 else { return nil }
-        inode = UInt64(info.st_ino)
-        fileSystem = [volume.f_fsid.val.0, volume.f_fsid.val.1]
-        mountPoint = TrayLocator.mountPoint(of: volume)
-        // A fresh URL each time: resource values are cached per URL object.
-        let values = try? URL(filePath: mountPoint, directoryHint: .isDirectory)
-            .resourceValues(forKeys: [.volumeUUIDStringKey, .volumeLocalizedNameKey])
-        volumeUUID = values?.volumeUUIDString
-        volumeName = values?.volumeLocalizedName ?? FileManager.default.displayName(atPath: mountPoint)
+        guard let volume = volumes[info.st_dev] ?? Volume(at: isLink ? url.deletingLastPathComponent() : url) else { return nil }
+        volumes[info.st_dev] = volume
+        self.init(inode: UInt64(info.st_ino), volumeUUID: volume.uuid, mountPoint: volume.mountPoint,
+                  fileSystem: volume.fileSystem, volumeName: volume.name)
+    }
+
+    /// Volumes as they're mounted now, by their files' `st_dev`.
+    typealias Volumes = [dev_t: Volume]
+
+    struct Volume: Sendable {
+        var uuid: String?
+        var mountPoint: String
+        var fileSystem: [Int32]
+        var name: String
+
+        init?(at url: URL) {
+            var volume = statfs()
+            guard statfs(url.path, &volume) == 0 else { return nil }
+            fileSystem = [volume.f_fsid.val.0, volume.f_fsid.val.1]
+            mountPoint = TrayLocator.mountPoint(of: volume)
+            // A fresh URL each time: resource values are cached per URL object.
+            let values = try? URL(filePath: mountPoint, directoryHint: .isDirectory)
+                .resourceValues(forKeys: [.volumeUUIDStringKey, .volumeLocalizedNameKey])
+            uuid = values?.volumeUUIDString
+            name = values?.volumeLocalizedName ?? FileManager.default.displayName(atPath: mountPoint)
+        }
     }
 
     func isSame(as other: TrayFileIdentity) -> Bool {
