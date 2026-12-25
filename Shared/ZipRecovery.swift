@@ -192,14 +192,18 @@ nonisolated extension SevenZip {
 
         private let file: URL
         private let broken: [String]
+        private var pairs: [String] = []
 
-        init(_ names: [String]) throws(EngineError) {
+        /// `inOrder` for the pairs `rn` takes, of which the first that covers an item counts. One with a
+        /// line break brings all of them onto the command line, where there's room for fewer.
+        init(_ names: [String], inOrder: Bool = false) throws(EngineError) {
             let isBroken = { (name: String) in name.utf8.contains { $0 == 10 || $0 == 13 } }
             let listed = Set(names)
             // There's room for only so many there; a folder's name covers what's in it.
             broken = names.filter { name in
                 isBroken(name) && !name.indices.contains { name[$0] == "/" && (listed.contains(String(name[..<$0])) || listed.contains(String(name[...$0]))) }
             }
+            if inOrder, !broken.isEmpty { pairs = names }
             let names = names.filter { !isBroken($0) }
             file = FileManager.default.temporaryDirectory.appending(path: "stow-\(UUID().uuidString).txt")
             do {
@@ -211,8 +215,10 @@ nonisolated extension SevenZip {
 
         var excluding: [String] { ["-x@" + file.path] + broken.map { "-x!" + $0 } }
         var including: [String] { ["-i@" + file.path] + broken.map { "-i!" + $0 } }
-        /// For commands that take their names in order, such as `rn`. Those names have no line breaks.
-        var arguments: [String] { ["@" + file.path] }
+        /// For commands that change an archive, after its name.
+        var arguments: [String] {
+            pairs.isEmpty ? ["@" + file.path] + broken.map { "-i!" + $0 } : ["--"] + pairs
+        }
 
         func remove() { try? FileManager.default.removeItem(at: file) }
     }

@@ -11,6 +11,8 @@ nonisolated struct FileIdentity: Equatable, @unchecked Sendable {
     private var edgeHash: Data
 
     init(of url: URL) throws(EngineError) {
+        // A link has a size and a date of its own.
+        let url = ArchiveSaver.file(at: url)
         do {
             let values = try url.resourceValues(forKeys: [.fileResourceIdentifierKey, .fileSizeKey, .contentModificationDateKey])
             guard let identifier = values.fileResourceIdentifier as? NSObject, let size = values.fileSize else {
@@ -55,6 +57,8 @@ enum ArchiveSaver {
                      password: String? = nil, encryptNewItems: Bool = true, faults: Faults = .none,
                      identity: FileIdentity? = nil,
                      progress: @escaping @Sendable (Double) -> Void = { _ in }) async throws(EngineError) -> ArchiveListing {
+        // Put in the place of a link, the new archive would leave the old one where the link points.
+        let url = file(at: url)
         do {
             let baseline: FileIdentity
             if let identity { baseline = identity }
@@ -97,6 +101,11 @@ enum ArchiveSaver {
                                isSymlink: values.isSymbolicLink == true, size: Int64(values.fileSize ?? 0))
         }
         _ = try EditPlan.steps(for: operations, listing: listing, format: format, sources: sources)
+        // 7-Zip knows an empty TAR, which is nothing but zeros, only by its extension.
+        if format == .tar, destination.pathExtension.lowercased() != "tar",
+           EditPlan.apply(operations, to: listing, sources: sources).entries.isEmpty {
+            throw EngineError(.failed, String(localized: "With nothing in it, this TAR could only be opened again if its name ended in “.tar”. Keep an item, or save a copy with that name."))
+        }
         var original = stat()
         let mode = stat(url.path, &original) == 0 ? original.st_mode & 0o777 : 0o644
         let staging = try Self.makeStaging(for: replaceOriginal ? url : destination)
@@ -142,7 +151,7 @@ enum ArchiveSaver {
         guard size.map(Int64.init) == report.size, report.verified else {
             throw EngineError(.failed, String(localized: "The replacement archive is incomplete. The original was kept."))
         }
-        let received = try await engine.list(temporary, password: password)
+        let received = try await engine.list(temporary, as: destination.lastPathComponent, password: password)
         guard received.entries == report.listing.entries else {
             throw EngineError(.failed, String(localized: "The replacement archive is incomplete. The original was kept."))
         }
@@ -180,6 +189,12 @@ enum ArchiveSaver {
         }
         progress(1)
         return report.listing
+    }
+
+    /// The file itself, where `url` is a link to it.
+    nonisolated static func file(at url: URL) -> URL {
+        var info = stat()
+        return lstat(url.path, &info) == 0 && info.st_mode & S_IFMT == S_IFLNK ? url.resolvingSymlinksInPath() : url
     }
 
     /// Writes the edited archive to `destination` without touching the original. Used for

@@ -186,7 +186,7 @@ nonisolated struct PackRequest: Identifiable, Sendable {
         for url in urls {
             var name = url.lastPathComponent
             var attempt = 1
-            while !taken.insert(name.lowercased()).inserted {
+            while !taken.insert(PathParts.diskKey(name)).inserted {
                 attempt += 1
                 name = Compatibility.numbered(url.lastPathComponent, attempt, of: url)
             }
@@ -844,9 +844,10 @@ nonisolated enum Compatibility {
         var owners: [String: String] = [:]
         var renames: [PackReport.Rename] = []
         var sources: [String: URL] = [:] // filled once names clash
-        // Names that differ only in capitals are numbered for Linux too, which could tell them apart:
-        // the disk Stow makes archives on can't, and would keep only one of the files.
-        func key(_ path: String) -> String { path.lowercased() }
+        // Linux tells names apart that differ only in capitals. A disk image is made on a disk that
+        // can't, and the files with a Mac's own details go by their names.
+        let tellsCapitalsApart = audience == .linux && options.format != .dmg && !options.effectiveKeepsMacMetadata
+        func key(_ path: String) -> String { tellsCapitalsApart ? path : PathParts.diskKey(path) }
         func output(for original: String) -> String {
             if let known = mapped[original] { return known }
             let parent = (original as NSString).deletingLastPathComponent

@@ -77,8 +77,13 @@ nonisolated enum TreeStream {
             throw EngineError(.failed, String(localized: "Couldn’t start handing the files over."))
         }
         do {
+            var taken: [String: String] = [:]
             for item in items {
                 if Task.isCancelled { throw EngineError(.cancelled) }
+                // The engine's disk would keep only the later one.
+                if let other = taken.updateValue(item.path, forKey: PathParts.diskKey(item.path)), other != item.path {
+                    throw EngineError(.failed, String(localized: "“\(PathParts.name(of: other))” and “\(PathParts.name(of: item.path))” can’t go in together: to a Mac’s disk their names are the same."))
+                }
                 try write(item, to: encoder, attributes: attributes, onBytes: onBytes)
             }
             try encoder.close()

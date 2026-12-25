@@ -14,15 +14,12 @@ final class ArchiveEngine {
     /// Which connection is current: one let go when idle reports its end after a new one is made.
     private var generation = 0
 
-    func list(_ archive: URL, password: String? = nil) async throws(EngineError) -> ArchiveListing {
-        try await list(archive, password: password, onChunk: { _ in })
-    }
-
     /// `recovering` also opens a ZIP whose list of files is damaged, read-only and with only the files
     /// that were proven (`ArchiveListing.recovery`). Only opening an archive to browse it asks for that;
-    /// everything that acts on a whole archive keeps failing on a damaged one.
-    func list(_ archive: URL, password: String? = nil, recovering: Bool = false,
-              onChunk: @escaping @Sendable ([ListedEntry]) -> Void) async throws(EngineError) -> ArchiveListing {
+    /// everything that acts on a whole archive keeps failing on a damaged one. `name` is the one the
+    /// archive will have, for a file that goes by another until it's done: 7-Zip looks at the extension.
+    func list(_ archive: URL, as name: String? = nil, password: String? = nil, recovering: Bool = false,
+              onChunk: @escaping @Sendable ([ListedEntry]) -> Void = { _ in }) async throws(EngineError) -> ArchiveListing {
         if Task.isCancelled { throw EngineError(.cancelled) }
         calls += 1
         defer { calls -= 1 }
@@ -39,7 +36,7 @@ final class ArchiveEngine {
             try await send(source.others, operation: id, on: connection)
             let reply = try await withTaskCancellationHandler {
                 try await Self.call(on: connection) { proxy, once in
-                    proxy.listArchive(source.file.handle, named: source.name, request: request) { data, error in
+                    proxy.listArchive(source.file.handle, named: name ?? source.name, request: request) { data, error in
                         Self.resume(once, data, error)
                     }
                     // The request must precede cancel even when already cancelled at entry.

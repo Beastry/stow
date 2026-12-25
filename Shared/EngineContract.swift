@@ -263,6 +263,9 @@ nonisolated struct CreateRequest: Codable, Sendable {
     /// ZIP only (#395). Archive-comment bytes (UTF-8 of the plain text). Nil or empty omits the
     /// comment; other formats ignore it. ZIP64 uses the same end-of-central-directory field.
     var archiveComment: Data? = nil
+    /// Paths to give other names once they're in the archive: old and new in turn, deepest first
+    /// (`StagedNames`). DMG ignores them.
+    var renames: [String]? = nil
 }
 
 nonisolated struct CreateReport: Codable, Sendable {

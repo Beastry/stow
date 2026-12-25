@@ -222,7 +222,7 @@ struct PackingUnusualFilesTests {
         let archive = try #require(try await pack([place.project], for: .linux, as: format, into: place.out,
                                                   renaming: ["Project/b.txt": "A.txt"]).first)
         let files = try await ArchiveEngine.shared.list(archive).entries.filter { !$0.isFolder }
-        #expect(Dictionary(uniqueKeysWithValues: files.map { ($0.path, $0.size) }) == ["Project/a.txt": 5, "Project/A 2.txt": 7])
+        #expect(Dictionary(uniqueKeysWithValues: files.map { ($0.path, $0.size) }) == ["Project/a.txt": 5, "Project/A.txt": 7])
     }
 
     @Test func aChosenFileThatWentAwayStopsThePack() async throws {
