@@ -645,30 +645,15 @@ final class TrayController {
         // Something was dropped on it (or added by hand): it stays out like any Tray.
         retainAfterInteraction()
         notice = nil
-        var fresh: [TrayItem] = []
-        var relinked: [TrayItem] = []
-        for url in TrayRules.newURLs(urls, existing: items.compactMap(\.url)) {
-            let item = TrayItem(url: url)
-            // The same file already on the Tray under an older path (renamed or moved since, or
-            // out of reach there): that row takes the new path and the access the drop just gave.
-            if let identity = item.identity, let index = items.firstIndex(where: { TrayRules.isSameFile($0, item) }) {
-                items[index].update(to: TrayLocator.Found(url: url, identity: identity, size: item.size, isFolder: item.isFolder))
-                relinked.append(items[index])
-            } else if fresh.contains(where: { TrayRules.isSameFile($0, item) }) {
-                continue
-            } else {
-                fresh.append(item)
-            }
-        }
-        items += fresh
+        let new = TrayRules.add(urls, to: items)
+        items = new.rows
         if !path.isEmpty { path = [] }
         collected = nil
-        let named = TrayRules.matching(urls, in: items)
         // Dropped again where the row already says it is: the drop's grant may be what it lacked.
-        let unusable = items.filter { named.contains($0.id) && !$0.isAvailable }
-        let regained = revalidate(unusable).filter(\.isAvailable)
-        pointOut(named, added: fresh.count)
-        makeBookmarks(for: fresh + relinked + regained)
+        let unusable = new.named.filter { !$0.isAvailable }
+        let regained = unusable.isEmpty ? [] : revalidate(unusable).filter(\.isAvailable)
+        pointOut(Set(new.named.map(\.id)), added: new.added.count)
+        makeBookmarks(for: new.added + new.relinked + regained)
     }
 
     // MARK: - Availability (#393)

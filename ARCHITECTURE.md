@@ -270,6 +270,10 @@ Stow stays sandboxed (user-selected files only) and asks for the narrowest acces
   what a crash or a power cut left. It does the same for the file a save writes beside an archive on
   a disk with no replacement folder (`.Name.zip.stow-saving-…`), unless the archive itself is gone:
   then that file can be the only copy, and stays.
+- **What Extract and Repack extracted goes with its request.** `AppState.packRequest` removes the
+  folder when the request ends (cancelled, replaced, its window gone) and quitting removes the rest.
+  A pack that has begun owns it until it's done or can't be tried again. Not the sheet: SwiftUI
+  calls a closed sheet's `onDisappear` only when the next one opens.
 - **Replace is for what was there before.** Archives of one batch or Finder request, and items or
   fonts chosen together, can share a name. `Placement` and `ConflictPolicy` know what the same
   request has just put in place and number the later one instead of trashing the earlier.

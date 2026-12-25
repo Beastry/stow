@@ -58,6 +58,7 @@ struct BrowseCommands: Commands {
             if browser?.editSession.format == nil, browser != nil {
                 Button("Extract and Repack as ZIP or 7Z…") { app.passwords.performCommand { if let browser { app.extractAndRepack(browser) } } }
                     .disabled(app.passwords.question != nil)
+                    .disabled(browser?.isRunningStep == true)
             }
         }
         CommandGroup(after: .newItem) {

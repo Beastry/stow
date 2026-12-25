@@ -43,7 +43,11 @@ final class AppState {
     /// What the open Pack sheet packs. Asked for with `askToPack`: another request in its place would
     /// close the sheet, with everything set up in it.
     var packRequest: PackRequest? {
-        didSet { if packRequest == nil { openNextPackRequest() } }
+        didSet {
+            // However it ended: its sheet closed, another one in its place, its window gone.
+            if let oldValue, !packRequests.contains(where: { $0.id == oldValue.id }) { removeTemporarySource(of: oldValue) }
+            if packRequest == nil { openNextPackRequest() }
+        }
     }
     /// Asked for while the sheet was open. Each comes up when the one before it has closed.
     private var waitingPackRequests: [PackRequest] = []
@@ -411,7 +415,7 @@ final class AppState {
 
     /// Opens the Pack sheet for `request`, once the one that's open has closed.
     func askToPack(_ request: PackRequest) {
-        if packRequests.isEmpty, !packSheetIsOnScreen {
+        if packRequests.isEmpty, !packSheetIsOnScreen, !windowIsGone {
             packRequest = request
         } else {
             waitingPackRequests.append(request)
@@ -420,6 +424,8 @@ final class AppState {
     }
 
     private var packSheetIsOnScreen: Bool { packSheetWindow?.sheetParent?.isVisible == true }
+    /// Closed, perhaps while what a request needs was still being extracted: no sheet comes up on it.
+    private var windowIsGone: Bool { !glance.isShown && (mainWindowDismissed || workspaceOwner != nil && !usesBrowserWindow) }
 
     /// SwiftUI never opens a sheet it's asked for while the last one is still on the window, which it
     /// can be for a turn or two after `packRequest` is nil. `onDismiss` may not come at all once the
@@ -430,44 +436,42 @@ final class AppState {
             repeat { try? await Task.sleep(for: .milliseconds(50)) } while packSheetIsOnScreen
             openingNextPackRequest = nil
             guard packRequest == nil, !waitingPackRequests.isEmpty else { return }
-            if workspaceOwner != nil, !usesBrowserWindow, !glance.isShown {
-                // This archive's window is gone. They come up where a new request would.
-                let requests = waitingPackRequests, owner = workspace.mostRecentArchiveSession
+            if windowIsGone, case let owner = workspace.mostRecentArchiveSession, owner !== self {
+                // They come up where a new request would.
+                let requests = waitingPackRequests
                 waitingPackRequests = []
                 owner.presentArchive()
                 requests.forEach(owner.askToPack)
             } else {
-                if mainWindowDismissed { presentArchive() }
+                if windowIsGone { presentArchive() }
                 packRequest = waitingPackRequests.removeFirst()
             }
         }
     }
 
-    func extractAndRepack(_ model: BrowserModel) {
-        // Snapshot/sample scenes must never start extraction or packing work.
-        guard !model.isListing, model.archive.source != nil else { return }
-        Task {
-            do {
-                let archive = model.archive
-                let (staged, password) = try await model.passwords.retrying(archive.name, for: .extract, known: model.level.password,
-                                                                            vaultURL: archive.source?.url) { password in
-                    var input = archive
-                    input.source?.password = password
-                    return try await Extraction.stage(input, selection: nil, near: FileManager.default.temporaryDirectory,
-                                                       skipSystemFiles: false, onProgress: { _ in })
-                }
-                model.level.password = password
-                do {
-                    let urls = try FileManager.default.contentsOfDirectory(at: staged.root, includingPropertiesForKeys: nil)
-                    var request = try await PackRequest.gather(urls, exclusions: .load())
-                    request.directory = model.levels.first?.archive.source?.url.deletingLastPathComponent()
-                    request.suggestedNameOverride = Extraction.folderName(for: archive)
-                    request.initialFormat = .zip
-                    request.cleanupDirectory = staged.folder
-                    askToPack(request)
-                } catch { staged.discard(); throw error }
-            } catch { model.editSession.message = EngineError(error).message }
+    /// The folder Stow extracted to for a request (Extract and Repack, or Pack… in an archive) goes with
+    /// the request. The sheet can't see to it: SwiftUI keeps a closed one until the next sheet opens, and
+    /// calls its `onDisappear` only then. A pack that has begun removes the folder itself.
+    private func removeTemporarySource(of request: PackRequest) {
+        guard let folder = request.temporarySource, !packing.temporarySources.contains(folder) else { return }
+        Task.detached(priority: .utility) { WorkFolders.shared.remove(folder) }
+    }
+
+    /// Stow quits, so no Pack sheet comes back, nor does a failed pack's Try Again.
+    func removeTemporarySources() {
+        let folders = archiveSessions.flatMap { $0.packRequests.compactMap(\.temporarySource) + $0.packing.temporarySources }
+        guard !folders.isEmpty else { return }
+        let removed = DispatchSemaphore(value: 0)
+        DispatchQueue.global(qos: .userInitiated).async {
+            folders.forEach(WorkFolders.shared.remove)
+            removed.signal()
         }
+        // A huge one doesn't hold up quitting or logging out: the next launch removes the rest.
+        _ = removed.wait(timeout: .now() + 2)
+    }
+
+    func extractAndRepack(_ model: BrowserModel) {
+        model.extractAndRepack { [weak self] in self?.askToPack($0) }
     }
 
     func beginNewArchive() {
@@ -665,6 +669,11 @@ final class AppState {
             guard !usesBrowserWindow, !glance.isShown, !mainWindowDismissed else { return }
             mainWindowDismissed = true
             archiveWindow?.close()
+            // Asked for behind the failure card, so nobody has seen its sheet: another window shows it.
+            if let packRequest {
+                waitingPackRequests.insert(packRequest, at: 0)
+                self.packRequest = nil
+            }
         }
     }
 
@@ -742,6 +751,9 @@ final class AppState {
             additionalSessions.removeAll {
                 guard $0.isFinishedSession else { return false }
                 $0.glance.releaseHiddenWindow()
+                // A failed pack's Try Again goes with it, and the files kept for that.
+                $0.packing.dismiss()
+                $0.packing.separate.dismiss()
                 $0.archiveWindow?.contentViewController = nil
                 $0.archiveWindowController = nil
                 return true

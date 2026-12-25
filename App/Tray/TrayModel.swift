@@ -210,6 +210,18 @@ nonisolated struct TrayItem: Identifiable, Hashable, Sendable {
         if tracksIdentity { identity = TrayFileIdentity(of: url) }
     }
 
+    /// One of several files added together. A plain file's `stat`, which says which file it is, also says
+    /// how big: asking for that again took longer than everything else.
+    init(url: URL, volumes: inout TrayFileIdentity.Volumes) {
+        var info = stat()
+        if lstat(url.path, &info) == 0, info.st_mode & S_IFMT == S_IFREG {
+            self.init(name: url.lastPathComponent, size: Int64(info.st_size), url: url)
+        } else {
+            self.init(url: url, isTemporaryGroup: false, tracksIdentity: false)
+        }
+        identity = TrayFileIdentity(of: url, volumes: &volumes)
+    }
+
     /// Takes in what a check found: where the file is now, under what name, and how big.
     mutating func update(to found: TrayLocator.Found) {
         url = found.url
@@ -293,10 +305,47 @@ nonisolated enum TrayRules {
         revealedByDrag && !isDragging && !pinned && !isHovered
     }
 
-    /// New URLs to append, skipping ones already there (by standardized path) and repeats.
-    static func newURLs(_ urls: [URL], existing: [URL]) -> [URL] {
-        var seen = Set(existing.map { $0.standardizedFileURL.path })
-        return urls.filter { seen.insert($0.standardizedFileURL.path).inserted }
+    /// The rows once files have been dropped or added, and what became of them.
+    struct Addition {
+        var rows: [TrayItem]
+        /// New, at the end of `rows`.
+        var added: [TrayItem] = []
+        /// There already under an older path (renamed or moved since, or out of reach there): the row
+        /// takes the new path, and the access the drop just gave.
+        var relinked: [TrayItem] = []
+        /// Every row the files are in, new or not.
+        var named: [TrayItem] = []
+    }
+
+    /// Adds files that aren't on the Tray yet, by standardized path and by the file itself. Each looks
+    /// up its row: comparing it with all of them took 0.9 s for 1,600 files.
+    static func add(_ urls: [URL], to items: [TrayItem]) -> Addition {
+        var rows = items, relinked: [Int] = [], volumes = TrayFileIdentity.Volumes()
+        var paths = items.map { $0.url?.standardizedFileURL.path }
+        var files: [UInt64: [Int]] = [:]
+        for (index, item) in items.enumerated() {
+            if let identity = item.identity { files[identity.inode, default: []].append(index) }
+        }
+        let dropped = urls.map(\.standardizedFileURL.path)
+        var seen = Set(paths.compactMap(\.self))
+        for (url, path) in zip(urls, dropped) where seen.insert(path).inserted {
+            let item = TrayItem(url: url, volumes: &volumes)
+            let same = item.identity.flatMap { files[$0.inode] }?.first { isSameFile(rows[$0], item) }
+            if let same, let identity = item.identity {
+                // Dropped under two paths at once: one row.
+                guard same < items.count else { continue }
+                rows[same].update(to: TrayLocator.Found(url: url, identity: identity, size: item.size, isFolder: item.isFolder))
+                paths[same] = path
+                relinked.append(same)
+            } else {
+                if let identity = item.identity { files[identity.inode, default: []].append(rows.count) }
+                rows.append(item)
+                paths.append(path)
+            }
+        }
+        let names = Set(dropped)
+        return Addition(rows: rows, added: Array(rows[items.count...]), relinked: relinked.map { rows[$0] },
+                        named: zip(rows, paths).filter { $1.map(names.contains) ?? false }.map(\.0))
     }
 
     /// Whether two rows hold one file: the same file under two paths, since a rename or a move. Two
@@ -306,12 +355,6 @@ nonisolated enum TrayRules {
         guard let here = one.url, let there = other.url else { return true }
         return !(TrayLocator.isHardLink(here, to: first) && TrayLocator.isHardLink(there, to: second)
                  && TrayLocator.canonical(here.path).caseInsensitiveCompare(TrayLocator.canonical(there.path)) != .orderedSame)
-    }
-
-    /// The items a drop or Add Files… named, whether they were just added or already on the Tray.
-    static func matching(_ urls: [URL], in items: [TrayItem]) -> Set<UUID> {
-        let paths = Set(urls.map { $0.standardizedFileURL.path })
-        return Set(items.filter { $0.url.map { paths.contains($0.standardizedFileURL.path) } ?? false }.map(\.id))
     }
 
     /// Click selection, Finder style: plain replaces, ⌘ toggles, ⇧ extends from the anchor.

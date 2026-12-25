@@ -35,6 +35,7 @@ final class PackController {
         var conflict: ArchiveCreation.Conflict = .keepBoth
         var cleanupDirectory: URL?
         var cleanupOnlyOnSuccess = false
+        var temporarySource: URL? { cleanupOnlyOnSuccess ? nil : cleanupDirectory }
     }
 
     /// Fired on the main actor after an owned cleanup directory is removed (Tray #179).
@@ -46,6 +47,8 @@ final class PackController {
     private var lastJob: Job?
 
     let separate = SeparatePackQueue()
+    /// Folders of Stow's own that are being packed, or would be by Try Again. They're removed here after that.
+    var temporarySources: [URL] { [lastJob?.temporarySource, separate.temporarySource].compactMap(\.self) }
     var hasActivity: Bool { activity != nil || !separate.rows.isEmpty }
 
     var isRunning: Bool {
@@ -156,7 +159,7 @@ final class PackController {
     }
 
     private static func removeTemporarySource(of job: Job) {
-        guard !job.cleanupOnlyOnSuccess, let directory = job.cleanupDirectory else { return }
+        guard let directory = job.temporarySource else { return }
         try? FileManager.default.removeItem(at: directory)
     }
 

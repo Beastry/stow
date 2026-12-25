@@ -2589,13 +2589,43 @@ final class BrowserModel {
         withAnimation(Motion.current(.linear(duration: 0.1))) { activity?.phase = .running(fraction) }
     }
 
-    /// Pack…: the selection is staged in a temporary folder, then the Pack sentence takes over
-    /// (it removes the folder when it's done). Stop works while staging, as for any step.
+    /// Pack…: the selection is staged in a temporary folder, then the Pack sentence takes over.
     private func pack(_ entries: [ArchiveEntry]) {
+        let name = archive.name
+        stageToPack(entries, as: .pack, itemCount: entries.outermost.count, name: entries.count == 1 ? entries[0].name : name) { staged in
+            staged.items(allFolder: .automatic, folderName: name).map(\.0)
+        } then: { [weak self] request in
+            self?.onPack?(request)
+        }
+    }
+
+    /// Extract and Repack: the same with everything in the archive, for a new one that can be changed.
+    func extractAndRepack(then ask: @escaping (PackRequest) -> Void) {
+        // Samples and snapshots must never start extraction or packing work.
+        guard !isListing, !passwords.isAsking, archive.source != nil else { return }
+        guard !isRunningStep else { return NSSound.beep() }
+        lastRun = { [weak self] in self?.extractAndRepack(then: ask) }
+        let folderName = Extraction.folderName(for: archive)
+        stageToPack(nil, as: .extract, itemCount: archive.files.count, name: archive.name) { staged in
+            (try? FileManager.default.contentsOfDirectory(at: staged.root, includingPropertiesForKeys: nil)) ?? []
+        } then: { request in
+            var request = request
+            request.suggestedNameOverride = folderName
+            request.initialFormat = .zip
+            ask(request)
+        }
+    }
+
+    /// Extracts `entries` (everything when nil) for a Pack sheet, whose request then owns the folder.
+    /// Stop works meanwhile, as for any step. `name` is what a failure is about.
+    private func stageToPack(_ entries: [ArchiveEntry]?, as step: NextStep, itemCount: Int, name: String,
+                             items: @escaping (Extraction.Staged) -> [URL], then ask: @escaping (PackRequest) -> Void) {
         let archive = archive
         let directory = levels.first?.archive.source?.url.deletingLastPathComponent()
         activityTask?.cancel()
-        activity = Activity(step: .pack, itemCount: entries.outermost.count, phase: .running(0))
+        runCount += 1
+        let run = runCount
+        activity = Activity(step: step, itemCount: itemCount, phase: .running(0))
         activityTask = Task { [weak self, passwords] in
             do throws(EngineError) {
                 let (staged, password) = try await passwords.retrying(archive.name, for: .extract,
@@ -2605,23 +2635,21 @@ final class BrowserModel {
                     attempt.source?.password = password
                     return try await Extraction.stage(attempt, selection: entries, near: FileManager.default.temporaryDirectory,
                                                       skipSystemFiles: false) { fraction in
-                        Task { @MainActor in self?.advance(to: fraction) }
+                        Task { @MainActor in if self?.runCount == run { self?.advance(to: fraction) } }
                     }
                 }
                 guard let self, !Task.isCancelled else { return staged.discard() }
                 if let password { rememberPassword(password) }
-                let items = staged.items(allFolder: .automatic, folderName: archive.name).map(\.0)
-                guard var request = try? await PackRequest.gather(items, exclusions: .load()) else { return staged.discard() }
+                guard var request = try? await PackRequest.gather(items(staged), exclusions: .load()) else { return staged.discard() }
                 request.directory = directory
                 request.cleanupDirectory = staged.folder
                 activity = nil
-                onPack?(request)
+                ask(request)
             } catch {
                 guard let self, !Task.isCancelled else { return }
                 // The password wasn't given.
                 guard error.failure != .cancelled else { activity = nil; return }
-                let failure = Failure(error, .pack, name: entries.count == 1 ? entries[0].name : archive.name)
-                let phase = failed(failure)
+                let phase = failed(Failure(error, step.failureOperation, name: name))
                 withAnimation(Motion.current(Motion.status)) { activity?.phase = phase }
             }
         }

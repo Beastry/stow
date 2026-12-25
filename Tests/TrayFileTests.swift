@@ -168,6 +168,68 @@ struct TrayFileTests {
         #expect(drawn.count == 1)
     }
 
+    /// Each file was compared with every row, and its volume was asked for its name every time: 0.9 s for
+    /// 1,600 files. Measured against making their rows one by one, so a slow machine doesn't matter.
+    @Test func addingManyFilesTakesNoLongerThanLookingAtEach() throws {
+        let folder = try TemporaryFolder()
+        defer { folder.cleanUp() }
+        let urls = (0..<1_600).map { folder.url.appending(path: "\($0).txt") }
+        for url in urls { try write("x", to: url) }
+        let clock = ContinuousClock()
+        var added = Duration.seconds(60), alone = Duration.seconds(60)
+        for _ in 0..<3 {
+            let tray = TrayController(monitorsSystemEvents: false)
+            // New ones each time, as a drop brings them: a URL keeps what it was asked before.
+            let dropped = urls.map { URL(filePath: $0.path) }, other = urls.map { URL(filePath: $0.path) }
+            added = min(added, clock.measure { tray.add(dropped) })
+            alone = min(alone, clock.measure { for url in other { _ = TrayItem(url: url) } })
+            #expect(tray.items.map(\.name) == urls.map(\.lastPathComponent))
+        }
+        #expect(added < alone * 2)
+    }
+
+    /// What's read the quick way says the same as what's read alone.
+    @Test func filesAddedTogetherAreReadAsWellAsOneAlone() throws {
+        let folder = try TemporaryFolder()
+        defer { folder.cleanUp() }
+        let names = ["Plain.txt", "Empty", "Folder", "Tool.app", "Link", "Broken link", "Gone.txt"]
+        let urls = names.map { folder.url.appending(path: $0) }
+        try write("twelve bytes", to: urls[0])
+        try write("", to: urls[1])
+        for url in urls[2...3] { try FileManager.default.createDirectory(at: url, withIntermediateDirectories: false) }
+        try FileManager.default.createSymbolicLink(at: urls[4], withDestinationURL: urls[0])
+        try FileManager.default.createSymbolicLink(at: urls[5], withDestinationURL: folder.url.appending(path: "Nowhere"))
+        var volumes = TrayFileIdentity.Volumes()
+        for url in urls {
+            let alone = TrayItem(url: url), together = TrayItem(url: url, volumes: &volumes)
+            #expect(together.name == alone.name && together.size == alone.size && together.isFolder == alone.isFolder)
+            #expect(together.identity == alone.identity)
+        }
+        #expect(volumes.count == 1)
+    }
+
+    /// Files that come together, some twice, some there already under another name.
+    @Test func aFileGetsOneRowHoweverItIsDropped() throws {
+        let folder = try TemporaryFolder()
+        defer { folder.cleanUp() }
+        let old = folder.url.appending(path: "Old.txt"), renamed = folder.url.appending(path: "Renamed.txt")
+        let fresh = folder.url.appending(path: "Fresh.txt"), link = folder.url.appending(path: "Fresh link.txt")
+        let alias = folder.url.appending(path: "Folder", directoryHint: .isDirectory)
+        try write("old", to: old)
+        try write("fresh", to: fresh)
+        try FileManager.default.linkItem(at: fresh, to: link)
+        let tray = TrayController(monitorsSystemEvents: false)
+        tray.add([old])
+        let id = try #require(tray.items.first?.id)
+        try FileManager.default.moveItem(at: old, to: renamed)
+        try FileManager.default.createSymbolicLink(at: alias, withDestinationURL: folder.url)
+        // "Folder/Fresh.txt" is Fresh.txt itself; a hard link is a file of its own.
+        tray.add([renamed, fresh, link, fresh, alias.appending(path: "Fresh.txt"), alias.appending(path: "Renamed.txt")])
+        #expect(tray.items.map(\.name) == ["Renamed.txt", "Fresh.txt", "Fresh link.txt"])
+        #expect(tray.items.first?.id == id && tray.items.allSatisfy(\.isAvailable))
+        #expect(tray.arrived.contains(id) && tray.arrived.count <= 3)
+    }
+
     // MARK: Collect
 
     /// A disk that can't clone files takes as long as they are big: Stow goes on meanwhile, the rows

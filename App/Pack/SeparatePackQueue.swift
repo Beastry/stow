@@ -27,6 +27,7 @@ final class SeparatePackQueue {
     private var current: Task<ArchiveCreation.Result, any Error>?
     private var cleanupDirectory: URL?
     private var cleanupOnlyOnSuccess = false
+    var temporarySource: URL? { cleanupOnlyOnSuccess ? nil : cleanupDirectory }
     private var cleaned: ((URL) -> Void)?
     private var completion: ((Result<[URL], Error>) -> Void)?
 

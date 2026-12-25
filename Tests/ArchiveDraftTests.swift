@@ -326,6 +326,54 @@ struct ArchiveDraftTests {
         #expect(browsing.folder == "" && browsing.visible.map(\.name) == ["Notes.txt"])
     }
 
+    /// The sheet handed them over in its `onDisappear`, which comes when the next one opens: too late for it.
+    @Test func cancellingThePackSheetKeepsItsChoices() async throws {
+        let folder = try TemporaryFolder()
+        defer { folder.cleanUp() }
+        let file = folder.url.appending(path: "keep.txt")
+        try Data("keep".utf8).write(to: file)
+        var options = PackOptions()
+        options.setCustomFormat(.sevenZip)
+        let draft = ArchiveDraft(options: PackOptions(), rules: { PackExclusions() })
+        draft.configuration = .init(options: options, name: draft.name, overrides: [:])
+        draft.format = .sevenZip
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 980, height: 620),
+                              styleMask: [.titled, .closable, .resizable], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        window.animationBehavior = .none
+        window.alphaValue = 0
+        window.ignoresMouseEvents = true
+        window.contentViewController = NSHostingController(rootView: ArchiveDraftView(draft: draft).environment(AppState()))
+        window.orderFrontRegardless()
+        defer { window.close() }
+        func until(_ comment: Comment, _ condition: () -> Bool) async throws {
+            let deadline = ContinuousClock.now + .seconds(10)
+            while !condition(), ContinuousClock.now < deadline { try await Task.sleep(for: .milliseconds(20)) }
+            try #require(condition(), comment)
+        }
+        await draft.add([file])
+        draft.prepareSave()
+        try await until("the sheet") { window.attachedSheet != nil }
+        let sheet = try #require(window.attachedSheet)
+        try await Task.sleep(for: .milliseconds(300))
+        // What the sheet has now is all there is of it.
+        draft.configuration = nil
+        func fields(in view: NSView) -> [NSTextField] { ((view as? NSTextField).map { [$0] } ?? []) + view.subviews.flatMap(fields) }
+        let field = try #require(sheet.contentView.map(fields)?.first { $0.isEditable && $0.stringValue == draft.name })
+        sheet.makeFirstResponder(field)
+        let editor = try #require(field.currentEditor() as? NSTextView)
+        editor.insertText("Trip photos", replacementRange: NSRange(location: 0, length: (editor.string as NSString).length))
+        try await Task.sleep(for: .milliseconds(200))
+        let escape = try #require(NSEvent.keyEvent(
+            with: .keyDown, location: .zero, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+            windowNumber: sheet.windowNumber, context: nil, characters: "\u{1b}", charactersIgnoringModifiers: "\u{1b}",
+            isARepeat: false, keyCode: 53))
+        #expect(sheet.performKeyEquivalent(with: escape))
+        try await until("closed") { window.attachedSheet == nil && draft.packRequest == nil }
+        #expect(draft.name == "Trip photos" && draft.format == .sevenZip)
+        #expect(draft.configuration?.name == "Trip photos" && draft.configuration?.options.format == .sevenZip)
+    }
+
     /// Its scene has no command in the Window menu, which leaves the window itself out of it as well.
     @Test func theWindowMenuListsTheDraft() async throws {
         let draft = ArchiveDraft(options: PackOptions(), rules: { PackExclusions() })

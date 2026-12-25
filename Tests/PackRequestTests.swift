@@ -156,4 +156,226 @@ struct PackRequestTests {
         #expect(FileManager.default.fileExists(atPath: group.path) && app.tray.items == [item])
         #expect(app.tray.temporaryResultToSave == nil)
     }
+
+    // MARK: The folder Stow extracted to
+
+    private func isThere(_ request: PackRequest) -> Bool {
+        request.cleanupDirectory.map { FileManager.default.fileExists(atPath: $0.path) } ?? false
+    }
+
+    /// As Extract and Repack asks: the files are in a folder of Stow's own.
+    private func extracted(_ name: String) throws -> PackRequest {
+        let folder = FileManager.default.temporaryDirectory.appending(path: ".stow-staging-\(UUID().uuidString)", directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: false)
+        let file = folder.appending(path: name)
+        try Data(name.utf8).write(to: file)
+        var request = request(file)
+        request.cleanupDirectory = folder
+        return request
+    }
+
+    /// A second archive's window, on screen but not to be seen.
+    private func window(for session: AppState) throws -> NSWindow {
+        let controller = ArchiveWindowController(session: session)
+        session.archiveWindowController = controller
+        let window = try #require(controller.window)
+        window.animationBehavior = .none
+        window.alphaValue = 0
+        window.orderFront(nil)
+        return window
+    }
+
+    private func archive(_ name: String, in folder: TemporaryFolder) throws -> URL {
+        let url = folder.url.appending(path: name)
+        try ZipFixture(entries: [.init(name: "Inside.txt", data: Data("inside".utf8), mode: 0o100644)]).write(to: url)
+        return url
+    }
+
+    /// The closed sheet deleted it in its `onDisappear`, which comes when the next sheet opens.
+    @Test func cancelRemovesWhatWasExtracted() async throws {
+        let app = AppState()
+        app.presentsArchiveWindows = false
+        app.openArchive(named: "First.zip")
+        let session = app.sessionForOpening(URL(filePath: "/tmp/Second.zip"))
+        session.openArchive(named: "Second.zip")
+        let window = try window(for: session)
+        defer { window.close() }
+        let request = try extracted("a.txt")
+        session.askToPack(request)
+        try await until("the sheet") { window.attachedSheet != nil }
+        #expect(isThere(request))
+        try cancel(try #require(window.attachedSheet))
+        try await until("its folder is gone") { !isThere(request) }
+    }
+
+    @Test func theFolderGoesHoweverTheRequestEnds() async throws {
+        let app = AppState()
+        app.presentsArchiveWindows = false
+        app.openArchive(named: "First.zip")
+        // Another one in its place.
+        var requests = [try extracted("a.txt"), try extracted("b.txt")]
+        app.packRequest = requests[0]
+        app.packRequest = requests[1]
+        try await until("replaced") { !isThere(requests[0]) }
+        #expect(isThere(requests[1]))
+
+        // Its window gone. The one that waited comes up elsewhere, and keeps its folder.
+        let session = app.sessionForOpening(URL(filePath: "/tmp/Second.zip"))
+        session.openArchive(named: "Second.zip")
+        app.packRequest = nil
+        requests = [try extracted("c.txt"), try extracted("d.txt")]
+        requests.forEach(session.askToPack)
+        session.closeArchive()
+        try await until("the next one in the other window") { app.packRequest?.id == requests[1].id }
+        try await until("closed") { !isThere(requests[0]) }
+        #expect(isThere(requests[1]))
+
+        // Stow quits, with one open and one waiting.
+        requests[0] = try extracted("e.txt")
+        app.askToPack(requests[0])
+        let delegate = AppDelegate()
+        delegate.app = app
+        #expect(!app.isBusy)
+        delegate.applicationWillTerminate(Notification(name: NSApplication.willTerminateNotification))
+        #expect(!requests.contains(where: isThere))
+        app.packRequest = nil
+    }
+
+    /// The sheet closes as the pack begins, and the files are what it packs. After a failure they're
+    /// still there for Try Again, until nobody can ask for that any more.
+    @Test func aPackThatHasBegunKeepsItsFiles() async throws {
+        let folder = try TemporaryFolder()
+        defer { folder.cleanUp() }
+        let app = AppState()
+        app.presentsArchiveWindows = false
+        app.openArchive(named: "First.zip")
+        let session = app.sessionForOpening(URL(filePath: "/tmp/Second.zip"))
+        session.openArchive(named: "Second.zip")
+        let request = try extracted("a.txt")
+        session.askToPack(request)
+        chmod(folder.url.path, 0o555)
+        defer { chmod(folder.url.path, 0o755) }
+        session.packing.start(PackPlan(request: request, options: PackOptions(), name: "Packed", destination: folder.url).job())
+        session.packRequest = nil
+        try await until("the pack has failed") { !session.packing.isRunning }
+        try await Task.sleep(for: .milliseconds(200))
+        #expect(isThere(request) && session.packing.hasActivity)
+
+        session.closeArchive()
+        try await until("the window is closed") { session.mainWindowDismissed }
+        app.releaseFinishedWork()
+        #expect(app.additionalSessions.isEmpty)
+        try await until("nobody can try again") { !isThere(request) }
+    }
+
+    /// The window can close while Stow still extracts. The sheet then never came up, for good: Stow kept
+    /// the files, and took itself to be at work.
+    @Test(arguments: [true, false]) func whatWasExtractedComesUpInAnotherWindow(fromTheSecondWindow: Bool) async throws {
+        let folder = try TemporaryFolder()
+        defer { folder.cleanUp() }
+        let app = AppState()
+        app.presentsArchiveWindows = false
+        app.showMainWindow = {}
+        app.open(try archive("First.zip", in: folder))
+        let second = app.sessionForOpening(folder.url.appending(path: "Second.zip"))
+        second.open(try archive("Second.zip", in: folder))
+        try await until("both archives") { [app, second].allSatisfy { $0.browser?.isListing == false && $0.browser?.archive.source != nil } }
+        let closed = fromTheSecondWindow ? second : app, open = fromTheSecondWindow ? app : second
+        closed.extractAndRepack(try #require(closed.browser))
+        if fromTheSecondWindow { closed.closeArchive() } else { closed.mainWindowDidClose(.browser) }
+        try await until("the sheet in the window that's left") { open.packRequest != nil }
+        let request = try #require(open.packRequest)
+        #expect(request.suggestedName == (fromTheSecondWindow ? "Second" : "First"))
+        #expect(isThere(request) && closed.packRequests.isEmpty && !closed.hasLifetimeWork == fromTheSecondWindow)
+        open.packRequest = nil
+        try await until("its folder is gone") { !isThere(request) }
+    }
+
+    private func opened(_ url: URL) async throws -> (app: AppState, model: BrowserModel) {
+        let app = AppState()
+        app.presentsArchiveWindows = false
+        app.showMainWindow = {}
+        app.open(url)
+        try await until("the archive") { app.browser?.isListing == false && app.browser?.archive.source != nil }
+        return (app, try #require(app.browser))
+    }
+
+    /// Nothing said that Stow was extracting, and nothing could stop it, however long it took.
+    @Test func extractAndRepackShowsItsProgressAndCanBeStopped() async throws {
+        let folder = try TemporaryFolder()
+        defer { folder.cleanUp() }
+        let (app, model) = try await opened(try archive("Big.zip", in: folder))
+        app.extractAndRepack(model)
+        #expect(model.activity?.step == .extract && model.activity?.phase == .running(0) && model.isRunningStep)
+        #expect(app.isBusy)
+        model.cancelActivity()
+        #expect(model.activity == nil)
+        try await Task.sleep(for: .seconds(2))
+        #expect(app.packRequests.isEmpty)
+
+        // Left alone, the Pack sheet takes over from the capsule.
+        app.extractAndRepack(model)
+        try await until("the request") { app.packRequest != nil }
+        #expect(model.activity == nil)
+        let request = try #require(app.packRequest)
+        #expect(request.suggestedName == "Big" && request.initialFormat == .zip && request.files.map(\.path) == ["Inside.txt"])
+        #expect(request.directory?.standardizedFileURL.path == folder.url.standardizedFileURL.path)
+        app.packRequest = nil
+    }
+
+    /// It only said what was wrong, in a card without a next step.
+    @Test func aFailedExtractAndRepackCanBeTriedAgain() async throws {
+        let folder = try TemporaryFolder()
+        defer { folder.cleanUp() }
+        let url = try archive("Away.zip", in: folder)
+        let (app, model) = try await opened(url)
+        let bytes = try Data(contentsOf: url)
+        try Data("no archive any more".utf8).write(to: url)
+        app.extractAndRepack(model)
+        try await until("the failure") { if case .failed? = model.activity?.phase { true } else { false } }
+        #expect(model.editSession.message == nil && app.packRequests.isEmpty)
+        try bytes.write(to: url)
+        model.follow(.tryAgain)
+        try await until("the request") { app.packRequest != nil }
+        app.packRequest = nil
+    }
+
+    /// After a crash the next launch removes it: `WorkFolders` has a note of it from the start.
+    @Test func theNextLaunchRemovesWhatACrashLeft() async throws {
+        let folder = try TemporaryFolder(), notes = try TemporaryFolder()
+        defer {
+            folder.cleanUp()
+            notes.cleanUp()
+        }
+        let app = AppState()
+        app.presentsArchiveWindows = false
+        app.showMainWindow = {}
+        app.open(try archive("First.zip", in: folder))
+        try await until("the archive") { app.browser?.isListing == false && app.browser?.archive.source != nil }
+        app.extractAndRepack(try #require(app.browser))
+        try await until("the request") { app.packRequest != nil }
+        let request = try #require(app.packRequest), name = try #require(request.cleanupDirectory).lastPathComponent
+        // Stow's own notes, but only the one of this folder: others can be at work right now.
+        let note = String(name.dropFirst()) + ".json"
+        let kept = URL.applicationSupportDirectory.appending(path: "Stow/WorkFolders/\(note)")
+        try FileManager.default.copyItem(at: kept, to: notes.url.appending(path: note))
+        await WorkFolders(notes: notes.url).sweep(keepingPackages: false).value
+        #expect(!isThere(request) && notes.contents().isEmpty)
+        app.packRequest = nil
+    }
+
+    /// Packing something from Finder while an archive's window says it can't be opened: closing that
+    /// closed the window, and the request stayed behind unseen.
+    @Test func aRequestBehindAFailureCardComesUpElsewhere() async throws {
+        let app = AppState()
+        app.presentsArchiveWindows = false
+        app.openArchive(named: "First.zip")
+        let session = app.sessionForOpening(URL(filePath: "/tmp/Second.zip"))
+        session.askToPack(request(URL(filePath: "/tmp/a.txt")))
+        session.packRequest = request(URL(filePath: "/tmp/b.txt"))
+        session.closeWindowWithoutArchive()
+        try await until("the request in the other window") { app.packRequest != nil }
+        #expect(session.packRequests.isEmpty)
+        app.packRequest = nil
+    }
 }
