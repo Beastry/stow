@@ -314,24 +314,31 @@ struct ChangedArchiveTests {
             scroll.reflectScrolledClipView(scroll.contentView)
             for _ in 0..<4 { try await window.settle() }
         }
-        let metrics = GridMetrics(width: scroll.bounds.width), rowHeight = metrics.tileHeight + metrics.spacing
+        // The inspector lies over the scrolling area, so its width doesn't say how many icons a row has.
+        let metrics = GridMetrics(width: scroll.bounds.width), rowHeight = metrics.tileHeight + metrics.spacing, columns = model.gridColumns
         /// How far down in the window a file is.
         func y(of path: String) throws -> CGFloat {
             let index = try #require(model.position(of: path)), top = try browsing.offset()
-            return (browsing.table?.rect(ofRow: index).minY ?? metrics.inset + CGFloat(index / metrics.columns) * rowHeight) - top
+            return (browsing.table?.rect(ofRow: index).minY ?? metrics.inset + CGFloat(index / columns) * rowHeight) - top
+        }
+        /// The icons in the first row below the path.
+        func firstRow() -> [String] {
+            let row = Int((scroll.contentView.bounds.minY + scroll.contentInsets.top - metrics.inset + 1) / rowHeight)
+            return model.visibleEntries.dropFirst(row * columns).prefix(columns).map(\.path)
         }
         /// One in the middle of what's in view.
         let middle = scroll.contentView.bounds.midY
-        let index = browsing.table?.row(at: NSPoint(x: 5, y: middle)) ?? Int((middle - metrics.inset) / rowHeight) * metrics.columns
-        let seen = model.visibleEntries[index].path, before = try y(of: seen)
+        let index = browsing.table?.row(at: NSPoint(x: 5, y: middle)) ?? Int((middle - metrics.inset) / rowHeight) * columns
+        let seen = model.visibleEntries[index].path, before = try y(of: seen), first = firstRow().first
         _ = try await list(items.filter { $0 != "Item 7.txt" } + (0..<24).map { "A \($0).txt" }, to: url)
         try await window.wait("the new files show") { model.archive.entry(at: "A 3.txt") != nil }
         for _ in 0..<8 { try await window.settle() }
         try await Task.sleep(for: .milliseconds(300))
         if scrolled {
             let after = try y(of: seen)
-            // Icons go by rows, and one file more or less moves the last of a row into the next.
+            // Icons go by rows: the first one below the path is still in the first row, which now shows whole.
             #expect(abs(after - before) <= (view == "grid" ? rowHeight : 1))
+            if view == "grid" { #expect(firstRow().contains(try #require(first))) }
         } else {
             let offset = try browsing.offset()
             #expect(model.visibleEntries.first?.path == "A 0.txt" && abs(offset - start) <= 1)
