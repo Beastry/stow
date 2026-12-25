@@ -304,7 +304,8 @@ struct BrowsingFaultTests {
         let start = ContinuousClock.now
         let preview = await PreviewService.read(file, kind: EntryKind.infer(fromName: file.lastPathComponent))
         let took = ContinuousClock.now - start
-        #expect(took < .seconds(3))
+        // Only a hang would take this long; a busy machine took over 3 s.
+        #expect(took < .seconds(20))
         switch preview {
         case .image, .font, .table: Issue.record("Nonsense shown as \(preview)")
         default: break
