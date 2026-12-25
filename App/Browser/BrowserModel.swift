@@ -1606,9 +1606,12 @@ final class BrowserModel {
             self.nestedHits = Dictionary(hits.map { ($0.entry.id, $0) }, uniquingKeysWith: { first, _ in first })
             self.searchResults = results + hits.map(\.entry)
             self.refresh()
-            // Best matches first, for each new search; not again as its results grow.
-            if self.shownQuery != query { self.scrollToTop() }
-            self.shownQuery = query
+            // Best matches first, for each new search; not again as its results grow. A first look that
+            // found nothing doesn't count: what comes next would stay where the folder was scrolled to.
+            if self.shownQuery != query, !self.visibleEntries.isEmpty {
+                self.scrollToTop()
+                self.shownQuery = query
+            }
             if let restore = self.pendingSearchRestore {
                 // A restored target may be missing from a partial index. Resolve the whole
                 // snapshot once indexing and nested inspection finish.
