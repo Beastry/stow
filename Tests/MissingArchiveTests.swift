@@ -211,6 +211,40 @@ struct MissingArchiveTests {
         #expect(bench.edits.changedOnDisk == !isSameArchive)
     }
 
+    /// There but not to be read just then, as on a network disk that doesn't answer, says nothing about
+    /// what's in it: neither that it changed, nor that a missing one is back.
+    @Test(arguments: [false, true])
+    func anArchiveThatCantBeReadForAMomentIsAsItWas(wasGone: Bool) async throws {
+        let bench = try await Bench()
+        defer { bench.close() }
+        func comeToFront() { NotificationCenter.default.post(name: NSApplication.didBecomeActiveNotification, object: NSApp) }
+        func allowReading(_ isAllowed: Bool, _ url: URL) throws {
+            try FileManager.default.setAttributes([.posixPermissions: isAllowed ? 0o644 : 0], ofItemAtPath: url.path)
+        }
+        bench.edits.delete(["c.txt"])
+        if wasGone {
+            let trash = try bench.place(".Trash/Harbor.zip")
+            try FileManager.default.moveItem(at: bench.url, to: trash)
+            try await wait("it's gone") { bench.edits.isGone }
+            try allowReading(false, trash)
+            try FileManager.default.moveItem(at: trash, to: bench.url)
+        } else {
+            try allowReading(false, bench.url)
+        }
+        // Once by what the file reports, and once more by coming to the front.
+        for _ in 0..<2 {
+            try await Task.sleep(for: .milliseconds(800))
+            #expect(!bench.edits.changedOnDisk && bench.edits.isGone == wasGone)
+            comeToFront()
+        }
+        try await Task.sleep(for: .milliseconds(100))
+        try allowReading(true, bench.url)
+        comeToFront()
+        try await wait("it's as before") { !bench.edits.isGone && bench.edits.canSave }
+        #expect(!bench.edits.changedOnDisk && isSame(bench.edits.url, bench.url))
+        #expect(await bench.edits.save(password: nil))
+    }
+
     /// macOS would lead there, but whoever put it in the Trash is done with it. Put Back is another matter.
     @Test func anArchiveInTheTrashIsGoneUntilItsPutBack() async throws {
         let bench = try await Bench()

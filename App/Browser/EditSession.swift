@@ -204,8 +204,8 @@ final class EditSession {
             }
             let now = try? FileIdentity(of: current)
             if now != identity {
-                if now?.mark != identity.mark { self.markChangedOnDisk() }
-                // It may be another file, to be watched instead of the old one.
+                if let now, now.mark != identity.mark { self.markChangedOnDisk() }
+                // It may be another file, to be watched instead of the old one, or readable by then.
                 self.lookForFile(after: Self.settling)
             }
         }
@@ -249,12 +249,16 @@ final class EditSession {
         followMove()
         if !isThere {
             if !follow(), !isGone { isGone = true }
-        } else if let renamed = renamedInPlace(url) {
-            move(to: renamed)
-        } else if isGone || now != known {
-            isGone = false
-            settle(at: url, as: now)
+        } else if let now {
+            if let renamed = renamedInPlace(url) {
+                move(to: renamed, as: now)
+            } else if isGone || changedOnDisk || now != known {
+                isGone = false
+                settle(at: url, as: now)
+            }
         }
+        // There, but not to be read just now, as on a disk that doesn't answer: that says nothing about
+        // what's in it, so all stays as it is until Stow looks again.
     }
 
     /// Off the main thread: a server that went away can take a while to say so.
@@ -274,36 +278,38 @@ final class EditSession {
     private func follow() -> Bool {
         if let bookmark, let place = try? bookmarks.resolve(bookmark).url {
             let isScoped = bookmarks.start(place)
-            if canFollow(to: place) {
+            if let now = identity(followingTo: place) {
                 if let followed { bookmarks.stop(followed) }
                 followed = isScoped ? place : nil
-                move(to: place)
+                move(to: place, as: now)
                 return true
             }
             if isScoped { bookmarks.stop(place) }
         }
         // In a folder Stow may read anyway.
-        guard let place = watcher.current?.url, canFollow(to: place) else { return false }
-        move(to: place)
+        guard let place = watcher.current?.url, let now = identity(followingTo: place) else { return false }
+        move(to: place, as: now)
         return true
     }
 
-    private func canFollow(to place: URL) -> Bool {
-        !place.pathComponents.contains { $0 == ".Trash" || $0 == ".Trashes" } && (try? FileIdentity(of: place)) != nil
+    /// The file at `place`, if the archive can be followed there.
+    private func identity(followingTo place: URL) -> FileIdentity? {
+        guard !place.pathComponents.contains(where: { $0 == ".Trash" || $0 == ".Trashes" }) else { return nil }
+        return try? FileIdentity(of: place)
     }
 
-    private func move(to place: URL) {
+    private func move(to place: URL, as now: FileIdentity) {
         isGone = false
         url = place
         name = place.lastPathComponent
-        settle(at: place, as: try? FileIdentity(of: place))
+        settle(at: place, as: now)
         onURLChange?(place)
     }
 
     /// The archive is at `url`, after it was away, moved or written again. A disk that's connected again gives
     /// its files other identifiers, so this goes by what's in the file.
-    private func settle(at url: URL, as now: FileIdentity?) {
-        if let now, now.mark == identity?.mark {
+    private func settle(at url: URL, as now: FileIdentity) {
+        if now.mark == identity?.mark {
             identity = now
             changedOnDisk = false
         } else {
