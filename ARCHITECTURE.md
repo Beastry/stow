@@ -98,8 +98,9 @@ a Zstd-in-7Z decoder registration, and TAR pax reading fixes for archives made b
 - **Quick Look** (`QuickLook/`, view in `Preview/`): Space on any type Stow registers shows the file
   tree, sizes, format, encryption and a one-line Checkup, with *Open in Stow*. List only, 3 s
   timeout, fallbacks for encrypted names and slow listings. Quick Look extensions may not launch
-  processes and can't reach the app's XPC services, so the extension carries its own copy of
-  `StowEngine.xpc` and sends it the file as a handle, exactly like the app does.
+  processes and don't find the services in the app's `Contents/XPCServices`, so the extension carries
+  its own copy of `StowEngine.xpc` and sends it the file as a handle, exactly like the app does. What
+  else would work is in [Why the engine is there twice](#why-the-engine-is-there-twice).
 - **Finder menu** (`FinderSync/`): Extract Here, Extract To…, Open in Stow, Compress with Stow…;
   Quick Compress, Verify Archive and Add to Tray can be turned on. Settings › Finder & Permissions
   decides which actions show, and in what order, for files, one archive and several archives (see
@@ -319,6 +320,55 @@ Glance, Previews, Passwords, File Types, Finder & Permissions, Advanced and Lice
 scrolling page. Tray has its own settings page and master enable switch. The host lives in `App/Settings` and reuses the extraction and
 installing forms in `App/Options`. Advanced can clean preview caches and reset preferences. The keys and their defaults are listed in
 [DEVELOPING.md](DEVELOPING.md#settings-keys).
+
+## Size
+
+What fills the app, and what was tried (#515). MB are 10^6 bytes; everything is there for Apple silicon and
+Intel. `scripts/verify-app-bundle.sh` fails above its limits for the app and the DMG; raise them there when
+something is worth its size.
+
+| MB | Before | Now |
+|---|---|---|
+| Stow, the app's own code | 24.2 | 24.2 |
+| `7zz`, twice | 12.2 | 9.8 |
+| `StowEngine`, twice | 5.8 | 5.8 |
+| Source of the modified `7zz` | 3.3 | 1.7 |
+| Sparkle | 2.5 | 2.5 |
+| App icon and pictures | 2.0 | 2.0 |
+| String tables, five copies | 2.0 | 0.9 |
+| Code of the Quick Look and Finder extensions | 1.7 | 1.7 |
+| Everything else | 0.1 | 0.1 |
+| **App** | **53.9** | **48.8** |
+| **DMG** | **28.4** | **18.7** |
+
+- **Every `7zz` loses its symbol names** as it is embedded, before it is signed. The one with names goes
+  into the release's dSYMs archive, where it reads crash reports of the shipped one (same UUID).
+- **The source of the modified `7zz`** is in the app once, in `Contents/Resources`, not in each engine.
+- **String tables are binary property lists** (`STRINGS_FILE_OUTPUT_ENCODING`), half the size of the UTF-16
+  text Xcode writes for the Mac. The app, both engines and both extensions each carry the whole table.
+- **The DMG is compressed with LZMA** (`ULMO`), which macOS opens since 10.15. Sparkle and Homebrew leave
+  opening it to `hdiutil`. `package.sh` makes it in two steps: `hdiutil create` leaves gaps in a compressed
+  image, so the same app came out between 18.5 and 23.0 MB.
+- **`-Osize` stays off.** It takes 14% off Stow's own code (about 4 MB), but with 150,000 files sorting took
+  about 45 to 70% longer, building the search index 45% and reading the listing 35%.
+- **Dead-code stripping stays off.** It found 0.1 MB: Swift keeps what might be looked up at run time.
+- **The app icon's bitmaps stay** (1.9 MB). `actool` adds them beside the layered icon, and
+  `--enable-icon-stack-fallback-generation=disabled` changes nothing for the Mac.
+
+### Why the engine is there twice
+
+An extension looks for XPC services in its own bundle. Tried on macOS 27.3 with a small sandboxed app and a
+Quick Look extension of its own, ad-hoc signed, outside `/Applications`:
+
+| Way to share | Result |
+|---|---|
+| A small service in the extension runs the app's `7zz` by its path | The sandbox hides the file. Its rules allow it only under `/Applications`, so previews would depend on where the app is |
+| A symbolic link in the extension to the app's service | The extension didn't start (two tries), although `codesign --verify --deep --strict` accepts the app |
+| The service inside a framework that both link, in the app's `Contents/Frameworks` | Works: both find the one service, and it can run its helper |
+
+The framework is the way to go. It would save 8 MB in the app and 3 MB in the DMG. It isn't built yet: Stow
+wouldn't start without that framework, and only a signed, notarized and installed build can show that the
+hardened runtime, Quick Look and an update from an older Stow all accept it.
 
 ## Updates
 

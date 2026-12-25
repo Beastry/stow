@@ -196,6 +196,8 @@ jobs:
           command -v xcodegen >/dev/null || brew install xcodegen
           xcodegen generate
 
+      # DEPLOYMENT_POSTPROCESSING strips symbols as the release's archive does, so the size check in
+      # verify-app-bundle.sh sees what people download (#515).
       - name: Build Release (generic macOS, all architectures)
         run: |
           set -o pipefail
@@ -206,6 +208,7 @@ jobs:
             -configuration Release \
             -destination 'generic/platform=macOS' \
             -derivedDataPath build/DerivedData \
+            DEPLOYMENT_POSTPROCESSING=YES \
             CODE_SIGN_IDENTITY=- CODE_SIGNING_REQUIRED=NO DEVELOPMENT_TEAM= \
             2>&1 | tee build/xcodebuild-release.log | tail -40
 

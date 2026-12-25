@@ -108,7 +108,11 @@ else
   grep -E '^\*\* ' "$OUT_DIR/xcodebuild-archive.log" || true
   [[ -d "$archive/Products/Applications/Stow.app" ]] || die "archive has no Stow.app"
   ditto "$archive/Products/Applications/Stow.app" "$APP"
-  [[ -d "$archive/dSYMs" ]] && ditto -c -k --keepParent "$archive/dSYMs" "$OUT_DIR/Stow-$VERSION-dSYMs.zip"
+  if [[ -d "$archive/dSYMs" ]]; then
+    # The 7zz in the app is stripped (#515); this one, same UUID, puts names to its crash reports.
+    cp Vendor/7zip/7zz "$archive/dSYMs/7zz-with-symbols"
+    ditto -c -k --keepParent "$archive/dSYMs" "$OUT_DIR/Stow-$VERSION-dSYMs.zip"
+  fi
 fi
 
 # --- Sign, inside out ---------------------------------------------------------------------------
@@ -198,8 +202,12 @@ log "Building $(basename "$DMG")"
 stage=$(mktemp -d)
 ditto "$APP" "$stage/Stow.app"
 ln -s /Applications "$stage/Applications"
-hdiutil create -quiet -volname "Stow" -srcfolder "$stage" -fs APFS -format UDZO -ov "$DMG"
-rm -rf "$stage"
+# LZMA (ULMO): a quarter smaller than zlib (UDZO). macOS 10.15 and later open it, Stow needs 26 (#515).
+# In two steps, because `create` leaves gaps in a compressed image: 0.1 to 4.6 MB, different every time.
+raw=$(mktemp -d)
+hdiutil create -quiet -volname "Stow" -srcfolder "$stage" -fs APFS -format UDRO -ov "$raw/Stow.dmg"
+hdiutil convert -quiet "$raw/Stow.dmg" -format ULMO -ov -o "$DMG"
+rm -rf "$stage" "$raw"
 if (( signed )); then
   codesign --force --sign "$SIGN_IDENTITY" ${keychain_args[@]+"${keychain_args[@]}"} --timestamp "$DMG"
 fi

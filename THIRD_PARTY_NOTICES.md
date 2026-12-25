@@ -21,10 +21,12 @@ the real file, and sparse members also extract from a tar read from standard inp
 - Build recipe: `scripts/fetch-7zip.sh`; compiler/SDK updates can change binary bytes.
   The source checksum and patch/recipe hash are pinned; CI/local caches include both.
 
-Each bundled `StowEngine.xpc/Contents/Resources/` contains `7-Zip-License.txt` and
-`7-Zip-Stow-Source.tar.xz`: complete corresponding modified source, upstream makefiles,
-Stow patch and build recipe, excluding generated objects. This includes the engine nested in
-Quick Look. You can rebuild/replace this separate executable and re-sign the app as LGPL allows.
+`Stow.app/Contents/Resources/7-Zip-Stow-Source.tar.xz` holds the complete corresponding modified
+source, upstream makefiles, Stow patch and build recipe, excluding generated objects. It is there
+once for both copies of the executable: the app's `StowEngine.xpc` and the one nested in Quick Look.
+Each `StowEngine.xpc/Contents/Resources/` contains `7-Zip-License.txt`. The executables in the app
+have their symbol names removed (`strip`), which changes no code.
+You can rebuild/replace this separate executable and re-sign the app as LGPL allows.
 The source archive's `STOW-MODIFICATIONS.txt` identifies the changes. No fork library or
 external codec plugin is loaded at runtime.
 
