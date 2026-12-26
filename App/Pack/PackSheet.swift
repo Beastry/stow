@@ -12,7 +12,7 @@ struct PackSheet: View {
     @Environment(AppState.self) private var app
     @Environment(\.dismiss) private var dismiss
     @Environment(\.reducesMotion) private var reduceMotion
-    @State private var options = PackOptions()
+    @State private var options: PackOptions
     @State private var separateArchives = false
     @State private var cpuLimit = CPUCoreLimitInput()
     @AppStorage("PackCPUCores") private var globalCPUCores = 0
@@ -54,6 +54,16 @@ struct PackSheet: View {
     @State private var editingCount: SplitEditorAnchor?
 
     private enum SplitEditorAnchor { case sentence, options }
+
+    init(request: PackRequest, draft: ArchiveDraft? = nil, didCreate: @escaping ([URL]) -> Void = { _ in }) {
+        self.request = request
+        self.draft = draft
+        self.didCreate = didCreate
+        // What `restore` sets once the sheet appears. Drawn with other choices first, the report would be made twice.
+        var options = draft?.configuration?.options ?? PackPreferences.options(initialFormat: request.initialFormat)
+        options.usesPassword = false // the field takes the keyboard when this changes
+        _options = State(initialValue: options)
+    }
 
     private var report: PackReport {
         lastReport.report(for: packed, options: options, password: password.value, overrides: overrides)

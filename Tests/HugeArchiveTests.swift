@@ -237,6 +237,25 @@ struct HugeArchiveTests {
         for (name, safe) in changed { #expect(Compatibility.windowsSafeComponent(name) == safe, "\(name)") }
     }
 
+    /// What was worked out before the Pack window opened is for those files and names only.
+    @Test func preparedContentsAreUsedOnlyWhereTheyFit() async {
+        var windows = PackOptions(), mac = PackOptions()
+        windows.setAudience(.windows)
+        mac.setAudience(.mac)
+        let plain = PackRequest(files: ["a", "a/what?.txt", "a/.DS_Store"].map { PackFile(path: $0, size: 9, isFolder: $0 == "a") })
+        var request = await plain.preparing(for: windows)
+        #expect(request.prepared?.included.map(\.path) == ["a", "a/what-.txt"])
+        // Other options with the same rules, and other rules.
+        for var options in [windows, mac] {
+            #expect(request.report(options: options) == plain.report(options: options))
+            options.setCustomFormat(.sevenZip)
+            #expect(request.report(options: options) == plain.report(options: options))
+        }
+        #expect(request.report(options: windows, overrides: ["a": "b"]).included.map(\.path) == ["b", "b/what-.txt"])
+        request.files.append(PackFile(path: "a/more", size: 3))
+        #expect(request.prepared == nil && request.report(options: windows).included.count == 3)
+    }
+
     /// The Pack window keeps the last report. It must never be another one's.
     @MainActor @Test func lastReportIsMadeAnewOnceSomethingChanges() {
         let kept = LastPackReport()

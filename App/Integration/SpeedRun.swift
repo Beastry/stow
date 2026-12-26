@@ -277,6 +277,12 @@ struct SpeedRunSession {
         app.packRequest = nil
         await quiet(.now, nil)
         guard let request = try? await PackRequest.gather([source], exclusions: .load()) else { return }
+        // What the window does when someone picks another audience.
+        for audience in [Audience.windows, .mac, .linux] {
+            var options = PackOptions()
+            options.setAudience(audience)
+            await measure("pack-report-\(audience.rawValue)") { _ = request.report(options: options) }
+        }
         for format in [PackFormat.zip, .sevenZip, .tarGz] {
             var options = PackOptions()
             options.setAudience(.mac)

@@ -398,6 +398,7 @@ final class AppState {
                 return
             }
             request.preset = preset
+            request = await request.preparing(for: PackPreferences.options(initialFormat: request.initialFormat))
             if owned.count == 1, let folder = owned.first,
                urls.map({ $0.resolvingSymlinksInPath().standardizedFileURL }) == [folder.resolvingSymlinksInPath().standardizedFileURL] {
                 request.cleanupDirectory = folder

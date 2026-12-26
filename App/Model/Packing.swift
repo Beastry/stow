@@ -15,7 +15,9 @@ nonisolated struct PackFile: Hashable, Sendable {
 /// What people asked to pack: the items they chose, and everything inside them.
 nonisolated struct PackRequest: Identifiable, Sendable {
     let id = UUID()
-    var files: [PackFile]
+    var files: [PackFile] { didSet { prepared = nil } }
+    /// What the Pack window starts with, if it was worked out before the window opened (`preparing(for:)`).
+    private(set) var prepared: PackContents?
     /// Names of the chosen items, as they appear at the top of the archive.
     var roots: [String]
     /// Where the chosen items live; the default place to save the archive. Nil for items from
@@ -122,9 +124,22 @@ nonisolated struct PackRequest: Identifiable, Sendable {
         }
     }
 
+    /// The same request with what the Pack window shows first. With 100,000 files that's worked out beside the window.
+    @concurrent
+    func preparing(for options: PackOptions) async -> PackRequest {
+        var request = self
+        request.prepared = PackContents(of: files, leftOut: leftOut, rules: .init(options))
+        return request
+    }
+
     /// Everything as one archive.
     func report(options: PackOptions, password: String = "", overrides: [String: String] = [:]) -> PackReport {
-        Compatibility.report(for: files, leftOut: leftOut, options: options, password: password, overrides: overrides)
+        Compatibility.report(on: contents(.init(options), overrides: overrides), leftOut: leftOut, options: options, password: password)
+    }
+
+    func contents(_ rules: PackContents.Rules, overrides: [String: String] = [:]) -> PackContents {
+        if overrides.isEmpty, let prepared, prepared.rules == rules { return prepared }
+        return PackContents(of: files, leftOut: leftOut, rules: rules, overrides: overrides)
     }
 
     /// An item's name without its extension, compound ones included. A folder's is all name.
@@ -168,6 +183,7 @@ nonisolated struct PackRequest: Identifiable, Sendable {
     func includingLeftOut() async throws(CancellationError) -> PackRequest {
         var request = self
         request.leftOut = []
+        request.prepared = nil
         for item in leftOut {
             request.files.append(item.file)
             guard item.file.isFolder, let source = item.file.source else { continue }
@@ -760,20 +776,200 @@ nonisolated struct PackReport: Equatable, Sendable {
     }
 }
 
-/// The report the Pack window last showed. The window asks for it each time it's drawn, a password being
-/// typed included, and with 100,000 files making it takes a second.
+/// What goes into an archive and what each item is called there: the part of a report that takes long with
+/// very many files. It depends on few of the choices.
+nonisolated struct PackContents: Equatable, Sendable {
+    /// All it depends on, besides the files and the names people typed.
+    struct Rules: Hashable, Sendable {
+        /// Windows stands for everyone whose names follow its rules.
+        let audience: Audience
+        let dropsMacHelperFiles: Bool
+        /// Linux tells names apart that differ only in capitals. A disk image is made on a disk that
+        /// can't, and the files with a Mac's own details go by their names.
+        let tellsCapitalsApart: Bool
+
+        init(_ options: PackOptions) {
+            audience = options.audience.normalizesNames ? .windows : options.audience
+            dropsMacHelperFiles = options.dropsMacHelperFiles
+            tellsCapitalsApart = options.audience == .linux && options.format != .dmg && !options.effectiveKeepsMacMetadata
+        }
+    }
+
+    let rules: Rules
+    /// These are the report's.
+    private(set) var included: [PackFile] = []
+    private(set) var excluded: [PackFile] = []
+    private(set) var leftOutLinks: [PackFile] = []
+    private(set) var renames: [PackReport.Rename] = []
+    private(set) var includedMacHelperFiles = 0
+    private(set) var emptied: [String] = []
+    /// How many bytes compress how well (`EntryKind.typicalCompressionRatio`).
+    private(set) var sizes: [Double: Int64] = [:]
+
+    init(of files: [PackFile], leftOut: [PackRequest.LeftOut] = [], rules: Rules, overrides: [String: String] = [:]) {
+        self.rules = rules
+        // Told by name, a file someone called "._notes" would pass for Finder's (#446).
+        var helpers = HelperFolders(lookalikes: Set(files.lazy.filter(\.isAppleDoubleLookalike).map(\.path)))
+        var kept: [PackFile] = []
+        kept.reserveCapacity(files.count)
+        for file in files {
+            let isHelper = helpers.hold(file.path)
+            if isHelper, rules.dropsMacHelperFiles {
+                if !file.isFolder { excluded.append(file) }
+            } else if file.isLink, !rules.audience.keepsLinks {
+                leftOutLinks.append(file)
+            } else {
+                kept.append(file)
+                if isHelper, !file.isFolder { includedMacHelperFiles += 1 }
+            }
+        }
+
+        let emptied = Compatibility.emptied(kept, leftOut: leftOut) // in the order they were chosen
+
+        // Parents before children, so a folder's new name is settled before anything inside it.
+        kept.sort { $0.path < $1.path }
+        var naming = Naming(rules: rules, overrides: overrides, kept: kept)
+        var kinds = Kinds()
+        included = kept
+        for index in included.indices {
+            let file = included[index], path = naming.path(for: file.path, isFolder: file.isFolder)
+            if !path.utf8.elementsEqual(file.path.utf8) { included[index].path = path }
+            if !file.isFolder, !file.isLink { sizes[kinds.ratio(of: path), default: 0] += file.size }
+        }
+        self.emptied = emptied.map { naming.path(for: $0, isFolder: true) }
+        renames = naming.renames
+    }
+
+    /// Which items are Mac-only, or are in a folder that is (`__MACOSX/…`, `.Trashes/…`).
+    private struct HelperFolders {
+        /// Paths known not to be.
+        let lookalikes: Set<String>
+        private var folders = ["": false]
+        /// The last item's folder: the next one is mostly in the same.
+        private var folder = "", isHelper = false
+
+        init(lookalikes: Set<String>) { self.lookalikes = lookalikes }
+
+        mutating func hold(_ path: String) -> Bool {
+            if !PathParts.isItem(path, of: folder) {
+                folder = PathParts.folder(of: path)
+                isHelper = holds(folder: folder)
+            }
+            return isHelper || isOne(path)
+        }
+
+        private mutating func holds(folder: String) -> Bool {
+            if let known = folders[folder] { return known }
+            let result = holds(folder: PathParts.folder(of: folder)) || isOne(folder)
+            folders[folder] = result
+            return result
+        }
+
+        private func isOne(_ path: String) -> Bool { Compatibility.isMacHelperFile(path) && !lookalikes.contains(path) }
+    }
+
+    /// Gives each item its name in the archive: one the audience can have, that nothing else has.
+    private struct Naming {
+        let rules: Rules
+        let overrides: [String: String]
+        let kept: [PackFile]
+        private(set) var renames: [PackReport.Rename] = []
+        /// How the paths of a folder's items begin, in the archive and in `owners`.
+        private struct Place {
+            var path = "", key = ""
+        }
+        private var folders = ["": Place()]
+        private var folder = "", place = Place()
+        /// Who has a path, by its key.
+        private var owners: [String: String] = [:]
+        private var sources: [String: URL] = [:] // filled once names clash
+
+        init(rules: Rules, overrides: [String: String], kept: [PackFile]) {
+            self.rules = rules
+            self.overrides = overrides
+            self.kept = kept
+            owners.reserveCapacity(kept.count)
+        }
+
+        private func key(_ name: String) -> String { rules.tellsCapitalsApart ? name : PathParts.diskKey(name) }
+
+        mutating func path(for original: String, isFolder: Bool) -> String {
+            if isFolder {
+                let path = place(of: original).path
+                return String(path[..<path.utf8.index(before: path.endIndex)]) // without the slash
+            }
+            if !PathParts.isItem(original, of: folder) {
+                folder = PathParts.folder(of: original)
+                place = place(of: folder)
+            }
+            return name(original, in: place).path
+        }
+
+        private mutating func place(of folder: String) -> Place {
+            if let known = folders[folder] { return known }
+            var result = name(folder, in: place(of: PathParts.folder(of: folder)))
+            result.path += "/"
+            result.key += "/"
+            folders[folder] = result
+            return result
+        }
+
+        private mutating func name(_ original: String, in folder: Place) -> Place {
+            let name = PathParts.name(of: original), audience = rules.audience
+            let suggested = Compatibility.component(name, for: audience)
+            let typed = overrides.isEmpty ? nil
+                : overrides[original].map { Compatibility.component($0.trimmingCharacters(in: .whitespaces), for: audience) }
+            let wanted = typed.flatMap { $0 == "_" ? nil : $0 } ?? suggested
+            var candidate = wanted, place = folder.key + key(wanted)
+            var attempt = 1
+            while let owner = owners[place] {
+                if owner == original { return Place(path: folder.path + candidate, key: place) }
+                attempt += 1
+                if sources.isEmpty { for file in kept { sources[file.path] = file.source } }
+                candidate = Compatibility.numbered(wanted, attempt, of: sources[original])
+                place = folder.key + key(candidate)
+            }
+            owners[place] = original
+            if candidate != name { // the same letters stored in another way are no new name
+                renames.append(.init(path: original, from: name, suggested: suggested, to: candidate))
+            }
+            return Place(path: folder.path + candidate, key: place)
+        }
+    }
+
+    /// Looks each extension up once.
+    private struct Kinds {
+        private var known: [String: Double] = [:]
+
+        mutating func ratio(of path: String) -> Double {
+            let name = PathParts.name(of: path), bytes = name.utf8
+            // ".gitignore" and "Makefile" go by their whole names.
+            guard let dot = bytes.lastIndex(of: UInt8(ascii: ".")), bytes.first != UInt8(ascii: ".") else {
+                return EntryKind.infer(fromName: name).typicalCompressionRatio
+            }
+            let ending = String(name[dot...])
+            if let ratio = known[ending] { return ratio }
+            let ratio = EntryKind.infer(fromName: name).typicalCompressionRatio
+            known[ending] = ratio
+            return ratio
+        }
+    }
+}
+
+/// The contents the Pack window last showed. The window asks for its report each time it's drawn, a password
+/// being typed included, and with 100,000 files their part of it takes long.
 final class LastPackReport {
-    private var last: (request: PackRequest.ID, files: Int, options: PackOptions, overrides: [String: String], report: PackReport)?
+    private var last: (request: PackRequest.ID, files: Int, overrides: [String: String], contents: PackContents)?
 
     func report(for request: PackRequest, options: PackOptions, password: String, overrides: [String: String]) -> PackReport {
+        let rules = PackContents.Rules(options)
         // The same request has more files once what the rules left out is read.
-        if var last, last.request == request.id, last.files == request.files.count, last.options == options, last.overrides == overrides {
-            last.report.notes = Compatibility.notes(for: options, password: password)
-            return last.report
+        if let last, last.request == request.id, last.files == request.files.count, last.overrides == overrides, last.contents.rules == rules {
+            return Compatibility.report(on: last.contents, leftOut: request.leftOut, options: options, password: password)
         }
-        let report = request.report(options: options, password: password, overrides: overrides)
-        last = (request.id, request.files.count, options, overrides, report)
-        return report
+        let contents = request.contents(rules, overrides: overrides)
+        last = (request.id, request.files.count, overrides, contents)
+        return Compatibility.report(on: contents, leftOut: request.leftOut, options: options, password: password)
     }
 }
 
@@ -828,8 +1024,8 @@ nonisolated enum Compatibility {
     /// How one name looks for `audience`.
     static func component(_ name: String, for audience: Audience) -> String {
         if audience.normalizesNames { return windowsSafeComponent(name) }
-        let composed = audience.composesNames ? name.precomposedStringWithCanonicalMapping : name
-        let clean = PathParts.replacing("/", in: composed, with: "-")
+        let composed = audience.composesNames && !name.utf8.allSatisfy({ $0 < 0x80 }) ? name.precomposedStringWithCanonicalMapping : name
+        let clean = PathParts.hasSlash(composed) ? PathParts.replacing("/", in: composed, with: "-") : composed
         // The last two mean a folder, not a name.
         return ["", ".", ".."].contains(clean) ? "_" : clean
     }
@@ -858,68 +1054,15 @@ nonisolated enum Compatibility {
     /// `leftOut`: what people's rules already took out of `files`, to be told beside the rest.
     static func report(for files: [PackFile], leftOut: [PackRequest.LeftOut] = [], options: PackOptions,
                        password: String = "", overrides: [String: String] = [:]) -> PackReport {
-        let audience = options.audience
-        var excluded: [PackFile] = []
-        var leftOutLinks: [PackFile] = []
-        var kept: [PackFile] = []
-        // Told by name, a file someone called "._notes" would pass for Finder's (#446).
-        let lookalikes = Set(files.filter(\.isAppleDoubleLookalike).map(\.path))
+        report(on: PackContents(of: files, leftOut: leftOut, rules: .init(options), overrides: overrides),
+               leftOut: leftOut, options: options, password: password)
+    }
 
-        for file in files {
-            if options.dropsMacHelperFiles, isUnderHelperFile(file.path, except: lookalikes) {
-                if !file.isFolder { excluded.append(file) }
-            } else if file.isLink, !audience.keepsLinks {
-                leftOutLinks.append(file)
-            } else {
-                kept.append(file)
-            }
-        }
-
-        // Parents before children, so a folder's new name is settled before anything inside it.
-        var mapped: [String: String] = [:]
-        var owners: [String: String] = [:]
-        var renames: [PackReport.Rename] = []
-        var sources: [String: URL] = [:] // filled once names clash
-        // Linux tells names apart that differ only in capitals. A disk image is made on a disk that
-        // can't, and the files with a Mac's own details go by their names.
-        let tellsCapitalsApart = audience == .linux && options.format != .dmg && !options.effectiveKeepsMacMetadata
-        func key(_ path: String) -> String { tellsCapitalsApart ? path : PathParts.diskKey(path) }
-        func output(for original: String) -> String {
-            if let known = mapped[original] { return known }
-            let parent = PathParts.folder(of: original)
-            let prefix = parent.isEmpty ? "" : output(for: parent) + "/"
-            let name = PathParts.name(of: original)
-            let suggested = component(name, for: audience)
-            let typed = overrides[original].map { component($0.trimmingCharacters(in: .whitespaces), for: audience) }
-            let wanted = typed.flatMap { $0 == "_" ? nil : $0 } ?? suggested
-            var candidate = wanted, place = key(prefix + wanted)
-            var attempt = 1
-            while let owner = owners[place], owner != original {
-                attempt += 1
-                if sources.isEmpty { for case let (path, source?) in kept.map({ ($0.path, $0.source) }) { sources[path] = source } }
-                candidate = numbered(wanted, attempt, of: sources[original])
-                place = key(prefix + candidate)
-            }
-            owners[place] = original
-            mapped[original] = prefix + candidate
-            if candidate != name { // the same letters stored in another way are no new name
-                renames.append(.init(path: original, from: name, suggested: suggested, to: candidate))
-            }
-            return prefix + candidate
-        }
-
-        let included = kept.sorted { $0.path < $1.path }.map { file in
-            var entry = file
-            entry.path = output(for: file.path)
-            return entry
-        }
-
-        let raw = included.reduce(Int64(0)) { total, file in
-            guard !file.isFolder, !file.isLink else { return total }
-            let ratio = options.format.isCompressed && options.level != .store
-                ? EntryKind.infer(fromName: file.path).typicalCompressionRatio * options.level.sizeFactor
-                : 1
-            return total + Int64(Double(file.size) * min(1, ratio))
+    /// The rest of a report, which takes no time.
+    static func report(on contents: PackContents, leftOut: [PackRequest.LeftOut], options: PackOptions, password: String) -> PackReport {
+        let compresses = options.format.isCompressed && options.level != .store
+        let raw = contents.sizes.reduce(Int64(0)) { total, size in
+            total + Int64(Double(size.value) * (compresses ? min(1, size.key * options.level.sizeFactor) : 1))
         }
         let factor: Double = switch options.format {
         case .sevenZip: 0.9
@@ -932,22 +1075,22 @@ nonisolated enum Compatibility {
         let parts = options.estimatedParts(for: estimated)
 
         return PackReport(
-            included: included,
-            excluded: excluded,
-            leftOutLinks: leftOutLinks,
-            renames: renames,
+            included: contents.included,
+            excluded: contents.excluded,
+            leftOutLinks: contents.leftOutLinks,
+            renames: contents.renames,
             estimatedSize: estimated,
             parts: parts,
             notes: notes(for: options, password: password),
-            includedMacHelperFiles: kept.count { !$0.isFolder && isUnderHelperFile($0.path, except: lookalikes) },
+            includedMacHelperFiles: contents.includedMacHelperFiles,
             leftOut: leftOut,
-            emptied: emptied(kept, leftOut: leftOut).map(output(for:))
+            emptied: contents.emptied
         )
     }
 
     /// Chosen folders that are empty because of the rules. One whose only loss is a Finder file
     /// looked empty before, so it doesn't count.
-    private static func emptied(_ kept: [PackFile], leftOut: [PackRequest.LeftOut]) -> [String] {
+    fileprivate static func emptied(_ kept: [PackFile], leftOut: [PackRequest.LeftOut]) -> [String] {
         guard !leftOut.isEmpty else { return [] }
         func root(_ path: String) -> String { PathParts.first(of: path).map(String.init) ?? path }
         let filled = Set(kept.filter { PathParts.hasSlash($0.path) }.map { root($0.path) })
@@ -1000,19 +1143,7 @@ nonisolated enum Compatibility {
         return parts > 1 ? first + " – " + String(format: ".%03d", parts) : first
     }
 
-    /// The file itself, or a folder around it, is Mac-only (`__MACOSX/…`, `.Trashes/…`).
-    /// `lookalikes` are paths known not to be.
-    private static func isUnderHelperFile(_ path: String, except lookalikes: Set<String>) -> Bool {
-        guard MacHelperFiles.isInsideHelper(path) else { return false }
-        var prefix = ""
-        for component in PathParts.names(in: path) {
-            prefix = prefix.isEmpty ? String(component) : prefix + "/" + component
-            if isMacHelperFile(prefix), !lookalikes.contains(prefix) { return true }
-        }
-        return false
-    }
-
-    fileprivate static func notes(for options: PackOptions, password: String) -> [PackReport.Note] {
+    private static func notes(for options: PackOptions, password: String) -> [PackReport.Note] {
         var notes: [PackReport.Note] = []
         if !options.audience.formats.contains(options.format) {
             notes.append(.init(tone: .caution,
