@@ -81,12 +81,15 @@ struct RenameField: NSViewRepresentable {
     func updateNSView(_ field: NSTextField, context: Context) { context.coordinator.parent = self }
     final class Coordinator: NSObject, NSTextFieldDelegate {
         var parent: RenameField
-        init(_ parent: RenameField) { self.parent = parent }
+        private var taken: String
+        init(_ parent: RenameField) { self.parent = parent; taken = parent.text }
         func controlTextDidChange(_ notification: Notification) { take(notification) }
         /// A word that was still being composed isn't a change until here.
         func controlTextDidEndEditing(_ notification: Notification) { take(notification) }
         private func take(_ notification: Notification) {
-            if let field = notification.object as? NSTextField { parent.text = field.stringValue }
+            guard let text = (notification.object as? NSTextField)?.stringValue, text != taken else { return }
+            taken = text
+            parent.text = text
         }
         func control(_ control: NSControl, textView: NSTextView, doCommandBy selector: Selector) -> Bool {
             // Tab finishes the name as Return does: moving on left the field open without the keyboard.
