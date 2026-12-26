@@ -39,7 +39,7 @@ Glance, Tray, Settings, onboarding and Simplified Chinese are also built; [PARIT
 distinguishes working features from those still awaiting macOS verification. Open Recent uses real
 bookmark history, and Glance now has optional colourful window controls (off by default).
 
-**Released:** notarized **v0.1.23 (889)** is the latest published release; see
+**Released:** notarized **v0.1.25 (929)** is the latest published release; see
 [GitHub Releases](https://github.com/Beastry/stow/releases) and [RELEASING.md](RELEASING.md). Sparkle
 updates between published releases have been exercised on one Mac since 0.1.17, installed silently and
 with a language restart. That is current-machine evidence, not a clean-Mac acceptance pass.
@@ -51,8 +51,8 @@ extracting without writing twice (#534), a smaller app and download (#515), the 
 part of the app. **v0.1.24 (927)** had all of this and was withdrawn on the day it came out, 2026-12-25: its
 engine hung on archives in Downloads, on the Desktop and in Documents until a macOS question was answered.
 
-**Current remaining work:** the environment and hand-test matrix (#38), Actions acceptance (#161) and a
-look at the Finder menu's icons (#489) in the installed release, one shared engine for the app and
+**Current remaining work:** the environment and hand-test matrix (#38), the rest of Actions acceptance (#161;
+most of it passed in 0.1.25) and a look at the Finder menu's icons (#489) in the installed release, one shared engine for the app and
 Quick Look (#515), and media/video delivery (#69).
 Dedicated VoiceOver acceptance (#93) remains explicitly deferred. The Homebrew tap
 (`brew install --cask Beastry/tap/stow`) follows each published release. Actions extensions or a
