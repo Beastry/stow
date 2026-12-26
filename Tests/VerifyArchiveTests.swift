@@ -169,7 +169,7 @@ struct VerifyArchiveTests {
         for (name, password) in [("one.txt", "first"), ("two.txt", "second")] {
             let file = fixture.folder.url.appending(path: name)
             try Data((name + " contents").utf8).write(to: file)
-            let result = try await fixture.sevenZip.run(["a", "-tzip", "-mem=AES256", "-p", url.path, file.path], input: nil, password: password)
+            let result = try await fixture.sevenZip.run(["a", "-tzip", "-mem=AES256", "-p", url.path, file.path], password: password)
             try #require(result.status == 0)
         }
         await expectEngineFailure(.wrongPassword) { try await ArchiveCheck.run(url, password: "neither") }
@@ -240,7 +240,7 @@ struct VerifyArchiveTests {
         let tar = try await fixture.archive(.tar)
         try fixture.truncate(tar, to: 0.5)
         let url = fixture.folder.url.appending(path: "Cut.tar.gz")
-        try #require(try await fixture.sevenZip.run(["a", "-tgzip", url.path, tar.path], input: nil, password: nil).status == 0)
+        try #require(try await fixture.sevenZip.run(["a", "-tgzip", url.path, tar.path], password: nil).status == 0)
         await expectEngineFailure(.failed) { try await ArchiveCheck.run(url) }
     }
 
@@ -355,7 +355,7 @@ struct VerifyArchiveTests {
         let url = fixture.folder.url.appending(path: "Large.7z"), input = fixture.folder.url.appending(path: "large.bin")
         // PPMd takes as long to read back as to make: about a second here, on one core.
         try Data(repeating: 7, count: 128 << 20).write(to: input)
-        try #require(try await fixture.sevenZip.run(["a", "-m0=PPMd", url.path, input.path], input: nil, password: nil).status == 0)
+        try #require(try await fixture.sevenZip.run(["a", "-m0=PPMd", url.path, input.path], password: nil).status == 0)
         try FileManager.default.removeItem(at: input)
 
         let started = AsyncStream<Void>.makeStream()

@@ -634,32 +634,14 @@ nonisolated struct SevenZip: Sendable {
               onOutput: (@Sendable (Data) -> Void)? = nil,
               outputLimit: Int? = nil) async throws(EngineError) -> RunResult {
         if Task.isCancelled { throw EngineError(.cancelled) }
-        var result = try await run(arguments, input: input, password: password, listing: listing, onOutput: onOutput, outputLimit: outputLimit)
-        if Self.refusesInput(result, at: input.path), try input.copyParts() {
-            listing?.reset()
-            result = try await run(arguments, input: input, password: password, listing: listing, onOutput: onOutput, outputLimit: outputLimit)
-        }
+        let result = try await run(arguments, password: password, listing: listing, onOutput: onOutput, outputLimit: outputLimit)
         let size = input.size
         guard Self.shouldScanForZIP(result), size > 0, input.parts.count < 2 || input.isNumbered,
               arguments.filter({ $0.hasPrefix("-t") }).allSatisfy({ $0 == "-tzip" }) else { return result }
         if Task.isCancelled { throw EngineError(.cancelled) }
         listing?.reset()
         return try await run(arguments.filter { $0 != "-tzip" } + ["-tzip:s\(size)b" + (input.isNumbered ? ".split" : "")],
-                             input: input, password: password, listing: listing, onOutput: onOutput, outputLimit: outputLimit)
-    }
-
-    /// Whether macOS kept 7-Zip from opening the archive at `path`, or a part of it, before anything in
-    /// it was read. When it may not even look at the file, it says so another way:
-    /// "ERROR: errno=1 : Operation not permitted", and the path on the next line. EBADF is what looking
-    /// at a link can come to (`Prepared.renumbered`).
-    static func refusesInput(_ result: RunResult, at path: String) -> Bool {
-        let refusals = [EPERM, EACCES, EBADF].map { "errno=\($0) : " }
-        guard result.status != 0, refusals.contains(where: result.errors.contains) else { return false }
-        if [" : opening : ", "Cannot open the file as archive", "Cannot find archive file"].contains(where: result.errors.contains) { return true }
-        let lines = result.errors.split(whereSeparator: \.isNewline)
-        return zip(lines, lines.dropFirst()).contains { line, next in
-            next == path && refusals.contains { line.hasPrefix("ERROR: " + $0) }
-        }
+                             password: password, listing: listing, onOutput: onOutput, outputLimit: outputLimit)
     }
 
     static func shouldScanForZIP(_ result: RunResult) -> Bool {
@@ -686,9 +668,8 @@ nonisolated struct SevenZip: Sendable {
     /// is answered on standard input rather than put on the command line where `ps` could see it.
     /// `posix_spawn` rather than `Process`, which closes every descriptor but 0–2 in the child.
     /// `directory` is the child's working directory.
-    /// The child gets the descriptors `input` has links to, under the numbers they have here.
     /// `listing` reads the output as it comes, and what it has read of the entries isn't in the result.
-    func run(_ arguments: [String], input: Prepared?, password: String?, in directory: URL? = nil, listing: ListingStream? = nil,
+    func run(_ arguments: [String], password: String?, in directory: URL? = nil, listing: ListingStream? = nil,
              onOutput: (@Sendable (Data) -> Void)? = nil, outputLimit: Int? = nil) async throws(EngineError) -> RunResult {
         var stdinPipe: [Int32] = [-1, -1], stdoutPipe: [Int32] = [-1, -1], stderrPipe: [Int32] = [-1, -1]
         guard pipe(&stdinPipe) == 0, pipe(&stdoutPipe) == 0, pipe(&stderrPipe) == 0 else {
@@ -700,7 +681,6 @@ nonisolated struct SevenZip: Sendable {
         posix_spawn_file_actions_adddup2(&actions, stdinPipe[0], 0)
         posix_spawn_file_actions_adddup2(&actions, stdoutPipe[1], 1)
         posix_spawn_file_actions_adddup2(&actions, stderrPipe[1], 2)
-        Self.pass(input, to: &actions)
         if let directory { posix_spawn_file_actions_addchdir_np(&actions, directory.path) }
         var attributes = Self.childAttributes()
         defer { posix_spawnattr_destroy(&attributes) }
@@ -759,12 +739,6 @@ nonisolated struct SevenZip: Sendable {
         let (out, err) = collected.withLock { ($0.output, $0.errors) }
         return RunResult(status: status, output: String(decoding: out, as: UTF8.self),
                          errors: String(decoding: err, as: UTF8.self))
-    }
-
-    /// Lets a child open the links in `input`, from the start of each file.
-    static func pass(_ input: Prepared?, to actions: inout posix_spawn_file_actions_t?) {
-        input?.rewind()
-        for part in input?.parts ?? [] { posix_spawn_file_actions_addinherit_np(&actions, part.handle.fileDescriptor) }
     }
 
     /// What every 7zz starts with: no descriptor but the ones it's given, and SIGTERM let through.

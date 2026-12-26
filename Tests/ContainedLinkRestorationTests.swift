@@ -287,7 +287,7 @@ struct ContainedLinkRestorationTests {
 
     @Test func exactEntryReadsHaveABoundedOutputBuffer() async throws {
         let sevenZip = try #require(SevenZip.bundled())
-        let result = try await sevenZip.run(["i"], input: nil, password: nil, outputLimit: 16)
+        let result = try await sevenZip.run(["i"], password: nil, outputLimit: 16)
         #expect(result.output.utf8.count <= 17)
     }
 

@@ -45,7 +45,7 @@ extension SevenZip {
                 continue
             }
             let parser = ProgressParser()
-            let result = try await run(step.arguments, input: nil, password: step.usesPassword ? request.password : nil,
+            let result = try await run(step.arguments, password: step.usesPassword ? request.password : nil,
                                        in: step.directory) { chunk in
                 if let fraction = parser.consume(chunk) { progress(start + fraction * weight) }
             }
@@ -101,7 +101,7 @@ extension SevenZip {
             let parser = ProgressParser()
             let start = done
             let result = try await run(["t", "-bso0", "-bsp1", "-sccUTF-8", "--", output.appending(path: first).path],
-                                       input: nil, password: request.password) { chunk in
+                                       password: request.password) { chunk in
                 if let fraction = parser.consume(chunk) { progress(start + fraction * (1 - start)) }
             }
             guard result.status == 0 else {
@@ -117,7 +117,7 @@ extension SevenZip {
         let names = try NameList(pairs, inOrder: true)
         defer { names.remove() }
         let result = try await run(["rn", "-y"] + NameList.literally + ["-bso0", "-sccUTF-8", archive.path] + names.arguments,
-                                   input: nil, password: password)
+                                   password: password)
         try Self.checkCreated(result)
     }
 

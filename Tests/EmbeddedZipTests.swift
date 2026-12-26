@@ -21,7 +21,7 @@ struct EmbeddedZipTests {
                                  prefix: prefix, suffix: suffix, adjustOffsetsForPrefix: false)
         try fixture.write(to: zip)
         let original = try Data(contentsOf: zip)
-        let failed = try await sevenZip.run(["l", "-slt", zip.path], input: nil, password: nil)
+        let failed = try await sevenZip.run(["l", "-slt", zip.path], password: nil)
         #expect(SevenZip.shouldScanForZIP(failed))
         let handle = try FileHandle(forReadingFrom: zip)
         defer { try? handle.close() }
@@ -89,7 +89,7 @@ struct EmbeddedZipTests {
         try Data("secret".utf8).write(to: plain)
         let zip = folder.url.appending(path: "encrypted.zip")
         let created = try await sevenZip.run(["a", "-tzip", "-mem=AES256", "-p", zip.path, plain.path],
-                                             input: nil, password: "swordfish\nswordfish")
+                                             password: "swordfish\nswordfish")
         try SevenZip.check(created)
         try (prefix + Data(contentsOf: zip) + suffix).write(to: zip)
         #expect(try await sevenZip.list(zip).entries.first?.isEncrypted == true)

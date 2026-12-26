@@ -174,7 +174,7 @@ nonisolated extension SevenZip {
         }
         let devNull = open("/dev/null", O_RDWR)
         // Without `-bd`, which would silence `-bsp2` as well (#419).
-        let producer = spawn(["x", "-so", "-bsp2", input.path], stdin: devNull, stdout: stream[1], stderr: progress[1], input: input)
+        let producer = spawn(["x", "-so", "-bsp2", input.path], stdin: devNull, stdout: stream[1], stderr: progress[1])
         let reader = spawn(consumer, stdin: stream[0], stdout: output[1], stderr: errors[1])
         for fd in [stream[1], output[1], errors[1], progress[1], devNull] where fd >= 0 { close(fd) }
         let streamHandle = FileHandle(fileDescriptor: stream[0], closeOnDealloc: true)
@@ -208,12 +208,6 @@ nonisolated extension SevenZip {
         if Task.isCancelled { throw EngineError(.cancelled) }
         let decompressor = RunResult(status: statuses.0, output: "",
                                      errors: Self.withoutProgress(String(decoding: decompressorErrors, as: UTF8.self)))
-        // As in `read`. Nothing came out of the archive, so nothing was made of it either.
-        if Self.refusesInput(decompressor, at: input.path), try input.copyParts() {
-            listing?.reset()
-            return try await pipeline(input, consumer: consumer, listing: listing, checksStream: checksStream,
-                                      needsWholeStream: needsWholeStream, progress: onProgress)
-        }
         if needsWholeStream, !Self.isIntact(decompressor) { try Self.check(decompressor) }
         let consumed = RunResult(status: statuses.1, output: String(decoding: consumerOutput, as: UTF8.self),
                                  errors: String(decoding: consumerErrors, as: UTF8.self))
@@ -311,14 +305,13 @@ nonisolated extension SevenZip {
             .joined(separator: "\n")
     }
 
-    func spawn(_ arguments: [String], stdin: Int32, stdout: Int32, stderr: Int32, input: Prepared? = nil) -> pid_t? {
+    func spawn(_ arguments: [String], stdin: Int32, stdout: Int32, stderr: Int32) -> pid_t? {
         var actions: posix_spawn_file_actions_t?
         posix_spawn_file_actions_init(&actions)
         defer { posix_spawn_file_actions_destroy(&actions) }
         posix_spawn_file_actions_adddup2(&actions, stdin, 0)
         posix_spawn_file_actions_adddup2(&actions, stdout, 1)
         posix_spawn_file_actions_adddup2(&actions, stderr, 2)
-        Self.pass(input, to: &actions)
         var attributes = Self.childAttributes()
         defer { posix_spawnattr_destroy(&attributes) }
         let argv = ([executable.path] + arguments).map { strdup($0) } + [nil]

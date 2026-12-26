@@ -142,7 +142,16 @@ Install from the tap: `brew install --cask Beastry/tap/stow`.
    `HOMEBREW_TAP_TOKEN`), then installs it once on a Mac, which can wait a while for one (#492).
    Drafts never trigger that push.
 
-Before publishing, measure memory on a Release build of the release commit (#441):
+Before publishing, open an archive in Downloads with the draft's app:
+`scripts/check-protected-folder.sh /Volumes/Stow/Stow.app` (the mounted DMG). It uses a name macOS has never
+been asked about, as every new user's Mac hasn't. 0.1.24 was published without this and had to be withdrawn:
+it hung on every archive in Downloads until a macOS question was answered.
+
+If a published release turns out bad, `gh release edit v<previous> --latest` stops the update feed from
+offering it, and *Homebrew cask* › *Run workflow* with the previous version puts the tap back. Nothing is
+deleted; Macs that have the bad release keep it until the next one, which needs a higher version.
+
+Also measure memory on a Release build of the release commit (#441):
 `xcodebuild -project Stow.xcodeproj -scheme Stow -configuration Release -derivedDataPath build build`,
 then `scripts/measure-memory.sh` and `scripts/register-extensions.sh /Applications/Stow.app`.
 Every closed step must stay within its budget (DEVELOPING.md). Note the summary in the release PR,
