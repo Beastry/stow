@@ -33,14 +33,14 @@ flags=(-j4 -swift-version 6 -Onone -suppress-warnings "${encoder[@]}"
        -enable-upcoming-feature NonisolatedNonsendingByDefault -enable-upcoming-feature InferIsolatedConformances)
 swiftc "${flags[@]}" -module-name EngineKit -emit-library -static -emit-module \
   -emit-module-path "$work/EngineKit.swiftmodule" -o "$work/libEngineKit.a" \
-  Shared/*.swift Engine/EngineService.swift Engine/EngineStaging.swift \
+  Shared/*.swift Engine/EngineService.swift \
   scripts/stress-full-disk/{EngineHost,Temporary}.swift
 service='NSXPCConnection(serviceName: EngineContract.serviceName)'
 grep -qF "$service" App/Engine/ArchiveEngine.swift || { echo "ArchiveEngine.swift connects in another way now" >&2; exit 2; }
 { echo "import EngineKit"; sed "s/$service/NSXPCConnection(listenerEndpoint: EngineHost.shared.endpoint)/" App/Engine/ArchiveEngine.swift; } > "$work/ArchiveEngine.swift"
 swiftc "${flags[@]}" -default-isolation MainActor -module-name FullDiskCheck -I "$work" -L "$work" -lEngineKit \
   -o "$work/check" Shared/*.swift "$work/ArchiveEngine.swift" \
-  App/Engine/{ArchiveCreation,ArchiveSaver,ExclusivePublication,Extraction,LegacyNames,Placement,PublicationRecovery}.swift \
+  App/Engine/{ArchiveClones,ArchiveCreation,ArchiveSaver,ExclusivePublication,Extraction,LegacyNames,Placement,PublicationRecovery}.swift \
   App/Model/{Archive,ArchiveComment,Checkup,DiskImage,NameEncoding,NameOrder,SearchIndex,StoredNames,Preferences,ZipCommentSave}.swift \
   scripts/stress-full-disk/{Main,Stubs,Temporary}.swift
 cp Vendor/7zip/7zz "$work/7zz"
