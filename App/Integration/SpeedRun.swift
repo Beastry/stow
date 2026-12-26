@@ -65,7 +65,7 @@ nonisolated private final class MainThreadWatch: Sendable {
 @MainActor
 struct SpeedRunSession {
     enum Step: String {
-        case open, browse, search, selection, extract, stop, extractFolder, verify, edit, pack, rounds
+        case open, browse, sort, search, selection, extract, stop, extractFolder, verify, edit, pack, rounds
     }
 
     let app: AppState
@@ -92,6 +92,7 @@ struct SpeedRunSession {
                 guard let model = app.browser else { return finish("no browser") }
                 switch step {
                 case .browse: await browse(model)
+                case .sort: await sort(model)
                 case .search: await search(model)
                 case .selection: await selection(model)
                 case .extract: await extract("extract-all") { model.extractAll() } until: { model.activity?.phase == .done }
@@ -148,6 +149,40 @@ struct SpeedRunSession {
         model.viewMode = .columns
         await quiet(.now, nil)
         if let entry = model.archive.entry(at: big) { await measure("columns-folder") { model.columnSelect(entry) } }
+        model.viewMode = .grid
+        model.navigate(to: "")
+        await quiet(.now, nil)
+    }
+
+    /// With something selected, which stays in sight however far it moves.
+    private func sort(_ model: BrowserModel) async {
+        model.viewMode = .list
+        model.navigate(to: biggestFolder(of: model))
+        await quiet(.now, nil)
+        for (label, count) in [("none", 0), ("one", 1), ("all", Int.max)] {
+            model.select(Set(model.visibleEntries.suffix(count).map(\.id)))
+            await quiet(.now, nil)
+            for round in 1...3 {
+                await measure("sort-size-\(label)-selected-\(round)") { model.sortList(by: ListSort(.size)) }
+                await measure("sort-name-\(label)-selected-\(round)") { model.sortList(by: .standard) }
+            }
+        }
+        // Far down a long list, where macOS has every row above to think about.
+        model.sortList(by: .standard)
+        await quiet(.now, nil)
+        for id in model.visibleEntries.suffix(3).map(\.id) {
+            model.scrollTarget = model.visibleEntries.last?.id
+            await quiet(.now, nil)
+            await measure("far-down-select") { model.select([id]) }
+        }
+        await measure("far-down-arrow-key") { model.move(.up) }
+        if let id = model.visibleEntries.last?.id {
+            model.select([id])
+            await quiet(.now, nil)
+            await measure("far-down-rename") { model.editSession.rename(id, to: "IMG_x.jpg") }
+            await measure("far-down-undo") { model.editingUndoManager.undo() }
+        }
+        model.select([])
         model.viewMode = .grid
         model.navigate(to: "")
         await quiet(.now, nil)

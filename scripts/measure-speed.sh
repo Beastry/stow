@@ -3,7 +3,7 @@
 #
 #   scripts/measure-speed.sh [Stow.app] <archive> [--steps open,browse,…] [--loose folder] [--out folder] [-- arguments for Stow]
 #
-# Steps, in the order given (default open): open, browse, selection, search, extract, stop,
+# Steps, in the order given (default open): open, browse, sort, selection, search, extract, stop,
 # extractFolder, verify, edit, pack (needs --loose, a folder to pack), rounds (ten more openings).
 # `scripts/make-big-archives.py` writes suitable archives and folders.
 #
