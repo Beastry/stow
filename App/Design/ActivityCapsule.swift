@@ -11,6 +11,9 @@ enum ActivityPhase: Equatable {
 /// its one trailing control: Stop while it runs, Show in Finder when done, the failure's own next
 /// step (and Dismiss) when it fails. Sits inside the caller's `GlassEffectContainer` so the
 /// capsule morphs with whatever shares `glass` (the front button of Actions).
+///
+/// Where the row is too narrow for all of it (Glance), the percentage goes first, as the ring says
+/// it too, and Show in Finder becomes its icon; only then is the title shortened.
 struct ActivityCapsule: View {
     let phase: ActivityPhase
     /// "Packing “Handoff.zip”", "Extracting 12 items" while running; "Extracted to Downloads" when done.
@@ -29,8 +32,17 @@ struct ActivityCapsule: View {
     let dismiss: () -> Void
 
     var body: some View {
+        ViewThatFits(in: .horizontal) {
+            capsule()
+            // A failure's card wraps its words instead.
+            if !isFailure { capsule(isTight: true) }
+        }
+    }
+
+    private func capsule(isTight: Bool = false) -> some View {
         HStack(spacing: Space.s) {
-            ActivityLabel(phase: phase, title: title, note: note, noteHelp: noteHelp, perform: perform, dismiss: dismiss)
+            ActivityLabel(phase: phase, title: title, note: note, noteHelp: noteHelp, isTight: isTight,
+                          perform: perform, dismiss: dismiss)
                 .padding(.leading, Space.l)
                 .padding(.trailing, isFailure ? Space.m : Space.l)
                 .padding(.vertical, isFailure ? Space.m : 0)
@@ -52,6 +64,8 @@ struct ActivityCapsule: View {
                 if let showInFinder {
                     Button("Show in Finder", systemImage: "folder", action: showInFinder)
                         .accessibilityLabel(String(localized: "Show in Finder"))
+                        .labelStyle(isTight ? AnyLabelStyle(.iconOnly) : AnyLabelStyle(.titleAndIcon))
+                        .help(isTight ? String(localized: "Show in Finder") : "")
                         .buttonStyle(.glass)
                         .glassMorph("finder", in: glass)
                 }
@@ -74,6 +88,8 @@ struct ActivityLabel: View {
     let title: String
     var note: String?
     var noteHelp: String?
+    /// The title alone, shortened when it must be (see `ActivityCapsule`).
+    var isTight = false
     var perform: ((Failure.Action) -> Void)?
     /// A failure's close button, in the card's top-trailing corner.
     var dismiss: (() -> Void)?
@@ -86,27 +102,17 @@ struct ActivityLabel: View {
             ActivityGlyph(phase)
             switch phase {
             case .running(let progress):
-                Text(title)
-                    .fontWeight(.medium)
-                    .lineLimit(1)
-                    .truncationMode(.middle)
-                    .frame(maxWidth: 320)
-                    .fixedSize(horizontal: true, vertical: false)
+                titleText
                 // Preparing (nothing measured yet): the ring turns and no "0%" claims a start.
-                if progress > 0 {
+                if progress > 0, !isTight {
                     Text(progress, format: .percent.precision(.fractionLength(0)))
                         .foregroundStyle(.secondary)
                         .liveNumber()
                         .frame(minWidth: 36, alignment: .trailing)
                 }
             case .done:
-                Text(title)
-                    .fontWeight(.medium)
-                    .lineLimit(1)
-                    .truncationMode(.middle)
-                    .frame(maxWidth: 320)
-                    .fixedSize(horizontal: true, vertical: false)
-                if let note {
+                titleText
+                if let note, !isTight {
                     Text(note)
                         .foregroundStyle(.secondary)
                         .help(noteHelp ?? "")
@@ -162,6 +168,20 @@ struct ActivityLabel: View {
             if let dismiss {
                 Button("Dismiss", action: dismiss)
             }
+        }
+    }
+
+    /// The words at their own width, up to 320 points; tight, whatever they get.
+    @ViewBuilder
+    private var titleText: some View {
+        let words = Text(title)
+            .fontWeight(.medium)
+            .lineLimit(1)
+            .truncationMode(.middle)
+        if isTight {
+            words.help(title)
+        } else {
+            words.frame(maxWidth: 320).fixedSize(horizontal: true, vertical: false)
         }
     }
 

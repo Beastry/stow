@@ -321,6 +321,8 @@ struct BrowserView: View {
                         .transition(.emerge(reduceMotion: reduceMotion))
                 }
             }
+            // The room is a step's before it's the spacer's, so its words are only cut when they must be.
+            .layoutPriority(1)
             // Eases out for a click, quicker back in; none for arrow keys, ⌘A or Esc.
             .animation(Motion.presence(showsActions, reduceMotion: reduceMotion), value: showsActions)
             ArchiveActions(model: model, prominent: extractsProminently)
