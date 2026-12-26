@@ -128,7 +128,7 @@ extension FavoriteFolders {
     /// The folder Finder's menu asked for, writable for as long as the result lives. macOS follows one
     /// that was moved or renamed, and the list is brought up to date. No other folder takes its place.
     static func open(_ id: FavoriteFolder.ID?, in store: UserDefaults = .standard,
-                     bookmarks: FolderAccess.Bookmarks = .withoutMounting) throws(Unavailable) -> PackDestinationAccess {
+                     bookmarks: FolderAccess.Bookmarks = .live) throws(Unavailable) -> PackDestinationAccess {
         guard let id, let folder = load(from: store)[id] else { throw .removed }
         guard let access = try? PackDestinationAccess(folder.place, bookmarks: bookmarks) else { throw .missing(name: folder.place.name) }
         if let renewed = access.renewed { _ = try? edit(in: store) { $0.renew(id, renewed) } }

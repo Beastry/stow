@@ -135,6 +135,7 @@ struct BrowserView: View {
             .onKeyPress(.escape) { [weak model] in
                 guard let model else { return .ignored }
                 if model.renamingPath != nil {
+                    if RenameField.isComposing { return .ignored }
                     model.renamingPath = nil
                     return .handled
                 }

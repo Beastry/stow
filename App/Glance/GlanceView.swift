@@ -124,6 +124,7 @@ struct GlanceView: View {
         .onKeyPress(.escape) { [weak model, weak glance] in
             guard let model, let glance else { return .ignored }
             if model.renamingPath != nil {
+                if RenameField.isComposing { return .ignored }
                 model.renamingPath = nil
             } else if model.quickLook.isActive {
                 model.quickLook.close()

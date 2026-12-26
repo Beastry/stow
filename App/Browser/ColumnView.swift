@@ -43,7 +43,7 @@ struct ContentColumns: View {
         .filesTakeKeyboard($isFocused, isSearchFocused: isSearchFocused)
         .browserKeys(model, in: .columns)
         // The column the selection is in, or the last one with nothing selected.
-        .scrollKeys(scroller) { [weak model] in
+        .scrollKeys(scroller, model: model) { [weak model] in
             guard let model else { return "" }
             return model.cursor.flatMap(model.archive.entry(at:))?.parent ?? model.folder
         }

@@ -60,6 +60,16 @@ struct FinderFaultTests {
         #expect(FinderMenu(for: tooMany, settings: .init()) == nil)
     }
 
+    /// "Turn on Stow in the settings window that just opened" stayed beside "Finder menu is on".
+    @Test func whatIsLeftAfterARepairFollowsTheSwitch() {
+        let opened = IntegrationSettings.Repair(isRegistered: true, openedSwitch: true)
+        #expect(opened.steps(isOn: false).map(\.outcome) == [.done, .todo, .todo])
+        #expect(opened.steps(isOn: true).map(\.outcome) == [.done, .done, .todo])
+        // Turned off later: no window opened that it could be turned on in.
+        let on = IntegrationSettings.Repair(isRegistered: true, openedSwitch: false)
+        #expect(on.steps(isOn: true).count == 3 && on.steps(isOn: false).count == 2)
+    }
+
     /// Its folder is allowed, but the archive's own permissions say no. Stow asked for the folder again,
     /// and then stopped without saying anything. Elsewhere it said "Stow can't save to" the folder.
     @Test func anArchiveThatMayNotBeReadIsExplained() async throws {

@@ -210,6 +210,8 @@ final class BrowserModel {
     /// Set by `AppState`: the archive went to the Trash / the window should close after a step.
     var onArchiveGone: (() -> Void)?
     var onCloseWindow: (() -> Void)?
+    /// The archive's file has another name or place.
+    var onArchiveMoved: (() -> Void)?
     /// Set by `AppState`: Pack… staged the selection; show the Pack sentence for it.
     var onPack: ((PackRequest) -> Void)?
 
@@ -764,6 +766,7 @@ final class BrowserModel {
     func commitRename() {
         guard !isListing else { return }
         guard let path = renamingPath else { return }
+        RenameField.finishComposing()
         let parent = ArchiveEntry.parent(of: path)
         let newPath = parent.isEmpty ? renameText : parent + "/" + renameText
         editSession.rename(path, to: renameText)
@@ -1187,6 +1190,7 @@ final class BrowserModel {
         updateRepresentedURL()
         if levels.first === target { loadInstallerCanvas() }
         if level === target { editingWindow?.title = url.lastPathComponent }
+        if levels.first === target { onArchiveMoved?() }
     }
 
     /// The archive's name while its file is gone, also with an archive inside it on show.

@@ -86,8 +86,7 @@ final class RecentArchives {
         guard !isPreview else { return }
         var seen: Set<String> = []
         var changed = false
-        var refreshed: [Entry] = []
-        missing = []
+        var refreshed: [Entry] = [], gone: Set<String> = []
         for var entry in entries {
             let found = resolve(entry)
             if let (url, isStale) = found {
@@ -102,10 +101,12 @@ final class RecentArchives {
             }
             // Two entries can end up pointing at the same file once a move is followed.
             guard seen.insert(entry.path).inserted else { changed = true; continue }
-            if !Self.exists(found?.url ?? entry.url) { missing.insert(entry.path) }
+            if !Self.exists(found?.url ?? entry.url) { gone.insert(entry.path) }
             refreshed.append(entry)
         }
-        entries = refreshed
+        // Only what's new: each of these builds the menus again.
+        if missing != gone { missing = gone }
+        if entries != refreshed { entries = refreshed }
         if changed { save() }
     }
 
@@ -145,14 +146,18 @@ final class RecentArchives {
     /// Only opening an archive connects its disk again. Merely listing it mustn't: macOS would mount a
     /// disk image that was just ejected, and Stow would stand still until it had.
     private func resolve(_ entry: Entry, mounting: Bool = false) -> (url: URL, isStale: Bool)? {
-        guard let bookmark = entry.bookmark else { return nil }
+        entry.bookmark.flatMap { Self.find($0, mounting: mounting, resolving: resolveBookmark) }
+    }
+
+    /// Where a remembered archive is now, also after it was moved or renamed.
+    static func find(_ bookmark: Data, mounting: Bool, resolving: Resolve = RecentArchives.resolve) -> (url: URL, isStale: Bool)? {
         for options: URL.BookmarkResolutionOptions in [[.withSecurityScope, .withoutUI], [.withoutUI]] {
-            if let found = try? resolveBookmark(bookmark, mounting ? options : options.union(.withoutMounting)) { return found }
+            if let found = try? resolving(bookmark, mounting ? options : options.union(.withoutMounting)) { return found }
         }
         return nil
     }
 
-    private static func resolve(_ bookmark: Data, _ options: URL.BookmarkResolutionOptions) throws -> (url: URL, isStale: Bool) {
+    static func resolve(_ bookmark: Data, _ options: URL.BookmarkResolutionOptions) throws -> (url: URL, isStale: Bool) {
         var isStale = false
         let url = try URL(resolvingBookmarkData: bookmark, options: options, bookmarkDataIsStale: &isStale)
         return (url, isStale)

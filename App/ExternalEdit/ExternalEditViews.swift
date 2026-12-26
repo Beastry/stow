@@ -293,7 +293,10 @@ private struct RecoveredEditRow: View {
                     Button("Export…") { Task { await export() } }
                         .help("Stow can’t find “\(archiveName)” any more. Export the file to keep it.")
                 } else {
-                    Button("Open Archive") { if let archive = archive ?? nil { app.openWithRecoveredEdits(archive) } }
+                    Button("Open Archive") {
+                        guard let url = WorkingCopies.resolve(edit.copy.record, mounting: true) else { archive = .some(nil); return }
+                        app.openWithRecoveredEdits(url)
+                    }
                         .disabled(archive == nil)
                         .help("Open the archive, where you can add these changes")
                 }
@@ -302,7 +305,10 @@ private struct RecoveredEditRow: View {
         }
         .padding(.horizontal, Space.m)
         .frame(height: Self.height)
-        .task(id: edit.id) { archive = .some(WorkingCopies.resolve(edit.copy.record)) }
+        .task(id: edit.id) {
+            let record = edit.copy.record
+            archive = .some(WorkingCopies.resolve(record) ?? WorkingCopies.disconnected(record))
+        }
     }
 
     private var archiveName: String { edit.copy.record.archiveURL.lastPathComponent }
