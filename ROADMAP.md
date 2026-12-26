@@ -4,7 +4,7 @@ Where Stow is, what's left to reach — and pass — ArcZip Pro's feature set, a
 tested yet. Feature-by-feature status lives in [PARITY.md](PARITY.md); the design rules every item
 must follow are in [DESIGN.md](DESIGN.md).
 
-*Last updated 2026-12-23, after the 0.1.23 release. Tracking: [#39](https://github.com/Beastry/stow/issues/39); native acceptance: [#38](https://github.com/Beastry/stow/issues/38); next features: [#444](https://github.com/Beastry/stow/issues/444).*
+*Last updated 2026-12-25, for the 0.1.24 release. Tracking: [#39](https://github.com/Beastry/stow/issues/39); native acceptance: [#38](https://github.com/Beastry/stow/issues/38); next features: [#444](https://github.com/Beastry/stow/issues/444).*
 
 ---
 
@@ -44,12 +44,15 @@ bookmark history, and Glance now has optional colourful window controls (off by 
 updates between published releases have been exercised on one Mac since 0.1.17, installed silently and
 with a language restart. That is current-machine evidence, not a clean-Mac acceptance pass.
 
-**In 0.1.23:** the features listed above under *Next*, disk images with a password (#84), and fixes
-from testing 0.1.22 and going through every open issue (#477, #487).
+**In 0.1.24:** sorting the list and windows that follow their archive's file (#520, #521), RAR, `.z01`
+and TAR sets (#504, #518), LZIP and unusual TARs (#527), saved passwords people can name, search and
+use in presets (#324), reading archives in place (#508), speed with 100,000 files and more (#530), a
+smaller app and download (#515), the design review (#497), and the faults found by going through every
+part of the app.
 
-**Current remaining work:** the environment and hand-test matrix (#38), folder grants through signed
-Finder hand-offs (#212), Actions acceptance (#161), real system display and motion preferences (#104),
-a look at the Finder menu's new icons in a signed build (#489) and media/video delivery (#69).
+**Current remaining work:** the environment and hand-test matrix (#38), Actions acceptance (#161) and a
+look at the Finder menu's icons (#489) in the installed release, one shared engine for the app and
+Quick Look (#515), and media/video delivery (#69).
 Dedicated VoiceOver acceptance (#93) remains explicitly deferred. The Homebrew tap
 (`brew install --cask Beastry/tap/stow`) follows each published release. Actions extensions or a
 plugin ecosystem are a demand-driven long-term candidate (#268), not a 1.0 gate.
@@ -88,7 +91,7 @@ checks remain recorded in [PARITY.md](PARITY.md) and *Tests not yet conducted* b
 - Optional red / yellow / green Close, Pin and Open in Full Window controls (#86), in Settings ›
   Glance, off by default. Borderless Glance has its own functional Close/Pin/Expand controls.
 - *Verification:* shared state, Columns selection and native Browser/Glance round trips have evidence.
-  #266 adds restart/mode-memory checks; real display-preference acceptance remains open (#104).
+  #266 adds restart/mode-memory checks; the real display settings were checked on 2026-12-23 (#104).
   English/Chinese light/dark snapshots are not that acceptance.
 
 ### G. Tray in the menu bar (ArcZip "File Box")
@@ -145,7 +148,7 @@ checks remain recorded in [PARITY.md](PARITY.md) and *Tests not yet conducted* b
 | --- | --- |
 | App icon | Implemented: a squirrel in silhouette on the amber tile, in `Design/AppIcon.svg` and the Icon Composer document, with light/dark/tinted/clear appearances; further tuning is optional. The README and website use the same mark. |
 | Welcome window | Real Open Recent is done (#83), with a responsive layout and a smaller empty-state drop target; further spacing and title-bar polish is optional. Screenshot sample recents remain in DemoScene only. |
-| Motion audit | #104 tracks current native acceptance. #255/#260 implement display-preference and accent-contrast fixes; #261/#262 refine encrypted states and Actions motion. Real System Settings switches still need acceptance. Claude Code owns visual/motion treatment. |
+| Motion audit | #104 held the native acceptance and is closed. #255/#260 implement display-preference and accent-contrast fixes; #261/#262 refine encrypted states and Actions motion. The real System Settings switches were checked on 2026-12-23. Claude Code owns visual/motion treatment. |
 | Consistency | One progress capsule style for packing, extracting, installing and batch; one prompt style for conflicts, signatures and passwords. |
 | Accessibility | Baseline semantics and keyboard paths are implemented (#29), with display-preference support. Complete VoiceOver support is not claimed: #93 and dedicated VoiceOver acceptance are deferred at low priority. Preserve existing names, keyboard/focus and system preferences; ordinary-use crashes remain functional stability defects. |
 | Empty and error states | Every failure says what happened and what to do, in plain words, with one action. |
@@ -190,7 +193,7 @@ is still open). Explicitly deferred work is not a merge or release blocker for t
 | # | What | Why it hasn't been done / how to run it |
 | --- | --- | --- |
 | 1 | Signed Finder menu and external drives | The installed, signed release's Finder commands hand work to Stow and show its progress (#393, #419). The menu people arrange themselves, with presets and favorite folders, passed in 0.1.23 (#451). External drives and the rest of the hand-off matrix remain. |
-| 2 | Source/destination folder grants and Finder entry points | Signed-app folder Allow, automatic retry, second file after restart, sibling isolation, wrong-file refusal, Escape and Forget/restart passed. Finder hand-off and remaining cases stay in #212. |
+| 2 | Source/destination folder grants and Finder entry points | Signed-app folder Allow, automatic retry, second file after restart, sibling isolation, wrong-file refusal, Escape and Forget/restart passed. The owner checked opening from WeChat by hand, and #212 is closed (2026-12-25). |
 | 3 | Default app changes and restore | User exercised File Types and confirmed per-type macOS dialogs. Record exact selected types, resulting associations and Switch Back; the full matrix is not yet verified. |
 | 4 | Repair Finder Menu via Settings | Correct installed extension registration verified; the complete System Settings/relaunch recovery workflow remains unverified. |
 | 5 | Real font-library installation/activation | Scratch font installation, unsupported formats and Skip/Replace passed; real user font activation remains untested. |
@@ -205,7 +208,7 @@ is still open). Explicitly deferred work is not a merge or release blocker for t
 | 14 | Wider archive corpus | Real WeChat single RAR passed. RAR sets (RAR5 and RAR4, `.partN.rar` and `.r00`) and `.z01` ZIP sets open, check and extract (#502), tested with generated stored RAR sets and Info-ZIP's; compressed sets made by WinRAR itself and the signed UI remain. Older name encodings, Windows separators, self-extracting files and archives from zip, ditto, bsdtar and Python pass (#329, #499). Archives written by real Windows apps remain. |
 | 15 | Keyboard and display preferences | Basic keyboard/undo and bounded native walkthroughs passed; full keyboard-navigation-on focus, Pack keyboard and real Reduce Motion/Transparency/Increase Contrast checks remain. VoiceOver/#93 are deferred, not passed. |
 | 16 | Physical Intel and macOS 26 | Universal 2 CI passes; the packaged x86_64 7zz lists, tests and packs under Rosetta in CI (#144). Physical Intel/macOS 26 remain unverified. |
-| 17 | Signed release / Gatekeeper / App Group | Published releases pass notarized-bundle verification and run on one Mac. The App Group is used by the signed build since #432. Clean-Mac/account behavior remains #38/#212. |
+| 17 | Signed release / Gatekeeper / App Group | Published releases pass notarized-bundle verification and run on one Mac. The App Group is used by the signed build since #432. Clean-Mac/account behavior remains #38. |
 | 18 | Fuzzing | Bounded deterministic malformed-archive CI is implemented and passing. Extended multi-hour / coverage-guided campaigns are separate unfinished scope. |
 | 19 | Website browser/device matrix | Safari/Firefox and real-phone acceptance remain beyond prior desktop-engine/mobile-emulation evidence. |
 | 20 | CI | Every PR runs the full suite (no failures or skips allowed), translation coverage, generated-plist consistency, Universal 2 and snapshots. macOS runners are sometimes never assigned; run that job again. |
