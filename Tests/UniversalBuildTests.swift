@@ -38,7 +38,7 @@ struct UniversalBuildTests {
 
     @Test func bundled7zzIsUniversal() throws {
         let sevenZip = Bundle.main.bundleURL
-            .appending(path: "Contents/XPCServices/StowEngine.xpc/Contents/MacOS/7zz")
+            .appending(path: EngineContract.bundlePath + "/Contents/MacOS/7zz")
         #expect(FileManager.default.isExecutableFile(atPath: sevenZip.path))
         #expect(try Self.architectures(of: sevenZip).isSuperset(of: ["arm64", "x86_64"]))
     }

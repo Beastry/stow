@@ -170,6 +170,7 @@ Settings keys (UserDefaults; the resettable list and defaults are in `SettingsKe
 | `App/Options` | Extraction and install settings views |
 | `App/Updates` | Sparkle updater, when it may run (`UpdatePolicy`), installs that wait for running tasks |
 | `Engine` | `StowEngine.xpc`: sandboxed service that drives `7zz` |
+| `EngineHost` | The framework that holds `StowEngine.xpc`, for the app and Quick Look |
 | `Shared` | Compiled into both: XPC contract, 7-Zip driver and parser, path containment |
 | `App/Design` | Tokens (space, radius, motion), flow layout, thumbnails |
 | `App/Browser` | Main window: title menu and Checkup, floating navigation and search, grid/list/columns, folders open in the list (`RowDisclosure`), Details and Archive Info, floating archive controls and the Actions stack, hover preview |

@@ -49,8 +49,9 @@ sparkle="$app/Contents/Frameworks/Sparkle.framework"
 sparkle_b="$sparkle/Versions/B"
 code=("$app")
 while IFS= read -r p; do code+=("$p"); done < <(find "$app/Contents" \( -type d \( -name '*.xpc' -o -name '*.appex' -o -name '*.framework' -o -name '*.app' \) \) -o \( -type f \( -name 7zz -o -name Autoupdate \) \) | sort)
-for p in "$app/Contents/XPCServices/StowEngine.xpc" \
-         "$app/Contents/XPCServices/StowEngine.xpc/Contents/MacOS/7zz" \
+host="$app/Contents/Frameworks/StowEngineHost.framework"
+for p in "$host/Versions/A/XPCServices/StowEngine.xpc" \
+         "$host/Versions/A/XPCServices/StowEngine.xpc/Contents/MacOS/7zz" \
          "$app/Contents/PlugIns/StowQuickLook.appex" \
          "$app/Contents/PlugIns/StowFinderSync.appex" \
          "$sparkle" \
@@ -72,7 +73,15 @@ done < <(find "$app/Contents" -type f -name 7-Zip-Stow-Source.tar.xz -print0)
 # Stow 0.1.16-0.1.19 embedded a menu-bar Tray helper here; Stow no longer has one (#440).
 [[ ! -e "$app/Contents/Helpers" ]] || fail "unexpected Contents/Helpers (the Tray helper was removed in #440)"
 
-# Every engine copy must carry the modified executable's license; the app, once, the corresponding source.
+# One engine, for the app and Quick Look, which both have to load the framework it's in (#515).
+engines=$(find "$app/Contents" -type d -name StowEngine.xpc | wc -l | tr -d ' ')
+[[ $engines == 1 ]] || fail "$engines copies of StowEngine.xpc, not one"
+for binary in "$app/Contents/MacOS/Stow" "$app/Contents/PlugIns/StowQuickLook.appex/Contents/MacOS/StowQuickLook"; do
+  for arch in arm64 x86_64; do
+    otool -arch "$arch" -L "$binary" | grep -q 'StowEngineHost.framework' || fail "${binary##*/} ($arch) doesn't load StowEngineHost.framework, so it finds no engine"
+  done
+done
+# The engine must carry the modified executable's license; the app the corresponding source.
 while IFS= read -r -d '' engine; do
   [[ -s "$engine/Contents/Resources/7-Zip-License.txt" ]] || fail "missing 7-Zip-License.txt in ${engine#"$app"/}"
 done < <(find "$app/Contents" -type d -name StowEngine.xpc -print0)

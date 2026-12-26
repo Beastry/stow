@@ -2,6 +2,7 @@ import Foundation
 import Synchronization
 import Testing
 @testable import Stow
+import StowEngineHost
 
 /// 7-Zip reads clones that Stow makes of the files it opened, which take no time and no space (#508).
 @Suite("Reading archives without copying them", .enabled(if: SevenZip.bundled() != nil, "7zz isn't bundled"))
@@ -161,7 +162,7 @@ struct ArchiveInputTests {
         try #require(futimens(writing.fileDescriptor, times) == 0)
         try writing.close()
 
-        let connection = NSXPCConnection(serviceName: EngineContract.serviceName)
+        let connection = NSXPCConnection(serviceName: EngineHost.serviceName)
         connection.remoteObjectInterface = NSXPCInterface(with: EngineXPCProtocol.self)
         connection.exportedInterface = NSXPCInterface(with: EngineClientXPCProtocol.self)
         connection.exportedObject = Listener()

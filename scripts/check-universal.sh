@@ -28,8 +28,9 @@ done < <(find "$app" -type f -perm -u+x -print0)
 
 # The binaries Stow can't run without; a bundle layout change must not silently drop them from the check.
 for expected in Contents/MacOS/Stow \
-                Contents/XPCServices/StowEngine.xpc/Contents/MacOS/StowEngine \
-                Contents/XPCServices/StowEngine.xpc/Contents/MacOS/7zz \
+                Contents/Frameworks/StowEngineHost.framework/Versions/A/XPCServices/StowEngine.xpc/Contents/MacOS/StowEngine \
+                Contents/Frameworks/StowEngineHost.framework/Versions/A/XPCServices/StowEngine.xpc/Contents/MacOS/7zz \
+                Contents/Frameworks/StowEngineHost.framework/Versions/A/StowEngineHost \
                 Contents/PlugIns/StowQuickLook.appex/Contents/MacOS/StowQuickLook \
                 Contents/PlugIns/StowFinderSync.appex/Contents/MacOS/StowFinderSync \
                 Contents/Frameworks/Sparkle.framework/Versions/B/Sparkle \

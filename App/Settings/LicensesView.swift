@@ -16,7 +16,7 @@ struct LicensesView: View {
             case .stow: Bundle.main.url(forResource: "LICENSE", withExtension: nil)
             case .notices: Bundle.main.url(forResource: "THIRD_PARTY_NOTICES", withExtension: "md")
             case .sevenZip:
-                Bundle.main.bundleURL.appending(path: "Contents/XPCServices/StowEngine.xpc/Contents/Resources/7-Zip-License.txt")
+                Bundle.main.bundleURL.appending(path: EngineContract.bundlePath + "/Contents/Resources/7-Zip-License.txt")
             }
         }
         var text: String {

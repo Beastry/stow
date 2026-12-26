@@ -146,9 +146,9 @@ a Zstd-in-7Z decoder registration, and TAR pax reading fixes for archives made b
 - **Quick Look** (`QuickLook/`, view in `Preview/`): Space on any type Stow registers shows the file
   tree, sizes, format, encryption and a one-line Checkup, with *Open in Stow*. List only, 3 s
   timeout, fallbacks for encrypted names and slow listings. Quick Look extensions may not launch
-  processes and don't find the services in the app's `Contents/XPCServices`, so the extension carries
-  its own copy of `StowEngine.xpc` and sends it the file as a handle, exactly like the app does. What
-  else would work is in [Why the engine is there twice](#why-the-engine-is-there-twice).
+  processes and don't find the services in the app's `Contents/XPCServices`, so `StowEngine.xpc` sits in
+  a framework that the app and the extension both load, and the extension sends it the file as a handle,
+  exactly like the app does. See [One engine for the app and Quick Look](#one-engine-for-the-app-and-quick-look).
 - **Finder menu** (`FinderSync/`): Extract Here, Extract To…, Open in Stow, Compress with Stow…;
   Quick Compress, Verify Archive and Add to Tray can be turned on. Settings › Finder & Permissions
   decides which actions show, and in what order, for files, one archive and several archives (see
@@ -400,9 +400,9 @@ something is worth its size.
 
 - **Every `7zz` loses its symbol names** as it is embedded, before it is signed. The one with names goes
   into the release's dSYMs archive, where it reads crash reports of the shipped one (same UUID).
-- **The source of the modified `7zz`** is in the app once, in `Contents/Resources`, not in each engine.
+- **The source of the modified `7zz`** is in the app once, in `Contents/Resources`.
 - **String tables are binary property lists** (`STRINGS_FILE_OUTPUT_ENCODING`), half the size of the UTF-16
-  text Xcode writes for the Mac. The app, both engines and both extensions each carry the whole table.
+  text Xcode writes for the Mac. The app, the engine and both extensions each carry the whole table.
 - **The DMG is compressed with LZMA** (`ULMO`), which macOS opens since 10.15. Sparkle and Homebrew leave
   opening it to `hdiutil`. `package.sh` makes it in two steps: `hdiutil create` leaves gaps in a compressed
   image, so the same app came out between 18.5 and 23.0 MB.
@@ -412,20 +412,26 @@ something is worth its size.
 - **The app icon's bitmaps stay** (1.9 MB). `actool` adds them beside the layered icon, and
   `--enable-icon-stack-fallback-generation=disabled` changes nothing for the Mac.
 
-### Why the engine is there twice
+### One engine for the app and Quick Look
 
-An extension looks for XPC services in its own bundle. Tried on macOS 27.3 with a small sandboxed app and a
-Quick Look extension of its own, ad-hoc signed, outside `/Applications`:
+An extension looks for XPC services in its own bundle and in the frameworks it has loaded, not in the app's
+`Contents/XPCServices`. Until 0.1.25 it therefore had a copy of the engine, 8 MB. Now the engine is in
+`Contents/Frameworks/StowEngineHost.framework`, which the app and the extension both link. Each still gets
+an engine process of its own, with the same sandbox as before.
+
+- **The framework has to be loaded, not only linked.** The service's name is in it (`EngineHost.serviceName`),
+  so nothing can connect to the engine without loading it. `verify-app-bundle.sh` checks both binaries, and
+  that there is one engine.
+- **Stow doesn't start without the framework,** as it never did without Sparkle's. Both are signed with
+  Stow's own certificate, which the hardened runtime insists on.
+
+What else was tried on macOS 27.3, with a small sandboxed app and a Quick Look extension of its own, ad-hoc
+signed, outside `/Applications`:
 
 | Way to share | Result |
 |---|---|
 | A small service in the extension runs the app's `7zz` by its path | The sandbox hides the file. Its rules allow it only under `/Applications`, so previews would depend on where the app is |
 | A symbolic link in the extension to the app's service | The extension didn't start (two tries), although `codesign --verify --deep --strict` accepts the app |
-| The service inside a framework that both link, in the app's `Contents/Frameworks` | Works: both find the one service, and it can run its helper |
-
-The framework is the way to go. It would save 8 MB in the app and 3 MB in the DMG. It isn't built yet: Stow
-wouldn't start without that framework, and only a signed, notarized and installed build can show that the
-hardened runtime, Quick Look and an update from an older Stow all accept it.
 
 ## Updates
 

@@ -1,4 +1,5 @@
 import Foundation
+import StowEngineHost
 import Synchronization
 
 /// Stow's side of the connection to `StowEngine.xpc`. Every archive is parsed over there, in its
@@ -583,7 +584,7 @@ final class ArchiveEngine {
         if let connection { return connection }
         generation += 1
         let current = generation
-        let connection = NSXPCConnection(serviceName: EngineContract.serviceName)
+        let connection = NSXPCConnection(serviceName: EngineHost.serviceName)
         connection.remoteObjectInterface = NSXPCInterface(with: EngineXPCProtocol.self)
         connection.exportedInterface = NSXPCInterface(with: EngineClientXPCProtocol.self)
         connection.exportedObject = progress

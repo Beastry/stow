@@ -13,7 +13,7 @@
 set -euo pipefail
 
 app=${1:?usage: scripts/check-protected-folder.sh <Stow.app>}
-[[ -d $app/Contents/XPCServices/StowEngine.xpc ]] || { print -u2 "No Stow at $app"; exit 2; }
+[[ -x $app/Contents/MacOS/Stow ]] || { print -u2 "No Stow at $app"; exit 2; }
 work=$(mktemp -d /private/tmp/stow-folder-check.XXXXXX)
 name=stow-folder-check-$$.zip
 copy=$work/StowFolderCheck.app
@@ -49,7 +49,7 @@ try() { # try <folder>
     open -g -n -a "$copy" "$1/$name" --args -ApplePersistenceIgnoreState YES -onboarding.completed '<true/>' -tray.enabled '<false/>'
     local engine=
     for _ in {1..40}; do
-        engine=$(pgrep -f "$copy/Contents/XPCServices/StowEngine.xpc/" | head -1) && break
+        engine=$(pgrep -f "$copy/Contents/.*/StowEngine.xpc/" | head -1) && break
         sleep 0.5
     done
     [[ -n $engine ]] || { print -u2 "The engine never started, so nothing was checked."; exit 2; }

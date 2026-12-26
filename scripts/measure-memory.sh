@@ -123,7 +123,7 @@ while true; do
     fi
     bytes=$(footprint_bytes $pid)
     peak=$(footprint -p $pid -f bytes --noCategories 2>/dev/null | awk '/phys_footprint_peak:/ { print $2; exit }')
-    engine=$(pgrep -f "$copy/Contents/XPCServices/StowEngine.xpc" | head -1 || true)
+    engine=$(pgrep -f "$copy/Contents/.*/StowEngine.xpc/" | head -1 || true)
     engine_mb=-
     # The engine exits by itself once idle, perhaps between being found and being measured.
     engine_bytes=

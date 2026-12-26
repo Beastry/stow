@@ -247,7 +247,7 @@ jobs:
           fi
           work=$(mktemp -d)
           sz="$work/7zz"
-          cp build/DerivedData/Build/Products/Release/Stow.app/Contents/XPCServices/StowEngine.xpc/Contents/MacOS/7zz "$sz"
+          cp build/DerivedData/Build/Products/Release/Stow.app/Contents/Frameworks/StowEngineHost.framework/Versions/A/XPCServices/StowEngine.xpc/Contents/MacOS/7zz "$sz"
           codesign --force --sign - "$sz"
           head -c 300000 /dev/urandom > "$work/noise.bin"
           seq 1 20000 > "$work/text.txt"
