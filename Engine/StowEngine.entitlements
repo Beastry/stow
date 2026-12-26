@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>com.apple.security.app-sandbox</key>
+	<true/>
+	<!-- Gives no access to anything. What the engine writes into a folder that Stow lets it into isn't
+	     marked "created by a sandboxed app", which would keep extracted apps and scripts from opening. -->
+	<key>com.apple.security.files.user-selected.executable</key>
+	<true/>
+</dict>
+</plist>

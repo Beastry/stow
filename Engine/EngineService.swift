@@ -2,9 +2,9 @@ import Foundation
 import Synchronization
 
 /// Serves one connection from Stow. Every byte of archive data is parsed here (by `7zz`, a child
-/// process that inherits this sandbox), never in the app. Archives arrive as open descriptors; the
-/// only place this process can write is its own container, so extractions land there until they're
-/// streamed to Stow.
+/// process that inherits this sandbox), never in the app. Archives arrive as open descriptors. This process
+/// can write to its own container, where extractions land until they're streamed to Stow, and to a
+/// folder that Stow lets it into for one operation.
 final class EngineService: NSObject, EngineXPCProtocol, Sendable {
     private let client: ClientProxy
     private let running = Mutex<[String: Task<Void, Never>]>([:])
@@ -13,6 +13,8 @@ final class EngineService: NSObject, EngineXPCProtocol, Sendable {
     private let parts = Mutex<[String: [ArchiveInput.Part]]>([:])
     /// Stow's clones of the archives that operations are about to read (`addClones`).
     private let clones = Mutex<[String: SharedFolder]>([:])
+    /// Where extractions are about to go (`addDestination`).
+    private let destinations = Mutex<[String: SharedFolder]>([:])
 
     init(connection: NSXPCConnection) {
         client = ClientProxy(connection.remoteObjectProxy as? EngineClientXPCProtocol)
@@ -32,6 +34,7 @@ final class EngineService: NSObject, EngineXPCProtocol, Sendable {
         }
         parts.withLock { $0.removeAll() }
         clones.withLock { $0.removeAll() }
+        destinations.withLock { $0.removeAll() }
         running.withLock { $0.values.forEach { $0.cancel() } }
         urls.forEach { Self.remove($0) }
     }
@@ -48,11 +51,19 @@ final class EngineService: NSObject, EngineXPCProtocol, Sendable {
     }
 
     func addClones(in folder: Data, operation id: String, reply: @escaping @Sendable (NSError?) -> Void) {
+        reply(Self.keep(folder, for: id, in: clones))
+    }
+
+    func addDestination(_ folder: Data, operation id: String, reply: @escaping @Sendable (NSError?) -> Void) {
+        reply(Self.keep(folder, for: id, in: destinations))
+    }
+
+    private static func keep(_ bookmark: Data, for id: String, in folders: borrowing Mutex<[String: SharedFolder]>) -> NSError? {
         do {
-            let folder = try SharedFolder(bookmark: folder)
-            clones.withLock { $0[id] = folder }
-            reply(nil)
-        } catch { reply(EngineError(error).nsError) }
+            let folder = try SharedFolder(bookmark: bookmark)
+            folders.withLock { $0[id] = folder }
+            return nil
+        } catch { return EngineError(error).nsError }
     }
 
     /// What 7-Zip is given: the archive itself, or with the `count` parts sent ahead of it. An
@@ -117,6 +128,7 @@ final class EngineService: NSObject, EngineXPCProtocol, Sendable {
         let archive = SendableHandle(archive)
         let id = request.operationID
         let client = client
+        let destination = destinations.withLock { $0.removeValue(forKey: id) }
         running.withLock { running in
             running[id] = Task {
                 defer {
@@ -134,10 +146,17 @@ final class EngineService: NSObject, EngineXPCProtocol, Sendable {
                         reply(try JSONEncoder.engine.encode(ExtractReport(integrity: integrity)), nil)
                         return
                     }
-                    let output = try Self.staging.get().directory
-                        .appending(path: "Extract-" + UUID().uuidString, directoryHint: .isDirectory)
-                    try FileManager.default.createDirectory(at: output, withIntermediateDirectories: false)
-                    outputs.withLock { $0[id] = output }
+                    let output: URL
+                    if request.isInPlace == true {
+                        // An engine that was restarted in between doesn't have it.
+                        guard let destination else { throw EngineError(.connectionLost) }
+                        output = destination.url
+                    } else {
+                        output = try Self.staging.get().directory
+                            .appending(path: "Extract-" + UUID().uuidString, directoryHint: .isDirectory)
+                        try FileManager.default.createDirectory(at: output, withIntermediateDirectories: false)
+                        outputs.withLock { $0[id] = output }
+                    }
                     let extracted = try await Self.sevenZip().extract(
                         input, into: output, paths: request.paths,
                         leavingOut: request.leavingOut, names: request.names ?? [], hasRepeats: request.hasRepeats == true,
@@ -154,7 +173,7 @@ final class EngineService: NSObject, EngineXPCProtocol, Sendable {
                     }
                     let metadata = request.restoreMacMetadata ? AppleDouble.collect(in: output, preserving: helpers) : [:]
                     if request.excludeMacHelperFiles { MacHelperFiles.remove(in: output, preserving: helpers, hasAppleDoubles: request.restoreMacMetadata) }
-                    let audit = try PathContainment.audit(staging: output)
+                    let audit = try PathContainment.audit(staging: output, separatesHardLinks: request.isInPlace == true)
                     let report = ExtractReport(removedLinks: extracted.refusedLinks + audit.removedLinks,
                                                removedItems: audit.removedItems, unwritableItems: extracted.unwritable,
                                                macMetadata: metadata, isRecovered: request.leavingOut != nil || extracted.lacksEnd,
@@ -164,8 +183,9 @@ final class EngineService: NSObject, EngineXPCProtocol, Sendable {
                 } catch {
                     self.discard(operation: id)
                     let error = error is CancellationError ? EngineError(.cancelled) : EngineError(error)
-                    reply(nil, error.onWorkingDisk.nsError)
+                    reply(nil, (request.isInPlace == true ? error : error.onWorkingDisk).nsError)
                 }
+                withExtendedLifetime(destination) {}
             }
         }
     }
@@ -460,6 +480,7 @@ final class EngineService: NSObject, EngineXPCProtocol, Sendable {
         }
         _ = parts.withLock { $0.removeValue(forKey: operation) }
         _ = clones.withLock { $0.removeValue(forKey: operation) }
+        _ = destinations.withLock { $0.removeValue(forKey: operation) }
     }
 
     func cancel(operation: String) {

@@ -98,17 +98,28 @@ a Zstd-in-7Z decoder registration, and TAR pax reading fixes for archives made b
   shown and extracted (`replacesRepeats`), unless replacing could lose another file. Names that aren't UTF-8
   come as U+EF80–U+EFFF, one for each byte (`addStoredNames`), and are read like those in a ZIP without the flag.
   `tar -C Docs .` on a Mac keeps the top folder's details as `._.`; they go to the folder Stow makes for the contents.
-- **Extraction:** the engine extracts into its *own* container (the only place it can write) with
-  `-bsp1` progress, removes links that point outside and device files, then streams the folder to
-  Stow over a pipe as an Apple Archive. Stow unpacks it into private staging on the destination
-  volume, audits it again, and publishes with an exclusive rename. FSKit exFAT uses an exclusive,
+- **Extraction:** the engine extracts with `-bsp1` progress, and removes links that point outside and
+  device files. Then Stow has the files in private staging on the destination volume, audits them again, and publishes with an exclusive rename. FSKit exFAT uses an exclusive,
   cancellable copy when that rename is unsupported; partial output is visible during copying.
   Rollback removes unchanged owned output and reports locations it cannot safely clean up.
-  So every file is written twice, and until the engine's are gone the contents need twice their size. Cloning
-  them instead isn't possible (tried 2026-12-26 on macOS 27.3): `fclonefileat` from a descriptor the engine
-  hands over fails with EPERM, for a file as for a folder, since the sandbox keeps Stow out of the engine's
-  container. An engine that wrote to the destination itself would need access to people's folders, and what
-  it writes would be marked "created by a sandboxed app" (see *Why staging lives in the destination*).
+  They get to that staging in one of two ways (`Extraction.stage`):
+  - *Right into it.* Extract All, Extract Here and extracting a selection to a folder write each file once. Stow makes an empty
+    folder in its staging and lets the engine into it with a bookmark (`addDestination`), as for
+    the archive. When the engine is done, Stow renames the folder, and the engine can't get at it any
+    more: its access is to the place, also through a folder it has open. (A file it had open for writing it could
+    still change, but what's in the files is up to the archive anyway.) The engine has the entitlement
+    `files.user-selected.executable`, which gives access to nothing, but without it macOS marks what it writes
+    as "created by a sandboxed app" (see *Why staging lives in the destination*).
+  - *Through its own container.* The engine extracts there and streams the folder to Stow over a pipe as an Apple
+    Archive. That writes everything twice, and until the engine's copy is gone it needs the room twice. It's
+    for another disk than the container's, where names, links and details can have other rules and each
+    disk is written to once anyway, for paths over 250 bytes, for what's opened from Stow's container, which needs the
+    mark, and for what's installed: between the check of an app's signature and its installation, nobody but
+    Stow has had the files.
+
+  Files that share their contents in a TAR (hard links) have contents of their own either way, so changing one
+  doesn't change the other. `WriteOnceTests` compares the two ways. Cloning files out of the engine's container isn't possible: the sandbox
+  keeps Stow out of it (`fclonefileat` fails with EPERM).
   7-Zip refuses links that go through another link, as in frameworks and Linux libraries, and links with
   "..". Stow makes those afterwards (`ContainedLinkRestoration`): only what the archive's own listing confirms,
   through directory handles that follow no link, and only when the target is there and inside. The rest,

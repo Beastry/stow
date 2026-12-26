@@ -91,21 +91,26 @@ nonisolated enum PathContainment {
     /// whose target resolves outside it (following link chains on disk), and device files or pipes.
     /// Clears set-user-ID and set-group-ID bits and keeps files readable by their owner (see
     /// `normalizeMode`). Paths in the result are relative to `root`.
-    static func audit(staging root: URL) throws -> Audit {
+    /// `separatesHardLinks` gives every file contents of its own, as they have after `TreeStream`. The names in a
+    /// TAR that share one would change together.
+    static func audit(staging root: URL, separatesHardLinks: Bool = false) throws -> Audit {
         let rootPath = resolvedPath(root.path)
         var audit = Audit()
         // Links and what doesn't belong wait until the walk is over: a link is judged by where it leads on
         // disk. Files are most of what there is, and one look at each does.
-        var others: [(path: String, relative: String, isLink: Bool)] = []
+        var others: [(path: String, relative: String, isLink: Bool)] = [], shared: [String] = []
         try walk(root) { item, relative in
             switch Int32(item.fts_info) {
-            case FTS_F: try normalizeMode(item.fts_statp.pointee.st_mode & 0o7777, of: item.fts_path)
+            case FTS_F:
+                try normalizeMode(item.fts_statp.pointee.st_mode & 0o7777, of: item.fts_path)
+                if separatesHardLinks, item.fts_statp.pointee.st_nlink > 1 { shared.append(String(cString: item.fts_path)) }
             case FTS_SL, FTS_SLNONE: others.append((String(cString: item.fts_path), String(cString: relative), true))
             case FTS_DEFAULT: others.append((String(cString: item.fts_path), String(cString: relative), false))
             case FTS_NS, FTS_ERR: throw POSIXError(.init(rawValue: item.fts_errno) ?? .EIO)
             default: break
             }
         }
+        try shared.forEach(separate)
         for (path, relative, isLink) in others {
             let item = URL(filePath: path, directoryHint: .notDirectory)
             if isLink {
@@ -120,6 +125,26 @@ nonisolated enum PathContainment {
             }
         }
         return audit
+    }
+
+    /// Puts a clone in place of a file that others share their contents with.
+    private static func separate(_ path: String) throws {
+        let folder = (path as NSString).deletingLastPathComponent, copy = folder + "/.stow-" + UUID().uuidString
+        var info = stat(), parent = stat()
+        guard lstat(path, &info) == 0, info.st_nlink > 1 else { return } // The last of them.
+        guard lstat(folder, &parent) == 0 else { throw POSIXError(.init(rawValue: errno) ?? .EIO) }
+        // It can be read-only, and has the date from the archive.
+        if parent.st_mode & S_IWUSR == 0 { chmod(folder, parent.st_mode & 0o7777 | S_IWUSR) }
+        defer {
+            if parent.st_mode & S_IWUSR == 0 { chmod(folder, parent.st_mode & 0o7777) }
+            utimensat(AT_FDCWD, folder, [parent.st_atimespec, parent.st_mtimespec], 0)
+        }
+        guard clonefile(path, copy, UInt32(CLONE_NOFOLLOW)) == 0 else { throw POSIXError(.init(rawValue: errno) ?? .EIO) }
+        guard rename(copy, path) == 0 else {
+            let error = errno
+            unlink(copy)
+            throw POSIXError(.init(rawValue: error) ?? .EIO)
+        }
     }
 
     /// Everything in `root`, each folder before what's in it, with its path in there. Follows no links.

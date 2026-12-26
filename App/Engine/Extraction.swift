@@ -2,8 +2,9 @@ import Foundation
 
 /// Extracts and audits in private staging before publishing the result:
 ///
-/// 1. The engine extracts and audits inside its own sandbox container (it can't write anywhere else).
-/// 2. It streams the result into a private staging folder on the destination's volume and audits again.
+/// 1. The engine extracts and audits in a private staging folder on the destination's volume that Stow lets it
+///    into, or inside its own sandbox container, from where it streams the result to that folder.
+/// 2. Stow takes the folder back and audits again.
 /// 3. `Placement` settles conflicts and publishes with an exclusive rename, or a cancellable
 ///    exclusive copy on unsupported volumes. Partial copy output is visible until commit or rollback.
 ///
@@ -89,7 +90,7 @@ enum Extraction {
     /// items land side by side.
     static func run(_ archive: Archive, selection: [ArchiveEntry]?, to destination: URL, options: Options = Options(),
                     onProgress: @escaping @Sendable (Double) -> Void) async throws(EngineError) -> Result {
-        let staged = try await stage(archive, selection: selection, near: destination,
+        let staged = try await stage(archive, selection: selection, near: destination, writesOnce: true,
                                      skipSystemFiles: options.skipSystemFiles, onProgress: onProgress)
         defer { await staged.discard() }
         return try await publish(staged, archive: archive, to: destination, options: options)
@@ -327,39 +328,81 @@ enum Extraction {
         func discard() async { await WorkFolders.shared.discard(folder) }
     }
 
-    /// Extracts into a staging folder on `destination`'s volume and audits it there.
-    static func stage(_ archive: Archive, selection: [ArchiveEntry]?, near destination: URL, skipSystemFiles: Bool = true,
+    /// Extracts into a staging folder on `destination`'s volume and audits it there. `writesOnce` lets the engine
+    /// extract right into it where that works (`letsEngineIn`); otherwise what it extracted is written a second
+    /// time, by Stow. Not for what's to be installed: between the check of an app's signature and its
+    /// installation, nobody but Stow has had the files.
+    static func stage(_ archive: Archive, selection: [ArchiveEntry]?, near destination: URL, writesOnce: Bool = false,
+                      skipSystemFiles: Bool = true,
                       onProgress: @escaping @Sendable (Double) -> Void) async throws(EngineError) -> Staged {
         guard let source = archive.source else { throw EngineError(.failed, String(localized: "This archive isn’t on disk.")) }
         let wanted = await Wanted(selection, in: archive)
         let engine = ArchiveEngine.shared
-        let output = try await engine.extract(
-            source.url, paths: wanted.paths, password: source.password, recovery: source.recovery, names: source.names,
-            hasRepeats: source.hasRepeats,
-            excludeMacHelperFiles: skipSystemFiles,
-            preservedHelperPaths: wanted.helpers, restoreMacMetadata: !archive.appleDoublePaths.isEmpty,
-            onProgress: onProgress)
-        defer { engine.discard(output) }
-        if Task.isCancelled { throw EngineError(.cancelled) }
-
-        let folder = try makeStaging(for: destination)
-        let root = folder.appending(path: "Contents", directoryHint: .isDirectory)
+        var staging: URL?, incoming: URL?
         do {
-            do {
-                try FileManager.default.createDirectory(at: root, withIntermediateDirectories: false)
-            } catch {
-                throw EngineError(error)
+            if writesOnce {
+                let folder = try makeStaging(for: destination)
+                staging = folder
+                if letsEngineIn(folder) { incoming = try makeFolder("Incoming", in: folder) }
             }
-            try await engine.receive(output, into: root)
+            let output = try await engine.extract(
+                source.url, paths: wanted.paths, password: source.password, recovery: source.recovery, names: source.names,
+                hasRepeats: source.hasRepeats,
+                excludeMacHelperFiles: skipSystemFiles,
+                preservedHelperPaths: wanted.helpers, restoreMacMetadata: !archive.appleDoublePaths.isEmpty,
+                into: incoming, onProgress: onProgress)
+            defer { engine.discard(output) }
+            if Task.isCancelled { throw EngineError(.cancelled) }
+
+            let folder = try staging ?? makeStaging(for: destination), root: URL
+            staging = folder
+            if output.isInPlace, let incoming {
+                root = try takeBack(incoming, as: "Contents")
+            } else {
+                root = try makeFolder("Contents", in: folder)
+                try await engine.receive(output, into: root)
+            }
             if Task.isCancelled { throw EngineError(.cancelled) }
             let (report, restored, top) = try await finish(output.report, in: root, of: archive, chosen: wanted.selection ?? [])
             return Staged(folder: folder, root: root, selection: wanted.selection, report: report, restoredMetadata: restored,
                           topFolderMetadata: top)
         } catch {
-            await WorkFolders.shared.discard(folder)
+            if let staging {
+                // An engine that's gone can have left a 7-Zip behind that still writes.
+                if let incoming { _ = try? takeBack(incoming, as: "Abandoned") }
+                await WorkFolders.shared.discard(staging)
+            }
             let error = EngineError(error)
-            throw destination == FileManager.default.temporaryDirectory ? error.onWorkingDisk : error
+            throw staging != nil && destination == FileManager.default.temporaryDirectory ? error.onWorkingDisk : error
         }
+    }
+
+    /// Whether the engine may extract into `folder` itself. Only on the disk its container is on, where what it
+    /// writes is the same as in there: others have rules of their own for names, details and links, and are
+    /// written to only once anyway. Not in Stow's container, where macOS marks what Stow writes as made by a
+    /// sandboxed app (`makeStaging`), and other apps are to open files with that mark. Nor far down, where the
+    /// archive's own paths could get too long for 7-Zip.
+    nonisolated static func letsEngineIn(_ folder: URL) -> Bool {
+        var there = stat(), here = stat()
+        guard stat(folder.path, &there) == 0, stat(FileManager.default.temporaryDirectory.path, &here) == 0,
+              there.st_dev == here.st_dev, folder.path.utf8.count < 250 else { return false }
+        return isTestingInContainer || !PathParts.contains(folder.path, in: NSHomeDirectory())
+    }
+
+    /// Tests can only write in Stow's container.
+    @TaskLocal nonisolated static var isTestingInContainer = false
+
+    private nonisolated static func makeFolder(_ name: String, in folder: URL) throws(EngineError) -> URL {
+        let made = folder.appending(path: name, directoryHint: .isDirectory)
+        guard mkdir(made.path, 0o777) == 0 else { throw EngineError(errno: errno) }
+        return made
+    }
+
+    /// The engine's access is to a place: with another name, the folder is out of its reach.
+    private nonisolated static func takeBack(_ folder: URL, as name: String) throws(EngineError) -> URL {
+        let taken = folder.deletingLastPathComponent().appending(path: name, directoryHint: .isDirectory)
+        guard renamex_np(folder.path, taken.path, UInt32(RENAME_EXCL)) == 0 else { throw EngineError(errno: errno) }
+        return taken
     }
 
     /// What the engine is asked for. Goes through every name in the archive, so it's worked out off the

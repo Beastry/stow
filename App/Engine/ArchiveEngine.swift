@@ -65,27 +65,30 @@ final class ArchiveEngine {
     struct Output: Sendable {
         let operationID: String
         let report: ExtractReport
+        /// It's in the folder that was asked for, and nothing waits.
+        var isInPlace = false
     }
 
     /// Extracts (and audits) inside the engine. Cancelling the task stops 7-Zip. `recovery` is the
     /// listing's, for a damaged ZIP that was opened with one. `names` are `ArchiveSource.names`; whether
-    /// the files got them is in the report (`LegacyNames.repair`).
+    /// the files got them is in the report (`LegacyNames.repair`). Into `folder`, which is empty, if the engine
+    /// can get there (`Output.isInPlace`).
     func extract(_ archive: URL, paths: [String], password: String? = nil, recovery: ZipRecovery? = nil,
                  names: [ZipNames.Name] = [], hasRepeats: Bool = false,
                  excludeMacHelperFiles: Bool = true,
-                 preservedHelperPaths: [String] = [], restoreMacMetadata: Bool = false, onProgress: @escaping @Sendable (Double) -> Void) async throws(EngineError) -> Output {
+                 preservedHelperPaths: [String] = [], restoreMacMetadata: Bool = false, into folder: URL? = nil, onProgress: @escaping @Sendable (Double) -> Void) async throws(EngineError) -> Output {
         calls += 1
         defer { calls -= 1 }
         let id = UUID().uuidString
         let source = try await Self.open(archive)
         defer { try? source.file.handle.close() }
-        let request = try await Self.encode(ExtractRequest(operationID: id, paths: paths, password: password,
-                                                 excludeMacHelperFiles: excludeMacHelperFiles,
-                                                 preservedHelperPaths: preservedHelperPaths,
-                                                 restoreMacMetadata: restoreMacMetadata,
-                                                 leavingOut: recovery?.leftOut, names: names.isEmpty ? nil : names,
-                                                 hasRepeats: hasRepeats ? true : nil,
-                                                 parts: source.parts))
+        var extraction = ExtractRequest(operationID: id, paths: paths, password: password,
+                                        excludeMacHelperFiles: excludeMacHelperFiles,
+                                        preservedHelperPaths: preservedHelperPaths,
+                                        restoreMacMetadata: restoreMacMetadata,
+                                        leavingOut: recovery?.leftOut, names: names.isEmpty ? nil : names,
+                                        hasRepeats: hasRepeats ? true : nil,
+                                        parts: source.parts)
         progress.register(id, onProgress)
         defer { progress.remove(id) }
 
@@ -94,6 +97,13 @@ final class ArchiveEngine {
         do {
             let clones = try await send(source, operation: id, on: connection)
             defer { clones.remove() }
+            if let folder, let bookmark = await Self.bookmark(for: folder) {
+                do {
+                    try await send(id, on: connection) { $0.addDestination(bookmark, operation: id, reply: $1) }
+                    extraction.isInPlace = true
+                } catch let error where EngineError(error).failure != .connectionLost {} // It's streamed then.
+            }
+            let request = try await Self.encode(extraction)
             reply = try await withTaskCancellationHandler {
                 try await Self.call(on: connection) { proxy, once in
                     proxy.extract(source.file.handle, named: source.name, request: request) { data, error in
@@ -108,7 +118,7 @@ final class ArchiveEngine {
         } catch {
             throw SplitArchive.recover(EngineError(error), name: archive.lastPathComponent, hasEveryPart: source.hasEveryPart)
         }
-        return Output(operationID: id, report: try await Self.decode(ExtractReport.self, from: reply))
+        return Output(operationID: id, report: try await Self.decode(ExtractReport.self, from: reply), isInPlace: extraction.isInPlace == true)
     }
 
     /// A finished archive waiting inside the engine: `receive` it, then `discard` it.
@@ -500,6 +510,9 @@ final class ArchiveEngine {
 
     @concurrent
     private nonisolated static func bookmark(for clones: ArchiveClones) async -> Data? { clones.bookmark }
+
+    @concurrent
+    private nonisolated static func bookmark(for folder: URL) async -> Data? { try? SharedFolder.bookmark(for: folder) }
 
     /// Off the main actor: a part that's still in the cloud comes down first.
     @concurrent
