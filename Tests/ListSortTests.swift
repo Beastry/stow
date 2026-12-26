@@ -119,7 +119,7 @@ struct ListSortTests {
     /// A long list is built again for both. Only after an edit do its rows go back to where they were: sorted, the
     /// list scrolls elsewhere, and going back first took a second with 50,000 files.
     @Test func aSortedListSaysSoBeforeItsBuiltAgain() throws {
-        let model = BrowserModel(archive: Archive(listing: ArchiveListing(type: "zip", entries: (0..<BrowserModel.reorderedListSize + 1).map {
+        let model = BrowserModel(archive: Archive(listing: ArchiveListing(type: "zip", entries: (0..<BrowserModel.rebuiltListSize + 1).map {
             Self.entry("Item \($0).txt", Int64($0), day: 1)
         }), url: URL(filePath: "/tmp/Long.zip")), notes: store)
         model.viewMode = .list
