@@ -427,8 +427,6 @@ nonisolated private extension LZ4 {
 
         init(_ path: String) throws(Failure) {
             guard let file = fopen(path, "re") else { throw .system(errno) }
-            // A link to a descriptor (`SevenZip.Prepared`) opens where its last reader stopped.
-            lseek(fileno(file), 0, SEEK_SET)
             self.file = file
             setvbuf(file, nil, _IOFBF, 1 << 18)
             var info = stat()

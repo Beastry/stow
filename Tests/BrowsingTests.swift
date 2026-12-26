@@ -697,7 +697,7 @@ struct TarballTests {
                                     (twice + [.hard("h", "a")], false), (twice + [.symbolic("a", "b")], false), (twice + [.folder("a")], false),
                                     (twice + [.file("A", "")], false)] as [([LinkArchive.Entry], Bool)] {
             try LinkArchive(entries).write(to: url)
-            let output = try await sevenZip.run(["l", "-slt", "-sccUTF-8", url.path], input: nil, password: nil).output
+            let output = try await sevenZip.run(["l", "-slt", "-sccUTF-8", url.path], password: nil).output
             #expect(SevenZip.replacesRepeats(in: output) == expected, "\(LinkArchive(entries).testDescription)")
         }
     }
@@ -796,7 +796,7 @@ struct TarballTests {
     func cancellingEndsSevenZip() async throws {
         let sevenZip = try #require(SevenZip.bundled())
         let clock = ContinuousClock()
-        let work = Task.detached { try await sevenZip.run(["b"], input: nil, password: nil) }
+        let work = Task.detached { try await sevenZip.run(["b"], password: nil) }
         try await Task.sleep(for: .seconds(1))
         let ending = await clock.measure {
             work.cancel()

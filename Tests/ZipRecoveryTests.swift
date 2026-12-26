@@ -218,7 +218,7 @@ struct ZipRecoveryTests {
         try DamagedZIP.contents["Docs/raw.bin"]!.write(to: plain.appending(path: "raw.bin"))
         func pack(_ name: String, _ options: [String], password: String? = nil) async throws -> URL {
             let url = folder.url.appending(path: name)
-            try SevenZip.check(await sevenZip.run(["a"] + options + [url.path, plain.path + "/."], input: nil, password: password))
+            try SevenZip.check(await sevenZip.run(["a"] + options + [url.path, plain.path + "/."], password: password))
             return url
         }
         func damaged(_ url: URL, _ damage: DamagedZIP.Damage) throws -> Data { try DamagedZIP(Data(contentsOf: url)).damaged(damage) }
@@ -330,7 +330,7 @@ struct ZipRecoveryTests {
         try handle.close()
 
         let clock = ContinuousClock()
-        let listed = try await sevenZip.run(["l", "-slt", zip.path], input: nil, password: nil)
+        let listed = try await sevenZip.run(["l", "-slt", zip.path], password: nil)
         #expect(listed.status == 2)
         let sevenZip = sevenZip
         let task = Task {

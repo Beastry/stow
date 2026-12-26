@@ -12,7 +12,7 @@ settings:
     SWIFT_VERSION: "6.0"
     SWIFT_DEFAULT_ACTOR_ISOLATION: MainActor
     SWIFT_APPROACHABLE_CONCURRENCY: YES
-    MARKETING_VERSION: "0.1.24"
+    MARKETING_VERSION: "0.1.25"
     CURRENT_PROJECT_VERSION: "1"
     DEVELOPMENT_TEAM: ""
     CODE_SIGN_IDENTITY: "-"
@@ -353,6 +353,7 @@ targets:
       - path: App/Model/NameOrder.swift
       - path: App/Model/SearchIndex.swift
       - path: App/Model/DiskImage.swift
+      - path: App/Engine/ArchiveClones.swift
       - path: App/Engine/ArchiveEngine.swift
     dependencies:
       - target: StowEngine

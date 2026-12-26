@@ -18,22 +18,22 @@ a Zstd-in-7Z decoder registration, and TAR pax reading fixes for archives made b
   the engine reads hostile archives. Entries go ahead 2,048 at a time while 7zz still lists; when those turn
   out to be the whole listing, the reply says only how many there were (`sentAhead`) and Stow uses the ones it
   has. When they don't (names repaired, another reading of the archive), the reply has all of them.
-- **Reading in place** (#508, `Shared/ArchiveInput.swift`): the engine gives 7zz a private folder with a
-  link to `/dev/fd/N`, named like the archive, and the descriptor itself. Nothing is copied, so opening and
-  checking need no free space, and extracting only what the files take. Three things follow from it:
-  - *A copy when it has to be.* macOS can refuse such a link to a file in Stow's own container, where archives
-    inside archives are unpacked (#112): its System Policy "failed to identify container root for /dev/fd/N".
-    Seen on 27.3 with a development build on a Mac whose container belongs to the released Stow; a small app
-    in a container of its own got the link. `Prepared` tries the first link itself, `SevenZip.refusesInput`
-    recognizes 7zz's refusals, and the files are copied in the links' place. A file elsewhere wasn't refused.
-    A ZIP whose names Stow writes for 7-Zip (`ZipNames`) is always copied first, as is an archive being edited:
-    nothing ever writes to the file that was opened.
-  - *Numbers of their own.* All programs share `/dev/fd`. While one looks at its number 12 (`stat`), macOS
-    27.3 can tell another that its own 12 doesn't exist, or describe the first one's file; opening is safe.
-    7-Zip looks before it opens, so the links lead to duplicates with random high numbers.
-  - *One reader at a time.* Every open of a link shares the descriptor's position. Each 7zz starts at the
-    beginning (`SevenZip.pass`), opens the archive once and locks it between its threads; Stow's own
-    readers run before or after it, never beside it.
+- **Reading without copying** (#508, `App/Engine/ArchiveClones.swift`, `Shared/ArchiveInput.swift`): Stow clones
+  the opened file into a private folder of its own (`fclonefileat`), named like the archive, and sends the
+  engine a bookmark of that folder with the open file. The bookmark lets the engine, and the 7zz it starts, into this
+  folder and nothing beside it. On APFS a clone takes no time and no space, so opening and checking need no
+  free space, and extracting only what the files take. Four things follow from it:
+  - *A copy when it has to be.* Only a file on the same disk as Stow's container can be cloned. One on an
+    external or network disk is copied, as every archive was before 0.1.24. A numbered set whose names Stow
+    writes for 7-Zip (`ZipNames`) is joined into one copy first. Nothing ever writes to the file that was opened.
+  - *The engine only reads from the descriptors it's sent.* The files are open to Stow, not to the engine. 0.1.24
+    gave 7zz a link to `/dev/fd/N`, and opening that is a new access to the file, as `fclonefileat` from the
+    engine is. The sandbox refuses both. For a file in Downloads, on the Desktop, in Documents or on an external
+    disk, macOS first asks the person whether Stow may read the folder, and the engine hangs until they answer.
+  - *It only shows in a sandboxed app that macOS hasn't asked about before.* Tests have their files elsewhere, and a
+    copy signed again without its entitlements is allowed more. `scripts/check-protected-folder.sh` keeps them,
+    uses a new name, and reads in macOS's log what was refused and asked. `theSandboxedEngineReadsStowsClone`
+    has the engine list an archive that's only left in the clone.
   - *A file that changes.* `SevenZip.reading` compares each file's size and modification time before and
     after. Written to meanwhile, the operation fails with `changedOnDisk`, whatever 7-Zip made of it: TAR has no
     checksum that would tell. A file that was replaced, renamed or deleted is read to its end as it was. A

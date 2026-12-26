@@ -116,7 +116,7 @@ struct HugeArchiveTests {
         if kind == "tar" { return }
         let sevenZip = try #require(SevenZip.bundled())
         func run(_ arguments: [String]) async throws {
-            #expect(try await sevenZip.run(arguments, input: nil, password: nil).status == 0)
+            #expect(try await sevenZip.run(arguments, password: nil).status == 0)
         }
         if kind == "tar.gz" { return try await run(["a", "-tgzip", "-mx1", archive.path, tar.path]) }
         let files = folder.appending(path: "Files", directoryHint: .isDirectory)

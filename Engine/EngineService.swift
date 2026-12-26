@@ -11,12 +11,14 @@ final class EngineService: NSObject, EngineXPCProtocol, Sendable {
     private let outputs = Mutex<[String: URL]>([:])
     /// The parts sent ahead of an operation (`addPart`), still open.
     private let parts = Mutex<[String: [ArchiveInput.Part]]>([:])
+    /// Stow's clones of the archives that operations are about to read (`addClones`).
+    private let clones = Mutex<[String: SharedFolder]>([:])
 
     init(connection: NSXPCConnection) {
         client = ClientProxy(connection.remoteObjectProxy as? EngineClientXPCProtocol)
     }
 
-    private static let staging = Result { try EngineStaging() }
+    private static let staging = Result { try StagingFolder(named: "StowEngineStaging") }
 
     /// Initialize once. Errors propagate through operation replies. An engine that was killed can leave
     /// 100,000 files to clear away first: whoever needs the folder waits for that, a listing doesn't.
@@ -29,6 +31,7 @@ final class EngineService: NSObject, EngineXPCProtocol, Sendable {
             return Array(outputs.values)
         }
         parts.withLock { $0.removeAll() }
+        clones.withLock { $0.removeAll() }
         running.withLock { $0.values.forEach { $0.cancel() } }
         urls.forEach { Self.remove($0) }
     }
@@ -44,13 +47,22 @@ final class EngineService: NSObject, EngineXPCProtocol, Sendable {
         reply(nil)
     }
 
+    func addClones(in folder: Data, operation id: String, reply: @escaping @Sendable (NSError?) -> Void) {
+        do {
+            let folder = try SharedFolder(bookmark: folder)
+            clones.withLock { $0[id] = folder }
+            reply(nil)
+        } catch { reply(EngineError(error).nsError) }
+    }
+
     /// What 7-Zip is given: the archive itself, or with the `count` parts sent ahead of it. An
     /// engine that was restarted in between doesn't have them.
     private func input(_ archive: SendableHandle, named name: String, operation id: String, parts count: Int?) throws(EngineError) -> ArchiveInput {
-        guard let count else { return .descriptor(archive.handle, name: name) }
+        let clones = clones.withLock { $0.removeValue(forKey: id) }
+        guard let count else { return .parts([.init(handle: archive.handle, name: name)], clones: clones) }
         let others = parts.withLock { $0.removeValue(forKey: id) } ?? []
         guard others.count == count else { throw EngineError(.connectionLost) }
-        return .parts([.init(handle: archive.handle, name: name)] + others)
+        return .parts([.init(handle: archive.handle, name: name)] + others, clones: clones)
     }
 
     func listArchive(_ archive: FileHandle, named name: String, request: Data,
@@ -306,7 +318,7 @@ final class EngineService: NSObject, EngineXPCProtocol, Sendable {
                         // for the new items' `-p`. Answer both; an unread second line is harmless.
                         let answer = arguments.first == "a" && encryptedHeaders
                             ? request.password.map { $0 + "\n" + $0 } : request.password
-                        let result = try await sevenZip.run(arguments, input: nil, password: answer, in: staged) { chunk in
+                        let result = try await sevenZip.run(arguments, password: answer, in: staged) { chunk in
                             if let fraction = parser.consume(chunk) { client.progress(id, (Double(index) + fraction) / Double(count)) }
                         }
                         do { try SevenZip.check(result) }
@@ -447,6 +459,7 @@ final class EngineService: NSObject, EngineXPCProtocol, Sendable {
             Self.remove(output)
         }
         _ = parts.withLock { $0.removeValue(forKey: operation) }
+        _ = clones.withLock { $0.removeValue(forKey: operation) }
     }
 
     func cancel(operation: String) {

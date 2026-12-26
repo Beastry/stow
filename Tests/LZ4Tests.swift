@@ -432,7 +432,7 @@ struct LZ4ArchiveTests {
         try FileManager.default.createDirectory(at: source, withIntermediateDirectories: false)
         try Data(contentsOf: LZ4Fixture.url("sample.tar.lz4")).write(to: source.appending(path: "logs.tar.lz4"))
         let tool = try #require(SevenZip.bundled())
-        try #require(try await tool.run(["a", "-tzip", outer.path, source.path + "/."], input: nil, password: nil).status == 0)
+        try #require(try await tool.run(["a", "-tzip", outer.path, source.path + "/."], password: nil).status == 0)
         let archive = Archive(listing: try await ArchiveEngine.shared.list(outer), url: outer)
         let entry = try #require(archive.entry(at: "logs.tar.lz4"))
         #expect(entry.kind == .archive)

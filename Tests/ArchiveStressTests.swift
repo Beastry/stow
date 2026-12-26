@@ -317,8 +317,12 @@ struct ArchiveStressTests {
         #expect(packing < size / 2)
         let part = temporary.url.appending(path: "a.7z.001")
         try FileManager.default.moveItem(at: file, to: part)
+        let last = temporary.url.appending(path: "a.7z.002")
+        try Data([1]).write(to: last)
         let copying = try await growth {
-            let input = try SevenZip.Prepared(.descriptor(try FileHandle(forReadingFrom: part), name: "a.7z"))
+            // Parts are joined, which reads them. One file would only be cloned.
+            let handles = try [part, last].map { try FileHandle(forReadingFrom: $0) }
+            let input = try SevenZip.Prepared(.parts([.init(handle: handles[0], name: "a.7z.001"), .init(handle: handles[1], name: "a.7z.002")]))
             defer { input.cleanUp() }
             try input.privateCopy()?.cleanUp()
         }

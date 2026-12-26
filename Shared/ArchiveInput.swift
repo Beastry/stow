@@ -6,8 +6,9 @@ nonisolated enum ArchiveInput: Sendable {
     case file(URL)
     case descriptor(FileHandle, name: String)
     /// Every file of a set that 7-Zip puts together itself, the one it opens first: numbered parts
-    /// (`SplitArchive`), or parts with headers of their own (`LinkedSet`).
-    case parts([Part])
+    /// (`SplitArchive`), or parts with headers of their own (`LinkedSet`). With one part, a whole archive.
+    /// `clones`: where Stow has put clones of them.
+    case parts([Part], clones: SharedFolder? = nil)
 
     struct Part: Sendable {
         let handle: FileHandle
@@ -20,14 +21,35 @@ nonisolated enum ArchiveInput: Sendable {
         switch self {
         case .file(let url): url.lastPathComponent
         case .descriptor(_, let name): (name as NSString).lastPathComponent
-        case .parts(let parts): ((parts.first?.name ?? "") as NSString).lastPathComponent
+        case .parts(let parts, _): ((parts.first?.name ?? "") as NSString).lastPathComponent
         }
     }
 }
 
+/// A folder that Stow lets the engine into. The access came with the bookmark, covers nothing beside the
+/// folder, and ends with this object. 7-Zip has it as well when it's started meanwhile.
+nonisolated final class SharedFolder: Sendable {
+    let url: URL
+
+    init(bookmark: Data) throws {
+        var isStale = false
+        // Otherwise it starts here already, and a second time below, and one of them never ends.
+        url = try URL(resolvingBookmarkData: bookmark, options: .withoutImplicitStartAccessing, relativeTo: nil,
+                      bookmarkDataIsStale: &isStale)
+        guard url.startAccessingSecurityScopedResource() else { throw CocoaError(.fileReadNoPermission) }
+    }
+
+    deinit { url.stopAccessingSecurityScopedResource() }
+
+    /// What the engine needs to get into `folder`.
+    static func bookmark(for folder: URL) throws -> Data {
+        try folder.bookmarkData(options: [], includingResourceValuesForKeys: nil, relativeTo: nil)
+    }
+}
+
 nonisolated extension SevenZip {
-    /// Runs `work` on the archive where it is. Another app can write to it meanwhile; then what was
-    /// read, or was wrong with it, belongs to neither version. An archive that was replaced by another
+    /// Runs `work` on the archive. Another app can write to it meanwhile; then what was read, or was
+    /// wrong with it, can belong to neither version. An archive that was replaced by another
     /// file, moved or deleted is still the one that was opened.
     func reading<Result>(_ archive: ArchiveInput,
                          _ work: (Prepared) async throws(EngineError) -> Result) async throws(EngineError) -> Result {
@@ -45,15 +67,19 @@ nonisolated extension SevenZip {
         return result
     }
 
-    /// What 7-Zip opens: the file at a path, or a private folder with a link to each descriptor. The
-    /// child gets the descriptors as well, so nothing is copied, however large the archive is (#508).
-    /// macOS can refuse such a link when the file is in Stow's own container, where archives inside
-    /// archives are unpacked (#112). Then copies take the links' place.
+    /// What 7-Zip opens: the file at a path, Stow's clones of the open files (`ArchiveClones`), or copies.
+    ///
+    /// The engine only ever reads from the descriptors it's sent. It has no access to the files: opening
+    /// them again (`/dev/fd/N`) or cloning them from here, the sandbox refuses. For one in Downloads, on the
+    /// Desktop or on an external disk, macOS first asks the person whether Stow may read that folder, and
+    /// the engine hangs until they answer (0.1.24).
     struct Prepared: Sendable {
         let path: String
-        /// The files `folder` has links to, under the numbers in the links.
+        /// The opened files that `folder` has clones of.
         let parts: [ArchiveInput.Part]
         private let folder: URL?
+        /// Kept for as long as 7-Zip reads from it.
+        private let clones: SharedFolder?
         /// `parts` as they were at the start.
         private let stamps: [Stamp]
 
@@ -65,29 +91,29 @@ nonisolated extension SevenZip {
             if Task.isCancelled { throw EngineError(.cancelled) }
             switch input {
             case .file(let url): self.init(path: url.path, parts: [], folder: nil)
-            case .descriptor(let handle, let name): try self.init(linkingTo: [.init(handle: handle, name: name)])
-            case .parts(let parts): try self.init(linkingTo: parts)
+            case .descriptor(let handle, let name): try self.init(parts: [.init(handle: handle, name: name)])
+            case .parts(let parts, let clones): try self.init(parts: parts, clones: clones)
             }
         }
 
-        private init(path: String, parts: [ArchiveInput.Part], folder: URL?) {
+        private init(path: String, parts: [ArchiveInput.Part], folder: URL?, clones: SharedFolder? = nil) {
             self.path = path
             self.parts = parts
             self.folder = folder
+            self.clones = clones
             stamps = parts.map { Stamp($0.handle.fileDescriptor) }
         }
 
-        private init(linkingTo opened: [ArchiveInput.Part]) throws(EngineError) {
-            guard let first = opened.first else { throw EngineError(.failed) }
-            let folder = try Self.makeFolder(), parts = Self.renumbered(opened)
+        private init(parts: [ArchiveInput.Part], clones: SharedFolder? = nil) throws(EngineError) {
+            guard let first = parts.first else { throw EngineError(.failed) }
+            if let clones, parts.allSatisfy({ Self.isClone(Self.place(of: $0.name, in: clones.url), of: $0) }) {
+                self.init(path: Self.place(of: first.name, in: clones.url).path, parts: parts, folder: nil, clones: clones)
+                return
+            }
+            let folder = try Self.makeFolder()
             self.init(path: Self.place(of: first.name, in: folder).path, parts: parts, folder: folder)
             do throws(EngineError) {
-                for part in parts where symlink("/dev/fd/\(part.handle.fileDescriptor)", Self.place(of: part.name, in: folder).path) != 0 {
-                    throw EngineError(errno: errno)
-                }
-                // Stow reads some of it by its path as well. A folder or a pipe can't be linked to;
-                // copying one says what's wrong.
-                if !stamps.allSatisfy(\.isFile) || !Self.opens(path) { _ = try copyParts() }
+                for part in parts { try Self.copy([part], to: Self.place(of: part.name, in: folder)) }
             } catch {
                 cleanUp()
                 throw error
@@ -127,28 +153,11 @@ nonisolated extension SevenZip {
         /// Whether a file was written to since the start.
         var hasChanged: Bool { parts.map { Stamp($0.handle.fileDescriptor) } != stamps }
 
-        /// Opening a link gives the place its descriptor has, wherever the last reader left that.
-        func rewind() { for part in parts { lseek(part.handle.fileDescriptor, 0, SEEK_SET) } }
-
-        /// Puts a file in the place of every link. False when there are none (any more).
-        func copyParts() throws(EngineError) -> Bool {
-            guard let folder else { return false }
-            var copied = false
-            for part in parts {
-                let place = Self.place(of: part.name, in: folder)
-                guard Self.isLink(place.path) else { continue }
-                unlink(place.path)
-                try Self.copy([part], to: place)
-                copied = true
-            }
-            return copied
-        }
-
         /// The whole archive in one file of its own, which may be changed. Nil for a `LinkedSet`, whose
         /// parts can't be joined, and for a file at a path.
         func privateCopy() throws(EngineError) -> Prepared? {
             guard let first = parts.first, parts.count == 1 || isNumbered else { return nil }
-            if parts.count == 1, !Self.isLink(path) { return self }
+            if parts.count == 1 { return self }
             let folder = try Self.makeFolder()
             let place = Self.place(of: isNumbered ? SplitArchive.baseName(first.name) ?? first.name : first.name, in: folder)
             let copy = Prepared(path: place.path, parts: [], folder: folder)
@@ -196,35 +205,20 @@ nonisolated extension SevenZip {
             var seconds = 0
             var nanoseconds = 0
 
+            /// `stat` leaves nothing when it fails, and that's no file.
             init(_ descriptor: Int32) {
                 var info = stat()
-                guard fstat(descriptor, &info) == 0 else { return }
+                self.init(fstat(descriptor, &info) == 0 ? info : stat())
+            }
+
+            init(_ info: stat) {
                 isFile = info.st_mode & S_IFMT == S_IFREG
                 size = Int64(info.st_size)
                 (seconds, nanoseconds) = (info.st_mtimespec.tv_sec, info.st_mtimespec.tv_nsec)
             }
         }
 
-        /// The same files under numbers other programs hardly have. All of them share /dev/fd: while one
-        /// looks at its number 12, macOS can tell another that its own 12 isn't there, or describe the
-        /// first one's file (seen on 27.3). Opening is safe, but 7-Zip looks before it opens.
-        private static func renumbered(_ parts: [ArchiveInput.Part]) -> [ArchiveInput.Part] {
-            _ = moreOpenFiles
-            var limit = rlimit()
-            guard getrlimit(RLIMIT_NOFILE, &limit) == 0 else { return parts }
-            let end = Int(min(limit.rlim_cur, rlim_t(OPEN_MAX))), start = end / 4
-            let lowest = Int32(Int.random(in: start...max(start, end - parts.count - 64)))
-            var result: [ArchiveInput.Part] = []
-            for part in parts {
-                let number = fcntl(part.handle.fileDescriptor, F_DUPFD_CLOEXEC, lowest)
-                // No room for so many: they work under the numbers they have.
-                guard number >= 0 else { return parts }
-                result.append(.init(handle: FileHandle(fileDescriptor: number, closeOnDealloc: true), name: part.name))
-            }
-            return result
-        }
-
-        /// Room for the longest sets, whose parts all stay open while 7-Zip reads them, and for high numbers.
+        /// Room for the longest sets, whose parts all stay open while 7-Zip reads them.
         static let moreOpenFiles: Void = {
             var limit = rlimit()
             guard getrlimit(RLIMIT_NOFILE, &limit) == 0 else { return }
@@ -232,23 +226,9 @@ nonisolated extension SevenZip {
             setrlimit(RLIMIT_NOFILE, &limit)
         }()
 
-        /// Opened first: what `stat` says about a link can be about another program's file (`renumbered`).
         static func size(atPath path: String) -> Int64 {
-            let descriptor = open(path, O_RDONLY | O_CLOEXEC)
-            guard descriptor >= 0 else { return 0 }
-            defer { close(descriptor) }
-            return Stamp(descriptor).size
-        }
-
-        private static func opens(_ path: String) -> Bool {
-            let descriptor = open(path, O_RDONLY | O_CLOEXEC)
-            if descriptor >= 0 { close(descriptor) }
-            return descriptor >= 0
-        }
-
-        private static func isLink(_ path: String) -> Bool {
             var info = stat()
-            return lstat(path, &info) == 0 && info.st_mode & S_IFMT == S_IFLNK
+            return stat(path, &info) == 0 ? Int64(info.st_size) : 0
         }
 
         private static func makeFolder() throws(EngineError) -> URL {
@@ -261,9 +241,17 @@ nonisolated extension SevenZip {
             return folder
         }
 
-        private static func place(of name: String, in folder: URL) -> URL {
+        static func place(of name: String, in folder: URL) -> URL {
             let name = (name as NSString).lastPathComponent
             return folder.appending(path: name.isEmpty || name == "." || name == ".." ? "archive" : name)
+        }
+
+        /// Whether the file at `url` is what `part` still holds: it's made before the engine gets either.
+        private static func isClone(_ url: URL, of part: ArchiveInput.Part) -> Bool {
+            var info = stat()
+            guard lstat(url.path, &info) == 0 else { return false }
+            let stamp = Stamp(info)
+            return stamp.isFile && stamp == Stamp(part.handle.fileDescriptor)
         }
 
         /// Bounded memory, and nobody's place in a file moves.
