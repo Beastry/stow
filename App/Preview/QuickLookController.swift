@@ -27,6 +27,7 @@ final class QuickLookController: NSResponder, QLPreviewPanelDataSource, QLPrevie
     private var warmup: Task<Void, Never>?
     private var warmupKey: String?
     private var keyObserver: NSObjectProtocol?
+    private var sheetObserver: NSObjectProtocol?
 
     /// Background reads are limited to one small previewable file in an ordinary ZIP.
     static func warmupCandidate(in model: BrowserModel) -> ArchiveEntry? {
@@ -97,6 +98,7 @@ final class QuickLookController: NSResponder, QLPreviewPanelDataSource, QLPrevie
     isolated deinit {
         warmup?.cancel()
         if let keyObserver { NotificationCenter.default.removeObserver(keyObserver) }
+        if let sheetObserver { NotificationCenter.default.removeObserver(sheetObserver) }
     }
 
     /// What the window shows while encrypted files are read before the panel can appear (#104).
@@ -126,6 +128,11 @@ final class QuickLookController: NSResponder, QLPreviewPanelDataSource, QLPrevie
         keyObserver = NotificationCenter.default.addObserver(forName: NSWindow.didBecomeKeyNotification,
                                                              object: window, queue: .main) { [weak self] _ in
             MainActor.assumeIsolated { self?.prepareSelectedPreview() }
+        }
+        if let sheetObserver { NotificationCenter.default.removeObserver(sheetObserver) }
+        sheetObserver = NotificationCenter.default.addObserver(forName: NSWindow.willBeginSheetNotification,
+                                                               object: window, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated { self?.stepBackForSheet() }
         }
         self.window = window
         nextResponder = window.nextResponder
@@ -187,6 +194,17 @@ final class QuickLookController: NSResponder, QLPreviewPanelDataSource, QLPrevie
         stopReading()
         if QLPreviewPanel.sharedPreviewPanelExists(), panel?.dataSource === self { panel?.orderOut(nil) }
         releasePins()
+    }
+
+    /// The panel floats above its window, so it would cover the question or the sheet that window is
+    /// about to show. Only a panel that's up: a preview still being read may be what asks (for a
+    /// password), and goes on once it's answered.
+    ///
+    /// Once the sheet is there, not before: as it takes the keyboard the panel looks for its
+    /// controller again, finds this one, and a panel on its way out stays.
+    private func stepBackForSheet() {
+        guard isVisible else { return }
+        Task { [weak self] in self?.close() }
     }
 
     /// The browser's selection changed while the panel is open.

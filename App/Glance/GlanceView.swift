@@ -82,8 +82,6 @@ struct GlanceView: View {
     @Environment(\.reducesMotion) private var reduceMotion
     @State private var editingDelegate = EditingWindowDelegate()
     let glance: GlanceController
-    @AppStorage(SettingsKeys.nextStepsShown) private var showsNextSteps = true
-    @AppStorage(SettingsKeys.nextStepsHidden) private var hiddenSteps = NextStepsSettings.encode(NextStepsSettings.defaultHidden)
     /// The floating row's height, and the bar's under the files while there is one.
     @State private var floatingHeight: CGFloat = 0
     @State private var editingBarHeight: CGFloat = 0
@@ -171,7 +169,7 @@ struct GlanceView: View {
                 .arriving(arrival)
             }
             .overlay(alignment: .bottom) {
-                floatingControls
+                GlanceBar(model: model, glance: glance, arrival: arrival)
                     // As in the Browser: fanning Actions out doesn't move what rests on the row.
                     .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height in
                         if !model.isActionStackOpen, !model.isActionStackGrown { floatingHeight = height }
@@ -212,49 +210,76 @@ struct GlanceView: View {
             GlanceList(model: model)
         }
     }
+}
 
-    /// The window's controls on the leading side; the archive's capsule — Quick Look and Extract
-    /// All — fixed at the trailing end, as ArcZip's Mini keeps Preview and Extract All (user's
-    /// call, 2026-11-07). It never moves or changes: Quick Look is dimmed until something is
-    /// selected. A selection adds its own action just before it — ⚡ Extract, or Install App for
-    /// an app — easing out of the capsule (a row's right-click menu and File › Actions list the rest); nothing else moves, so nothing
-    /// swaps or jumps. The bolt keeps it apart from Extract All's box. One prominent action at a
-    /// time: Extract All carries the accent until the selection's action shows. While there are
-    /// changes to save, the bar's Save (or Save a Copy…) is the one; an empty archive has none.
-    /// A step's progress takes the selection's place. When the row runs out of room, Extract All keeps its icon alone.
-    @ViewBuilder
-    private var floatingControls: some View {
+/// The row along Glance's bottom: the window's controls on the leading side; the archive's capsule —
+/// Quick Look and Extract All — fixed at the trailing end, as ArcZip's Mini keeps Preview and
+/// Extract All (user's call, 2026-11-07). It never moves or changes: Quick Look is dimmed until
+/// something is selected. A selection adds its own action just before it — ⚡ Extract, or Install
+/// App for an app — easing out of the capsule (a row's right-click menu and File › Actions list the
+/// rest); nothing else moves, so nothing swaps or jumps. The bolt keeps it apart from Extract All's
+/// box. One prominent action at a time: Extract All carries the accent until the selection's action
+/// shows. While there are changes to save, the bar's Save (or Save a Copy…) is the one; an empty
+/// archive has none.
+///
+/// A step's progress takes the place of both: the archive's buttons can't be used while it runs, there's
+/// rarely room for them beside it, and its result is gone again in a few seconds. A failure's card,
+/// with its words and buttons, stands above the row, beside which there's never room for it. When
+/// the row runs out of room, Extract All keeps its icon alone.
+struct GlanceBar: View {
+    let model: BrowserModel
+    let glance: GlanceController
+    let arrival: ArchiveArrival
+    @Environment(\.reducesMotion) private var reduceMotion
+    @AppStorage(SettingsKeys.nextStepsShown) private var showsNextSteps = true
+    @AppStorage(SettingsKeys.nextStepsHidden) private var hiddenSteps = NextStepsSettings.encode(NextStepsSettings.defaultHidden)
+
+    private var hasFailed: Bool {
+        if case .failed = model.activity?.phase { true } else { false }
+    }
+
+    var body: some View {
         let installsArchive = showsNextSteps && NextStepsSettings(hidden: NextStepsSettings.decode(hiddenSteps))
             .archiveLayout(installable: model.archiveTarget).front != nil
         let showsActions = (!model.selection.isEmpty && showsNextSteps) || model.activity != nil || installsArchive
         let extractsProminently = !showsActions && model.leadsWithExtractAll
-        HStack(alignment: .bottom, spacing: Space.s) {
-            GlanceWindowControls(glance: glance)
-                .accessibilitySortPriority(0.6)
-            Spacer(minLength: 0)
-            ZStack {
-                if showsActions {
+        VStack(alignment: .trailing, spacing: Space.s) {
+            if hasFailed { actions }
+            HStack(alignment: .bottom, spacing: Space.s) {
+                GlanceWindowControls(glance: glance)
+                    .accessibilitySortPriority(0.6)
+                Spacer(minLength: 0)
+                ZStack {
                     // One Actions view in every state, so Install morphs into its progress like a selection's.
-                    NextStepsBar(model: model, single: true)
-                        .accessibilityElement(children: .contain)
-                        .accessibilitySortPriority(0.5)
-                        .transition(.emerge(reduceMotion: reduceMotion))
+                    if showsActions, !hasFailed { actions }
+                }
+                // The room is a step's before it's the archive capsule's or the spacer's.
+                .layoutPriority(1)
+                .arriving(arrival)
+                // Eases out for a click, quicker back in; none for arrow keys, ⌘A or Esc.
+                .animation(Motion.presence(showsActions, reduceMotion: reduceMotion), value: showsActions)
+                if model.activity == nil || hasFailed {
+                    ViewThatFits(in: .horizontal) {
+                        ArchiveActions(model: model, prominent: extractsProminently)
+                        ArchiveActions(model: model, prominent: extractsProminently, compact: true)
+                    }
+                    .arriving(arrival)
+                    // The accent passes to the selection's action as a status change; a key press just swaps it.
+                    .animation(Motion.byKeyboard ? nil : Motion.resolved(Motion.status, reduceMotion: reduceMotion),
+                               value: extractsProminently)
+                    .accessibilitySortPriority(0.4)
+                    .transition(.opacity)
                 }
             }
-            .arriving(arrival)
-            // Eases out for a click, quicker back in; none for arrow keys, ⌘A or Esc.
-            .animation(Motion.presence(showsActions, reduceMotion: reduceMotion), value: showsActions)
-            ViewThatFits(in: .horizontal) {
-                ArchiveActions(model: model, prominent: extractsProminently)
-                ArchiveActions(model: model, prominent: extractsProminently, compact: true)
-            }
-            .arriving(arrival)
-            // The accent passes to the selection's action as a status change; a key press just swaps it.
-            .animation(Motion.byKeyboard ? nil : Motion.resolved(Motion.status, reduceMotion: reduceMotion),
-                       value: extractsProminently)
-            .accessibilitySortPriority(0.4)
         }
         .padding([.horizontal, .bottom], GlanceLayout.inset)
+    }
+
+    private var actions: some View {
+        NextStepsBar(model: model, single: true)
+            .accessibilityElement(children: .contain)
+            .accessibilitySortPriority(0.5)
+            .transition(.emerge(reduceMotion: reduceMotion))
     }
 }
 

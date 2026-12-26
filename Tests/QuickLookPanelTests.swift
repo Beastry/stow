@@ -1,4 +1,5 @@
-import Foundation
+import AppKit
+import QuickLookUI
 import Testing
 @testable import Stow
 
@@ -154,5 +155,45 @@ struct QuickLookPanelTests {
         #expect(!page.contains("<b>Q&A</b>"))
         #expect(page.contains("data:image/png;base64,AQI="))
         #expect(page.contains("Locked"))
+    }
+
+    /// The panel floats above its window, so an open one covered the question that window asked next
+    /// ("isn't signed. Install it anyway?", or what to do with a file that's already there).
+    @Test func anOpenPanelStepsBackForASheetOnItsWindow() async throws {
+        let model = BrowserModel(archive: SampleArchive.make())
+        let photo = try #require(model.archive.entry(at: "Photos/Lighthouse.jpg"))
+        func makeWindow() -> NSWindow {
+            let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 400, height: 300),
+                                  styleMask: [.titled], backing: .buffered, defer: false)
+            window.isReleasedWhenClosed = false
+            return window
+        }
+        let window = makeWindow(), other = makeWindow(), question = makeWindow(), otherQuestion = makeWindow()
+        model.select([photo.id])
+        model.quickLook.attach(to: window)
+        model.quickLook.reload(startLoading: false)
+        // What the panel does once it has found its controller through the key window.
+        let panel = try #require(QLPreviewPanel.shared())
+        model.quickLook.beginPreviewPanelControl(panel)
+        panel.orderFront(nil)
+        defer {
+            model.quickLook.close()
+            for each in [window, other] {
+                if let sheet = each.attachedSheet { each.endSheet(sheet) }
+                each.orderOut(nil)
+            }
+        }
+        #expect(model.quickLook.isVisible)
+
+        other.orderFront(nil)
+        other.beginSheet(otherQuestion, completionHandler: nil)
+        try await waitUntil { otherQuestion.isVisible }
+        #expect(model.quickLook.isVisible, "Another window's question leaves it alone")
+
+        window.orderFront(nil)
+        window.beginSheet(question, completionHandler: nil)
+        try await waitUntil { question.isVisible }
+        // The panel fades out.
+        try await waitUntil { !model.quickLook.isActive }
     }
 }

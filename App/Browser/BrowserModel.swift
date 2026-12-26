@@ -2579,6 +2579,11 @@ final class BrowserModel {
         isUnlocking = false
     }
 
+    /// Design review and layout tests: a step's capsule in any state, without running the step.
+    func showActivityForDemo(_ activity: Activity?) {
+        self.activity = activity
+    }
+
     /// Design review: Details' Developer Verification with a verdict, for the sample's fictional app
     /// (`-StowScene details-app`).
     func showSignatureForDemo(_ verdict: CodeSignature.Verdict, for path: String) {
