@@ -140,10 +140,17 @@ for engine in Path(app).rglob("StowEngine.xpc"):
         engine_ents = plistlib.loads(xml) if xml.strip() else {}
         if engine_ents.get("com.apple.security.network.client") or engine_ents.get("com.apple.security.network.server"):
             problems.append(f"{executable}: archive parsing must not have network entitlements")
+        # The engine writes to folders Stow lets it into. Without the last one, macOS marks what it writes there
+        # as made by a sandboxed app, and extracted apps and scripts don't open.
+        allowed = {"com.apple.security.app-sandbox", "com.apple.security.inherit" if executable != engine
+                   else "com.apple.security.files.user-selected.executable", "com.apple.security.get-task-allow"}
+        for extra in sorted(set(engine_ents) - allowed): problems.append(f"{executable}: unexpected entitlement {extra}")
+        for missing in sorted(allowed - {"com.apple.security.get-task-allow"} - set(engine_ents)):
+            problems.append(f"{executable}: lacks {missing}")
 for p in problems: print(p)
 sys.exit(1 if problems else 0)
 PY
-then ok "Sparkle configuration; Quick Look host networking; archive engines without network entitlements"
+then ok "Sparkle configuration; Quick Look host networking; archive engines with their own entitlements only"
 else fail "Sparkle configuration (see above)"
 fi
 

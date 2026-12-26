@@ -506,9 +506,10 @@ struct TableClickSelection: NSViewRepresentable {
             super.init(frame: .zero)
             rebuildMonitor = NotificationCenter.default.addObserver(forName: BrowserModel.rowsWillChange, object: nil, queue: nil) { [weak self] note in
                 let sender = note.object.map { ObjectIdentifier($0 as AnyObject) }
+                let isSorted = note.userInfo?[BrowserModel.rowsAreSorted] as? Bool == true
                 MainActor.assumeIsolated {
                     guard let self, sender == ObjectIdentifier(self.model) else { return }
-                    self.notePlace()
+                    self.notePlace(isSorted: isSorted)
                 }
             }
         }
@@ -570,7 +571,10 @@ struct TableClickSelection: NSViewRepresentable {
             scroll.reflectScrolledClipView(scroll.contentView)
         }
 
-        private func notePlace() {
+        /// `isSorted`: the rows change places, and the list scrolls to the selection or its top. The place would only cost
+        /// time: SwiftUI has yet to give the new table its rows when it's taken (`installDragSource`), and from far
+        /// down it then goes through every row above, 1 s for 50,000.
+        private func notePlace(isSorted: Bool) {
             // Rows changed again before the new table came: the place from the first time stands.
             guard generation == model.listGeneration else { return }
             let entries = model.visibleEntries
@@ -579,7 +583,7 @@ struct TableClickSelection: NSViewRepresentable {
             guard let table = dragTable else { return }
             // A name being edited has the keyboard inside the table.
             hadKeyboard = (window?.firstResponder as? NSView)?.isDescendant(of: table) == true
-            guard table.numberOfRows == entries.count, let scroll = table.enclosingScrollView else { return }
+            guard !isSorted, table.numberOfRows == entries.count, let scroll = table.enclosingScrollView else { return }
             let top = scroll.contentView.bounds.minY
             let shown = table.rows(in: table.visibleRect)
             let rows = (shown.location..<shown.location + shown.length).filter(entries.indices.contains)

@@ -23,7 +23,7 @@ struct SplitArchiveTests {
             #expect(SplitArchive.isFirstPart(URL(filePath: "/tmp/Trip.\(format.fileExtension).001")))
         }
         #expect(SplitArchive.baseName("Trip.TGZ.012") == "Trip.TGZ")
-        #expect(["Trip.gz.001", "Trip.tar.lz4.001", "tar.001", "Trip.tar.01"].allSatisfy { SplitArchive.baseName($0) == nil })
+        #expect(["Trip.gz.001", "Trip.lz4.001", "tar.001", "Trip.tar.01"].allSatisfy { SplitArchive.baseName($0) == nil })
         #expect(ArchiveFormat.infer(fromName: "Trip.tar.gz.002") == .tarGz)
         #expect(ArchiveFormat.infer(fromName: "Trip.zip.001") == .zip)
         #expect(ArchiveFormat(sevenZipType: "gzip", name: "Trip.tar.gz.001") == .tarGz)

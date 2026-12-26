@@ -116,6 +116,24 @@ struct ListSortTests {
         #expect(model.renamingPath == nil && paths(model).last == "z.txt" && model.selection == ["z.txt"])
     }
 
+    /// A long list is built again for both. Only after an edit do its rows go back to where they were: sorted, the
+    /// list scrolls elsewhere, and going back first took a second with 50,000 files.
+    @Test func aSortedListSaysSoBeforeItsBuiltAgain() throws {
+        let model = BrowserModel(archive: Archive(listing: ArchiveListing(type: "zip", entries: (0..<BrowserModel.rebuiltListSize + 1).map {
+            Self.entry("Item \($0).txt", Int64($0), day: 1)
+        }), url: URL(filePath: "/tmp/Long.zip")), notes: store)
+        model.viewMode = .list
+        nonisolated(unsafe) var said: [Bool?] = []
+        let observer = NotificationCenter.default.addObserver(forName: BrowserModel.rowsWillChange, object: model, queue: nil) {
+            said.append($0.userInfo?[BrowserModel.rowsAreSorted] as? Bool)
+        }
+        defer { NotificationCenter.default.removeObserver(observer) }
+        model.sortList(by: ListSort(.size))
+        #expect(said == [true] && model.scrollTarget ?? model.historyScrollTarget != nil)
+        _ = model.editSession.rename("Item 7.txt", to: "Item 7 b.txt")
+        #expect(said == [true, false])
+    }
+
     // MARK: In a window
 
     /// A short list moves its rows, a long one is built again. Either way what's selected stays in

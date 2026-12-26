@@ -3,9 +3,10 @@ import Foundation
 /// Which files are parts of one split archive, by name alone: nothing here looks at the disk. Apart
 /// from the rest of `SplitArchive` because the Finder extension needs it and never opens a file.
 nonisolated enum SplitArchive {
-    /// What can be cut into numbered parts: everything Pack splits, and TARs packed in other ways that
-    /// 7-Zip reads. LZ4 and LZIP aren't there: Stow's own readers take one file.
-    private static let endings = [".zip", ".7z", ".tar"] + ArchiveTypes.compressedTarEndings.filter { !$0.hasSuffix("lz4") && $0 != ".tar.lz" }
+    /// What can be cut into numbered parts: everything Pack splits, and TARs packed in other ways.
+    private static let endings = [".zip", ".7z", ".tar"] + ArchiveTypes.compressedTarEndings
+    /// The ones 7-Zip doesn't read. Stow's own readers (`LZ4`, `Lzip`) take one file, so the parts are joined first.
+    private static let joinedEndings = [".tar.lz4", ".tlz4", ".tar.lz"]
 
     /// "name.tar.gz" for "name.tar.gz.002"; nil for a name that isn't a numbered part's.
     static func baseName(_ name: String) -> String? {
@@ -15,6 +16,11 @@ nonisolated enum SplitArchive {
         let base = (name as NSString).deletingPathExtension
         guard endings.contains(where: base.lowercased().hasSuffix) else { return nil }
         return base
+    }
+
+    /// "name.tar.lz4" for "name.tar.lz4.001"; nil for parts that 7-Zip puts together itself.
+    static func joinedName(_ name: String) -> String? {
+        baseName(name).flatMap { base in joinedEndings.contains(where: base.lowercased().hasSuffix) ? base : nil }
     }
 
     /// `name.zip.001`, `name.7z.001` or `name.tar.gz.001`: the part a split archive opens through. `name.z01` and

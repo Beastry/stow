@@ -106,13 +106,18 @@ nonisolated extension SevenZip {
 
         private init(parts: [ArchiveInput.Part], clones: SharedFolder? = nil) throws(EngineError) {
             guard let first = parts.first else { throw EngineError(.failed) }
-            if let clones, parts.allSatisfy({ Self.isClone(Self.place(of: $0.name, in: clones.url), of: $0) }) {
+            let joined = parts.count > 1 ? SplitArchive.joinedName(first.name) : nil
+            if joined == nil, let clones, parts.allSatisfy({ Self.isClone(Self.place(of: $0.name, in: clones.url), of: $0) }) {
                 self.init(path: Self.place(of: first.name, in: clones.url).path, parts: parts, folder: nil, clones: clones)
                 return
             }
             let folder = try Self.makeFolder()
-            self.init(path: Self.place(of: first.name, in: folder).path, parts: parts, folder: folder)
+            self.init(path: Self.place(of: joined ?? first.name, in: folder).path, parts: parts, folder: folder)
             do throws(EngineError) {
+                if joined != nil {
+                    try Self.copy(parts, to: URL(filePath: path))
+                    return
+                }
                 for part in parts { try Self.copy([part], to: Self.place(of: part.name, in: folder)) }
             } catch {
                 cleanUp()
@@ -126,8 +131,9 @@ nonisolated extension SevenZip {
         /// Whether the sizes of numbered parts say that the last one is there.
         var hasEveryPart: Bool { isNumbered && SplitArchive.hasEveryPart(stamps.map(\.size)) }
 
-        /// LZ4, or LZIP, which Stow reads itself as well. Not for numbered parts: the first one says nothing about the rest.
-        var isLZ4: Bool { !isNumbered && (LZ4.isStream(atPath: path) || Lzip.isStream(atPath: path)) }
+        /// LZ4, or LZIP, which Stow reads itself as well. Not for numbered parts that weren't joined: the first one says
+        /// nothing about the rest.
+        var isLZ4: Bool { (!isNumbered || SplitArchive.joinedName(parts[0].name) != nil) && (LZ4.isStream(atPath: path) || Lzip.isStream(atPath: path)) }
 
         /// What the first bytes say, whatever the name: one compressed file, or an archive with files of its own.
         enum Start { case stream, archive }

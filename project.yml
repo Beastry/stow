@@ -271,8 +271,8 @@ targets:
       configs:
         Release:
           EXCLUDED_SOURCE_FILE_NAMES: Sample
-  # Sandboxed XPC service that parses every archive. It has no file access of its own: Stow passes
-  # the archive and a staging folder as URLs, and their sandbox extensions travel with them.
+  # Sandboxed XPC service that parses every archive. It has no file access of its own: Stow sends open
+  # files, and lets it into single private folders (Shared/ArchiveInput.swift, SharedFolder).
   StowEngine:
     type: xpc-service
     platform: macOS
@@ -303,6 +303,7 @@ targets:
         SWIFT_DEFAULT_ACTOR_ISOLATION: nonisolated
         ENABLE_HARDENED_RUNTIME: YES
         ENABLE_APP_SANDBOX: YES
+        CODE_SIGN_ENTITLEMENTS: Engine/StowEngine.entitlements
         SKIP_INSTALL: YES
         # codesign writes a temp file beside 7zz and reads the bundle's Info.plist.
         ENABLE_USER_SCRIPT_SANDBOXING: NO

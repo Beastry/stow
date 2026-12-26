@@ -4,7 +4,7 @@ Where Stow is, what's left to reach — and pass — ArcZip Pro's feature set, a
 tested yet. Feature-by-feature status lives in [PARITY.md](PARITY.md); the design rules every item
 must follow are in [DESIGN.md](DESIGN.md).
 
-*Last updated 2026-12-25, for the 0.1.25 release. Tracking: [#39](https://github.com/Beastry/stow/issues/39); native acceptance: [#38](https://github.com/Beastry/stow/issues/38); next features: [#444](https://github.com/Beastry/stow/issues/444).*
+*Last updated 2026-12-26, for the 0.1.25 release. Tracking: [#39](https://github.com/Beastry/stow/issues/39); native acceptance: [#38](https://github.com/Beastry/stow/issues/38); next features: [#444](https://github.com/Beastry/stow/issues/444).*
 
 ---
 
@@ -46,8 +46,8 @@ with a language restart. That is current-machine evidence, not a clean-Mac accep
 
 **In 0.1.25:** sorting the list and windows that follow their archive's file (#520, #521), RAR, `.z01`
 and TAR sets (#504, #518), LZIP and unusual TARs (#527), saved passwords people can name, search and
-use in presets (#324), reading archives without copying them (#508), speed with 100,000 files and more (#530), a
-smaller app and download (#515), the design review (#497), and the faults found by going through every
+use in presets (#324), reading archives without copying them (#508), speed with 100,000 files and more (#530),
+extracting without writing twice (#534), a smaller app and download (#515), the design review (#497), and the faults found by going through every
 part of the app. **v0.1.24 (927)** had all of this and was withdrawn on the day it came out, 2026-12-25: its
 engine hung on archives in Downloads, on the Desktop and in Documents until a macOS question was answered.
 

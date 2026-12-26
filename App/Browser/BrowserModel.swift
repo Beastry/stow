@@ -1421,7 +1421,7 @@ final class BrowserModel {
         shownSort = listSort
         if isListOnShow, keepingPlace || max(rows.count, visibleEntries.count) > (isReordered ? Self.reorderedListSize : Self.rebuiltListSize),
            !rows.lazy.map(\.id).elementsEqual(visibleEntries.lazy.map(\.id)) {
-            NotificationCenter.default.post(name: Self.rowsWillChange, object: self)
+            NotificationCenter.default.post(name: Self.rowsWillChange, object: self, userInfo: [Self.rowsAreSorted: isReordered])
             listGeneration += 1
         }
         visibleEntries = rows
@@ -1491,6 +1491,8 @@ final class BrowserModel {
     private(set) var listGeneration = 0
     /// Posted by a model before its long list is built again, while the rows are still as they were.
     nonisolated static let rowsWillChange = Notification.Name("StowListRowsWillChange")
+    /// Its detail: whether the rows are only put in another order.
+    nonisolated static let rowsAreSorted = "sorted"
     /// Past this many rows, building the list is quicker than updating it.
     static let rebuiltListSize = 10_000
     /// The same for a list whose rows all change places.

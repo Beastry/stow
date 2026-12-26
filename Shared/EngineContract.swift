@@ -6,11 +6,11 @@ import Foundation
 /// fields can be added without touching it. Bump `version` for any change an older peer can't read.
 ///
 /// Stow opens the archive and sends a read-only `FileHandle`, and access to a private folder with a clone
-/// of it for 7-Zip to open (`addClones`); the engine extracts into its own container (the only place it can write), audits
-/// the result, and streams it back as an Apple Archive over a pipe Stow provides. Creating works the
-/// same way in reverse: Stow streams the files to pack as an Apple Archive, the engine compresses them
-/// in its container and streams the finished archive back. The engine never touches people's folders,
-/// and neither process reaches into the other's container.
+/// of it for 7-Zip to open (`addClones`). The engine extracts into its own container, audits the
+/// result, and streams it back as an Apple Archive over a pipe Stow provides, or extracts into an empty
+/// folder that Stow lets it into and takes back (`addDestination`). Creating works like the stream in
+/// reverse: Stow streams the files to pack as an Apple Archive, the engine compresses them in its container
+/// and streams the finished archive back. Beside those folders of Stow's the engine reaches nothing.
 nonisolated enum EngineContract {
     static let serviceName = "app.stow.Stow.Engine"
     /// 2: `create`.
@@ -20,7 +20,8 @@ nonisolated enum EngineContract {
     /// 8: `addPart` for numbered parts, which used to arrive joined.
     /// 9: `PackedEntries`, and listings without the entries that went ahead (`ArchiveListing.sentAhead`).
     /// 10: `addClones`.
-    static let version = 10
+    /// 11: `addDestination`.
+    static let version = 11
 }
 
 @objc(StowEngineProtocol)
@@ -35,6 +36,10 @@ nonisolated protocol EngineXPCProtocol {
     /// Gives the operation that follows a folder with clones of the files it's sent (`ArchiveClones`), as
     /// a bookmark that carries access to it. Without one, the engine copies them.
     func addClones(in folder: Data, operation: String, reply: @escaping @Sendable (NSError?) -> Void)
+
+    /// Gives the extraction that follows an empty folder to extract into (`ExtractRequest.isInPlace`), as a bookmark
+    /// like the above. The engine keeps nothing then, and Stow clears the folder away after a failure.
+    func addDestination(_ folder: Data, operation: String, reply: @escaping @Sendable (NSError?) -> Void)
 
     /// `name` is the archive's file name, a hint for format detection. `request`: JSON `ListRequest`.
     /// Replies with JSON `ArchiveListing`; its entries go ahead of it in `didListChunk`.
@@ -198,6 +203,8 @@ nonisolated struct ExtractRequest: Codable, Sendable {
     var hasRepeats: Bool? = nil
     /// How many parts were sent with `addPart`; nil for an archive in one file.
     var parts: Int? = nil
+    /// Into the folder sent with `addDestination`; otherwise the output waits for `send`.
+    var isInPlace: Bool? = nil
 }
 
 /// A symbolic link that would have pointed outside the destination. It is not created.

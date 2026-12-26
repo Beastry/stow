@@ -160,7 +160,8 @@ nonisolated extension SevenZip {
                           checksStream: Bool = false, needsWholeStream: Bool = false,
                           progress onProgress: (@Sendable (Double) -> Void)? = nil) async throws(EngineError) -> RunResult {
         if input.isLZ4 {
-            return try await lz4Pipeline(path: input.path, consumer: consumer, listing: listing, checksStream: checksStream, progress: onProgress)
+            return try await lz4Pipeline(path: input.path, consumer: consumer, listing: listing, checksStream: checksStream,
+                                         needsWholeStream: needsWholeStream, progress: onProgress)
         }
         let parser = ProgressParser()
         let onProducerProgress = onProgress.map { onProgress in
@@ -217,7 +218,7 @@ nonisolated extension SevenZip {
 
     /// `pipeline` with Stow's LZ4 reader as the producer.
     private func lz4Pipeline(path: String, consumer: [String], listing: ListingStream?, checksStream: Bool,
-                             progress: (@Sendable (Double) -> Void)?) async throws(EngineError) -> RunResult {
+                             needsWholeStream: Bool, progress: (@Sendable (Double) -> Void)?) async throws(EngineError) -> RunResult {
         var stream: [Int32] = [-1, -1], output: [Int32] = [-1, -1], errors: [Int32] = [-1, -1]
         guard pipe(&stream) == 0, pipe(&output) == 0, pipe(&errors) == 0 else {
             throw EngineError(.failed, String(cString: strerror(errno)))
@@ -242,7 +243,7 @@ nonisolated extension SevenZip {
             async let first = Self.unpackLZ4(path, to: writing, progress: progress ?? { _ in })
             let second = await reading.exitStatus()
             // As in `pipeline`: on to the stream's checksum, or nobody left to write to.
-            if checksStream, second == 0 { await Self.readToEnd(streamHandle) }
+            if needsWholeStream || (checksStream && second == 0) { await Self.readToEnd(streamHandle) }
             try? streamHandle.close()
             return await (first, second)
         } onCancel: {
@@ -257,9 +258,9 @@ nonisolated extension SevenZip {
         case .success(let summary):
             consumed.lz4 = summary
         case .failure(let failure):
-            // The same rules as `checkStream`.
+            // The same rules as `pipeline` and `checkStream`.
             let ranOut = consumed.status != 0 && Self.stoppingError(in: consumed.errors) != nil
-            if failure != .stopped, !ranOut, checksStream || consumed.status != 0 {
+            if failure != .stopped, needsWholeStream || (!ranOut && (checksStream || consumed.status != 0)) {
                 throw failure.engineError(for: Self.innerName(of: path))
             }
         }

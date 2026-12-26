@@ -45,8 +45,9 @@ swiftc "${flags[@]}" -default-isolation MainActor -module-name FullDiskCheck -I 
   scripts/stress-full-disk/{Main,Stubs,Temporary}.swift
 cp Vendor/7zip/7zz "$work/7zz"
 
-# HFS+ counts every block; APFS, which most Macs use, holds some back.
-cases=(HFS+-working HFS+-destination APFS-working APFS-destination)
+# HFS+ counts every block; APFS, which most Macs use, holds some back. With one disk for everything, the engine
+# extracts right into the destination.
+cases=(HFS+-working HFS+-destination HFS+-only APFS-working APFS-destination APFS-only)
 for case in "${cases[@]}"; do
   side=${case##*-} run="$work/$case"
   mkdir -p "$run/disk" "$run/home" "$run/tmp"
@@ -54,7 +55,7 @@ for case in "${cases[@]}"; do
   hdiutil attach -quiet -nobrowse -noautoopen -mountpoint "$run/disk" "$run/disk.dmg"
   mounted+=("$run/disk")
   temporary="$run/tmp"
-  if [[ $side == working ]]; then temporary="$run/disk/tmp"; mkdir "$temporary"; fi
+  if [[ $side != destination ]]; then temporary="$run/disk/tmp"; mkdir "$temporary"; fi
   STOW_CHECK_TEMPORARY="$temporary" "$work/check" "$side" "$run/disk" "$run/home" 500 > "$run/log" 2>&1 &
   pids+=($!)
 done
