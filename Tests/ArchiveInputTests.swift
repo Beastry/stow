@@ -3,7 +3,7 @@ import Synchronization
 import Testing
 @testable import Stow
 
-/// 7-Zip reads clones of the files Stow opened, which take no time and no space (#508).
+/// 7-Zip reads clones that Stow makes of the files it opened, which take no time and no space (#508).
 @Suite("Reading archives without copying them", .enabled(if: SevenZip.bundled() != nil, "7zz isn't bundled"))
 struct ArchiveInputTests {
     /// Something to pack, and archives of it.
@@ -98,7 +98,9 @@ struct ArchiveInputTests {
     ])
     func filesAreClonedNotCopied(paths: [String]) async throws {
         let sevenZip = try #require(SevenZip.bundled())
-        let (files, opened) = try Self.bundled(paths), names = files.map(\.lastPathComponent)
+        let (files, sent) = try Self.bundled(paths), names = files.map(\.lastPathComponent)
+        let clones = ArchiveClones(), opened = try Self.cloned(sent, in: clones)
+        defer { clones.remove() }
         let input = try SevenZip.Prepared(opened)
         defer { input.cleanUp() }
         #expect(input.isNumbered == names[0].hasSuffix(".001") && input.parts.count == names.count)
@@ -115,9 +117,6 @@ struct ArchiveInputTests {
             // Nor is anything copied when it's read.
             if !names[0].hasSuffix(".lz4") { #expect(try await sevenZip.read(["t", input.path], input: input, password: nil).status == 0) }
         }
-        input.cleanUp()
-        #expect(!FileManager.default.fileExists(atPath: URL(filePath: input.path).deletingLastPathComponent().path))
-
         let folder = try TemporaryFolder()
         defer { folder.cleanUp() }
         #expect(try await !sevenZip.list(opened).entries.isEmpty)
@@ -125,6 +124,103 @@ struct ArchiveInputTests {
         _ = try await sevenZip.extract(opened, into: folder.url) { _ in }
         if names[0].hasPrefix("Relay") || names[0].hasPrefix("Harbor") {
             #expect(try Data(contentsOf: folder.url.appending(path: "notes.txt")) == SplitFixture.notes)
+        }
+        // They're Stow's to remove, after the operation.
+        input.cleanUp()
+        #expect(FileManager.default.fileExists(atPath: input.path))
+        clones.remove()
+        #expect(!FileManager.default.fileExists(atPath: folderRead.path))
+    }
+
+    /// The opened files with clones of them, as Stow hands them to the engine.
+    private static func cloned(_ input: ArchiveInput, in clones: ArchiveClones) throws -> ArchiveInput {
+        let parts: [ArchiveInput.Part] = switch input {
+        case .descriptor(let handle, let name): [.init(handle: handle, name: name)]
+        case .parts(let parts, _): parts
+        case .file: []
+        }
+        for part in parts { try #require(clones.add(part.handle, named: part.name)) }
+        return .parts(parts, clones: try SharedFolder(bookmark: try #require(clones.bookmark)))
+    }
+
+    /// The engine must not reach for a file it wasn't let into: for one in Downloads macOS asks the person
+    /// first, and it waits (0.1.24). Nor copy it, however large it is (#508). The contents of the opened file are
+    /// gone here, so only the clone can be read.
+    @Test func theSandboxedEngineReadsStowsClone() async throws {
+        let fixture = try Fixture(kilobytes: 40)
+        defer { fixture.folder.cleanUp() }
+        let file = try await fixture.pack("a.zip", [])[0], handle = try FileHandle(forReadingFrom: file)
+        let clones = ArchiveClones()
+        defer { clones.remove() }
+        try #require(clones.add(handle, named: "a.zip"))
+        var info = stat()
+        try #require(fstat(handle.fileDescriptor, &info) == 0)
+        let writing = try FileHandle(forWritingTo: file)
+        try writing.write(contentsOf: Data(count: Int(info.st_size)))
+        let times = [info.st_atimespec, info.st_mtimespec]
+        try #require(futimens(writing.fileDescriptor, times) == 0)
+        try writing.close()
+
+        let connection = NSXPCConnection(serviceName: EngineContract.serviceName)
+        connection.remoteObjectInterface = NSXPCInterface(with: EngineXPCProtocol.self)
+        connection.exportedInterface = NSXPCInterface(with: EngineClientXPCProtocol.self)
+        connection.exportedObject = Listener()
+        connection.resume()
+        defer { connection.invalidate() }
+        let cloned = await Self.count(handle, named: "a.zip", clones: try #require(clones.bookmark), on: connection)
+        let copied = await Self.count(handle, named: "a.zip", clones: nil, on: connection)
+        #expect(cloned == 5 && copied == nil)
+    }
+
+    /// The engine drops a connection that nobody listens to.
+    private nonisolated final class Listener: NSObject, EngineClientXPCProtocol {
+        func operation(_ id: String, didListChunk data: Data) {}
+        func operation(_ id: String, didProgress fraction: Double) {}
+    }
+
+    /// How many entries the engine lists. Nil when it can't.
+    private static func count(_ file: FileHandle, named name: String, clones: Data?, on connection: NSXPCConnection) async -> Int? {
+        let id = UUID().uuidString
+        guard let request = try? JSONEncoder.engine.encode(ListRequest(operationID: id)) else { return nil }
+        return await withCheckedContinuation { continuation in
+            let waiting = Mutex<CheckedContinuation<Int?, Never>?>(continuation)
+            let finish: @Sendable (Int?) -> Void = { count in waiting.withLock { $0.take() }?.resume(returning: count) }
+            let engine = connection.remoteObjectProxyWithErrorHandler { @Sendable error in
+                Issue.record(error)
+                finish(nil)
+            } as? EngineXPCProtocol
+            if let clones {
+                engine?.addClones(in: clones, operation: id) { @Sendable error in
+                    guard let error else { return }
+                    Issue.record(error)
+                    finish(nil)
+                }
+            }
+            engine?.listArchive(file, named: name, request: request) { @Sendable data, _ in
+                let listing = data.flatMap { try? JSONDecoder.engine.decode(ArchiveListing.self, from: $0) }
+                finish(listing.map { $0.sentAhead ?? $0.entries.count })
+            }
+        }
+    }
+
+    /// A clone of anything but the file as it is now is no good, and the file is copied.
+    @Test func onlyAnExactCloneIsRead() throws {
+        let folder = try TemporaryFolder()
+        defer { folder.cleanUp() }
+        let file = folder.url.appending(path: "a.zip"), other = folder.url.appending(path: "b.zip")
+        try Data("first".utf8).write(to: file)
+        try Data("other one".utf8).write(to: other)
+        let handle = try FileHandle(forReadingFrom: file), wrong = ArchiveClones(), none = ArchiveClones(), link = ArchiveClones()
+        defer { [wrong, none, link].forEach { $0.remove() } }
+        try #require(wrong.add(try FileHandle(forReadingFrom: other), named: "a.zip"))
+        let linked = try SharedFolder(bookmark: try #require(link.bookmark))
+        try FileManager.default.createSymbolicLink(at: linked.url.appending(path: "a.zip"), withDestinationURL: file)
+        for clones in [wrong, none, link] {
+            let shared = try SharedFolder(bookmark: try #require(clones.bookmark))
+            let input = try SevenZip.Prepared(.parts([.init(handle: handle, name: "a.zip")], clones: shared))
+            defer { input.cleanUp() }
+            #expect(URL(filePath: input.path).deletingLastPathComponent().lastPathComponent.hasPrefix("stow-in-"))
+            #expect(try Data(contentsOf: URL(filePath: input.path)) == Data("first".utf8))
         }
     }
 
@@ -360,29 +456,39 @@ struct ArchiveInputTests {
         await expectEngineFailure(.cancelled) { try await task.value }
     }
 
-    /// A clone is locked and closed like its original, and has to be read, changed and removed all the same.
+    /// A clone is as locked as its original, and has to be read, changed and removed all the same.
     @Test func lockedFilesOpen() async throws {
         let fixture = try Fixture(kilobytes: 40)
         defer { fixture.folder.cleanUp() }
-        let file = try await fixture.pack("a.zip", [])[0], opened = try fixture.open([file])
-        try #require(chmod(file.path, 0) == 0 && chflags(file.path, UInt32(UF_IMMUTABLE)) == 0)
+        let file = try await fixture.pack("a.zip", [])[0], opened = try fixture.open([file]), clones = ArchiveClones()
+        defer { clones.remove() }
+        try #require(chmod(file.path, 0o400) == 0 && chflags(file.path, UInt32(UF_IMMUTABLE)) == 0)
         defer { chflags(file.path, 0) }
-        let input = try SevenZip.Prepared(opened)
+        let input = try SevenZip.Prepared(try Self.cloned(opened, in: clones))
         #expect(try await fixture.sevenZip.read(["t", input.path], input: input, password: nil).status == 0)
         try FileHandle(forWritingTo: URL(filePath: input.path)).close()
-        input.cleanUp()
+        clones.remove()
         #expect(!FileManager.default.fileExists(atPath: input.path))
         var info = stat()
-        #expect(lstat(file.path, &info) == 0 && info.st_flags & UInt32(UF_IMMUTABLE) != 0 && info.st_mode & 0o777 == 0)
+        #expect(lstat(file.path, &info) == 0 && info.st_flags & UInt32(UF_IMMUTABLE) != 0 && info.st_mode & 0o777 == 0o400)
         // In the sandboxed engine too.
-        try #require(chflags(file.path, 0) == 0 && chmod(file.path, 0o400) == 0 && chflags(file.path, UInt32(UF_IMMUTABLE)) == 0)
         #expect(try await ArchiveEngine.shared.list(file).entries.count { !$0.isFolder } == 4)
+        // Closed to its owner after it was opened, macOS won't clone it, and it's copied.
+        try #require(chflags(file.path, 0) == 0 && chmod(file.path, 0) == 0)
+        guard case .descriptor(let handle, let name) = opened else { return }
+        #expect(!ArchiveClones().add(handle, named: name))
+        let copy = try SevenZip.Prepared(opened)
+        defer { copy.cleanUp() }
+        #expect(try await fixture.sevenZip.read(["t", copy.path], input: copy, password: nil).status == 0)
     }
 
     /// Only files on the same disk can be cloned. macOS itself is always on another one.
     @Test func filesOnAnotherDiskAreCopied() throws {
         let file = URL(filePath: "/System/Library/CoreServices/SystemVersion.plist"), handle = try FileHandle(forReadingFrom: file)
         try handle.seek(toOffset: 7)
+        let clones = ArchiveClones()
+        defer { clones.remove() }
+        #expect(!clones.add(handle, named: "a.zip.001"))
         let input = try SevenZip.Prepared(.parts([.init(handle: handle, name: "a.zip.001"), .init(handle: handle, name: "a.zip.002")]))
         defer { input.cleanUp() }
         #expect(Self.names(in: input) == ["a.zip.001", "a.zip.002"])
@@ -396,7 +502,9 @@ struct ArchiveInputTests {
         let fixture = try Fixture(kilobytes: 1)
         defer { fixture.folder.cleanUp() }
         _ = try await fixture.pack("a.zip", [])
-        let handle = FileHandle(fileDescriptor: open(fixture.folder.url.path, O_RDONLY), closeOnDealloc: true)
+        let handle = FileHandle(fileDescriptor: open(fixture.folder.url.path, O_RDONLY), closeOnDealloc: true), clones = ArchiveClones()
+        defer { clones.remove() }
+        #expect(!clones.add(handle, named: "a.zip"))
         await expectEngineFailure(.failed) { try await fixture.sevenZip.list(.descriptor(handle, name: "a.zip")) }
     }
 

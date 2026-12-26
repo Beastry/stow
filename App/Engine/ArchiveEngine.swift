@@ -38,7 +38,8 @@ final class ArchiveEngine {
         defer { progress.removeList(id) }
         let connection = XPCConnection(try await verifiedConnection())
         do {
-            try await send(source.others, operation: id, on: connection)
+            let clones = try await send(source, as: name, operation: id, on: connection)
+            defer { clones.remove() }
             let reply = try await withTaskCancellationHandler {
                 try await Self.call(on: connection) { proxy, once in
                     proxy.listArchive(source.file.handle, named: name ?? source.name, request: request) { data, error in
@@ -91,7 +92,8 @@ final class ArchiveEngine {
         let connection = XPCConnection(try await verifiedConnection())
         let reply: Data
         do {
-            try await send(source.others, operation: id, on: connection)
+            let clones = try await send(source, operation: id, on: connection)
+            defer { clones.remove() }
             reply = try await withTaskCancellationHandler {
                 try await Self.call(on: connection) { proxy, once in
                     proxy.extract(source.file.handle, named: source.name, request: request) { data, error in
@@ -290,7 +292,8 @@ final class ArchiveEngine {
         defer { progress.remove(id) }
         let connection = XPCConnection(try await verifiedConnection())
         do {
-            try await send(source.others, operation: id, on: connection)
+            let clones = try await send(source, operation: id, on: connection)
+            defer { clones.remove() }
             let reply = try await withTaskCancellationHandler {
                 try await Self.call(on: connection) { proxy, once in
                     proxy.extract(source.file.handle, named: source.name, request: request) { data, error in
@@ -446,31 +449,57 @@ final class ArchiveEngine {
         } catch { throw EngineError(.failed, error.localizedDescription) }
     }
 
-    /// Sends the other parts to the engine, one after another, for the operation that follows. Whatever
-    /// stops it, the engine is told to drop the ones it has.
-    private func send(_ others: [LinkedSet.Member], operation id: String, on connection: XPCConnection) async throws(EngineError) {
-        guard !others.isEmpty else { return }
+    /// Sends the engine what the operation that follows reads besides `source.file`: the other parts, one
+    /// after another, and clones of everything (`remove` them when it's done). `name` is what the file will
+    /// be sent as. Whatever stops it, the engine is told to drop what it has.
+    private func send(_ source: Source, as name: String? = nil, operation id: String,
+                      on connection: XPCConnection) async throws(EngineError) -> ArchiveClones {
+        let clones = ArchiveClones()
         do {
-            for part in others {
+            // On a disk that can't clone, or another one, the engine copies them all.
+            var isCloned = await Self.clone(source.file, named: name ?? source.name, to: clones)
+            for part in source.others {
                 try Task.checkCancellation()
                 let file = SendableHandle(try await Self.openPart(part.url))
                 defer { try? file.handle.close() }
-                let _: Bool = try await withTaskCancellationHandler {
-                    try await Self.call(on: connection) { (proxy, once: ResumeOnce<Bool>) in
-                        proxy.addPart(file.handle, named: part.name, operation: id) { error in
-                            if let error { once.resume(throwing: EngineError(error)) } else { once.resume(returning: true) }
-                        }
-                        // The request must precede cancel even when already cancelled at entry.
-                        if Task.isCancelled { proxy.cancel(operation: id) }
-                    }
-                } onCancel: { connection.proxy?.cancel(operation: id) }
+                if isCloned { isCloned = await Self.clone(file, named: part.name, to: clones) }
+                try await send(id, on: connection) { proxy, reply in
+                    proxy.addPart(file.handle, named: part.name, operation: id, reply: reply)
+                }
             }
-            try Task.checkCancellation()
+            if isCloned, let folder = await Self.bookmark(for: clones) {
+                do { try await send(id, on: connection) { $0.addClones(in: folder, operation: id, reply: $1) } }
+                catch let error where EngineError(error).failure != .connectionLost {} // It copies them instead.
+            }
+            if !source.others.isEmpty { try Task.checkCancellation() }
+            return clones
         } catch {
             connection.proxy?.discard(operation: id)
             throw error is CancellationError ? EngineError(.cancelled) : EngineError(error)
         }
     }
+
+    /// One message ahead of operation `id`.
+    private func send(_ id: String, on connection: XPCConnection,
+                      _ message: @escaping @Sendable (EngineXPCProtocol, @escaping @Sendable (NSError?) -> Void) -> Void) async throws {
+        let _: Bool = try await withTaskCancellationHandler {
+            try await Self.call(on: connection) { (proxy, once: ResumeOnce<Bool>) in
+                message(proxy) { error in
+                    if let error { once.resume(throwing: EngineError(error)) } else { once.resume(returning: true) }
+                }
+                // The request must precede cancel even when already cancelled at entry.
+                if Task.isCancelled { proxy.cancel(operation: id) }
+            }
+        } onCancel: { connection.proxy?.cancel(operation: id) }
+    }
+
+    @concurrent
+    private nonisolated static func clone(_ file: SendableHandle, named name: String, to clones: ArchiveClones) async -> Bool {
+        clones.add(file.handle, named: name)
+    }
+
+    @concurrent
+    private nonisolated static func bookmark(for clones: ArchiveClones) async -> Data? { clones.bookmark }
 
     /// Off the main actor: a part that's still in the cloud comes down first.
     @concurrent

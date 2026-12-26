@@ -18,18 +18,22 @@ a Zstd-in-7Z decoder registration, and TAR pax reading fixes for archives made b
   the engine reads hostile archives. Entries go ahead 2,048 at a time while 7zz still lists; when those turn
   out to be the whole listing, the reply says only how many there were (`sentAhead`) and Stow uses the ones it
   has. When they don't (names repaired, another reading of the archive), the reply has all of them.
-- **Reading without copying** (#508, `Shared/ArchiveInput.swift`): the engine clones the opened file into a
-  private folder (`fclonefileat`, from the descriptor), named like the archive, and 7zz reads the clone. On
-  APFS that takes no time and no space, so opening and checking need no free space, and extracting only what
-  the files take. Three things follow from it:
+- **Reading without copying** (#508, `App/Engine/ArchiveClones.swift`, `Shared/ArchiveInput.swift`): Stow clones
+  the opened file into a private folder of its own (`fclonefileat`), named like the archive, and sends the
+  engine a bookmark of that folder with the open file. The bookmark lets the engine, and the 7zz it starts, into this
+  folder and nothing beside it. On APFS a clone takes no time and no space, so opening and checking need no
+  free space, and extracting only what the files take. Four things follow from it:
   - *A copy when it has to be.* Only a file on the same disk as Stow's container can be cloned. One on an
     external or network disk is copied, as every archive was before 0.1.24. A numbered set whose names Stow
     writes for 7-Zip (`ZipNames`) is joined into one copy first. Nothing ever writes to the file that was opened.
-  - *Never the opened file by a path.* 0.1.24 gave 7zz a link to `/dev/fd/N` instead of a clone. Opening that
-    is a new access to the file: for one in Downloads, on the Desktop, in Documents or on an external disk,
-    macOS asked the person whether Stow may read the folder, and the engine hung in `open()` until they
-    answered. A development build that had been allowed before showed nothing, and neither did tests, whose
-    files are elsewhere. `scripts/check-protected-folder.sh` looks for it with a name macOS doesn't know.
+  - *The engine only reads from the descriptors it's sent.* The files are open to Stow, not to the engine. 0.1.24
+    gave 7zz a link to `/dev/fd/N`, and opening that is a new access to the file, as `fclonefileat` from the
+    engine is. The sandbox refuses both. For a file in Downloads, on the Desktop, in Documents or on an external
+    disk, macOS first asks the person whether Stow may read the folder, and the engine hangs until they answer.
+  - *It only shows in a sandboxed app that macOS hasn't asked about before.* Tests have their files elsewhere, and a
+    copy signed again without its entitlements is allowed more. `scripts/check-protected-folder.sh` keeps them,
+    uses a new name, and reads in macOS's log what was refused and asked. `theSandboxedEngineReadsStowsClone`
+    has the engine list an archive that's only left in the clone.
   - *A file that changes.* `SevenZip.reading` compares each file's size and modification time before and
     after. Written to meanwhile, the operation fails with `changedOnDisk`, whatever 7-Zip made of it: TAR has no
     checksum that would tell. A file that was replaced, renamed or deleted is read to its end as it was. A
