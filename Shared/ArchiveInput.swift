@@ -33,7 +33,9 @@ nonisolated final class SharedFolder: Sendable {
 
     init(bookmark: Data) throws {
         var isStale = false
-        url = try URL(resolvingBookmarkData: bookmark, options: [], relativeTo: nil, bookmarkDataIsStale: &isStale)
+        // Otherwise it starts here already, and a second time below, and one of them never ends.
+        url = try URL(resolvingBookmarkData: bookmark, options: .withoutImplicitStartAccessing, relativeTo: nil,
+                      bookmarkDataIsStale: &isStale)
         guard url.startAccessingSecurityScopedResource() else { throw CocoaError(.fileReadNoPermission) }
     }
 

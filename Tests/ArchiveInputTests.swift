@@ -203,6 +203,21 @@ struct ArchiveInputTests {
         }
     }
 
+    /// macOS lets a process have only so many such folders at a time. With one left behind each time,
+    /// the 2,100th fails, and the engine copies every archive from then on.
+    @Test func accessToAFolderEndsWithIt() throws {
+        let folder = try TemporaryFolder()
+        defer { folder.cleanUp() }
+        for round in 0..<2_500 {
+            try autoreleasepool {
+                let shared = folder.url.appending(path: "\(round)")
+                try #require(mkdir(shared.path, 0o700) == 0)
+                defer { rmdir(shared.path) }
+                _ = try SharedFolder(bookmark: SharedFolder.bookmark(for: shared))
+            }
+        }
+    }
+
     /// A clone of anything but the file as it is now is no good, and the file is copied.
     @Test func onlyAnExactCloneIsRead() throws {
         let folder = try TemporaryFolder()
