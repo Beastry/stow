@@ -4,8 +4,8 @@ import QuickLookUI
 import SwiftUI
 
 /// Stow's Quick Look extension: Space on an archive in Finder lists it (never extracts) and shows
-/// the tree with a one-line Checkup. Quick Look extensions may not launch processes, so it carries
-/// its own copy of the sandboxed engine (Contents/XPCServices) and sends it the file as a handle.
+/// the tree with a one-line Checkup. Quick Look extensions may not launch processes, so it uses
+/// the sandboxed engine it shares with Stow (`EngineHost`) and sends it the file as a handle.
 final class PreviewViewController: NSViewController, QLPreviewingController {
     nonisolated private static let log = Logger(subsystem: "app.stow.Stow.QuickLook", category: "preview")
 

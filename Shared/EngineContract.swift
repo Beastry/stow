@@ -12,7 +12,8 @@ import Foundation
 /// reverse: Stow streams the files to pack as an Apple Archive, the engine compresses them in its container
 /// and streams the finished archive back. Beside those folders of Stow's the engine reaches nothing.
 nonisolated enum EngineContract {
-    static let serviceName = "app.stow.Stow.Engine"
+    /// Where the engine is in Stow.app. To connect to it, see `EngineHost`.
+    static let bundlePath = "Contents/Frameworks/StowEngineHost.framework/Versions/A/XPCServices/StowEngine.xpc"
     /// 2: `create`.
     /// 3: `edit`, `sendFile`.
     /// 5: streaming list chunks.

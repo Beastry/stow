@@ -24,10 +24,10 @@ contents, and a slash in a name reads as a colon.
   The source checksum and patch/recipe hash are pinned; CI/local caches include both.
 
 `Stow.app/Contents/Resources/7-Zip-Stow-Source.tar.xz` holds the complete corresponding modified
-source, upstream makefiles, Stow patch and build recipe, excluding generated objects. It is there
-once for both copies of the executable: the app's `StowEngine.xpc` and the one nested in Quick Look.
-Each `StowEngine.xpc/Contents/Resources/` contains `7-Zip-License.txt`. The executables in the app
-have their symbol names removed (`strip`), which changes no code.
+source, upstream makefiles, Stow patch and build recipe, excluding generated objects. The
+executable is in `StowEngine.xpc`, in `Contents/Frameworks/StowEngineHost.framework`, with its
+`7-Zip-License.txt` in the service's `Contents/Resources`. Its symbol names are removed (`strip`),
+which changes no code.
 You can rebuild/replace this separate executable and re-sign the app as LGPL allows.
 The source archive's `STOW-MODIFICATIONS.txt` identifies the changes. No fork library or
 external codec plugin is loaded at runtime.

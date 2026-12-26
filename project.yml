@@ -63,7 +63,7 @@ targets:
         buildPhase: resources
       - path: THIRD_PARTY_NOTICES.md
         buildPhase: resources
-      # The source of the modified 7zz, once for both engines (LGPL, see THIRD_PARTY_NOTICES.md).
+      # The source of the modified 7zz (LGPL, see THIRD_PARTY_NOTICES.md).
       # Optional only for xcodegen: without scripts/fetch-7zip.sh the build stops.
       - path: Vendor/7zip/7-Zip-Stow-Source.tar.xz
         buildPhase: resources
@@ -73,7 +73,7 @@ targets:
         type: folder
         buildPhase: resources
     dependencies:
-      - target: StowEngine
+      - target: StowEngineHost
       - target: StowQuickLook
       - target: StowFinderSync
       - package: zstd
@@ -331,9 +331,30 @@ targets:
           strip -no_code_signature_warning "${SCRIPT_OUTPUT_FILE_0}"
           codesign --force --sign "${EXPANDED_CODE_SIGN_IDENTITY:--}" --options runtime \
             --entitlements "${SCRIPT_INPUT_FILE_2}" "${SCRIPT_OUTPUT_FILE_0}"
-  # Quick Look preview for archives in Finder. Lists (never extracts) through its own copy of the
-  # engine: Quick Look extensions may not launch processes, and don't find the app's XPC services
-  # (ARCHITECTURE.md › Why the engine is there twice).
+  # Holds StowEngine.xpc for the app and the Quick Look extension: both load it, and macOS finds the
+  # services of a loaded framework (ARCHITECTURE.md › One engine for the app and Quick Look).
+  StowEngineHost:
+    type: framework
+    platform: macOS
+    sources:
+      - path: EngineHost
+    dependencies:
+      - target: StowEngine
+        embed: true
+        link: false
+        copy:
+          destination: productsDirectory
+          subpath: $(CONTENTS_FOLDER_PATH)/XPCServices
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: app.stow.Stow.EngineHost
+        PRODUCT_NAME: StowEngineHost
+        GENERATE_INFOPLIST_FILE: YES
+        SWIFT_DEFAULT_ACTOR_ISOLATION: nonisolated
+        APPLICATION_EXTENSION_API_ONLY: YES
+        SKIP_INSTALL: YES
+  # Quick Look preview for archives in Finder. Lists (never extracts) through the app's engine: Quick
+  # Look extensions may not launch processes themselves.
   StowQuickLook:
     type: app-extension
     platform: macOS
@@ -357,11 +378,9 @@ targets:
       - path: App/Engine/ArchiveClones.swift
       - path: App/Engine/ArchiveEngine.swift
     dependencies:
-      - target: StowEngine
-        embed: true
-        copy:
-          destination: wrapper
-          subpath: Contents/XPCServices
+      # In the app's Contents/Frameworks.
+      - target: StowEngineHost
+        embed: false
     info:
       path: QuickLook/Info.plist
       properties:

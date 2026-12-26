@@ -122,7 +122,7 @@ struct ProblemReportTests {
 
     /// Asks the 7-Zip in the app, so a new pin can't leave reports with the old version.
     @Test func theEngineVersionIsTheBundledOne() throws {
-        let tool = Bundle.main.bundleURL.appending(path: "Contents/XPCServices/StowEngine.xpc/Contents/MacOS/7zz")
+        let tool = Bundle.main.bundleURL.appending(path: EngineContract.bundlePath + "/Contents/MacOS/7zz")
         let binary = try Data(contentsOf: tool, options: .mappedIfSafe)
         #expect(binary.range(of: Data("7-Zip (z) \(ErrorReport.engineVersion)-stow".utf8)) != nil)
     }

@@ -16,7 +16,7 @@ nonisolated struct SevenZip: Sendable {
     static func bundled(in bundle: Bundle = .main) -> SevenZip? {
         let candidates = [
             bundle.url(forAuxiliaryExecutable: "7zz"),
-            bundle.bundleURL.appending(path: "Contents/XPCServices/StowEngine.xpc/Contents/MacOS/7zz"),
+            bundle.bundleURL.appending(path: EngineContract.bundlePath + "/Contents/MacOS/7zz"),
         ]
         return candidates.compactMap(\.self)
             .first { FileManager.default.isExecutableFile(atPath: $0.path) }

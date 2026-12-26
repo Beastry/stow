@@ -73,7 +73,7 @@ engine_peak=0 shown=0
 while kill -0 $pid 2>/dev/null; do
   lines=("${(@f)$(grep '^speed-run ' "$log" 2>/dev/null || true)}")
   while (( shown < ${#lines} )) && [[ -n ${lines[shown + 1]} ]]; do (( shown += 1 )); print -r -- "${lines[shown]}"; done
-  for engine in $(pgrep -f "$copy/Contents/XPCServices/StowEngine.xpc" || true); do
+  for engine in $(pgrep -f "$copy/Contents/.*/StowEngine.xpc/" || true); do
     peak=$(footprint -p $engine -f bytes --noCategories 2>/dev/null | awk '/phys_footprint_peak:/ { print $2; exit }') || true
     [[ $peak == <-> ]] && (( peak > engine_peak )) && engine_peak=$peak
   done

@@ -136,7 +136,7 @@ entitlements_of() { # <bundle> <out.plist>
 
 log "Signing nested code"
 ent_dir=$(mktemp -d); trap 'rm -rf "$ent_dir"' EXIT
-# 1. 7zz, a helper executable in each StowEngine.xpc copy: sandboxed, inherits the engine's sandbox.
+# 1. 7zz, a helper executable in StowEngine.xpc: sandboxed, inherits the engine's sandbox.
 while IFS= read -r -d '' sz; do
   sign "$sz" --identifier org.7-zip.7zz --entitlements Engine/7zz.entitlements
 done < <(find "$APP" -type f -name 7zz -print0)
@@ -158,7 +158,7 @@ if [[ -d $sparkle ]]; then
   sign "$sparkle"
   echo "    signed ${sparkle#"$OUT_DIR"/} (Installer.xpc, Downloader.xpc, Autoupdate, Updater.app)"
 fi
-# 4. Our bundles, deepest first (QuickLook's private StowEngine.xpc before the appex, the app last).
+# 4. Our bundles, deepest first (StowEngine.xpc before the framework it's in, the app last).
 i=0
 while IFS= read -r bundle; do
   i=$((i + 1))

@@ -55,7 +55,7 @@ Actions extensions and any plugin marketplace are only a demand-driven long-term
 | Engine | Bundled official `7zz` + ZIPFoundation | Bundled official `7zz` (pinned, checksum-verified) |
 | Parsing process | `ArcZipArchiveService.xpc` (no sandbox entitlements) | `StowEngine.xpc`, **sandboxed**, gets a read-only file handle, never a path |
 | Main app | **Not sandboxed**; onboarding asks for Full Disk Access | Sandboxed, user-selected files only. Finder actions ask once per folder (security-scoped bookmark, ARCHITECTURE › Sandbox and Finder actions); installs use a one-time folder grant |
-| Extensions | Finder Sync (`com.apple.FinderSync`), Quick Look preview (zip/7z/tar only) | Both; Quick Look covers all 34 registered types and runs its own sandboxed engine copy |
+| Extensions | Finder Sync (`com.apple.FinderSync`), Quick Look preview (zip/7z/tar only) | Both; Quick Look covers all 34 registered types and uses Stow's sandboxed engine |
 | Services menu | 5 Finder services | Same set |
 | Updates | Sparkle | Sparkle (open-source appcast on GitHub Releases) |
 | Licensing | Ed25519-signed licenses, device seats, trial, Keychain | **None** — open source |

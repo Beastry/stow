@@ -8,7 +8,7 @@ struct LicenseTextTests {
     @Test(arguments: [
         "Contents/Resources/LICENSE",
         "Contents/Resources/THIRD_PARTY_NOTICES.md",
-        "Contents/XPCServices/StowEngine.xpc/Contents/Resources/7-Zip-License.txt",
+        EngineContract.bundlePath + "/Contents/Resources/7-Zip-License.txt",
     ])
     func fitsItsLongestLine(path: String) throws {
         let text = try String(contentsOf: Bundle.main.bundleURL.appending(path: path), encoding: .utf8)
