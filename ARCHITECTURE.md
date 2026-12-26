@@ -36,8 +36,9 @@ a Zstd-in-7Z decoder registration, and TAR pax reading fixes for archives made b
     write that puts the old size and time back isn't noticed; formats with checksums still fail on it.
 - **Split archives:** Stow sends the parts one by one (`addPart`), and 7-Zip finds them by name beside the
   first. Numbered parts (`.001`) are one file cut up: 7-Zip lists that file as an archive around the real one,
-  a level both listing parsers skip. They can be cut from a ZIP, a 7Z or any TAR but LZ4's and LZIP's, and
-  open from any part. Nothing says how many there are, so the last one missing shows only as data that ends early: a TAR
+  a level both listing parsers skip. They can be cut from a ZIP, a 7Z or any TAR, and
+  open from any part. 7-Zip doesn't read `.tar.lz4` and `.tar.lz`, and Stow's own readers take one file, so the
+  engine joins their parts first, which takes the archive's size on disk. Nothing says how many there are, so the last one missing shows only as data that ends early: a TAR
   in parts that could be cut off is listed only when its whole stream reads. Only the end of an archive
   is shorter than its other parts, so a set with a short last part is damaged when it can't be read, and shows
   what a whole one would; with parts of one size, or one part, 7-Zip's words decide whether one is missing
@@ -99,6 +100,11 @@ a Zstd-in-7Z decoder registration, and TAR pax reading fixes for archives made b
   volume, audits it again, and publishes with an exclusive rename. FSKit exFAT uses an exclusive,
   cancellable copy when that rename is unsupported; partial output is visible during copying.
   Rollback removes unchanged owned output and reports locations it cannot safely clean up.
+  So every file is written twice, and until the engine's are gone the contents need twice their size. Cloning
+  them instead isn't possible (tried 2026-12-26 on macOS 27.3): `fclonefileat` from a descriptor the engine
+  hands over fails with EPERM, for a file as for a folder, since the sandbox keeps Stow out of the engine's
+  container. An engine that wrote to the destination itself would need access to people's folders, and what
+  it writes would be marked "created by a sandboxed app" (see *Why staging lives in the destination*).
   7-Zip refuses links that go through another link, as in frameworks and Linux libraries, and links with
   "..". Stow makes those afterwards (`ContainedLinkRestoration`): only what the archive's own listing confirms,
   through directory handles that follow no link, and only when the target is there and inside. The rest,
