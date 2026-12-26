@@ -384,19 +384,19 @@ What fills the app, and what was tried (#515). MB are 10^6 bytes; everything is 
 Intel. `scripts/verify-app-bundle.sh` fails above its limits for the app and the DMG; raise them there when
 something is worth its size.
 
-| MB | Before | Now |
-|---|---|---|
-| Stow, the app's own code | 24.2 | 24.2 |
-| `7zz`, twice | 12.2 | 9.8 |
-| `StowEngine`, twice | 5.8 | 5.8 |
-| Source of the modified `7zz` | 3.3 | 1.7 |
-| Sparkle | 2.5 | 2.5 |
-| App icon and pictures | 2.0 | 2.0 |
-| String tables, five copies | 2.0 | 0.9 |
-| Code of the Quick Look and Finder extensions | 1.7 | 1.7 |
-| Everything else | 0.1 | 0.1 |
-| **App** | **53.9** | **48.8** |
-| **DMG** | **28.4** | **18.7** |
+| MB | 0.1.23 | 0.1.25 | Now |
+|---|---|---|---|
+| Stow, the app's own code | 24.2 | 25.2 | 25.2 |
+| `7zz`, twice until 0.1.25 | 12.2 | 9.9 | 4.9 |
+| `StowEngine`, twice until 0.1.25 | 5.8 | 6.3 | 3.2 |
+| Source of the modified `7zz` | 3.3 | 1.6 | 1.6 |
+| Sparkle | 2.5 | 2.7 | 2.7 |
+| App icon and pictures | 2.0 | 2.0 | 2.0 |
+| String tables, five copies until 0.1.25 | 2.0 | 0.9 | 0.8 |
+| Code of the Quick Look and Finder extensions | 1.7 | 1.9 | 1.9 |
+| Everything else, with the engine's framework | 0.1 | 0.1 | 0.2 |
+| **App** | **53.9** | **50.7** | **42.5** |
+| **DMG** | **28.4** | **19.0** | **16.0** |
 
 - **Every `7zz` loses its symbol names** as it is embedded, before it is signed. The one with names goes
   into the release's dSYMs archive, where it reads crash reports of the shipped one (same UUID).

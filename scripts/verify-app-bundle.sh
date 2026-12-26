@@ -103,7 +103,7 @@ fi
 # --- Size (#515) ----------------------------------------------------------------------------------
 # In MB (10^6 bytes), about 5% above what each took when the limit was set. Raise one only for something
 # worth its size, and say so in ARCHITECTURE.md › Size.
-app_limit=51 dmg_limit=20
+app_limit=45 dmg_limit=17
 check_size() { # <label> <bytes> <limit in MB>
   local size; size=$(awk -v b="$2" 'BEGIN { printf "%.1f", b / 1e6 }')
   if (( $2 <= $3 * 1000000 )); then ok "$1 is $size MB (limit $3)"
