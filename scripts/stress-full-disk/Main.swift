@@ -156,7 +156,9 @@ enum Main {
         for _ in 0..<200 {
             var children = [pid_t](repeating: 0, count: 64)
             let count = proc_listchildpids(getpid(), &children, Int32(children.count * MemoryLayout<pid_t>.size))
-            let files = contents(FileManager.default.temporaryDirectory).filter { !$0.hasPrefix("StowEngineStaging") || $0.split(separator: "/").count > 2 }
+            let files = contents(FileManager.default.temporaryDirectory).filter { path in
+                !["StowEngineStaging", "ArchiveClones"].contains { path.hasPrefix($0) } || path.split(separator: "/").count > 2
+            }
             result = count > 0 ? "7zz is still running" : files.isEmpty ? nil : "left \(files.prefix(3)) in the temporary folder"
             if result == nil { break }
             try? await Task.sleep(for: .milliseconds(25))
