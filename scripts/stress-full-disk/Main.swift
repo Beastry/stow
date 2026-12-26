@@ -6,11 +6,11 @@ import Foundation
 /// Runs Stow's own code with every amount of free space, from none to enough (#38). Each attempt must
 /// either give the right files or say that this disk is full, and leave nothing behind either way.
 ///
-///     check working|destination <mounted disk> <folder on another disk> <step in KB>
+///     check working|destination|only <mounted disk> <folder on another disk> <step in KB>
 @main
 enum Main {
     struct Problem: Error { var text: String }
-    static var disk = URL(filePath: "/"), home = URL(filePath: "/"), isWorking = true
+    static var disk = URL(filePath: "/"), home = URL(filePath: "/"), isWorking = true, isOnly = false
     static var ballast: URL { disk.appending(path: "ballast") }
 
     static func main() async {
@@ -18,6 +18,7 @@ enum Main {
         EngineHost.shared.start()
         let arguments = CommandLine.arguments
         isWorking = arguments[1] == "working"
+        isOnly = arguments[1] == "only"
         (disk, home) = (URL(filePath: arguments[2]), URL(filePath: arguments[3]))
         do {
             let problems = try await sweep(step: Int64(arguments[4])!)
@@ -30,6 +31,12 @@ enum Main {
 
     static func sweep(step: Int64) async throws -> Int {
         let tree = try folder("tree"), extra = try folder("extra"), place = isWorking ? home.appending(path: "place") : disk.appending(path: "place")
+        if isOnly {
+            let shared = try folder("shared")
+            guard Extraction.letsEngineIn(disk), (try? SharedFolder(bookmark: SharedFolder.bookmark(for: shared))) != nil else {
+                throw Problem(text: "the engine doesn't get to extract into the destination")
+            }
+        }
         try fill(tree, bytes: 230_000)
         try fill(extra, bytes: 50_000)
         let wanted = try hashes(tree), all = items(in: tree)
@@ -115,7 +122,7 @@ enum Main {
         var problems = 0
         for (name, edited, run) in operations {
             // Some need only one of the two disks, and TAR.ZST needs the encoder.
-            if isWorking ? name.hasPrefix("change") : name.hasPrefix("list") || name.hasPrefix("verify") { continue }
+            if !isOnly, isWorking ? name.hasPrefix("change") : name.hasPrefix("list") || name.hasPrefix("verify") { continue }
             if name.contains("ZST"), !Zstd.isAvailable { continue }
             var kilobytes: Int64 = 0, worked = 0, full = 0, shown = 0
             func report(_ problem: String) {
@@ -136,7 +143,8 @@ enum Main {
                     full += 1
                     var wrong = (error as? Problem)?.text
                     let failure = EngineError(error)
-                    if wrong == nil, failure.failure != (isWorking ? .workingDiskFull : .diskFull) { wrong = "\(failure.failure): \(failure.message)" }
+                    let expected: [EngineFailure] = isOnly ? [.diskFull, .workingDiskFull] : [isWorking ? .workingDiskFull : .diskFull]
+                    if wrong == nil, !expected.contains(failure.failure) { wrong = "\(failure.failure): \(failure.message)" }
                     if wrong == nil, edited == nil, !contents(place).isEmpty { wrong = "left \(contents(place).prefix(3))" }
                     if let wrong { report(wrong) }
                 }
