@@ -355,6 +355,48 @@ struct LZ4ArchiveTests {
         #expect(report.basis == .stream && report.coverage == .all)
     }
 
+    /// 7-Zip puts numbered parts together itself, but reads neither format. Stow's readers get them joined.
+    @Test(arguments: ["LZ4/sample.tar.lz4", "LZIP/sample.tar.lz"])
+    func numberedPartsOpenFromAnyOfThem(fixture: String) async throws {
+        let folder = try TemporaryFolder()
+        defer { folder.cleanUp() }
+        let whole = try LZ4Fixture.url("").deletingLastPathComponent().appending(path: fixture), data = try Data(contentsOf: whole)
+        let wanted = try await ArchiveEngine.shared.list(whole), size = data.count / 3 + 100
+        let parts = try stride(from: 0, to: data.count, by: size).enumerated().map { index, start in
+            let url = folder.url.appending(path: "Trip." + whole.lastPathComponent.split(separator: ".").dropFirst().joined(separator: ".") + ".00\(index + 1)")
+            try data[start ..< min(start + size, data.count)].write(to: url)
+            return url
+        }
+        try #require(parts.count == 3 && wanted.entries.count { !$0.isFolder } == 2)
+        for part in parts {
+            let listing = try await ArchiveEngine.shared.list(part)
+            #expect(listing.entries.map(\.path) == wanted.entries.map(\.path) && listing.type == wanted.type)
+        }
+        let archive = Archive(listing: try await ArchiveEngine.shared.list(parts[0]), url: parts[0])
+        #expect(archive.packedSize == Int64(data.count) && Extraction.folderName(for: archive) == "Trip")
+        let out = try newFolder(folder), other = try newFolder(folder)
+        _ = try await Extraction.run(archive, selection: nil, to: out) { _ in }
+        _ = try await Extraction.run(Archive(listing: wanted, url: whole), selection: nil, to: other) { _ in }
+        #expect(try Data(contentsOf: out.appending(path: "Trip/Docs/payload.txt")) == Data(contentsOf: other.appending(path: "sample/Docs/payload.txt")))
+        #expect(try await ArchiveCheck.run(parts[1]).coverage == .all)
+
+        // One in the middle that's damaged isn't one that's missing.
+        var middle = try Data(contentsOf: parts[1])
+        middle[middle.count / 2] ^= 0xFF
+        try middle.write(to: parts[1])
+        let damaged = await expectEngineFailure(.failed) { try await ArchiveCheck.run(parts[0]) }
+        #expect(Failure(try #require(damaged), .verify, name: parts[0].lastPathComponent).kind == .damaged)
+        await #expect(throws: Never.self) { try await ArchiveEngine.shared.list(parts[0]) }
+        try data[size ..< size * 2].write(to: parts[1])
+
+        // Without the last one, and with the first alone. All of one size, so only the end tells.
+        for part in parts.reversed().dropLast() {
+            try FileManager.default.removeItem(at: part)
+            await expectEngineFailure(.missingVolume) { try await ArchiveEngine.shared.list(parts[0]) }
+            await expectEngineFailure(.missingVolume) { try await ArchiveCheck.run(parts[0]) }
+        }
+    }
+
     /// As `aDamagedTarballNeverExtracts` for the formats 7-Zip reads (#423).
     @Test(arguments: ["independent.lz4", "sample.tar.lz4"], TarballTests.Damage.allCases)
     func damageNeverExtractsOrVerifies(fixture: String, damage: TarballTests.Damage) async throws {

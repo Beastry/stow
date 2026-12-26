@@ -81,9 +81,13 @@ nonisolated extension SevenZip {
 
         private init(cloning parts: [ArchiveInput.Part]) throws(EngineError) {
             guard let first = parts.first else { throw EngineError(.failed) }
-            let folder = try Self.makeFolder()
-            self.init(path: Self.place(of: first.name, in: folder).path, parts: parts, folder: folder)
+            let folder = try Self.makeFolder(), joined = parts.count > 1 ? SplitArchive.joinedName(first.name) : nil
+            self.init(path: Self.place(of: joined ?? first.name, in: folder).path, parts: parts, folder: folder)
             do throws(EngineError) {
+                if joined != nil {
+                    try Self.copy(parts, to: URL(filePath: path))
+                    return
+                }
                 for (part, stamp) in zip(parts, stamps) {
                     let place = Self.place(of: part.name, in: folder)
                     // A folder could be cloned as well. Copying one says what's wrong.
@@ -101,8 +105,9 @@ nonisolated extension SevenZip {
         /// Whether the sizes of numbered parts say that the last one is there.
         var hasEveryPart: Bool { isNumbered && SplitArchive.hasEveryPart(stamps.map(\.size)) }
 
-        /// LZ4, or LZIP, which Stow reads itself as well. Not for numbered parts: the first one says nothing about the rest.
-        var isLZ4: Bool { !isNumbered && (LZ4.isStream(atPath: path) || Lzip.isStream(atPath: path)) }
+        /// LZ4, or LZIP, which Stow reads itself as well. Not for numbered parts that weren't joined: the first one says
+        /// nothing about the rest.
+        var isLZ4: Bool { (!isNumbered || SplitArchive.joinedName(parts[0].name) != nil) && (LZ4.isStream(atPath: path) || Lzip.isStream(atPath: path)) }
 
         /// What the first bytes say, whatever the name: one compressed file, or an archive with files of its own.
         enum Start { case stream, archive }
