@@ -6,8 +6,9 @@ nonisolated enum ArchiveInput: Sendable {
     case file(URL)
     case descriptor(FileHandle, name: String)
     /// Every file of a set that 7-Zip puts together itself, the one it opens first: numbered parts
-    /// (`SplitArchive`), or parts with headers of their own (`LinkedSet`).
-    case parts([Part])
+    /// (`SplitArchive`), or parts with headers of their own (`LinkedSet`). With one part, a whole archive.
+    /// `clones`: where Stow has put clones of them.
+    case parts([Part], clones: SharedFolder? = nil)
 
     struct Part: Sendable {
         let handle: FileHandle
@@ -20,8 +21,27 @@ nonisolated enum ArchiveInput: Sendable {
         switch self {
         case .file(let url): url.lastPathComponent
         case .descriptor(_, let name): (name as NSString).lastPathComponent
-        case .parts(let parts): ((parts.first?.name ?? "") as NSString).lastPathComponent
+        case .parts(let parts, _): ((parts.first?.name ?? "") as NSString).lastPathComponent
         }
+    }
+}
+
+/// A folder that Stow lets the engine into. The access came with the bookmark, covers nothing beside the
+/// folder, and ends with this object. 7-Zip has it as well when it's started meanwhile.
+nonisolated final class SharedFolder: Sendable {
+    let url: URL
+
+    init(bookmark: Data) throws {
+        var isStale = false
+        url = try URL(resolvingBookmarkData: bookmark, options: [], relativeTo: nil, bookmarkDataIsStale: &isStale)
+        guard url.startAccessingSecurityScopedResource() else { throw CocoaError(.fileReadNoPermission) }
+    }
+
+    deinit { url.stopAccessingSecurityScopedResource() }
+
+    /// What the engine needs to get into `folder`.
+    static func bookmark(for folder: URL) throws -> Data {
+        try folder.bookmarkData(options: [], includingResourceValuesForKeys: nil, relativeTo: nil)
     }
 }
 
@@ -45,17 +65,19 @@ nonisolated extension SevenZip {
         return result
     }
 
-    /// What 7-Zip opens: the file at a path, or a private folder with a clone of each open file. A clone
-    /// takes no time and no space, however large the archive is (#508). Files on another disk are copied.
+    /// What 7-Zip opens: the file at a path, Stow's clones of the open files (`ArchiveClones`), or copies.
     ///
-    /// Never the opened files themselves, not even by way of their descriptors (`/dev/fd/N`): for one in
-    /// Downloads, on the Desktop or on an external disk, macOS then asks the person whether Stow may read
-    /// that folder, and the engine hangs until they answer (0.1.24).
+    /// The engine only ever reads from the descriptors it's sent. It has no access to the files: opening
+    /// them again (`/dev/fd/N`) or cloning them from here, the sandbox refuses. For one in Downloads, on the
+    /// Desktop or on an external disk, macOS first asks the person whether Stow may read that folder, and
+    /// the engine hangs until they answer (0.1.24).
     struct Prepared: Sendable {
         let path: String
         /// The opened files that `folder` has clones of.
         let parts: [ArchiveInput.Part]
         private let folder: URL?
+        /// Kept for as long as 7-Zip reads from it.
+        private let clones: SharedFolder?
         /// `parts` as they were at the start.
         private let stamps: [Stamp]
 
@@ -67,28 +89,29 @@ nonisolated extension SevenZip {
             if Task.isCancelled { throw EngineError(.cancelled) }
             switch input {
             case .file(let url): self.init(path: url.path, parts: [], folder: nil)
-            case .descriptor(let handle, let name): try self.init(cloning: [.init(handle: handle, name: name)])
-            case .parts(let parts): try self.init(cloning: parts)
+            case .descriptor(let handle, let name): try self.init(parts: [.init(handle: handle, name: name)])
+            case .parts(let parts, let clones): try self.init(parts: parts, clones: clones)
             }
         }
 
-        private init(path: String, parts: [ArchiveInput.Part], folder: URL?) {
+        private init(path: String, parts: [ArchiveInput.Part], folder: URL?, clones: SharedFolder? = nil) {
             self.path = path
             self.parts = parts
             self.folder = folder
+            self.clones = clones
             stamps = parts.map { Stamp($0.handle.fileDescriptor) }
         }
 
-        private init(cloning parts: [ArchiveInput.Part]) throws(EngineError) {
+        private init(parts: [ArchiveInput.Part], clones: SharedFolder? = nil) throws(EngineError) {
             guard let first = parts.first else { throw EngineError(.failed) }
+            if let clones, parts.allSatisfy({ Self.isClone(Self.place(of: $0.name, in: clones.url), of: $0) }) {
+                self.init(path: Self.place(of: first.name, in: clones.url).path, parts: parts, folder: nil, clones: clones)
+                return
+            }
             let folder = try Self.makeFolder()
             self.init(path: Self.place(of: first.name, in: folder).path, parts: parts, folder: folder)
             do throws(EngineError) {
-                for (part, stamp) in zip(parts, stamps) {
-                    let place = Self.place(of: part.name, in: folder)
-                    // A folder could be cloned as well. Copying one says what's wrong.
-                    if !stamp.isFile || !Self.clone(part, to: place) { try Self.copy([part], to: place) }
-                }
+                for part in parts { try Self.copy([part], to: Self.place(of: part.name, in: folder)) }
             } catch {
                 cleanUp()
                 throw error
@@ -180,9 +203,13 @@ nonisolated extension SevenZip {
             var seconds = 0
             var nanoseconds = 0
 
+            /// `stat` leaves nothing when it fails, and that's no file.
             init(_ descriptor: Int32) {
                 var info = stat()
-                guard fstat(descriptor, &info) == 0 else { return }
+                self.init(fstat(descriptor, &info) == 0 ? info : stat())
+            }
+
+            init(_ info: stat) {
                 isFile = info.st_mode & S_IFMT == S_IFREG
                 size = Int64(info.st_size)
                 (seconds, nanoseconds) = (info.st_mtimespec.tv_sec, info.st_mtimespec.tv_nsec)
@@ -212,21 +239,17 @@ nonisolated extension SevenZip {
             return folder
         }
 
-        private static func place(of name: String, in folder: URL) -> URL {
+        static func place(of name: String, in folder: URL) -> URL {
             let name = (name as NSString).lastPathComponent
             return folder.appending(path: name.isEmpty || name == "." || name == ".." ? "archive" : name)
         }
 
-        /// False when the disk can't, or the file is on another one.
-        private static func clone(_ part: ArchiveInput.Part, to url: URL) -> Bool {
-            guard fclonefileat(part.handle.fileDescriptor, AT_FDCWD, url.path, UInt32(CLONE_NOOWNERCOPY)) == 0 else { return false }
-            // It's as locked as the original, and as closed to its owner. No other flag may go: some say
-            // how the contents are stored.
+        /// Whether the file at `url` is what `part` still holds: it's made before the engine gets either.
+        private static func isClone(_ url: URL, of part: ArchiveInput.Part) -> Bool {
             var info = stat()
-            let locks = UInt32(UF_IMMUTABLE | UF_APPEND)
-            if lstat(url.path, &info) == 0, info.st_flags & locks != 0 { chflags(url.path, info.st_flags & ~locks) }
-            chmod(url.path, 0o600)
-            return true
+            guard lstat(url.path, &info) == 0 else { return false }
+            let stamp = Stamp(info)
+            return stamp.isFile && stamp == Stamp(part.handle.fileDescriptor)
         }
 
         /// Bounded memory, and nobody's place in a file moves.

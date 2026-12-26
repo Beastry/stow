@@ -353,6 +353,7 @@ targets:
       - path: App/Model/NameOrder.swift
       - path: App/Model/SearchIndex.swift
       - path: App/Model/DiskImage.swift
+      - path: App/Engine/ArchiveClones.swift
       - path: App/Engine/ArchiveEngine.swift
     dependencies:
       - target: StowEngine

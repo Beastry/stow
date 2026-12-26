@@ -5,8 +5,8 @@ import Foundation
 /// The Objective-C surface stays tiny and stable; requests and replies travel as versioned JSON so
 /// fields can be added without touching it. Bump `version` for any change an older peer can't read.
 ///
-/// No file paths cross the boundary, only descriptors. Stow opens the archive and sends a read-only
-/// `FileHandle`; the engine extracts into its own container (the only place it can write), audits
+/// Stow opens the archive and sends a read-only `FileHandle`, and access to a private folder with a clone
+/// of it for 7-Zip to open (`addClones`); the engine extracts into its own container (the only place it can write), audits
 /// the result, and streams it back as an Apple Archive over a pipe Stow provides. Creating works the
 /// same way in reverse: Stow streams the files to pack as an Apple Archive, the engine compresses them
 /// in its container and streams the finished archive back. The engine never touches people's folders,
@@ -19,7 +19,8 @@ nonisolated enum EngineContract {
     /// 7: `addPart`.
     /// 8: `addPart` for numbered parts, which used to arrive joined.
     /// 9: `PackedEntries`, and listings without the entries that went ahead (`ArchiveListing.sentAhead`).
-    static let version = 9
+    /// 10: `addClones`.
+    static let version = 10
 }
 
 @objc(StowEngineProtocol)
@@ -30,6 +31,10 @@ nonisolated protocol EngineXPCProtocol {
     /// Sends one part of a split archive ahead of the operation that reads it, under the name
     /// 7-Zip looks for. The engine keeps them open until that operation ends or `discard` drops them.
     func addPart(_ part: FileHandle, named name: String, operation: String, reply: @escaping @Sendable (NSError?) -> Void)
+
+    /// Gives the operation that follows a folder with clones of the files it's sent (`ArchiveClones`), as
+    /// a bookmark that carries access to it. Without one, the engine copies them.
+    func addClones(in folder: Data, operation: String, reply: @escaping @Sendable (NSError?) -> Void)
 
     /// `name` is the archive's file name, a hint for format detection. `request`: JSON `ListRequest`.
     /// Replies with JSON `ArchiveListing`; its entries go ahead of it in `didListChunk`.
@@ -57,7 +62,7 @@ nonisolated protocol EngineXPCProtocol {
     /// Writes an extraction's (or creation's) output to `stream` as an uncompressed Apple Archive, closes it, replies.
     func send(operation: String, to stream: FileHandle, reply: @escaping @Sendable (NSError?) -> Void)
 
-    /// Deletes an extraction's output, and parts sent for an operation that didn't start.
+    /// Deletes an extraction's output, and what was sent for an operation that didn't start.
     func discard(operation: String)
 
     /// Stops a running listing, extraction or creation; its reply arrives with `EngineFailure.cancelled`.

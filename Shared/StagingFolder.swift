@@ -1,15 +1,15 @@
 import Darwin
 import Foundation
 
-/// Each engine process owns one staging directory across all its XPC connections.
-/// The kernel releases the ownership lock even if the process crashes or is killed.
-final class EngineStaging: Sendable {
+/// A folder for temporary files that belongs to one process. The next one to start removes those of
+/// processes that are gone: the kernel releases the ownership lock even if one crashes or is killed.
+nonisolated final class StagingFolder: Sendable {
     let directory: URL
     private let descriptor: Int32
 
-    init(temporary: URL = FileManager.default.temporaryDirectory) throws {
+    init(named name: String) throws {
         let manager = FileManager.default
-        let root = temporary.appending(path: "StowEngineStaging", directoryHint: .isDirectory)
+        let root = FileManager.default.temporaryDirectory.appending(path: name, directoryHint: .isDirectory)
         try manager.createDirectory(at: root, withIntermediateDirectories: true,
                                     attributes: [.posixPermissions: 0o700])
         let rootLock = try Self.openDirectory(root)

@@ -144,7 +144,7 @@ Install from the tap: `brew install --cask Beastry/tap/stow`.
 
 Before publishing, open an archive in Downloads with the draft's app:
 `scripts/check-protected-folder.sh /Volumes/Stow/Stow.app` (the mounted DMG). It uses a name macOS has never
-been asked about, as every new user's Mac hasn't. 0.1.24 was published without this and had to be withdrawn:
+been asked about, as every new user's Mac hasn't, and reads macOS's log, which takes an administrator's account. 0.1.24 was published without this and had to be withdrawn:
 it hung on every archive in Downloads until a macOS question was answered.
 
 If a published release turns out bad, `gh release edit v<previous> --latest` stops the update feed from
