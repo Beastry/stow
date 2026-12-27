@@ -86,6 +86,13 @@ final class AppState {
     private var openingStarted: ContinuousClock.Instant?
     /// Loading and open failures belong to Browser too, without a Welcome interlude.
     var usesBrowserWindow: Bool { browser != nil || isOpening || (openingName != nil && openFailure != nil) }
+    /// The welcome isn't up beside an archive (DESIGN.md). An archive that opened while the welcome asked
+    /// something has another window, and the welcome goes once it neither asks nor shows anything more.
+    var welcomeIsInTheWay: Bool {
+        !usesBrowserWindow && !glance.isShown && additionalSessions.contains { $0.browser != nil && ($0.glance.isShown || !$0.mainWindowDismissed) }
+            && packRequests.isEmpty && passwords.question == nil && openFailure == nil && cloudDownload == nil
+            && !packing.hasActivity && batch.jobs.isEmpty && verify.jobs.isEmpty
+    }
     var presentationDefaults = UserDefaults.standard
 
     func rememberArchiveWindow(_ window: SettingsKeys.ArchiveWindow) {
@@ -432,8 +439,26 @@ final class AppState {
     /// A step goes on when its window closes, and may find out only then that it needs a password. Its
     /// archive comes back to ask: nobody saw the question otherwise, and Stow, at work until it was
     /// answered, refused to quit.
-    private func comeBackToAsk() {
+    private func comeBackToAsk(_ model: BrowserModel?) {
         guard windowIsGone, !Task.isCancelled else { return }
+        comeBack(model)
+    }
+
+    /// It comes back when its step fails, too. Nobody was told otherwise, and Stow took itself to be at work.
+    /// The welcome can ask for a password, but has no place for a failure, so the archive takes over from it.
+    /// Not from another archive opened here since, nor from a sheet on the welcome: a click on the Dock icon
+    /// shows it once those have gone.
+    private func comeBackWithFailure(_ model: BrowserModel?) {
+        guard browser === model ? windowIsGone : browser == nil && !isOpening && packRequests.isEmpty && passwords.question == nil
+        else { return }
+        comeBack(model)
+    }
+
+    private func comeBack(_ model: BrowserModel?) {
+        // The last one is the one that's shown again.
+        if let index = finishingBrowsers.firstIndex(where: { $0.model === model }) {
+            finishingBrowsers.append(finishingBrowsers.remove(at: index))
+        }
         prepareToShowMainWindow()
         presentArchive()
     }
@@ -605,7 +630,11 @@ final class AppState {
     private func makeBrowser(_ archive: Archive, isListing: Bool = false,
                              installerCanvas: InstallerCanvasStart = .load) -> BrowserModel {
         let model = BrowserModel(archive: archive, isListing: isListing, installerCanvas: installerCanvas)
-        model.passwords = PasswordHook(prompt: passwords, prepare: { [weak self] in self?.comeBackToAsk() })
+        model.passwords = PasswordHook(prompt: passwords, prepare: { [weak self, weak model] in self?.comeBackToAsk(model) })
+        model.onStepFailed = { [weak self, weak model] in
+            guard let self, let model else { return }
+            self.comeBackWithFailure(model)
+        }
         // A retained background job may finish after a different archive has taken over.
         model.onArchiveGone = { [weak self, weak model] in
             guard let self, let model, self.browser === model, !self.isOpening else { return }
@@ -1136,6 +1165,21 @@ struct AppRoot: ViewModifier {
                 if isHost { BatchStack(queue: app.batch, verify: app.verify, clearance: controls) }
             }
             .onChange(of: app.usesBrowserWindow, initial: true) { _, browser in handOver(noArchive: !browser) }
+            .onChange(of: host == .welcome && app.welcomeIsInTheWay) { _, isInTheWay in
+                if isInTheWay { dismiss(app.welcomeWindow, id: "welcome") { app.welcomeIsInTheWay } }
+            }
+    }
+
+    /// SwiftUI doesn't dismiss a window under a sheet, and one that has just been answered is still sliding
+    /// away. The window goes after it, unless it's needed again by then.
+    private func dismiss(_ window: NSWindow?, id: String, when isInTheWay: @escaping () -> Bool) {
+        let dismissWindow = dismissWindow
+        dismissWindow(id: id)
+        guard let window, window.attachedSheet != nil else { return }
+        Task {
+            repeat { try? await Task.sleep(for: .milliseconds(50)) } while window.attachedSheet != nil
+            if isInTheWay() { dismissWindow(id: id) }
+        }
     }
 
     /// An archive opened in the welcome, or the Browser's archive closed: the other window takes
@@ -1149,8 +1193,9 @@ struct AppRoot: ViewModifier {
             return
         }
         guard !app.mainWindowDismissed else { return }
+        let window = host == .welcome ? app.welcomeWindow : app.archiveWindow
         if app.glance.isShown {
-            dismissWindow(id: host == .welcome ? "welcome" : "main")
+            dismiss(window, id: host == .welcome ? "welcome" : "main") { !isHost }
             return
         }
         let leaving: String, arriving: String?
@@ -1166,7 +1211,7 @@ struct AppRoot: ViewModifier {
             ApplicationLifecycle.shared.presenting(arriving)
             openWindow(id: arriving)
         }
-        dismissWindow(id: leaving)
+        dismiss(window, id: leaving) { !isHost }
         if host == .browser, arriving == nil { app.firstWindowGaveWay() }
     }
 }

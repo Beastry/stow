@@ -636,7 +636,8 @@ display/motion preferences.
 **One Pack sheet at a time.** What's set up in an open Pack sheet is never replaced. Another request
 for the same window (Finder's menu, the Tray, a folder dropped on the Dock icon) brings that window
 forward and opens its own sheet once this one closes. An archive opened while the welcome has a
-Pack sheet gets a window of its own.
+Pack sheet, or asks for a password, gets a window of its own. The welcome goes once that's answered
+and it has no progress or results left to show.
 
 **One archive or one per item (#366).** Said in the Pack sentence and, since the user couldn't
 find it there (2026-12-21), also by a segmented **One Archive / One per Item** at the end of the

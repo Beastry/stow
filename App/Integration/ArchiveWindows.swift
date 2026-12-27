@@ -68,8 +68,9 @@ extension AppState {
     func sessionForOpening(_ url: URL) -> AppState {
         let root = workspace
         if let existing = archiveSession(for: url) { return existing }
-        // An archive takes the welcome's place, and a Pack sheet open on it would start afresh over there.
-        if !root.usesBrowserWindow && !root.glance.isShown && root.packRequests.isEmpty { return root }
+        // An archive takes the welcome's place, and a sheet open on it would start afresh over there, without
+        // what's set up or typed in it.
+        if !root.usesBrowserWindow && !root.glance.isShown && root.packRequests.isEmpty && root.passwords.question == nil { return root }
         let session = AppState(workspaceOwner: root)
         session.presentationDefaults = root.presentationDefaults
         session.presentsArchiveWindows = root.presentsArchiveWindows
@@ -101,15 +102,17 @@ extension AppState {
 
     func openInBrowser(_ url: URL) {
         let destination = workspace.sessionForOpening(url)
-        if destination.passwords.question != nil || destination.isUnderSheet {
+        let hasArchive = destination.browser != nil || destination.isOpening
+        // The sheet that says why it couldn't be opened doesn't count: the file may be all right by now.
+        if destination.passwords.question != nil || hasArchive && destination.isUnderSheet {
             destination.presentArchive()
             return
         }
-        if destination.glance.isShown, destination.browser != nil || destination.isOpening {
+        if destination.glance.isShown, hasArchive {
             destination.glance.expand()
             return
         }
-        if destination.browser == nil && !destination.isOpening {
+        if !hasArchive {
             destination.glance.close()
             destination.open(url)
         }
