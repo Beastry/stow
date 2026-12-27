@@ -124,6 +124,19 @@ struct WindowClosingTests {
         }
     }
 
+    /// Its session stayed behind, with nothing in it.
+    @Test func anArchiveThatCantBeOpenedInGlanceLeavesNothing() async throws {
+        try await StowWindows.run { stow in
+            let (first, _) = try await stow.show("Archive.zip", in: .first)
+            first.glance.collapse(animated: false)
+            stow.app.openPreferred(try stow.archive("Broken.zip", .broken))
+            try await stow.until("why it can't be opened") { stow.app.additionalSessions.first?.glance.window?.attachedSheet != nil }
+            try stow.cancel(try #require(stow.app.additionalSessions.first?.glance.window?.attachedSheet))
+            try await stow.until("nothing of it is left") { stow.app.additionalSessions.isEmpty }
+            #expect(first.glance.isShown && stow.open("glance").count == 1)
+        }
+    }
+
     // MARK: The welcome beside an archive
 
     enum Asking: CaseIterable { case pack, password }
