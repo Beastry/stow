@@ -99,8 +99,7 @@ struct ReleaseRunSession {
         switch way {
         case .extracted:
             guard let model = session.browser else { throw Stuck(what: "no archive") }
-            model.extractAll()
-            try await until("Extract All didn't finish", within: .seconds(60)) { model.activity?.phase == .done }
+            try await extractAll(model)
         case .glance, .closeArchiveInGlance:
             session.glance.collapse(animated: true)
             try await until("Glance didn't open") { session.glance.window?.isVisible == true && session.archiveWindow?.isVisible != true }
@@ -147,13 +146,23 @@ struct ReleaseRunSession {
 
     private func extract() async throws {
         for session in app.archiveSessions {
-            guard let model = session.browser else { continue }
-            report("extract \(model.archive.name)")
-            let started = ContinuousClock.now
-            model.extractAll()
-            try await until("Extract All didn't finish", within: .seconds(120)) { model.activity?.phase == .done }
-            report("extracted \(Int((ContinuousClock.now - started) / .milliseconds(1))) \(model.archive.name)")
+            if let model = session.browser { try await extractAll(model) }
         }
+    }
+
+    /// The script waits longer for the next line after `extract`.
+    private func extractAll(_ model: BrowserModel) async throws {
+        let name = model.archive.name
+        report("extract \(name)")
+        let started = ContinuousClock.now
+        model.extractAll()
+        var failure: Failure?
+        try await until("Extract All didn't finish", within: .seconds(120)) {
+            if case .failed(let reason) = model.activity?.phase { failure = reason }
+            return failure != nil || model.activity?.phase == .done
+        }
+        if let failure { throw Stuck(what: "\(name) wasn't extracted: \(failure.title)") }
+        report("extracted \(Int((ContinuousClock.now - started) / .milliseconds(1))) \(name)")
     }
 
     private func glance(times: Int) async throws {

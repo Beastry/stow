@@ -54,7 +54,8 @@ TEAM = "YNQ2233752"
 LSREGISTER = "/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister"
 REPORTS = pathlib.Path.home() / "Library/Logs/DiagnosticReports"
 BIG = 200 << 20  # Bytes in the archive that must not be copied.
-SILENCE = 45  # Seconds without a word from Stow, whose own limits are 20.
+SILENCE = 45  # Seconds without a word from Stow, whose own limits are 20, …
+EXTRACTING = 140  # … and 120 for Extract All.
 
 
 class Unchecked(Exception):
@@ -148,18 +149,19 @@ class Stow:
 
     def follow(self, measuring=False):
         """Every line until Stow has gone. Then `gone`, or `hung` when it was stopped here."""
-        heard, was_running = time.monotonic(), True
+        heard, was_running, patience = time.monotonic(), True, SILENCE
         while True:
             for line in self.lines():
-                heard = time.monotonic()
+                heard, patience = time.monotonic(), EXTRACTING if line.startswith("extract ") else SILENCE
                 with open(self.log.with_suffix(".times.txt"), "a") as times: times.write(f"{heard - self.started:7.2f} {line}\n")
+                if line.startswith("stuck the display is asleep"): raise Unchecked(line.removeprefix("stuck "))
                 yield line
             if not was_running:
                 return (yield "gone")
             was_running = self.is_running
             if measuring:
                 self.measure()
-            if time.monotonic() - heard > SILENCE:
+            if time.monotonic() - heard > patience:
                 subprocess.run(["sample", str(self.pid), "2", "-file", self.log.with_suffix(".sample.txt")], capture_output=True)
                 self.stop()
                 return (yield "hung")
@@ -452,7 +454,7 @@ def main():
     app, parts = options.app.resolve(), options.only.split(",")
     if unknown := set(parts) - {*PARTS, *ASKED}: parser.error(f"no such part: {', '.join(unknown)}")
     if not (app / "Contents/MacOS/Stow").is_file(): parser.error(f"no Stow at {app}")
-    if is_locked(): sys.exit("The screen is locked, so no window would be drawn. Nothing was checked.")
+    if is_locked(): raise Unchecked("The screen is locked, so no window would be drawn. Nothing was checked.")
 
     signal.signal(signal.SIGTERM, lambda *_: sys.exit(1))
     work = pathlib.Path(tempfile.mkdtemp(prefix="stow-release-check.", dir="/private/tmp"))
@@ -465,9 +467,10 @@ def main():
         print(f"Stow {info['CFBundleShortVersionString']} ({info['CFBundleVersion']}), {app}", flush=True)
         if subprocess.run(["codesign", "--verify", "--deep", "--strict", app]).returncode: sys.exit("Its signature is broken.")
         for place, copy in check.copies.items():
-            subprocess.run([SCRIPTS / "copy-for-checking.sh", app, copy, f"{IDENTIFIER}.{place}"], check=True)
+            if subprocess.run([SCRIPTS / "copy-for-checking.sh", app, copy, f"{IDENTIFIER}.{place}"]).returncode:
+                raise Unchecked("No copy could be made of it, so nothing was checked.")
         if {"extracting", "closing", "glance"} & set(parts) and b"StowReleaseRun" not in (app / "Contents/MacOS/Stow").read_bytes():
-            sys.exit("This build has no ReleaseRun, so only the parts folders and opening can check it: --only folders,opening")
+            raise Unchecked("This build has no ReleaseRun, so only the parts folders and opening can check it: --only folders,opening")
         # These two mind neither each other nor what's in front.
         with concurrent.futures.ThreadPoolExecutor() as together: list(together.map(check.run, BESIDE & set(parts)))
         for part in PARTS + ASKED:
@@ -491,4 +494,8 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    try:
+        main()
+    except Unchecked as reason:
+        print(reason, file=sys.stderr)
+        sys.exit(2)
