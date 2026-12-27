@@ -140,6 +140,9 @@ final class ArchiveWindowController: NSWindowController {
         window.isReleasedWhenClosed = false
         window.tabbingMode = .disallowed
         window.toolbarStyle = .unified
+        // The Browser hides its title bar's background (#242). SwiftUI does that only in a window of
+        // its own; without this, another archive's title bar had a band with a line under it.
+        window.titlebarAppearsTransparent = true
         let host = NSHostingController(rootView: RootView().environment(session))
         host.sceneBridgingOptions = [.title, .toolbars]
         host.sizingOptions = [.minSize]
