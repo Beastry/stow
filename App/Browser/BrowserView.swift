@@ -159,7 +159,7 @@ struct BrowserView: View {
                 WindowReader { window in
                     window.isExcludedFromWindowsMenu = false
                     NSApp.addWindowsItem(window, title: model.archive.name, filename: false)
-                    editingDelegate.attach(window, model: model)
+                    editingDelegate.attach(window, model: model, isShown: !app.glance.isShown)
                     model.quickLook.attach(to: window)
                     model.dragOut.install(in: window)
                     app.glance.prepareMainWindow(window)

@@ -143,7 +143,7 @@ struct GlanceView: View {
         }
         .background {
             WindowReader { window in
-                editingDelegate.attach(window, model: model)
+                editingDelegate.attach(window, model: model, isShown: glance.isShown)
                 model.quickLook.attach(to: window)
                 model.dragOut.install(in: window)
             }

@@ -284,6 +284,8 @@ final class GlanceController: NSObject, NSWindowDelegate {
         window.displayIfNeeded()
         NSApp.activate()
         window.makeKeyAndOrderFront(nil)
+        // The archive is in Glance now, also when another app stays in front and Glance isn't key.
+        model?.editingWindow = window
         // Each time it shows, so they stay hidden whatever the window went through since.
         updateWindowControls()
     }

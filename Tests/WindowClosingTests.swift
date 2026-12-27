@@ -140,6 +140,45 @@ struct WindowClosingTests {
             try await stow.until("the Pack sheet") { stow.app.archiveSessions.contains { $0.packRequest != nil && $0.isUnderSheet } }
         }
     }
+
+    // MARK: The window an archive is in
+
+    /// While another app is in front, no window of Stow's is key. A Glance that had closed then went on as
+    /// the archive's window: a finished step didn't close the full one, and questions went where nobody
+    /// could see them. Tests run like that.
+    @Test(arguments: Place.allCases) func theArchiveIsInTheWindowThatShowsIt(place: Place) async throws {
+        try await StowWindows.run { stow in
+            let (session, window) = try await stow.show("Archive.zip", in: place)
+            let model = try #require(session.browser)
+            #expect(model.editingWindow === window)
+            session.glance.collapse(animated: false)
+            try await stow.until("Glance") { session.glance.window?.isVisible == true && !window.isVisible }
+            #expect(model.editingWindow === session.glance.window)
+            session.glance.expand(byKeyboard: true)
+            try await stow.until("the full window") { window.isVisible && !session.glance.isShown }
+            try await stow.pass(.milliseconds(200))
+            #expect(model.editingWindow === window)
+
+            // A step that's done, with Settings › Extraction set to close the window after it.
+            model.onCloseWindow?()
+            try await stow.until("closed") { !window.isVisible && session.browser == nil }
+        }
+    }
+
+    /// The hidden window's view is rebuilt for every archive the session opens.
+    @Test func aHiddenViewLeavesTheArchiveInItsWindow() {
+        let model = BrowserModel(archive: SampleArchive.make())
+        let full = NSWindow(contentRect: .zero, styleMask: [.titled], backing: .buffered, defer: false)
+        let glance = NSWindow(contentRect: .zero, styleMask: [.titled], backing: .buffered, defer: false)
+        let inFull = EditingWindowDelegate(), inGlance = EditingWindowDelegate()
+        defer { (full.delegate, glance.delegate) = (nil, nil) }
+        inFull.attach(full, model: model, isShown: true)
+        inGlance.attach(glance, model: model, isShown: false)
+        #expect(model.editingWindow === full)
+        inGlance.attach(glance, model: model, isShown: true)
+        inFull.attach(full, model: model, isShown: false)
+        #expect(model.editingWindow === glance)
+    }
 }
 
 /// The running app with its own windows, see-through: the first archive's and the welcome, which are

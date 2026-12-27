@@ -760,6 +760,9 @@ final class AppState {
             scopedURL = work.scopedURL
             sourceGrant = work.grant
         }
+        // A window kept from before is shown again. While another app is in front it doesn't become key,
+        // and Glance, which had the archive last, would go on taking its questions unseen.
+        if !glance.isShown, let archiveWindow { browser?.editingWindow = archiveWindow }
     }
 
     /// The menu-bar item, Tray contents and any resumable archive session stay live.
