@@ -1117,6 +1117,15 @@ transition frame by frame, by click and as after a key press, for review.
 - The documentation pages take the same colors and heading weights from `scripts/build-site.py`.
 - The picture links unfurl into is `Design/SocialCard.html`; its header has the command that retakes it.
 
+## README (`README.md`, 2026-12-26)
+
+- **The website's quiet, within GitHub's limits.** One column, short text, and lists that open with a few bold words.
+  GitHub draws borders and stripes around every table cell, so pictures and prose never go in tables.
+- **Two pictures, both as wide as the text:** the main window, then Quick Look, Glance and the Tray at one height.
+  They are real captures on a translucent panel, made with `Design/ReadmePictures.html` in light and dark.
+  Remake them when `scripts/website-shots.sh` retakes one of their captures.
+- **The four questions are headings,** and the Pack sentence is quoted as text, so it reads on a phone too.
+
 ## Not doing (on purpose)
 
 - No toolbar full of icons. Primary action (Extract) is prominent; the rest live in Actions and menus.
