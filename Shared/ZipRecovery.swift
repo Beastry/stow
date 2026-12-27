@@ -190,7 +190,7 @@ nonisolated extension SevenZip {
             let listed = Set(names)
             // There's room for only so many there; a folder's name covers what's in it.
             broken = names.filter { name in
-                isBroken(name) && !name.indices.contains { name[$0] == "/" && (listed.contains(String(name[..<$0])) || listed.contains(String(name[...$0]))) }
+                isBroken(name) && !PathParts.folders(of: name).contains { listed.contains($0) || listed.contains($0 + "/") }
             }
             if inOrder, !broken.isEmpty { pairs = names }
             let names = names.filter { !isBroken($0) }

@@ -481,15 +481,6 @@ enum Extraction {
         }
     }
 
-    /// "Report.pdf" → "Report 2.pdf"; folders ("v1.2" → "v1.2 2") and extensionless names just get the number.
-    nonisolated static func numbered(_ name: String, _ attempt: Int, isFolder: Bool = false) -> String {
-        guard attempt > 1 else { return name }
-        if isFolder { return "\(name) \(attempt)" }
-        let ext = (name as NSString).pathExtension
-        let stem = (name as NSString).deletingPathExtension
-        return ext.isEmpty || stem.isEmpty ? "\(name) \(attempt)" : "\(stem) \(attempt).\(ext)"
-    }
-
     /// "Harbor Handoff.zip" → "Harbor Handoff"; "logs.tar.gz" → "logs"; a set's "Trip.part1.rar" and
     /// "Trip.zip.001" → "Trip".
     static func folderName(for archive: Archive) -> String {

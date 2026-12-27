@@ -328,7 +328,7 @@ struct ListDisclosureTests {
         #expect(Set(deleted) == ["Docs", "read me.txt"])
         #expect(model.editSession.operations.count == 1)
         // A name that only starts the same isn't inside.
-        #expect(!ArchiveEntry.isInside(["Doc"], "Docs/plan.txt"))
+        #expect(!PathParts.isInside("Docs/plan.txt", anyOf: ["Doc"]))
     }
 
     @Test(.enabled(if: SevenZip.bundled() != nil, "7zz isn't bundled"))

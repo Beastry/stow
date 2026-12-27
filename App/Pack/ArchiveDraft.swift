@@ -151,7 +151,7 @@ final class ArchiveDraft: Identifiable {
                     var index = 1
                     while !taken.insert(PathParts.diskKey(candidate)).inserted {
                         index += 1
-                        candidate = Compatibility.numbered(root, index, of: rest.isEmpty ? file.source : nil)
+                        candidate = PathParts.numbered(root, index, isFolder: rest.isEmpty && file.source.map(Placement.isPlainFolder) ?? false)
                     }
                     mapped[root] = candidate
                 }
@@ -319,7 +319,7 @@ final class ArchiveDraft: Identifiable {
             var index = 1
             while !taken.insert(PathParts.diskKey(name)).inserted {
                 index += 1
-                name = Compatibility.numbered(url.lastPathComponent, index, of: url)
+                name = PathParts.numbered(url.lastPathComponent, index, isFolder: Placement.isPlainFolder(url))
             }
             guard try append(url, path: name) else { continue }
             var failure: Error?

@@ -48,7 +48,7 @@ nonisolated struct ArchivePasswordIdentity: Hashable, Sendable {
     static func isVaultable(_ url: URL) -> Bool {
         let path = url.standardizedFileURL.resolvingSymlinksInPath().path
         let temporary = FileManager.default.temporaryDirectory.standardizedFileURL.resolvingSymlinksInPath().path
-        return !path.hasPrefix(temporary + "/")
+        return PathParts.path(of: path, inside: temporary) == nil
     }
 }
 
