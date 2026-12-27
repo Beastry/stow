@@ -363,10 +363,6 @@ section { padding-bottom: var(--gap); }
   --x: linear-gradient(90deg, transparent, #000 5.5%, #000 94.5%, transparent); --y: linear-gradient(transparent, #000 4%, #000 96%, transparent);
   -webkit-mask-image: var(--x), var(--y); -webkit-mask-composite: source-in; mask-image: var(--x), var(--y); mask-composite: intersect;
 }
-.d-glance .pic::before {   /* the pointer it opened at */
-  content: ""; position: absolute; z-index: 1; left: 24px; top: 15px; width: 22px; height: 28px;
-  background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 22 28'%3E%3Cpath d='M2 2v20l5-4.6 3.3 7.7 3.6-1.6-3.3-7.5H17z' fill='%23000' stroke='%23fff' stroke-width='1.6' stroke-linejoin='round'/%3E%3C/svg%3E") center / contain no-repeat;
-}
 /* Pointing at a name or its window quiets the others. */
 @media (hover: hover) and (pointer: fine) {
   @container page (width > 960px) { .desk:has(article:hover) article:not(:hover) .pic { opacity: .28; } }
@@ -403,7 +399,6 @@ section { padding-bottom: var(--gap); }
   .d-quick .pic img { width: 560px; left: 0; transform: none; }
   .d-tray .pic img { width: 262px; }
   .d-glance .pic img { width: 336px; }
-  .d-glance .pic::before { left: calc(50% - 146px); top: 10px; }
 }
 @container page (width <= 620px) { .desk { grid-template-columns: minmax(0, 1fr); } .d-finder .pic { height: 320px; } }
 
@@ -690,7 +685,7 @@ footer { padding: 32px 0 56px; font-size: 14px; color: var(--ink-3); }
       </article>
       <article class="d-glance">
         <div class="pic"><picture><source srcset="assets/glance-dark.webp" media="(prefers-color-scheme: dark)"><img src="assets/glance-light.webp" width="1104" height="1224" loading="lazy" decoding="async" alt="Glance: a compact window listing the Photos folder, two photos selected, with Extract and Extract All at the bottom."></picture></div>
-        <div class="copy"><h3>Glance</h3><p>A small window that opens by the pointer. Look, extract, and get back to work.</p></div>
+        <div class="copy"><h3>Glance</h3><p>A small window that opens where you last left it. Look, extract, and get back to work.</p></div>
       </article>
       <article class="d-tray">
         <div class="pic"><picture><source srcset="assets/tray-dark.webp" media="(prefers-color-scheme: dark)"><img src="assets/tray-light.webp" width="696" height="976" loading="lazy" decoding="async" alt="The Tray panel holding six items, two of them selected, with Pack Selected."></picture></div>

@@ -1,0 +1,46 @@
+<!doctype html>
+<!-- The two pictures in README.md: real Stow windows from website/assets/, scaled and lined up on a pale panel as wide as the
+     README's text. #browser is the main window; #around is Quick Look, Glance and the Tray at one height, so their tops and
+     bottoms line up. Only the panel is drawn here, and it is translucent, so it suits GitHub's page colors and the website's.
+     They live in website/assets/readme/ because the README is also a page of the website (docs/readme.html), and
+     scripts/build-site.py keeps a picture's dark version working only for files under website/. Remake them after
+     scripts/website-shots.sh has retaken a capture (needs `cwebp`: brew install webp), in zsh from the repository's folder:
+
+     mkdir -p snapshots
+     for picture in browser:940,616 around:940,384; do for look in light dark; do name=${picture%:*}
+       "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" --headless --hide-scrollbars --allow-file-access-from-files \
+         --default-background-color=00000000 --force-device-scale-factor=2 --window-size=${picture#*:} \
+         --screenshot=snapshots/readme-$name-$look.png "file://$PWD/Design/ReadmePictures.html?$look#$name"
+       cwebp -quiet -q 86 -alpha_q 100 -m 6 snapshots/readme-$name-$look.png -o website/assets/readme/$name-$look.webp
+     done; done -->
+<meta charset="utf-8">
+<title>README pictures</title>
+<style>
+  body { margin: 0; }
+  section { display: none; box-sizing: border-box; width: 940px; padding: 48px 48px 56px; justify-content: space-between;
+    border-radius: 14px; background: rgba(135, 95, 55, .09); }
+  section:target { display: flex; }
+  .dark section { background: rgba(255, 246, 236, .1); }
+
+  /* A capture is its window plus room for the shadow. --w and --h are the window's size in the capture, --x and --y where
+     it starts, --full the capture's width, all in the capture's pixels; the section's --tall is how high the window is here. */
+  div { --scale: calc(var(--tall) / var(--h)); position: relative; height: calc(var(--h) * var(--scale)); width: calc(var(--w) * var(--scale)); }
+  img { position: absolute; left: calc(var(--x) * var(--scale) * -1); top: calc(var(--y) * var(--scale) * -1); width: calc(var(--full) * var(--scale)); }
+  #browser { --tall: 512px; }
+  #around { --tall: 280px; }
+  .grid { --full: 2224; --x: 112; --y: 76; --w: 2000; --h: 1214; }
+  .quicklook { --full: 1504; --x: 112; --y: 76; --w: 1280; --h: 1024; }
+  .glance { --full: 1104; --x: 112; --y: 76; --w: 880; --h: 1000; }
+  .tray { --full: 696; --x: 47; --y: 48; --w: 602; --h: 880; }
+</style>
+<section id="browser"><div class="grid"><img data-capture="grid" alt=""></div></section>
+<section id="around">
+  <div class="quicklook"><img data-capture="quicklook" alt=""></div>
+  <div class="glance"><img data-capture="glance" alt=""></div>
+  <div class="tray"><img data-capture="tray" alt=""></div>
+</section>
+<script>
+  const look = location.search.slice(1) || 'light';
+  document.documentElement.className = look;
+  for (const image of document.querySelectorAll('img')) image.src = `../website/assets/${image.dataset.capture}-${look}.webp`;
+</script>
