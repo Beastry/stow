@@ -145,6 +145,40 @@ struct ArchiveWindowsTests {
         #expect(other.browser?.archive.name == "Third.zip" && !other.mainWindowDismissed)
     }
 
+    /// Close Archive cleared the archive first and then closed its window, with a toolbar whose items had
+    /// gone: what SwiftUI aborted on in #460.
+    @Test func closeArchiveTakesTheToolbarBeforeTheArchiveToo() async throws {
+        let app = AppState()
+        app.presentsArchiveWindows = false
+        app.openArchive(named: "First.zip")
+        let other = app.sessionForOpening(URL(filePath: "/tmp/Second.zip"))
+        other.openArchive(named: "Second.zip")
+        let controller = ArchiveWindowController(session: other)
+        other.archiveWindowController = controller
+        let window = try #require(controller.window)
+        window.animationBehavior = .none
+        window.orderFront(nil)
+        defer { window.close() }
+        try await until { (window.toolbar?.items.count ?? 0) > 1 }
+
+        var toolbarOutlastedArchive: Bool?, hadArchive: Bool?
+        withObservationTracking { _ = other.browser } onChange: {
+            MainActor.assumeIsolated { toolbarOutlastedArchive = window.isVisible || window.toolbar != nil }
+        }
+        let observer = NotificationCenter.default.addObserver(forName: NSWindow.willCloseNotification, object: window, queue: nil) { _ in
+            MainActor.assumeIsolated { hadArchive = other.browser != nil }
+        }
+        defer { NotificationCenter.default.removeObserver(observer) }
+        other.closeArchive()
+        try await until { other.browser == nil }
+        #expect(toolbarOutlastedArchive == false && hadArchive == true)
+        #expect(!window.isVisible && window.toolbar == nil && other.mainWindowDismissed)
+        // The close has nothing left to clear.
+        await other.closingArchive?.value
+        app.releaseFinishedWork()
+        #expect(app.additionalSessions.isEmpty && app.browser?.archive.name == "First.zip")
+    }
+
     /// The Browser hides its title bar's background, and SwiftUI passes that on only to windows of its
     /// own: every archive after the first had a lighter band with a line under it.
     @Test func anotherArchivesTitleBarHasNoBandOfItsOwn() async throws {
@@ -169,6 +203,40 @@ struct ArchiveWindowsTests {
         window.orderFront(nil)
         try await until { (window.toolbar?.items.count ?? 0) > 1 }
         #expect(window.titlebarAppearsTransparent)
+    }
+
+    /// Close Archive clears the archive while its window is still open, and a click on the close button can
+    /// come before SwiftUI has taken that in. The window then closed with its toolbar on, and SwiftUI could
+    /// abort in the next layout, as in #460.
+    @Test func aWindowClosedRightAfterItsArchiveLosesItsToolbarBeforeTheNextLayout() async throws {
+        let app = AppState()
+        app.presentsArchiveWindows = false
+        app.openArchive(named: "First.zip")
+        let other = app.sessionForOpening(URL(filePath: "/tmp/Second.zip"))
+        other.openArchive(named: "Second.zip")
+        let controller = ArchiveWindowController(session: other)
+        other.archiveWindowController = controller
+        let window = try #require(controller.window)
+        window.animationBehavior = .none
+        window.orderFront(nil)
+        defer { window.close() }
+        try await until { (window.toolbar?.items.count ?? 0) > 1 }
+        let items = window.toolbar?.items.count, size = window.frame.size, titleBar = window.frame.height - window.contentLayoutRect.height
+
+        other.browser = nil
+        #expect(window.isVisible && window.toolbar?.items.count == items, "SwiftUI hasn't noticed yet")
+        window.performClose(nil)
+        #expect(!window.isVisible)
+        // Whatever waits for the run loop comes before the next layout.
+        let toolbarIsGone = await withCheckedContinuation { done in
+            RunLoop.main.perform(inModes: [.common]) { MainActor.assumeIsolated { done.resume(returning: window.toolbar == nil) } }
+        }
+        #expect(toolbarIsGone)
+
+        other.openArchive(named: "Third.zip")
+        window.orderFront(nil)
+        try await until { window.toolbar?.items.count == items }
+        #expect(window.frame.size == size && window.frame.height - window.contentLayoutRect.height == titleBar)
     }
 
     /// The first archive's window goes back to the welcome; the others had nothing to show and stayed

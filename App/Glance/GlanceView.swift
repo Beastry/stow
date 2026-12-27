@@ -143,7 +143,7 @@ struct GlanceView: View {
         }
         .background {
             WindowReader { window in
-                editingDelegate.attach(window, model: model)
+                editingDelegate.attach(window, model: model, isShown: glance.isShown)
                 model.quickLook.attach(to: window)
                 model.dragOut.install(in: window)
             }
@@ -605,12 +605,14 @@ struct GlanceCommands: Commands {
         CommandGroup(after: .windowArrangement) {
             Divider()
             if glance.isShown {
-                Button("Open in Full Window") { app.passwords.performCommand { glance.expand() } }
-                    .disabled(app.passwords.question != nil)
+                // Not under a sheet, here and below: what's set up in it stays with its window. Checked
+                // again, as one may have come up since the menu was drawn.
+                Button("Open in Full Window") { app.passwords.performCommand { if !app.isUnderSheet { glance.expand() } } }
+                    .disabled(app.passwords.question != nil || app.isUnderSheet)
                     .keyboardShortcut("g", modifiers: [.command, .option])
             } else {
-                Button("Switch to Glance") { app.passwords.performCommand { glance.collapse() } }
-                    .disabled(app.passwords.question != nil)
+                Button("Switch to Glance") { app.passwords.performCommand { if !app.isUnderSheet { glance.collapse() } } }
+                    .disabled(app.passwords.question != nil || app.isUnderSheet)
                     .keyboardShortcut("g", modifiers: [.command, .option])
                     .disabled(app.workspace.session(owning: NSApp.keyWindow)?.browser == nil)
             }

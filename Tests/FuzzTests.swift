@@ -254,7 +254,8 @@ struct FuzzTests {
 
     /// Ways an engine call may fail on a malformed archive. `.connectionLost` (the engine crashed),
     /// `.engineMissing`, `.incompatibleVersion` and `.cancelled` never may.
-    static let cleanFailures: Set<EngineFailure> = [.notAnArchive, .failed, .passwordRequired, .wrongPassword]
+    /// Cut down to nothing, a file is `.fileEmpty`; a ZIP whose damaged end counts several parts is `.missingVolume`.
+    static let cleanFailures: Set<EngineFailure> = [.notAnArchive, .failed, .passwordRequired, .wrongPassword, .fileEmpty, .missingVolume]
 
     enum Outcome: CustomStringConvertible {
         case exited(Int32)
