@@ -1592,7 +1592,7 @@ final class TrayController {
         }
         let name = typed.trimmingCharacters(in: .whitespacesAndNewlines)
         // A name that can't be used is answered under the field, which keeps what was typed.
-        guard !name.isEmpty, !name.contains("/") else {
+        guard !name.isEmpty, !PathParts.hasSlash(name) else {
             collectProblem = String(localized: "Enter a name without a slash.")
             return
         }
@@ -1685,10 +1685,7 @@ final class TrayController {
         let path = folder.resolvingSymlinksInPath().standardizedFileURL.path
         return app?.archiveSessions.contains { session in
             session.pendingCommands > 0 || session.packing.separate.protects(folder)
-                || session.packRequests.flatMap(\.origins).contains {
-                    let source = $0.standardizedFileURL.path
-                    return source == path || source.hasPrefix(path + "/")
-                }
+                || session.packRequests.flatMap(\.origins).contains { PathParts.contains($0.standardizedFileURL.path, in: path) }
         } ?? false
     }
 

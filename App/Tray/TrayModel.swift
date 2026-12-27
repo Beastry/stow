@@ -19,7 +19,7 @@ nonisolated enum TrayTemporaryGroups {
     static func isOwned(_ url: URL, fileManager: FileManager = .default) -> Bool {
         let path = url.resolvingSymlinksInPath().standardizedFileURL.path
         let rootPath = root(fileManager: fileManager).resolvingSymlinksInPath().standardizedFileURL.path
-        return path == rootPath || path.hasPrefix(rootPath + "/")
+        return PathParts.contains(path, in: rootPath)
     }
 
     /// Removes owned group folders that are no longer referenced (quit / abandoned).
@@ -69,7 +69,7 @@ nonisolated enum TrayCollection {
         for url in urls {
             let source = url.resolvingSymlinksInPath().standardizedFileURL
             if (try? source.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) == true,
-               resolvedParent == source.path || resolvedParent.hasPrefix(source.path + "/") {
+               PathParts.contains(resolvedParent, in: source.path) {
                 throw RecursiveDestination()
             }
         }
@@ -116,7 +116,7 @@ nonisolated enum TrayExport {
         let source = url.resolvingSymlinksInPath().standardizedFileURL
         let root = root.resolvingSymlinksInPath().standardizedFileURL
         let values = try? url.resourceValues(forKeys: [.isSymbolicLinkKey])
-        return source.path.hasPrefix(root.path + "/") && values?.isSymbolicLink != true
+        return PathParts.path(of: source.path, inside: root.path) != nil && values?.isSymbolicLink != true
     }
 
     @concurrent
@@ -130,9 +130,7 @@ nonisolated enum TrayExport {
         guard isOwnedResult(source, root: ownedRoot) else { throw CocoaError(.fileReadNoPermission) }
         let rootPath = ownedRoot.resolvingSymlinksInPath().standardizedFileURL.path
         let parentPath = parent.resolvingSymlinksInPath().standardizedFileURL.path
-        guard parentPath != rootPath && !parentPath.hasPrefix(rootPath + "/") else {
-            throw TrayCollection.RecursiveDestination()
-        }
+        guard !PathParts.contains(parentPath, in: rootPath) else { throw TrayCollection.RecursiveDestination() }
         try checkCancellation()
         let staging = parent.appending(path: ".stow-tray-export-\(UUID().uuidString)", directoryHint: .isDirectory)
         try fileManager.createDirectory(at: staging, withIntermediateDirectories: false)

@@ -42,7 +42,7 @@ nonisolated enum PathParts {
 
     /// Where `path` is inside `root`, seen from there; nil for `root` itself and for a path elsewhere.
     static func path(of path: String, inside root: String) -> String? {
-        guard let rest = rest(of: path, after: root), !rest.isEmpty else { return nil }
+        guard let rest = rest(of: path, after: root), rest.utf8.count > 1 else { return nil }
         return String(rest[rest.utf8.index(after: rest.startIndex)...])
     }
 
@@ -75,9 +75,18 @@ nonisolated enum PathParts {
 
     /// Whether `path`, or a folder it's in, is one of `roots`. As quick with many of them as with one.
     static func contains(_ path: String, inAnyOf roots: Set<String>) -> Bool {
+        roots.contains(path) || isInside(path, anyOf: roots)
+    }
+
+    /// Whether a folder `path` is in is one of `roots`.
+    static func isInside(_ path: String, anyOf roots: Set<String>) -> Bool {
         if roots.isEmpty { return false }
-        if roots.contains(path) { return true }
-        return folders(of: path).contains { roots.contains($0) }
+        var folder = folder(of: path)
+        while !folder.isEmpty {
+            if roots.contains(folder) { return true }
+            folder = Self.folder(of: folder)
+        }
+        return false
     }
 
     /// The folders `path` is in, the innermost first: "a/b" and "a" for "a/b/c".
@@ -86,11 +95,15 @@ nonisolated enum PathParts {
         return bytes.indices.reversed().filter { bytes[$0] == slash && $0 != path.startIndex }.map { String(path[..<$0]) }
     }
 
-    /// Whether `path` is `root` or somewhere in it.
+    /// Whether `path` is `root` or somewhere in it. The one answer for everything in Stow, on disk and in an
+    /// archive: asked with `hasPrefix(root + "/")`, "Docs/\u{301}x" isn't in "Docs". For places on disk, both have
+    /// to be written the same way first (`resolvingSymlinksInPath`, `PathContainment.resolvedPath`).
     static func contains(_ path: String, in root: String) -> Bool { rest(of: path, after: root) != nil }
 
-    /// What comes after `root`, from the slash on: empty for `root` itself, nil for a path elsewhere.
+    /// What comes after `root`, from the slash on: empty for `root` itself, nil for a path elsewhere. A slash at
+    /// the end of `root` makes no difference, so everything on a Mac is in "/".
     static func rest(of path: String, after root: String) -> Substring? {
+        if root.utf8.last == slash { return path == root ? "" : rest(of: path, after: String(root.utf8.dropLast()) ?? "") }
         let bytes = path.utf8
         var end = bytes.firstIndex(of: slash)
         // As deep as `root`: with "é" stored in two ways, the same name can have more or fewer bytes.

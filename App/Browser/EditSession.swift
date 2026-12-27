@@ -673,7 +673,7 @@ final class EditSession {
     func delete(_ paths: [String]) {
         guard requireEditable(), !paths.isEmpty else { return }
         let selected = Set(paths)
-        let roots = paths.filter { !ArchiveEntry.isInside(selected, $0) }
+        let roots = paths.filter { !PathParts.isInside($0, anyOf: selected) }
         if let reason = refusal(for: roots) { message = reason; return }
         let action = roots.count == 1 ? String(localized: "Delete “\((roots[0] as NSString).lastPathComponent)”") : String(localized: "Delete \(roots.count) Items")
         accept(.delete(paths: roots), action: action)

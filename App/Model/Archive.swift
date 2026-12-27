@@ -456,20 +456,7 @@ nonisolated extension Collection where Element == ArchiveEntry {
     var outermost: [ArchiveEntry] {
         let folders = Set(lazy.filter(\.isFolder).map(\.path))
         guard !folders.isEmpty else { return Array(self) }
-        return filter { !ArchiveEntry.isInside(folders, $0.path) }
-    }
-}
-
-nonisolated extension ArchiveEntry {
-    /// Whether any folder above `path` is one of `folders`.
-    static func isInside(_ folders: Set<String>, _ path: String) -> Bool {
-        guard !folders.isEmpty else { return false }
-        var folder = parent(of: path)
-        while !folder.isEmpty {
-            if folders.contains(folder) { return true }
-            folder = parent(of: folder)
-        }
-        return false
+        return filter { !PathParts.isInside($0.path, anyOf: folders) }
     }
 }
 

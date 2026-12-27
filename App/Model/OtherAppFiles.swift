@@ -100,7 +100,7 @@ enum OtherAppFiles {
     static func removeReceived() { try? FileManager.default.removeItem(at: receivedFolder) }
 
     static func isReceived(_ url: URL) -> Bool {
-        url.standardizedFileURL.path.hasPrefix(receivedFolder.standardizedFileURL.path + "/")
+        PathParts.path(of: url.standardizedFileURL.path, inside: receivedFolder.standardizedFileURL.path) != nil
     }
 
     /// Where an Open panel for `file` starts: its folder, except for a received copy (a temporary
@@ -115,7 +115,7 @@ enum OtherAppFiles {
     nonisolated static func keep(_ file: URL, named name: String?, in parent: URL) throws -> URL {
         let folder = parent.appending(path: UUID().uuidString, directoryHint: .isDirectory)
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-        var name = (name ?? file.lastPathComponent).replacingOccurrences(of: "/", with: "-")
+        var name = PathParts.replacing("/", in: name ?? file.lastPathComponent, with: "-")
         if name.isEmpty || name == "." || name == ".." { name = file.lastPathComponent }
         if (name as NSString).pathExtension.isEmpty, !file.pathExtension.isEmpty { name += "." + file.pathExtension }
         let target = folder.appending(path: name)

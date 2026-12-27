@@ -184,8 +184,7 @@ extension RecentArchives.Entry {
     var folderDisplay: String {
         let home = FolderAccess.home.standardizedFileURL.path
         let path = folder.path
-        if path == home { return "~" }
-        if path.hasPrefix(home + "/") { return "~" + path.dropFirst(home.count) }
+        if let rest = PathParts.rest(of: path, after: home) { return "~" + rest }
         return path
     }
 

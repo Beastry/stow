@@ -33,11 +33,23 @@ struct PathPartsTests {
         #expect(PathParts.rest(of: "a\u{600}/x", after: "a\u{600}") == "/x")
     }
 
+    /// A disk's own folder ends in a slash, and some paths come with one.
+    @Test func aSlashAtTheEndOfAFolderMakesNoDifference() {
+        for root in ["/", "/a", "/a/"] {
+            #expect(PathParts.contains("/a/" + mark, in: root) && PathParts.contains("/a", in: root), "\(root)")
+            #expect(PathContainment.isInside("/a/" + mark, root: root) && PathContainment.isInside("/a", root: root), "\(root)")
+        }
+        #expect(!PathParts.contains("/ab", in: "/a/") && !PathParts.contains("/", in: "/a/") && PathParts.contains("/", in: "/"))
+        #expect(PathParts.path(of: "/" + mark, inside: "/") == mark && PathParts.path(of: "/", inside: "/") == nil)
+        #expect(PathParts.path(of: "a/", inside: "a") == nil && PathParts.path(of: "a", inside: "a/") == nil)
+    }
+
     @Test func foldersOfAPathAreFoundInOneLook() {
         #expect(PathParts.folders(of: "a/\u{301}b/c") == ["a/\u{301}b", "a"] && PathParts.folders(of: "a").isEmpty)
         #expect(PathParts.folders(of: "/a/b") == ["/a"])
         #expect(PathParts.contains("a/" + mark, inAnyOf: ["a"]) && PathParts.contains("a", inAnyOf: ["b", "a"]))
         #expect(!PathParts.contains("ab/" + mark, inAnyOf: ["a"]) && !PathParts.contains("a", inAnyOf: ["a/b"]) && !PathParts.contains("a", inAnyOf: []))
+        #expect(PathParts.isInside("a/b/" + mark, anyOf: ["a"]) && !PathParts.isInside("a", anyOf: ["a"]) && !PathParts.isInside("ab/c", anyOf: ["a"]))
     }
 
     @Test func helperFilesAreRecognised() {

@@ -38,8 +38,8 @@ nonisolated struct StoredNames: Equatable, Sendable, ExpressibleByDictionaryLite
         }
         if !folders.isEmpty || !helperFolders.isEmpty {
             for (path, name) in first {
-                guard ArchiveEntry.isInside(helperFolders, path)
-                        || (ArchiveEntry.isInside(folders, path) && (!MacHelperFiles.matches(path) || MacHelperFiles.dependsOnContents(path)))
+                guard PathParts.isInside(path, anyOf: helperFolders)
+                        || (PathParts.isInside(path, anyOf: folders) && (!MacHelperFiles.matches(path) || MacHelperFiles.dependsOnContents(path)))
                 else { continue }
                 names.insert(name)
                 if let more = others[path] { names.formUnion(more) }

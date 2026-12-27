@@ -153,9 +153,6 @@ nonisolated enum EditPlan {
     private static func folders(of path: String) -> UnfoldFirstSequence<String> {
         sequence(first: folder(of: path)) { folder(of: $0) }
     }
-    private static func isInside(_ folders: Set<String>, _ path: String) -> Bool {
-        self.folders(of: path).lazy.prefix { !$0.isEmpty }.contains(where: folders.contains)
-    }
     /// Where a ZIP from a Mac keeps an item's Finder details, and those of what's in it. They go
     /// wherever the item goes: left behind, its tags would be lost, and turn up again on the next item
     /// to get its old name. Always as many, in the same order.
@@ -362,7 +359,7 @@ nonisolated enum EditPlan {
             result.append(Step(arguments: ["a", "-t" + format.fileExtension, "-snl", "-spf2"]
                                + (format == .tar ? [] : ["-mx5"])
                                + (format == .zip ? ["-mcu=on"] : []) + common + [archive],
-                               names: added.filter { !isInside(added, $0) }.sorted(), sources: plannedSources))
+                               names: added.filter { !PathParts.isInside($0, anyOf: added) }.sorted(), sources: plannedSources))
         }
         // Deleting and adding sort a ZIP by name again, renaming doesn't.
         let details = MacMetadata.folderName, last = MacMetadata.lastFolderName

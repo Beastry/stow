@@ -50,7 +50,7 @@ nonisolated enum GatherDestination {
     /// "~/Desktop/Field Trip" — how a folder is told apart from another of the same name.
     static func abbreviated(_ folder: URL) -> String {
         let path = folder.standardizedFileURL.path, home = realHome
-        return path == home || path.hasPrefix(home + "/") ? "~" + path.dropFirst(home.count) : path
+        return PathParts.rest(of: path, after: home).map { "~" + $0 } ?? path
     }
 
     /// The person's real home, as `FolderAccess.home` finds it (the sandbox points `NSHomeDirectory()` into the container).
