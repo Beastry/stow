@@ -28,7 +28,8 @@ a Zstd-in-7Z decoder registration, and TAR pax reading fixes for archives made b
     bookmark that can't be used is no failure, only the slower way.
   - *A detour is one line in macOS's log*, with the reasons and without names or paths. Archives on another disk
     always leave one, so it's no sign of a fault by itself:
-    `log show --predicate 'subsystem == "app.stow.Stow" AND category == "engine"'`.
+    `/usr/bin/log show --last 1h --predicate 'subsystem == "app.stow.Stow" AND category == "engine"'` (in zsh,
+    `log` alone is something else).
 - **Listings** (`Shared/PackedEntries.swift`): entries are packed as bytes, in the final reply too, since JSON
   took several times as long and twice the memory for 500,000 of them. Stow checks every length and mark, as
   the engine reads hostile archives. Entries go ahead 2,048 at a time while 7zz still lists; when those turn
