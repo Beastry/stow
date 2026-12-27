@@ -247,6 +247,17 @@ jobs:
           scripts/package.sh
           cat build/release/package.env >> "$GITHUB_OUTPUT"
 
+      # What only finished builds get wrong, as far as this runner shows it; `folders` and `closing` are for the
+      # command before publishing (RELEASING.md). A build that fails doesn't become a draft. The App Group opens
+      # only to the team's signature, and this Mac has no other Stow to disturb.
+      - name: Check the finished app
+        env:
+          MODE: ${{ steps.package.outputs.mode }}
+        run: |
+          parts=opening,extracting,glance
+          if [[ "$MODE" != adhoc ]]; then parts+=,group; fi
+          scripts/check-release-build.py build/release/Stow.app --only "$parts" --out build/release/check
+
       # #35: signs the notarized DMG with Stow's own EdDSA key and writes build/release/appcast.xml,
       # which the draft release carries. Skips (with a notice) when SPARKLE_ED_PRIVATE_KEY is unset;
       # with the key, any problem (wrong key for SUPublicEDKey, build number not above the published
@@ -274,6 +285,7 @@ jobs:
             build/release/appcast.xml
             build/release/notary-*.json
             build/release/*.log
+            build/release/check
           if-no-files-found: warn
           retention-days: 30
 

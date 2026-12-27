@@ -12,6 +12,7 @@ then tests the install on a Mac.
 | `scripts/package.sh` | Archives Release (Universal 2), re-signs every piece inside-out with Developer ID — each `7zz` (`Engine/7zz.entitlements`), Sparkle's helpers (`Installer.xpc`, `Downloader.xpc` with its own entitlements, `Autoupdate`, `Updater.app`) then `Sparkle.framework`, both `StowEngine.xpc` copies, the Quick Look and Finder extensions, then the app — with hardened runtime, a secure timestamp and the App Sandbox entitlements Xcode gave each target. Notarizes and staples the app, builds the DMG (Stow.app + /Applications link, LZMA), signs, notarizes and staples the DMG, then verifies. Output: `build/release/`. |
 | `scripts/verify-app-bundle.sh` | `--mode adhoc\|signed\|notarized`: layout (Sparkle's helpers included), Universal 2, sandbox on every executable we build (Sparkle's helpers run outside it by design), the Sparkle keys and mach-lookup exceptions, no `get-task-allow`, size limits for the app and the DMG (#515), `codesign --verify --deep --strict`; signed adds Developer ID authority, Team ID, runtime and timestamp on every piece; notarized adds `stapler validate` and `spctl -a -vvv` for app and DMG. Ad-hoc CI packages omit hardened runtime because its library validation requires a Team ID to load Sparkle; distributed Developer ID builds keep it. |
 | `scripts/smoke-test-app.py` | Packaging also launches the final app in its empty welcome snapshot scene and requires a fresh rendered window within 30 seconds. This catches dynamic library loading failures that static signature checks miss; it works with a locked screen and never starts the updater. |
+| `scripts/check-release-build.py` | Drives a copy of a finished app through what only finished builds have got wrong: archives in Downloads, copying, extracting, closing windows, Glance, quitting. The step before publishing (below). |
 | `scripts/generate-appcast.sh` | Signs the notarized DMG with Stow's EdDSA key (Sparkle's `sign_update`, key on stdin only), checks the signature against the app's `SUPublicEDKey` (CryptoKit, `scripts/sparkle-ed25519.swift`), refuses a build number that isn't above the published appcast's, and writes `appcast.xml` (version, build, length, `edSignature`, `minimumSystemVersion`, release page link, optional Markdown notes from `website/release-notes/v<version>.md`). Skips without `SPARKLE_ED_PRIVATE_KEY`. |
 | `scripts/fetch-sparkle.sh` | Finds Sparkle's tools for the pinned version (Xcode's resolved package, else the checksum-verified download). |
 | `.github/workflows/release.yml` | Runs the above on the `xcode-27` runner with a temporary keychain. |
@@ -142,10 +143,37 @@ Install from the tap: `brew install --cask Beastry/tap/stow`.
    `HOMEBREW_TAP_TOKEN`), then installs it once on a Mac, which can wait a while for one (#492).
    Drafts never trigger that push.
 
-Before publishing, open an archive in Downloads with the draft's app:
-`scripts/check-protected-folder.sh /Volumes/Stow/Stow.app` (the mounted DMG). It uses a name macOS has never
-been asked about, as every new user's Mac hasn't, and reads macOS's log, which takes an administrator's account. 0.1.24 was published without this and had to be withdrawn:
-it hung on every archive in Downloads until a macOS question was answered.
+**Before publishing, check the draft's app.** Mount the DMG and run
+
+```sh
+scripts/check-release-build.py /Volumes/Stow/Stow.app
+```
+
+on an unlocked Mac that's left alone meanwhile, three to four minutes. Publish only when every line of its table says
+`ok`. It drives a copy that keeps Stow's sandbox and has settings of its own; the installed Stow isn't touched.
+Each part is there because a release or a build on its way to one had that fault, and tests didn't show it:
+
+| Part | What it caught, or would have |
+| --- | --- |
+| `folders` | 0.1.24 hung on every archive in Downloads until a macOS question was answered, and had to be withdrawn. Uses a name macOS has never been asked about, as every new user's Mac hasn't, and reads macOS's log, which takes an administrator's account (`check-protected-folder.sh`). |
+| `opening` | The first fix for that copied every archive in full and looked fine (#533). |
+| `extracting` | The files are the ones that were packed, and written once (#534). |
+| `closing` | Closing a window crashed Stow in up to one close out of four on a busy Mac (#460). |
+| `glance` | Glance and back, and quitting: no hang, no crash, nothing left running. |
+
+A build that fails `folders` may leave a question from macOS on the screen, about “StowFolderCheck”. The answer
+doesn't matter. What the check can't see: the copy isn't signed by the team, so hardened runtime, notarization
+and the App Group are left to `verify-app-bundle.sh` and the first launch on a clean Mac (step 4).
+
+GitHub runs what its Macs can show: `opening`, `extracting` and `glance`, in CI on the app it packages and in the
+release workflow on the app it has signed, before there's a draft. The release workflow adds `group`: whether
+Stow really writes to its App Group, which up to 0.1.16 it never did, and said nothing (#431). Tried on a runner,
+`opening` fails 0.1.23, `extracting` the commit before #529, and `group` 0.1.16.
+
+**`folders` and `closing` are only checked by the command above.** On the runners, with macOS 27.0.1, 0.1.24 opens
+an archive in Downloads without a question, and Stow from before #529 closed 42 first windows without a crash
+(macOS 27.3: 17 crashes in 46). A pass there would mean nothing, so the script says `NOT CHECKED` before 27.3,
+and nothing from GitHub replaces the command. Try them there again once the runners have 27.3.
 
 If a published release turns out bad, `gh release edit v<previous> --latest` stops the update feed from
 offering it, and *Homebrew cask* › *Run workflow* with the previous version puts the tap back. Nothing is

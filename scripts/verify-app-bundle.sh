@@ -230,20 +230,27 @@ if [[ $mode == notarized ]]; then
 fi
 
 # --- DMG ---------------------------------------------------------------------------------------
+# hdiutil, which only speaks when it fails: `-quiet` would hide the reason too.
+image() {
+  local said status=0
+  said=$(hdiutil "$@" 2>&1) || { status=$?; printf '%s\n' "hdiutil $1 (exit $status):" "${said:-no reason given}" | sed 's/^/      /'; }
+  return $status
+}
+
 if [[ -n $dmg ]]; then
   [[ -f $dmg ]] || { fail "$dmg does not exist"; dmg=""; }
 fi
 if [[ -n $dmg ]]; then
-  hdiutil verify -quiet "$dmg" && ok "hdiutil verify $(basename "$dmg")" || fail "hdiutil verify failed"
+  image verify "$dmg" && ok "hdiutil verify $(basename "$dmg")" || fail "hdiutil verify failed"
   mnt=$(mktemp -d)
-  if hdiutil attach -quiet -nobrowse -readonly -noautoopen -mountpoint "$mnt" "$dmg"; then
+  if image attach -nobrowse -readonly -noautoopen -mountpoint "$mnt" "$dmg"; then
     [[ -d "$mnt/Stow.app" ]] && ok "DMG holds Stow.app" || fail "DMG has no Stow.app at its top level"
     [[ -L "$mnt/Applications" && $(readlink "$mnt/Applications") == /Applications ]] \
       && ok "DMG has an /Applications link" || fail "DMG has no /Applications link"
     if [[ -d "$mnt/Stow.app" ]] && ! codesign --verify --deep --strict "$mnt/Stow.app" 2>/dev/null; then
       fail "Stow.app inside the DMG fails codesign --verify"
     fi
-    hdiutil detach -quiet "$mnt" || hdiutil detach -quiet -force "$mnt" || true
+    image detach "$mnt" || image detach -force "$mnt" || true
   else
     fail "could not mount $dmg"
   fi

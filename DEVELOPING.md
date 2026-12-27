@@ -70,6 +70,21 @@ and the memory; the script's first lines list the steps. Runs differ with what e
 take each number more than once and keep the best. `HugeArchiveTests` guards the same work by its results
 and by counting, since no time limit fits every Mac.
 
+Finished builds: `scripts/check-release-build.py <Stow.app>` looks for the faults that tests can't show,
+because they need a finished, sandboxed app: a macOS question about an archive in Downloads, archives copied or
+extracted files written twice where Stow has a silent fallback, crashes when windows close, a hang in Glance or on
+quitting. It's the step before publishing ([RELEASING.md](RELEASING.md)), and good after changes to the engine's
+access to files or to windows, on a Release build. It starts a copy that keeps the sandbox (`copy-for-checking.sh`)
+and opens archives with it through Launch Services; `App/Integration/ReleaseRun.swift` does the rest inside
+(`-StowReleaseRun`). `--only closing` runs one part, `--ways small,glance` some of the ways to close,
+`--rounds 30` more closes of each. Windows come and go in front, so leave the Mac alone and unlocked; the run
+stops if the display is asleep. When you add a fast path with a fallback, add a check that it's taken: a
+fallback that works hides that it always runs.
+
+CI counts the tests in `Tests/` and fails when one of them didn't run (`scripts/check-tests-ran.py`), so there's
+no number to raise after adding some. It names tests that a change removes, and fails when more than one in
+twenty is gone, unless `MAY_REMOVE_TESTS` in `ci.yml` allows it.
+
 For explicit Finder or Quick Look installation tests, run `scripts/register-extensions.sh` with
 the exact intended app path, normally `/Applications/Stow.app`. Routine builds/tests must not
 register temporary checkout copies: macOS retains those identities and can select stale extensions.

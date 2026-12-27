@@ -198,6 +198,19 @@ if (( notarize )); then
 fi
 
 # --- DMG ---------------------------------------------------------------------------------------
+# hdiutil without its progress, but with the reason when it fails, which `-quiet` hides too. It gets one more
+# attempt, and the log says so. Only for calls with -ov: the first attempt may have left a file behind.
+make_image() {
+  local attempt status said
+  for attempt in 1 2; do
+    said=$(hdiutil "$@" 2>&1) && return 0
+    status=$?
+    printf '%s\n' "${said:-hdiutil gave no reason}"
+    (( attempt == 2 )) || warn "hdiutil $1 failed (exit $status), trying once more: ${said##*$'\n'}"
+  done
+  die "hdiutil $1 failed twice (exit $status): ${said##*$'\n'}"
+}
+
 log "Building $(basename "$DMG")"
 stage=$(mktemp -d)
 ditto "$APP" "$stage/Stow.app"
@@ -205,8 +218,8 @@ ln -s /Applications "$stage/Applications"
 # LZMA (ULMO): a quarter smaller than zlib (UDZO). macOS 10.15 and later open it, Stow needs 26 (#515).
 # In two steps, because `create` leaves gaps in a compressed image: 0.1 to 4.6 MB, different every time.
 raw=$(mktemp -d)
-hdiutil create -quiet -volname "Stow" -srcfolder "$stage" -fs APFS -format UDRO -ov "$raw/Stow.dmg"
-hdiutil convert -quiet "$raw/Stow.dmg" -format ULMO -ov -o "$DMG"
+make_image create -volname "Stow" -srcfolder "$stage" -fs APFS -format UDRO -ov "$raw/Stow.dmg"
+make_image convert "$raw/Stow.dmg" -format ULMO -ov -o "$DMG"
 rm -rf "$stage" "$raw"
 if (( signed )); then
   codesign --force --sign "$SIGN_IDENTITY" ${keychain_args[@]+"${keychain_args[@]}"} --timestamp "$DMG"
