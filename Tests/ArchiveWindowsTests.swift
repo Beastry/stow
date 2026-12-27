@@ -171,6 +171,40 @@ struct ArchiveWindowsTests {
         #expect(window.titlebarAppearsTransparent)
     }
 
+    /// Close Archive clears the archive while its window is still open, and a click on the close button can
+    /// come before SwiftUI has taken that in. The window then closed with its toolbar on, and SwiftUI could
+    /// abort in the next layout, as in #460.
+    @Test func aWindowClosedRightAfterItsArchiveLosesItsToolbarBeforeTheNextLayout() async throws {
+        let app = AppState()
+        app.presentsArchiveWindows = false
+        app.openArchive(named: "First.zip")
+        let other = app.sessionForOpening(URL(filePath: "/tmp/Second.zip"))
+        other.openArchive(named: "Second.zip")
+        let controller = ArchiveWindowController(session: other)
+        other.archiveWindowController = controller
+        let window = try #require(controller.window)
+        window.animationBehavior = .none
+        window.orderFront(nil)
+        defer { window.close() }
+        try await until { (window.toolbar?.items.count ?? 0) > 1 }
+        let items = window.toolbar?.items.count, size = window.frame.size, titleBar = window.frame.height - window.contentLayoutRect.height
+
+        other.browser = nil
+        #expect(window.isVisible && window.toolbar?.items.count == items, "SwiftUI hasn't noticed yet")
+        window.performClose(nil)
+        #expect(!window.isVisible)
+        // Whatever waits for the run loop comes before the next layout.
+        let toolbarIsGone = await withCheckedContinuation { done in
+            RunLoop.main.perform(inModes: [.common]) { MainActor.assumeIsolated { done.resume(returning: window.toolbar == nil) } }
+        }
+        #expect(toolbarIsGone)
+
+        other.openArchive(named: "Third.zip")
+        window.orderFront(nil)
+        try await until { window.toolbar?.items.count == items }
+        #expect(window.frame.size == size && window.frame.height - window.contentLayoutRect.height == titleBar)
+    }
+
     /// The first archive's window goes back to the welcome; the others had nothing to show and stayed
     /// open, empty, once the failure card was dismissed.
     @Test(arguments: [false, true])
