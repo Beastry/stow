@@ -39,6 +39,14 @@ DOCS = {
 
 
 def render(markdown: str) -> str:
+    """GitHub's rendering, as on github.com. Its `gfm` mode links issue numbers, which `markdown` doesn't, but it
+    also breaks the line wherever the source wraps, as in a comment. Only a break written as <br> stays."""
+    kept = "\ue000"
+    page = request_page(markdown.replace("<br>", "<br>" + kept))
+    return re.sub(r"<br ?/?>\n", "\n", page).replace(kept, "")
+
+
+def request_page(markdown: str) -> str:
     body = json.dumps({"text": markdown, "mode": "gfm", "context": REPO}).encode()
     request = urllib.request.Request("https://api.github.com/markdown", data=body, method="POST")
     request.add_header("Accept", "application/vnd.github+json")
