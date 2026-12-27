@@ -18139,6 +18139,16 @@
         }
       }
     },
+    "What didn’t come out of the archive won’t be in the new one.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "未解压缩的内容不会包含在新压缩包中。"
+          }
+        }
+      }
+    },
     "%@ and %lld more": {
       "localizations": {
         "zh-Hans": {

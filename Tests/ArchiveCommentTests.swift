@@ -528,6 +528,21 @@ struct ArchiveCommentSaveTests {
         #expect(!FileManager.default.fileExists(atPath: missing.path))
     }
 
+    /// Most apps save by putting a new file in the place of the old one. Stow still had the old one open, so it
+    /// saw no change, and its copy replaced what they had just saved.
+    @Test func anArchiveReplacedWhileTheCommentIsWrittenStays() throws {
+        let (folder, archive) = try file(ZipBytes.archive(entries: entries, comment: Data()))
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let newer = ZipBytes.archive(entries: [("c.txt", Data("from another app".utf8))], comment: Data())
+        #expect(throws: ZipCommentSave.Failure.io) {
+            try ZipCommentSave.replace(comment: Data("x".utf8), at: archive, fault: .meanwhile {
+                try? newer.write(to: archive, options: .atomic)
+            })
+        }
+        #expect(try Data(contentsOf: archive) == newer)
+        #expect(TemporaryFolder.contents(of: folder) == ["notes.zip"])
+    }
+
     @Test func samplesAndOtherFormatsDoNotOfferAnEditor() throws {
         let sample = SampleArchive.make()
         #expect(sample.format == .zip)

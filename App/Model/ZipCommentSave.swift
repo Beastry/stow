@@ -22,9 +22,11 @@ nonisolated enum ZipCommentSave {
     }
 
     /// Test hook. `failBeforeReplace` finishes the temporary file, then throws, without swapping.
+    /// `meanwhile` is what someone else does to the archive while the copy is made.
     enum Fault: Sendable {
         case none
         case failBeforeReplace
+        case meanwhile(@Sendable () -> Void)
     }
 
     private static let recordLength = 22
@@ -95,6 +97,8 @@ nonisolated enum ZipCommentSave {
     }
 
     private static func write(comment: Data, at url: URL, tailSize: Int64, fault: Fault) throws(Failure) {
+        let identity: FileIdentity
+        do { identity = try FileIdentity(of: url) } catch { throw .io }
         let source: FileHandle
         do { source = try FileHandle(forReadingFrom: url) } catch { throw .io }
         defer { try? source.close() }
@@ -148,16 +152,15 @@ nonisolated enum ZipCommentSave {
         let expected = lengthField + 2 + Int64(comment.count) + (fileSize - archiveEnd)
         let written = (try? staging.file.resourceValues(forKeys: [.fileSizeKey]).fileSize).map(Int64.init)
         guard written == expected else { throw .io }
-        // Someone else wrote the archive while the copy was made. Keep their file.
-        do {
-            guard try source.seekToEnd() == UInt64(fileSize) else { throw Failure.io }
-            try source.close()
-        } catch let failure as Failure {
-            throw failure
-        } catch {
-            throw .io
+        switch fault {
+        case .none: break
+        case .failBeforeReplace: throw .io
+        case .meanwhile(let change): change()
         }
-        if fault == .failBeforeReplace { throw .io }
+        // Someone else wrote the archive while the copy was made. Keep their file. Most apps put a new file in
+        // its place, which the open one can't tell.
+        guard (try? FileIdentity(of: url)) == identity else { throw .io }
+        try? source.close()
         do {
             _ = try FileManager.default.replaceItemAt(url, withItemAt: staging.file, backupItemName: nil, options: [])
         } catch { throw Failure(error) }

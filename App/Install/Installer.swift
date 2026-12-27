@@ -32,9 +32,18 @@ enum Installer {
         let replaced: Bool
         /// Nil when removal wasn't asked for.
         let quarantineRemoved: Bool?
-        /// Source cleanup requires all requested payload to survive auditing and placement.
-        let isComplete: Bool
+        /// How the app came out of the archive.
+        let result: Extraction.Result
         let runInPlacePrepared: Bool
+
+        /// Source cleanup requires all requested payload to survive auditing and placement.
+        var isComplete: Bool { result.isComplete }
+
+        /// What the capsule says; `folder` is the name of the one it's in now.
+        func title(in folder: String) -> String {
+            guard isComplete else { return result.incompleteTitle }
+            return replaced ? String(localized: "Updated in \(folder)") : String(localized: "Installed in \(folder)")
+        }
     }
 
     struct FontOutcome {
@@ -76,7 +85,7 @@ enum Installer {
                 let placement = try await Placement.place([(bundle, entry.name)], in: folder)
                 return finishApp(placement.placed[0], verdict: verdict, replaced: false,
                                  source: archive.source?.url, removeQuarantine: removeQuarantine,
-                                 isComplete: Extraction.Result(placed: placement.placed, report: staged.report, placement: placement).isComplete)
+                                 result: Extraction.Result(placed: placement.placed, report: staged.report, placement: placement))
             }
             // The question can stay open long enough for the app to be opened.
             if isRunning(target) { throw RunningApp(name: displayName(entry.name)) }
@@ -85,18 +94,18 @@ enum Installer {
         guard let app = placement.placed.first else { throw EngineError(.failed, String(localized: "Nothing was installed.")) }
         return finishApp(app, verdict: verdict, replaced: replacing,
                          source: archive.source?.url, removeQuarantine: removeQuarantine,
-                         isComplete: Extraction.Result(placed: placement.placed, report: staged.report, placement: placement).isComplete)
+                         result: Extraction.Result(placed: placement.placed, report: staged.report, placement: placement))
     }
 
     private static func finishApp(_ app: URL, verdict: CodeSignature.Verdict, replaced: Bool,
-                                  source: URL?, removeQuarantine: Bool, isComplete: Bool) -> AppOutcome {
+                                  source: URL?, removeQuarantine: Bool, result: Extraction.Result) -> AppOutcome {
         // After the move: renaming into place drops a flag set in staging.
         if !removeQuarantine, let source { Quarantine.inherit(from: source, to: app) }
         let removed = removeQuarantine ? Quarantine.remove(under: app) : nil
         // A deliberate install must run from its destination, including when quarantine removal
         // was requested but refused. Keeping quarantine still lets Gatekeeper assess first launch.
         return AppOutcome(app: app, verdict: verdict, replaced: replaced, quarantineRemoved: removed,
-                          isComplete: isComplete, runInPlacePrepared: Quarantine.prepareInstalledApp(app))
+                          result: result, runInPlacePrepared: Quarantine.prepareInstalledApp(app))
     }
 
     @concurrent
@@ -127,6 +136,7 @@ enum Installer {
         let staged = try await Extraction.stage(archive, selection: entries, near: folder, onProgress: onProgress)
         defer { await staged.discard() }
         var outcome = FontOutcome()
+        outcome.unusable = staged.landed.missing.map(\.name)
         var fonts: [(URL, String)] = []
         for (url, name) in await staged.items(allFolder: .automatic, folderName: "") {
             if isUsableFont(url) { fonts.append((url, name)) } else { outcome.unusable.append(name) }

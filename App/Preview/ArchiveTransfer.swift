@@ -135,7 +135,7 @@ final class ArchiveTransfer {
         }
         destination.edits.retainTransferDirectory(parent)
         retained = true
-        target.archive.record(Checkup.findings(for: staged.report) + Checkup.findings(for: staged.restoredMetadata))
+        target.archive.record(staged.result().findings)
     }
 }
 

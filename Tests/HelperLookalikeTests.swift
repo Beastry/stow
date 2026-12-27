@@ -168,7 +168,7 @@ struct HelperLookalikeTests {
         #expect(TemporaryFolder.contents(of: out) == ["Trip", "Trip/._mine", "Trip/a.txt", "Trip/photo"])
         #expect(hasDetails(out.appending(path: "Trip/photo")))
         // Nobody is asked about a file that may be a Mac's, but the result says it's missing.
-        #expect(result.passwordSkipped == ["._shut"] && result.unplacedZIPEntries.isEmpty && asked.isEmpty)
+        #expect(result.passwordSkipped == ["._shut"] && result.unplacedEntries.isEmpty && asked.isEmpty)
     }
 
     @Test func showInPreviews() async throws {
