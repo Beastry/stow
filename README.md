@@ -82,12 +82,13 @@ change before it packs.
 - **Quick Look.** Press Space on an archive in Finder to see what’s in it without opening Stow.
 - **Glance.** A small window for a quick look and a quick extract. It opens where you last left it.
 - **Tray.** A shelf in the menu bar. Gather files from anywhere, then pack them or drag them out together.
-- **Finder’s menu.** Extract or compress right where the files are. You choose what it offers, in what order.
+- **Finder’s menu.** Extract or compress right where the files are. You choose what it offers and in what order.
 
 ## Formats
 
 - **Open, edit and create:** ZIP, 7Z and TAR.
-- **Open and create:** compressed TARs (.tar.gz, .tar.bz2, .tar.xz, .tar.zst) and disk images (.dmg).
+- **Open and create:** disk images (.dmg) and compressed TARs (.tar.gz, .tar.bz2, .tar.xz, .tar.zst, also under
+  short names such as .tgz).
 - **Open and edit:** archives that are a ZIP or 7Z by another name (.zipx, .jar, .war, .apk, .itz, .cbz, .cb7).
 - **Open:**
   - RAR 4 and 5 (.rar, .cbr)
@@ -96,7 +97,7 @@ change before it packs.
   - Packages and older archives (.pkg, .xar, .msi, .rpm, .deb, .cab, .cpio, .arj, .lha, .lzh)
 
 New ZIPs, 7Zs and disk images can have a password, and everything but a disk image can be split into parts.
-Encrypted and split archives open too, RAR and .z01 sets included. Disk images open without being mounted;
+Encrypted and split archives open too, RAR, .z01 and .001 sets included. Disk images open without being mounted;
 one with a password opens in Finder instead.
 
 To change an archive that Stow only opens, Extract and Repack makes a ZIP or 7Z from it. Stow does not create
