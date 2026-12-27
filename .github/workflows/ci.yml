@@ -1,6 +1,7 @@
 # Builds Stow and runs StowTests on a GitHub-hosted Xcode 27 runner (macOS 27), ad-hoc signed.
 # Guards against a "green" run that silently skipped the 7-Zip suites: the bundled 7zz must be in
-# StowEngine.xpc, and scripts/ci-assert-tests.sh fails on any failed or skipped test.
+# StowEngine.xpc, scripts/ci-assert-tests.sh fails on any failed or skipped test, and
+# scripts/check-tests-ran.py on any test in Tests/ that never ran.
 name: CI
 
 on:
@@ -120,22 +121,21 @@ jobs:
         if: ${{ !cancelled() }}
         env:
           ALLOWED_SKIPS: "0"
-          # Includes exclusive publication, caller recovery, Tray export, codec probes and
-          # Finder-comment display (#399).
-          # 826 on main after the #396/#398-era Archive Info ZIP-comment notes.
-          # #404 added 4 @Test methods in Tests/TarPaxCompatibilityTests.swift:
-          # aLongNameSurvivesABinaryAttributeInTheSameHeader,
-          # aMacOSSparseFileExtractsAsTheRealFile,
-          # sparseFilesExtractFromACompressedTarball(oldGNULayout:) (one @Test, two argument
-          # cases), and anUnusableSparseMapFailsInsteadOfExtractingTheStoredForm.
-          # Count @Test methods, not executed cases: 826 + 4 = 830.
-          # #403 added aClickThatSlipsWithinTheDragDistanceStillDismisses (TrayDismissalTests): 831.
-          # #287 follow-up added revealingTheDesktopLeavesTheTrayWhereItCameOut (TrayLifecycleTests): 832.
-          # #329 compatibility added five ExtractionCompatibilityTests and
-          # readsEachLegacyNameInItsOwnScript (LegacyNameTests, one @Test, 26 cases): 838.
-          # Raise it when test methods are added; a lower total means suites went missing.
-          MIN_TESTS: "971"
         run: scripts/ci-assert-tests.sh build/Stow.xcresult
+
+      # What to expect is counted in Tests/, so no number here goes stale. MAY_REMOVE_TESTS is for a
+      # change that means to take out more than one test in twenty.
+      - name: Every test in Tests/ ran
+        if: ${{ !cancelled() }}
+        env:
+          BEFORE: ${{ github.event.pull_request.base.sha || github.event.before }}
+          MAY_REMOVE_TESTS: "0"
+        run: |
+          if [[ -n "$BEFORE" ]] && ! git fetch --quiet --depth 1 origin "$BEFORE"; then
+            echo "::warning::Can't read $BEFORE, so nobody checked whether this change removes tests."
+            BEFORE=
+          fi
+          scripts/check-tests-ran.py build/Stow.xcresult ${BEFORE:+--since "$BEFORE"}
 
       - name: Every string has a Simplified Chinese translation
         if: ${{ !cancelled() }}
@@ -284,7 +284,8 @@ jobs:
             -resultBundlePath build/Stow-x86_64.xcresult \
             CODE_SIGN_IDENTITY=- CODE_SIGNING_REQUIRED=NO DEVELOPMENT_TEAM= \
             2>&1 | tee build/xcodebuild-test-x86_64.log | tail -60
-          ALLOWED_SKIPS=0 MIN_TESTS=1 scripts/ci-assert-tests.sh build/Stow-x86_64.xcresult
+          ALLOWED_SKIPS=0 scripts/ci-assert-tests.sh build/Stow-x86_64.xcresult
+          scripts/check-tests-ran.py build/Stow-x86_64.xcresult
 
       - uses: actions/upload-artifact@v6
         if: always()

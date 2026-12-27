@@ -70,6 +70,10 @@ and the memory; the script's first lines list the steps. Runs differ with what e
 take each number more than once and keep the best. `HugeArchiveTests` guards the same work by its results
 and by counting, since no time limit fits every Mac.
 
+CI counts the tests in `Tests/` and fails when one of them didn't run (`scripts/check-tests-ran.py`), so there's
+no number to raise after adding some. It names tests that a change removes, and fails when more than one in
+twenty is gone, unless `MAY_REMOVE_TESTS` in `ci.yml` allows it.
+
 For explicit Finder or Quick Look installation tests, run `scripts/register-extensions.sh` with
 the exact intended app path, normally `/Applications/Stow.app`. Routine builds/tests must not
 register temporary checkout copies: macOS retains those identities and can select stale extensions.
