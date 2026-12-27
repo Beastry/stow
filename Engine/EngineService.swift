@@ -371,13 +371,22 @@ final class EngineService: NSObject, EngineXPCProtocol, Sendable {
 
     /// What Stow staged, as relative entries (symlinks not followed), for EditPlan's checks.
     private nonisolated static func stagedEntries(in input: URL) throws -> [ListedEntry] {
-        try FileManager.default.subpathsOfDirectory(atPath: input.path).sorted().map { path in
+        func entry(_ path: String) throws -> ListedEntry {
             var info = stat()
             guard lstat(input.appending(path: path).path, &info) == 0 else { throw EngineError(.failed) }
             let type = info.st_mode & S_IFMT
             return ListedEntry(path: path, isFolder: type == S_IFDIR, isSymlink: type == S_IFLNK,
                                size: type == S_IFREG ? Int64(info.st_size) : 0)
         }
+        var entries = try FileManager.default.subpathsOfDirectory(atPath: input.path).map(entry)
+        // Most of `FileManager` leaves out files named "._…", though this call lists them on macOS 27.3, also in the
+        // sandbox. So they're asked for as well: `EditPlan` adds a path once, however often it's here. Stow only sends
+        // those that are someone's own (#446).
+        entries += try AppleDouble.files(in: input).map { try entry($0.lastPathComponent) }
+        for folder in entries where folder.isFolder {
+            entries += try AppleDouble.files(in: input.appending(path: folder.path)).map { try entry(folder.path + "/" + $0.lastPathComponent) }
+        }
+        return entries.sorted { $0.path < $1.path }
     }
 
     /// Copies into the engine's container; cancellation is checked between bounded reads.

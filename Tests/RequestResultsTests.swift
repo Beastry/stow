@@ -343,6 +343,76 @@ struct RequestResultsTests {
         #expect(recorder.revealed.flatMap { $0 }.map(\.lastPathComponent) == ["SystemVersion.7z"])
     }
 
+    /// The folder chosen in the alert can go away too: the next alert says so and asks once more.
+    @Test func quickCompressSaysThatItsFolderIsGone() async throws {
+        let folder = try TemporaryFolder()
+        defer { folder.cleanUp() }
+        let (actions, recorder) = try actions()
+        actions.explainer = { failure, _ in
+            recorder.failures.append(failure)
+            return recorder.failures.count <= 2 ? failure.action : nil
+        }
+        var folders = [folder.url, folder.url.appending(path: "Gone", directoryHint: .isDirectory)]
+        actions.chooseFolder = { _ in folders.removeLast() }
+        actions.perform(.quickCompress, on: [URL(filePath: "/System/Library/CoreServices/SystemVersion.plist")])
+        #expect(await eventually { actions.pendingRequests == 0 })
+        #expect(recorder.failures.map(\.kind) == [.noWriteAccess, .folderGone])
+        #expect(recorder.failures.last?.title == "“Gone” is no longer there")
+        #expect(folder.contents().count == 1 && recorder.revealed.count == 1)
+    }
+
+    /// A folder that goes away while files are put into it, with and without the archive in it.
+    @Test(arguments: [true, false])
+    func extractingSaysThatItsFolderIsGone(withArchive: Bool) async throws {
+        let folder = try TemporaryFolder()
+        defer { folder.cleanUp() }
+        let out = try subfolder("Exports", in: folder.url)
+        try Data("old".utf8).write(to: out.appending(path: "a.txt"))
+        let archive = try zip("Trip.zip", [.file("a.txt", "a")], in: withArchive ? out : folder.url)
+        let removing = ConflictPolicy(Preferences.defaults) { _ in
+            try? FileManager.default.removeItem(at: out)
+            return (.keepBoth, forAll: false)
+        }
+        if withArchive {
+            let (actions, recorder) = try actions()
+            actions.conflicts = { removing }
+            actions.perform(.extractHere, on: [archive])
+            #expect(await eventually { actions.pendingRequests == 0 })
+            #expect(recorder.failures.map(\.kind) == [.fileGone] && recorder.revealed.isEmpty)
+        } else {
+            let queue = BatchQueue()
+            queue.conflicts = { removing }
+            queue.enqueue([archive], into: out)
+            #expect(await eventually { queue.jobs.allSatisfy(\.isFinished) })
+            guard case .failed(let failure)? = queue.jobs.first?.phase else { return #expect(Bool(false), "\(queue.jobs.map(\.phase))") }
+            #expect(failure.kind == .folderGone && failure.action == .chooseFolder && failure.code.description == "EXT-141")
+            #expect(folder.contents() == ["Trip.zip"])
+        }
+    }
+
+    @Test func aFolderThatIsGoneIsNotMadeAgain() async throws {
+        let folder = try TemporaryFolder()
+        defer { folder.cleanUp() }
+        let gone = folder.url.appending(path: "Exports", directoryHint: .isDirectory)
+        let url = try zip("Trip.zip", [.file("a.txt", "a")], in: folder.url)
+        let archive = Archive(listing: try await ArchiveEngine.shared.list(url), url: url)
+        func failure(_ operation: Failure.Operation, _ work: () async throws -> Void) async -> Failure? {
+            do { try await work(); return nil } catch { return Failure(error, operation, name: "Trip.zip", destination: gone) }
+        }
+        let extracted = await failure(.extract) { _ = try await Extraction.run(archive, selection: nil, to: gone) { _ in } }
+        #expect(extracted?.kind == .folderGone, "\(String(describing: extracted))")
+        for isThereAtFirst in [false, true] {
+            if isThereAtFirst { _ = try subfolder("Exports", in: folder.url) }
+            let request = CreateRequest(operationID: UUID().uuidString, archiveName: "New", format: .zip, level: .fastest)
+            let packed = await failure(.pack) {
+                _ = try await ArchiveCreation.run([.init(source: url, path: "Trip.zip")], totalBytes: 1, attributes: false,
+                                                  request: request, named: "New", in: gone) { _ in try? FileManager.default.removeItem(at: gone) }
+            }
+            #expect(packed?.kind == .folderGone, "\(String(describing: packed))")
+        }
+        #expect(folder.contents() == ["Trip.zip"])
+    }
+
     /// Closing the folder panel ends it: nothing is packed, and the alert doesn't come back.
     @Test func quickCompressStopsWhenNoFolderIsChosen() async throws {
         let (actions, recorder) = try actions()

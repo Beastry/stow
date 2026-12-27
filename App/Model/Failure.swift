@@ -4,7 +4,7 @@ import Foundation
 /// next. Every error alert, failed capsule and failed batch row says it the same way.
 struct Failure: Equatable, Sendable {
     enum Kind: Equatable, Sendable {
-        case notAnArchive, missingParts, damaged, needsPassword, diskFull, noWriteAccess, noReadAccess, engine, appRunning,
+        case notAnArchive, missingParts, damaged, needsPassword, diskFull, noWriteAccess, folderGone, noReadAccess, engine, appRunning,
              sourceMissing, sourceUnreadable, unsupportedMethod, changedMeanwhile, fileGone, fileEmpty,
              /// Everything Stow could see was extracted, but the archive may have held more.
              mayLackFiles, other
@@ -88,6 +88,7 @@ struct Failure: Equatable, Sendable {
         case .diskFull: String(localized: "Not enough space")
         case .noReadAccess: String(localized: "Can’t read the archive")
         case .noWriteAccess: String(localized: "Can’t save to this folder")
+        case .folderGone: String(localized: "The folder is gone")
         case .engine: title
         case .appRunning: String(localized: "Quit the app, then install again")
         case .sourceMissing: String(localized: "A file in it was moved or deleted")
@@ -127,6 +128,7 @@ struct Failure: Equatable, Sendable {
         case .diskFull: .diskFull
         case .noReadAccess, .sourceUnreadable: .noReadAccess
         case .noWriteAccess: .noWriteAccess
+        case .folderGone: .folderGone
         case .engine: .engineStopped
         case .appRunning: .appRunning
         case .sourceMissing: .sourceMissing
@@ -139,9 +141,16 @@ struct Failure: Equatable, Sendable {
     }
 
     /// A failure to read `url`. Disk images Stow can't read (encrypted, unusual formats) say so, and that
-    /// Finder can open them.
+    /// Finder can open them. When the folder it was extracted to is gone and took `url` along, that's what counts:
+    /// another folder doesn't help.
     static func reading(_ url: URL, _ error: any Error, _ operation: Operation, destination: URL? = nil) -> Failure {
         let failure = Failure(error, operation, name: url.lastPathComponent, destination: destination)
+        if failure.kind == .folderGone, ArchiveFile.isGone(url), !EngineError(error).namesLeftovers {
+            var both = Failure(EngineError(.fileGone), operation, name: url.lastPathComponent)
+            both.diagnostic = failure.diagnostic
+            both.facts = failure.facts
+            return both
+        }
         guard failure.kind == .notAnArchive, DiskImageCheck.isDiskImage(url) else { return failure }
         var explained = Failure(kind: .notAnArchive, title: String(localized: "Stow can’t look inside “\(url.lastPathComponent)”"),
                                 advice: DiskImageCheck.explain(EngineError(error), for: url).message,
@@ -186,7 +195,7 @@ struct Failure: Equatable, Sendable {
     }
 
     /// Explains `error` from `operation` on the archive (or file) `name`. `destination` is where
-    /// Stow was writing, if anywhere: a full or read-only folder is recognised there even when the
+    /// Stow was writing, if anywhere: a full, read-only or missing folder is recognised there even when the
     /// engine's words don't say so. `needs` is roughly how much it meant to write.
     init(_ error: any Error, _ operation: Operation, name: String, destination: URL? = nil, needs bytes: Int64 = 0) {
         if let running = error as? Installer.RunningApp {
@@ -242,6 +251,7 @@ struct Failure: Equatable, Sendable {
         case (_, .noReadAccess): return .noReadAccess
         case (_, .diskFull), (_, .workingDiskFull): return .diskFull
         case (_, .noWriteAccess): return .noWriteAccess
+        case (_, .folderGone): return .folderGone
         case (_, .unsupportedMethod): return .unsupportedMethod
         default: return .unknown
         }
@@ -345,6 +355,14 @@ struct Failure: Equatable, Sendable {
                           ?? String(localized: "Stow can’t save there"),
                       advice: String(localized: "The folder is read-only or belongs to someone else. Choose another folder, such as Downloads."),
                       action: .chooseFolder)
+        case (_, .folderGone(let folder)):
+            // Installing has one place to go, and asks for it again.
+            let next = operation == .install
+                ? String(localized: "It was moved, renamed or deleted, or its disk isn’t connected. Put it back or connect the disk, then try again.")
+                : String(localized: "It was moved, renamed or deleted, or its disk isn’t connected. Choose another folder.")
+            self.init(kind: .folderGone, title: String(localized: "“\(folder)” is no longer there"),
+                      advice: next + (engine.namesLeftovers ? " " + engine.message : ""),
+                      action: operation == .install ? .tryAgain : .chooseFolder)
         default:
             let detail = engine.message.trimmingCharacters(in: .whitespacesAndNewlines)
             let sentence = detail.isEmpty || detail.hasSuffix(".") ? detail : detail + "."
@@ -391,6 +409,8 @@ struct Failure: Equatable, Sendable {
         /// The disk the engine works on, whatever the destination (#426).
         case workingDiskFull(volume: String?)
         case noWriteAccess(folder: String?)
+        /// The destination, a folder it's in, or the disk it's on.
+        case folderGone(String)
         case noReadAccess
         /// 7-Zip has no decoder for a method the archive uses.
         case unsupportedMethod
@@ -400,7 +420,10 @@ struct Failure: Equatable, Sendable {
     /// unlocalised) words in the message, and finally from the destination itself.
     static func cause(of error: any Error, message: String, destination: URL?) -> Cause? {
         let volume = destination.flatMap(volumeName)
-        let folder = destination.map { FileManager.default.displayName(atPath: $0.path) }
+        let gone = destination.flatMap { missingSource(among: [$0]) }
+        // The sandbox can word a folder that's gone as one Stow may not write to.
+        let noWriteAccess = gone.map(Cause.folderGone)
+            ?? .noWriteAccess(folder: destination.map { FileManager.default.displayName(atPath: $0.path) })
         let lower = message.lowercased()
         switch EngineError(error).failure {
         case .workingDiskFull: return .workingDiskFull(volume: volumeName(FileManager.default.temporaryDirectory))
@@ -417,14 +440,14 @@ struct Failure: Equatable, Sendable {
             case NSFileReadNoPermissionError:
                 return .noReadAccess
             case NSFileWriteNoPermissionError, NSFileWriteVolumeReadOnlyError:
-                return .noWriteAccess(folder: folder)
+                return noWriteAccess
             default: break
             }
         }
         if let code = posixCode(error) {
             if code == ENOSPC || code == EDQUOT { return .diskFull(volume: volume) }
             if code == EACCES || code == EPERM || code == EROFS {
-                return destination == nil || lower.contains(" : opening :") ? .noReadAccess : .noWriteAccess(folder: folder)
+                return destination == nil || lower.contains(" : opening :") ? .noReadAccess : noWriteAccess
             }
         }
         if message.contains("Unsupported Method : ") { return .unsupportedMethod }
@@ -436,12 +459,14 @@ struct Failure: Equatable, Sendable {
         }
         if number.map([EPERM, EACCES, EROFS].contains) == true
             || ["permission denied", "operation not permitted", "read-only file system", "don’t have permission"].contains(where: lower.contains) {
-            return destination == nil || lower.contains(" : opening :") ? .noReadAccess : .noWriteAccess(folder: folder)
+            return destination == nil || lower.contains(" : opening :") ? .noReadAccess : noWriteAccess
         }
         guard let destination else { return nil }
+        // Whatever step noticed first, and however it put that.
+        if let gone { return .folderGone(gone) }
         if let free = availableCapacity(destination), free < 1 << 20 { return .diskFull(volume: volume) }
         if FileManager.default.fileExists(atPath: destination.path), !FolderAccess.canWrite(destination) {
-            return .noWriteAccess(folder: folder)
+            return noWriteAccess
         }
         return nil
     }

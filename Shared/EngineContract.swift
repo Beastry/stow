@@ -374,6 +374,8 @@ nonisolated struct EngineError: LocalizedError, Sendable, Equatable {
     var damage: DamagedFiles?
     /// The item to pack that Stow may not read, by name.
     private(set) var unreadableItem: String?
+    /// The message says where something was left that Stow couldn't put back or clear away.
+    var namesLeftovers = false
 
     private static let damagedNamesKey = "StowDamagedNames", damagedCountKey = "StowDamagedCount"
 

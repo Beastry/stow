@@ -89,6 +89,53 @@ struct FailureTests {
         #expect(folder.kind == .noWriteAccess && folder.action == .chooseFolder)
     }
 
+    /// The archive isn't to blame, and trying again without another folder can't work.
+    @Test(arguments: [EngineError(.failed, "Couldn’t move “a.txt” into place: No such file or directory."),
+                      EngineError(CocoaError(.fileNoSuchFile)), ExclusivePublication.DirectoryIdentity.changed,
+                      EngineError(.failed, "7-Zip couldn’t finish: errno=1 : Operation not permitted"),
+                      EngineError(.failed, "7-Zip couldn’t finish: errno=2 : No such file or directory")])
+    func aFolderThatIsGoneIsNamed(error: EngineError) throws {
+        let folder = try TemporaryFolder(), gone = folder.url.appending(path: "Exports/2026", directoryHint: .isDirectory)
+        defer { folder.cleanUp() }
+        for (operation, code) in [(Failure.Operation.extract, "EXT-141"), (.pack, "PCK-141"), (.copy, "CPY-141")] {
+            let failure = Failure(error, operation, name: "Trip.zip", destination: gone)
+            // The outermost that's missing: that is what somebody moved.
+            #expect(failure.kind == .folderGone && failure.title == "“Exports” is no longer there")
+            #expect(failure.action == .chooseFolder && failure.code.description == code)
+            #expect(failure.advice == "It was moved, renamed or deleted, or its disk isn’t connected. Choose another folder.")
+            #expect(failure.report.contains(error.message))
+        }
+        let install = Failure(error, .install, name: "Harbor", destination: gone)
+        #expect(install.action == .tryAgain && install.code.description == "INS-141" && !install.advice.contains("another folder"))
+        #expect(Failure(error, .extract, name: "Trip.zip", destination: folder.url).kind != .folderGone)
+    }
+
+    @Test func aGoneFolderDoesNotHideAnythingElse() throws {
+        let folder = try TemporaryFolder(), gone = folder.url.appending(path: "Exports", directoryHint: .isDirectory)
+        defer { folder.cleanUp() }
+        let others: [(EngineError, Failure.Kind)] = [
+            (.init(.failed, "Data Error : a.txt"), .damaged), (.init(.workingDiskFull), .diskFull), (.init(.diskFull), .diskFull),
+            (.init(.wrongPassword), .needsPassword), (.init(.connectionLost), .engine), (.init(.fileGone), .fileGone),
+        ]
+        for (error, kind) in others { #expect(Failure(error, .extract, name: "Trip.zip", destination: gone).kind == kind) }
+        // Something may have been left elsewhere, such as a replaced file in the Trash.
+        let left = PublicationRecovery.retained([URL(filePath: "/Trash/old.txt")])
+        let failure = Failure.reading(folder.url.appending(path: "Exports/Trip.zip"), left, .extract, destination: gone)
+        #expect(failure.kind == .folderGone && failure.advice.hasSuffix("/Trash/old.txt"))
+    }
+
+    /// Another folder doesn't help when the archive was in the one that's gone.
+    @Test func anArchiveThatWentWithItsFolderIsWhatIsMissing() throws {
+        let folder = try TemporaryFolder(), gone = folder.url.appending(path: "Exports", directoryHint: .isDirectory)
+        defer { folder.cleanUp() }
+        let error = EngineError(.failed, "Couldn’t move “a.txt” into place: No such file or directory.")
+        let both = Failure.reading(gone.appending(path: "Trip.zip"), error, .extract, destination: gone)
+        #expect(both.kind == .fileGone && both.action == .tryAgain && both.title.contains("Trip.zip") && both.report.contains(error.message))
+        let archive = folder.url.appending(path: "Trip.zip")
+        try Data("zip".utf8).write(to: archive)
+        #expect(Failure.reading(archive, error, .extract, destination: gone).kind == .folderGone)
+    }
+
     @Test func anythingElseSaysWhatStowWasDoingAndOffersTryAgain() {
         let failure = Failure(EngineError(.failed, "7-Zip couldn’t finish: E_FAIL"), .install, name: "Harbor")
         #expect(failure.kind == .other && failure.action == .tryAgain)

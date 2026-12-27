@@ -41,6 +41,7 @@ Codes are `<area>-<reason>`. Numbers are never reused or renumbered; new reasons
 | `121` | Damaged structure (headers, unexpected end of archive) | 7-Zip "Headers Error", "Unexpected end of archive", "Unconfirmed start of archive" |
 | `130` | Not enough space, at the destination or on the startup disk, where the engine works first | engine (`diskFull`, `workingDiskFull`), `ENOSPC`, `EDQUOT`, Cocoa out-of-space, 7-Zip's `errno=28`, or a nearly full destination |
 | `140` | Can't write to the destination | `EACCES`, `EPERM`, `EROFS`, Cocoa no-permission, or a folder Stow can't write to |
+| `141` | The folder to write to was moved, renamed or deleted, or its disk isn't connected | Stow's look at the folder after a failure (`ENOENT`) |
 | `150` | Archive engine missing | engine (`engineMissing`) |
 | `151` | Archive engine out of date | engine (`incompatibleVersion`) |
 | `152` | Archive engine stopped unexpectedly | engine (`connectionLost`) |
