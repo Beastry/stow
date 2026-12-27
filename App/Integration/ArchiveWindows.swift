@@ -37,6 +37,21 @@ extension AppState {
         })
     }
 
+    /// The full window and Glance, as far as they're open. With Stow hidden (⌘H), all of them count.
+    var windowsOnScreen: [NSWindow] {
+        [archiveWindow, glance.window].compactMap(\.self).filter { $0.isVisible || $0.isMiniaturized || NSApp.isHidden }
+    }
+
+    /// A sheet asks something in front of this archive.
+    var isUnderSheet: Bool {
+        // Says when a sheet comes or goes, for the menus.
+        let _ = WindowCloseCommand.shared.isEnabled
+        return windowsOnScreen.contains { $0.attachedSheet != nil }
+    }
+
+    /// Close Archive is off under a sheet, as Close is (`WindowCloseCommand`).
+    var canCloseArchive: Bool { browser != nil && !isUnderSheet }
+
     private var browserWindowIsOpen: Bool {
         archiveWindow?.isVisible == true || archiveWindow?.isMiniaturized == true
     }

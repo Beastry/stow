@@ -637,13 +637,19 @@ final class AppState {
         }
     }
 
+    /// The command is off under a sheet (`canCloseArchive`), but Stow also closes an archive itself, once
+    /// its file has gone to the Trash. SwiftUI doesn't dismiss a window under its sheet: the first archive's
+    /// stayed, empty, beside the welcome. So the archive waits for whatever is asked in front of it.
     func closeArchive() {
         let model = browser
         let opening = openingID
         Task {
-            guard browser === model, openingID == opening else { return }
-            guard await model?.confirmDiscardingEdits() ?? true else { return }
-            guard browser === model, openingID == opening else { return }
+            repeat {
+                await untilNothingIsAsked()
+                guard browser === model, openingID == opening else { return }
+                guard await model?.confirmDiscardingEdits() ?? true else { return }
+                guard browser === model, openingID == opening else { return }
+            } while isUnderSheet
             let wasGlance = glance.isShown
             glance.close()
             mainWindowDismissed = false
@@ -651,11 +657,34 @@ final class AppState {
             if workspaceOwner != nil {
                 mainWindowDismissed = true
                 archiveWindow?.close()
-                // A Pack sheet goes with its window. Left set, it would keep the next ones waiting unseen.
-                packRequest = nil
+                passOnPackRequest()
             }
             if wasGlance { workspace.presentMostRecentArchive() }
         }
+    }
+
+    /// Until no sheet is on the archive's window. The next Pack sheet comes up a moment after the last one
+    /// has gone, so a request that waits for its turn counts as well, though not for good.
+    private func untilNothingIsAsked() async {
+        var lastSheet = ContinuousClock.now
+        while isUnderSheet || !windowsOnScreen.isEmpty && !packRequests.isEmpty && .now - lastSheet < .seconds(2) {
+            if isUnderSheet { lastSheet = .now }
+            try? await Task.sleep(for: .milliseconds(50))
+        }
+    }
+
+    /// The window has gone, and nobody has seen the sheet for this request: another window shows it.
+    private func passOnPackRequest() {
+        guard let packRequest else { return }
+        waitingPackRequests.insert(packRequest, at: 0)
+        self.packRequest = nil
+    }
+
+    /// The first archive has closed, and the welcome stays away because others are open. What the archive's
+    /// last step still asks for, such as a Pack sheet for what it extracted, comes up in one of theirs.
+    func firstWindowGaveWay() {
+        mainWindowDismissed = true
+        passOnPackRequest()
     }
 
     /// Closes an archive window that has nothing left to show, because its archive couldn't be opened
@@ -672,11 +701,8 @@ final class AppState {
             guard !usesBrowserWindow, !glance.isShown, !mainWindowDismissed else { return }
             mainWindowDismissed = true
             archiveWindow?.close()
-            // Asked for behind the failure card, so nobody has seen its sheet: another window shows it.
-            if let packRequest {
-                waitingPackRequests.insert(packRequest, at: 0)
-                self.packRequest = nil
-            }
+            // Asked for behind the failure card.
+            passOnPackRequest()
         }
     }
 
@@ -1112,6 +1138,7 @@ struct AppRoot: ViewModifier {
             openWindow(id: arriving)
         }
         dismissWindow(id: leaving)
+        if host == .browser, arriving == nil { app.firstWindowGaveWay() }
     }
 }
 
@@ -1195,12 +1222,13 @@ struct StowCommands: Commands {
                 .disabled(app.passwords.question != nil)
             Divider()
             Button("Close Archive") {
-                guard let owner = app.workspace.focusedArchiveSession else { return }
+                // Checked again, as Close is: a sheet may have come up since the menu was drawn.
+                guard let owner = app.workspace.focusedArchiveSession, owner.canCloseArchive else { return }
                 owner.passwords.performCommand { owner.closeArchive() }
             }
                 .disabled(app.passwords.question != nil)
                 .keyboardShortcut("w", modifiers: [.command, .shift])
-                .disabled(app.workspace.focusedArchiveSession?.browser == nil)
+                .disabled(app.workspace.focusedArchiveSession?.canCloseArchive != true)
         }
         CommandGroup(after: .help) {
             Button("Welcome to Stow") { OnboardingRouter.shared.open() }
