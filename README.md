@@ -6,7 +6,7 @@
 
 <p align="center">
   Archives, opened with care.<br>
-  A native Mac app to look inside them, extract, edit and create them.
+  A native Mac app that opens, edits and creates them.
 </p>
 
 <p align="center">
@@ -18,10 +18,12 @@
   <sub>Free and open source, for macOS 26 or later</sub>
 </p>
 
+<p>
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="website/assets/readme/browser-dark.webp">
   <img src="website/assets/readme/browser-light.webp" width="100%" alt="Stow’s window with the Photos folder of a ZIP archive: five pictures as thumbnails, two of them selected, details on the right, and Extract and Extract All at the bottom.">
 </picture>
+</p>
 
 ## Install
 
@@ -33,11 +35,11 @@ Homebrew:
 brew install --cask beastry/tap/stow
 ```
 
-Stow needs macOS 26 or later, on Apple silicon or Intel. It updates itself.
+Stow needs macOS 26 or later, on Apple silicon or Intel. It checks for updates by itself.
 
 These are early releases, and not everything has been checked on real hardware yet. Intel Macs, network
 drives, iCloud, editing 7Z and TAR archives, and Extract and Repack are among what’s left; the
-[roadmap](ROADMAP.md#tests-not-yet-conducted) lists it all.
+[roadmap](ROADMAP.md#tests-not-yet-conducted) has the full list.
 
 ## What Stow does
 
@@ -55,9 +57,9 @@ Files that try to land outside the folder you chose are kept inside it. Checkup 
 
 ### What’s next?
 
-Actions offers the step that fits what you selected: extract photos, install a font or an app, open an
-installer. You can also add, rename, replace and delete files right in the archive. Nothing is written
-until you save.
+Actions offers the step that fits what you selected: install fonts or an app, open an installer, or simply
+extract. You can also add, rename, replace and delete files right in the archive. Nothing is written until
+you save.
 
 ### Will it open for them?
 
@@ -65,15 +67,17 @@ Packing is one sentence, and you change its words:
 
 > Pack “Harbor Handoff” as a **ZIP** for **Windows PCs**, **without a password**, **as one file**.
 
-Say who it’s for, and Stow replaces names Windows rejects, leaves out files only a Mac needs, and shows
-every change before it packs.
+For Windows, Stow replaces names that Windows rejects and leaves out files only a Mac needs. You see every
+change before it packs.
 
 ## Around the Mac
 
+<p>
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="website/assets/readme/around-dark.webp">
   <img src="website/assets/readme/around-light.webp" width="100%" alt="Three small windows side by side. Quick Look shows an archive’s size and folders, Glance lists five photos above Extract and Extract All, and the Tray holds six items above Pack Selected.">
 </picture>
+</p>
 
 - **Quick Look.** Press Space on an archive in Finder to see what’s in it without opening Stow.
 - **Glance.** A small window for a quick look and a quick extract. It opens where you last left it.
@@ -89,18 +93,19 @@ every change before it packs.
 - **Open:**
   - RAR 4 and 5 (.rar, .cbr)
   - Compressed files, alone or around a TAR (.gz, .bz2, .xz, .lzma, .lz, .zst, .lz4, .z)
-  - Disk images, without mounting them (.iso, .wim, .vhd)
+  - Other disk images (.iso, .wim, .vhd)
   - Packages and older archives (.pkg, .xar, .msi, .rpm, .deb, .cab, .cpio, .arj, .lha, .lzh)
 
-ZIP, 7Z and disk images can have a password, and all but disk images can be split into parts. Encrypted and
-split archives open too, RAR and .z01 sets included. Only encrypted disk images don’t; Finder opens those.
+New ZIPs, 7Zs and disk images can have a password, and everything but a disk image can be split into parts.
+Encrypted and split archives open too, RAR and .z01 sets included. Disk images open without being mounted;
+one with a password opens in Finder instead.
 
 Stow does not create RAR files, because RAR creation is licensed by its authors.
 
 ## Your files stay yours
 
 - **Archives stay on your Mac.** No accounts, no uploads, no analytics on what you open. Stow goes online
-  for its updates, and when macOS previews a document, the preview may load things the document links to.
+  for its updates, and when macOS previews a document, the preview may load content the document links to.
 - **Archives are read in isolation.** A separate, sandboxed helper reads them. It has no network access and
   gets the archive and a folder to extract into, not your other files.
 - **Originals stay as they were.** Edits are written to a new copy, which takes the archive’s place only when
