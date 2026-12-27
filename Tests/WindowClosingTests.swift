@@ -124,6 +124,29 @@ struct WindowClosingTests {
         }
     }
 
+    /// Opened again from Quick Look or the Tray, it only came forward with the old failure, also when the
+    /// file had been put right.
+    @Test(arguments: Place.allCases, [false, true])
+    func anArchiveThatCouldntBeOpenedIsTriedAgain(place: Place, inGlance: Bool) async throws {
+        try await StowWindows.run { stow in
+            let app = stow.app
+            if place == .another { _ = try await stow.show("First.zip", in: .first) }
+            app.presentationDefaults.set(inGlance ? "glance" : "browser", forKey: SettingsKeys.archiveWindowMode)
+            let url = try stow.archive("Archive.zip", .broken)
+            app.openPreferred(url)
+            let session = try #require(app.archiveSession(for: url))
+            #expect((session === app) == (place == .first) && session.glance.isShown == inGlance)
+            try await stow.until("why it can't be opened") { session.openFailure != nil && session.isUnderSheet }
+
+            _ = try stow.archive("Archive.zip")
+            app.openInBrowser(url)
+            try await stow.until("the archive in its full window") {
+                session.browser?.isListing == false && session.archiveWindow?.isVisible == true && !session.isUnderSheet
+            }
+            #expect(session.openFailure == nil && !session.glance.isShown && app.archiveSession(for: url) === session)
+        }
+    }
+
     /// Its session stayed behind, with nothing in it.
     @Test func anArchiveThatCantBeOpenedInGlanceLeavesNothing() async throws {
         try await StowWindows.run { stow in
@@ -456,6 +479,9 @@ private final class StowWindows {
                 if session.browser != nil { session.closeArchive() }
             }
             try? await pass(.milliseconds(120))
+            // Stow closes an archive's window itself. In the moment between its archive going and that,
+            // closing it here can crash SwiftUI (#460).
+            for _ in 0..<50 where !open("archive").isEmpty || !open("main").isEmpty { try? await pass(.milliseconds(20)) }
             for name in ["archive", "main", "welcome", "glance"] { open(name).forEach { $0.close() } }
             // A step that failed without a window is only reached this way.
             for session in app.archiveSessions where session === app || session.hasLifetimeWork { session.prepareToShowMainWindow() }

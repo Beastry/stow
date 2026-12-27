@@ -102,15 +102,17 @@ extension AppState {
 
     func openInBrowser(_ url: URL) {
         let destination = workspace.sessionForOpening(url)
-        if destination.passwords.question != nil || destination.isUnderSheet {
+        let hasArchive = destination.browser != nil || destination.isOpening
+        // The sheet that says why it couldn't be opened doesn't count: the file may be all right by now.
+        if destination.passwords.question != nil || hasArchive && destination.isUnderSheet {
             destination.presentArchive()
             return
         }
-        if destination.glance.isShown, destination.browser != nil || destination.isOpening {
+        if destination.glance.isShown, hasArchive {
             destination.glance.expand()
             return
         }
-        if destination.browser == nil && !destination.isOpening {
+        if !hasArchive {
             destination.glance.close()
             destination.open(url)
         }
