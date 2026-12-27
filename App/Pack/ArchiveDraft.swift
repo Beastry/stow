@@ -80,13 +80,18 @@ final class ArchiveDraft: Identifiable {
         }
     }
 
-    func receivePromises(_ providers: [NSItemProvider]) {
-        guard !isImporting, !isChoosingSources, !isSaving, !isClosed else { return }
+    @discardableResult
+    func receivePromises(_ providers: [NSItemProvider], into folder: URL = OtherAppFiles.receivedFolder) -> Task<Void, Never>? {
+        guard !isImporting, !isChoosingSources, !isSaving, !isClosed else { return nil }
         isChoosingSources = true
-        Task {
-            let urls = await OtherAppFiles.receive(providers)
+        return Task {
+            let received = await OtherAppFiles.receive(providers, into: folder)
             isChoosingSources = false
-            await add(urls)
+            await add(received.urls)
+            // After `add`, which clears the last message. One of its own says that nothing was added.
+            if let failure = received.failure, !isClosed, received.urls.isEmpty || problem == nil {
+                problem = failure.title + "\n" + failure.advice
+            }
         }
     }
 

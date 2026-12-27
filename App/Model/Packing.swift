@@ -39,6 +39,8 @@ nonisolated struct PackRequest: Identifiable, Sendable {
     var exclusions = PackExclusions()
     /// What those rules left out of `files`, by path.
     var leftOut: [LeftOut] = []
+    /// What to know about the files before they're packed: some didn't come out of the archive they were in.
+    var notes: [PackReport.Note] = []
 
     struct LeftOut: Hashable, Sendable {
         /// A folder stands for everything in it, which nobody has looked at.
@@ -134,7 +136,7 @@ nonisolated struct PackRequest: Identifiable, Sendable {
 
     /// Everything as one archive.
     func report(options: PackOptions, password: String = "", overrides: [String: String] = [:]) -> PackReport {
-        Compatibility.report(on: contents(.init(options), overrides: overrides), leftOut: leftOut, options: options, password: password)
+        Compatibility.report(on: contents(.init(options), overrides: overrides), of: self, options: options, password: password)
     }
 
     func contents(_ rules: PackContents.Rules, overrides: [String: String] = [:]) -> PackContents {
@@ -209,8 +211,7 @@ nonisolated struct PackRequest: Identifiable, Sendable {
                 name = PathParts.numbered(url.lastPathComponent, attempt, isFolder: Placement.isPlainFolder(url))
             }
             request.roots.append(name)
-            // One that's already gone stays on the list, so packing says so instead of leaving it out.
-            let root = file(at: url, path: name) ?? PackFile(path: name, size: 0, source: url)
+            let root = file(at: url, path: name)
             request.files.append(root)
             guard root.isFolder else { continue }
             var walk = PackExclusionWalk(matcher, root: url, choseChildren: groups.contains(url.standardizedFileURL.path))
@@ -227,7 +228,11 @@ nonisolated struct PackRequest: Identifiable, Sendable {
     private static func read(_ folder: URL, as name: String, walk: inout PackExclusionWalk,
                              into request: inout PackRequest) throws(CancellationError) {
         let keys: [URLResourceKey] = [.isDirectoryKey, .isSymbolicLinkKey, .fileSizeKey]
-        guard let walker = FileManager.default.enumerator(at: folder, includingPropertiesForKeys: keys) else { return }
+        var unlisted: [URL] = []
+        guard let walker = FileManager.default.enumerator(at: folder, includingPropertiesForKeys: keys, errorHandler: { url, _ in
+            unlisted.append(url)
+            return true
+        }) else { return }
         /// Whether the item goes in.
         func add(_ file: PackFile, level: Int) -> Bool {
             if let rule = walk.rule(for: file, level: level) {
@@ -239,7 +244,7 @@ nonisolated struct PackRequest: Identifiable, Sendable {
         }
         func addLookalikes(in folder: URL, path: String, level: Int) {
             for item in AppleDouble.lookalikeFiles(in: folder) {
-                if let file = file(at: item, path: path + "/" + item.lastPathComponent) { _ = add(file, level: level) }
+                _ = add(file(at: item, path: path + "/" + item.lastPathComponent), level: level)
             }
         }
         addLookalikes(in: folder, path: name, level: 1)
@@ -253,18 +258,26 @@ nonisolated struct PackRequest: Identifiable, Sendable {
                 walker.skipDescendants()
                 continue
             }
-            guard let file = file(at: child, path: name + "/" + relative) else { continue }
+            let file = file(at: child, path: name + "/" + relative)
             let goesIn = add(file, level: walker.level)
             guard file.isFolder else { continue }
             if goesIn { addLookalikes(in: child, path: file.path, level: walker.level + 1) } else { walker.skipDescendants() }
+        }
+        // An item whose path is longer than macOS takes. A folder that was listed, but can't be opened, is told
+        // when it's packed.
+        for url in unlisted {
+            var info = stat()
+            guard lstat(url.path, &info) != 0 else { continue }
+            let relative = PathParts.path(of: url.path, inside: folder.path) ?? url.lastPathComponent
+            _ = add(PackFile(path: name + "/" + relative, size: 0, source: url), level: PathParts.names(in: relative).count)
         }
     }
 
     /// Archive edits accept a source tree only when every item can be staged.
     static func collectForEditing(_ url: URL, named name: String) -> [PackFile]? {
         func readableFile(at url: URL, path: String) -> PackFile? {
-            guard let entry = file(at: url, path: path),
-                  let values = try? url.resourceValues(forKeys: [.isRegularFileKey]) else { return nil }
+            guard let values = try? url.resourceValues(forKeys: [.isRegularFileKey]) else { return nil }
+            let entry = file(at: url, path: path)
             if entry.isLink {
                 guard (try? FileManager.default.destinationOfSymbolicLink(atPath: url.path)) != nil else { return nil }
             } else if entry.isFolder {
@@ -292,9 +305,10 @@ nonisolated struct PackRequest: Identifiable, Sendable {
         return failed ? nil : files
     }
 
-    private static func file(at url: URL, path: String) -> PackFile? {
+    /// What can't be looked at stays on the list, as a file: then packing stops and names it.
+    private static func file(at url: URL, path: String) -> PackFile {
         guard let values = try? url.resourceValues(forKeys: [.isDirectoryKey, .isSymbolicLinkKey, .fileSizeKey]) else {
-            return nil
+            return PackFile(path: path, size: 0, source: url)
         }
         let isLink = values.isSymbolicLink ?? false
         return PackFile(path: path, size: Int64(values.fileSize ?? 0), isFolder: !isLink && (values.isDirectory ?? false),
@@ -965,11 +979,11 @@ final class LastPackReport {
         let rules = PackContents.Rules(options)
         // The same request has more files once what the rules left out is read.
         if let last, last.request == request.id, last.files == request.files.count, last.overrides == overrides, last.contents.rules == rules {
-            return Compatibility.report(on: last.contents, leftOut: request.leftOut, options: options, password: password)
+            return Compatibility.report(on: last.contents, of: request, options: options, password: password)
         }
         let contents = request.contents(rules, overrides: overrides)
         last = (request.id, request.files.count, overrides, contents)
-        return Compatibility.report(on: contents, leftOut: request.leftOut, options: options, password: password)
+        return Compatibility.report(on: contents, of: request, options: options, password: password)
     }
 }
 
@@ -1045,6 +1059,12 @@ nonisolated enum Compatibility {
                        password: String = "", overrides: [String: String] = [:]) -> PackReport {
         report(on: PackContents(of: files, leftOut: leftOut, rules: .init(options), overrides: overrides),
                leftOut: leftOut, options: options, password: password)
+    }
+
+    static func report(on contents: PackContents, of request: PackRequest, options: PackOptions, password: String) -> PackReport {
+        var report = report(on: contents, leftOut: request.leftOut, options: options, password: password)
+        report.notes = request.notes + report.notes
+        return report
     }
 
     /// The rest of a report, which takes no time.

@@ -90,9 +90,42 @@ struct OtherAppFilesTests {
 
         let received = await OtherAppFiles.receive([archive, text], into: parent)
 
-        #expect(received.map(\.lastPathComponent) == ["From Mail.zip"])
-        #expect(try Data(contentsOf: received[0]) == Data(contentsOf: zip))
-        #expect(received[0].path.hasPrefix(parent.path))
+        #expect(received.urls.map(\.lastPathComponent) == ["From Mail.zip"] && received.failure == nil)
+        #expect(try Data(contentsOf: received.urls[0]) == Data(contentsOf: zip))
+        #expect(received.urls[0].path.hasPrefix(parent.path))
+    }
+
+    /// An attachment that isn't downloaded yet, or an app that quits during the drag.
+    @Test func aPromisedFileThatNeverArrivesIsNamed() async throws {
+        let folder = try TemporaryFolder()
+        defer { folder.cleanUp() }
+        let zip = folder.url.appending(path: "Here.zip")
+        try ZipFixture(entries: [.file("a.txt", "a")]).write(to: zip)
+        let here = try #require(NSItemProvider(contentsOf: zip)), lost = NSItemProvider()
+        here.suggestedName = "Here.zip"
+        lost.suggestedName = "Lost.zip"
+        lost.registerFileRepresentation(forTypeIdentifier: UTType.zip.identifier, visibility: .all) { completion in
+            completion(nil, false, CocoaError(.fileNoSuchFile))
+            return nil
+        }
+        let parent = folder.url.appending(path: "Received", directoryHint: .isDirectory)
+
+        let received = await OtherAppFiles.receive([lost, here], into: parent)
+        #expect(received.urls.map(\.lastPathComponent) == ["Here.zip"])
+        #expect(received.failure?.title.contains("“Lost.zip”") == true)
+
+        // A new archive has the one that came, and says which didn't.
+        let draft = ArchiveDraft()
+        await draft.receivePromises([lost, here], into: parent)?.value
+        #expect(draft.files.map(\.path) == ["Here.zip"])
+        #expect(draft.problem?.contains("“Lost.zip”") == true)
+        draft.problem = nil
+        await draft.receivePromises([lost], into: parent)?.value
+        #expect(draft.files.count == 1 && draft.problem?.contains("“Lost.zip”") == true)
+
+        // That isn't the other app's fault.
+        let full = OtherAppFiles.Received(missing: [("Big.zip", CocoaError(.fileWriteOutOfSpace))])
+        #expect(full.failure?.advice == CocoaError(.fileWriteOutOfSpace).localizedDescription)
     }
 
     @Test func receivedCopiesNeverSuggestTheirFolder() {

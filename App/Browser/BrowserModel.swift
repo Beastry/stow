@@ -2337,6 +2337,23 @@ final class BrowserModel {
         var findings: [CheckupFinding] = []
         /// Extract All and installs: keep/trash the archive and maybe close the window afterwards.
         var aftercare: (setting: Preferences.AfterwardsArchive, key: String, action: String)?
+
+        init(placed: [URL] = [], title: String? = nil, findings: [CheckupFinding] = [],
+             aftercare: (setting: Preferences.AfterwardsArchive, key: String, action: String)? = nil) {
+            (self.placed, self.title, self.findings, self.aftercare) = (placed, title, findings, aftercare)
+        }
+
+        /// The capsule never says that all is done when something is missing.
+        init(_ result: Extraction.Result, hasSelection: Bool) {
+            self.init(placed: result.placed, title: BrowserModel.title(of: result, hasSelection: hasSelection), findings: result.findings)
+        }
+    }
+
+    /// What the capsule says of an extraction instead of where it went; nil when all of it is there.
+    private static func title(of result: Extraction.Result, hasSelection: Bool) -> String? {
+        // Files chosen from a TAR without its end are whole; only the archive may lack some.
+        let hasChosen = hasSelection && result.report.lacksEnd == true && result.hasEverythingAsked
+        return result.isComplete || hasChosen ? nil : result.incompleteTitle
     }
 
     /// Progress → done (or failed) → gone, shared by every real step. Cancelling leaves nothing behind.
@@ -2438,11 +2455,8 @@ final class BrowserModel {
                 if let password { self?.rememberPassword(password) }
                 result = extracted
             }
-            var finished = Finished(placed: result.placed, findings: result.findings)
-            // Files chosen from a TAR without its end are whole; only the archive may lack some.
-            let hasChosen = selection != nil && result.report.lacksEnd == true && result.hasEverythingAsked
-            if !result.isComplete, !hasChosen { finished.title = result.incompleteTitle }
-            else if result.placed.isEmpty { finished.title = String(localized: "Nothing new — everything was already there") }
+            var finished = Finished(result, hasSelection: selection != nil)
+            if finished.title == nil, result.placed.isEmpty { finished.title = String(localized: "Nothing new — everything was already there") }
             if selection == nil && result.isComplete {
                 finished.aftercare = (Preferences.current.afterExtractAll, Preferences.Key.afterExtractAll, String(localized: "Everything was extracted."))
             }
@@ -2476,12 +2490,14 @@ final class BrowserModel {
             }
             defer { await staged.discard() }
             try await Extraction.publishPromise(staged.url(for: entry), to: target)
+            let result = staged.result(one: true)
             if archive.id == sourceArchive.id {
-                archive.record(Checkup.findings(for: staged.report) + Checkup.findings(for: staged.restoredMetadata))
+                archive.record(result.findings)
             }
             if let origin = sourceArchive.source?.url { await Quarantine.propagate(from: origin, to: [target]) }
             guard showsProgress, !Task.isCancelled else { return }
             activity?.placed = [target]
+            activity?.title = Self.title(of: result, hasSelection: true)
             withAnimation(Motion.current(Motion.status)) { activity?.phase = .done }
             dismissLater()
         } catch {
@@ -2612,7 +2628,7 @@ final class BrowserModel {
                                                          removeQuarantine: Preferences.current.removeQuarantine,
                                                          ask: Prompts.ask, onProgress: progress)
             self?.signatures[entry.path] = outcome.verdict
-            var findings = [Self.finding(outcome.verdict, app: entry.name)]
+            var findings = [Self.finding(outcome.verdict, app: entry.name)] + outcome.result.findings
             if outcome.quarantineRemoved == false {
                 findings.append(CheckupFinding(severity: .info, title: String(localized: "Quarantine flag kept"),
                                                detail: String(localized: "macOS doesn’t let a sandboxed app remove it, so Gatekeeper checks “\(Installer.displayName(entry.name))” the first time it opens.")))
@@ -2623,7 +2639,7 @@ final class BrowserModel {
             }
             let folder = FileManager.default.displayName(atPath: grant.url.path)
             return Finished(placed: [outcome.app],
-                            title: outcome.replaced ? String(localized: "Updated in \(folder)") : String(localized: "Installed in \(folder)"),
+                            title: outcome.title(in: folder),
                             findings: findings,
                             aftercare: outcome.isComplete
                                 ? (Preferences.current.afterInstall, Preferences.Key.afterInstall, String(localized: "“\(Installer.displayName(entry.name))” is installed.")) : nil)
@@ -2682,7 +2698,7 @@ final class BrowserModel {
             let options = Extraction.Options.current(resolve: ConflictPolicy().resolver)
             let result = try await Extraction.run(archive, selection: entries, to: grant.url, options: options,
                                                   onProgress: progress)
-            return Finished(placed: result.placed, findings: result.findings)
+            return Finished(result, hasSelection: true)
         }
     }
 
@@ -2778,6 +2794,9 @@ final class BrowserModel {
                 guard var request = try? await PackRequest.gather(packed, exclusions: .load()) else { return await staged.discard() }
                 request.directory = directory
                 request.cleanupDirectory = staged.folder
+                let result = staged.result()
+                request.notes = Self.notes(on: result, hasSelection: entries != nil)
+                if self.archive.id == archive.id { self.archive.record(result.findings) }
                 activity = nil
                 ask(request)
             } catch {
@@ -2788,6 +2807,15 @@ final class BrowserModel {
                 withAnimation(Motion.current(Motion.status)) { activity?.phase = phase }
             }
         }
+    }
+
+    /// What the Pack window says about files that didn't come out: the new archive goes without them, and the
+    /// old one may not be kept.
+    private static func notes(on result: Extraction.Result, hasSelection: Bool) -> [PackReport.Note] {
+        guard let title = title(of: result, hasSelection: hasSelection) else { return [] }
+        let details = result.findings.filter { $0.severity != .info && $0.severity != .fine }.map(\.detail)
+        return [.init(tone: .caution, title: title,
+                      detail: (details + [String(localized: "What didn’t come out of the archive won’t be in the new one.")]).joined(separator: "\n"))]
     }
 
     /// Sample archives have nothing on disk: Pack… shows the sentence for the selection's names and sizes.
