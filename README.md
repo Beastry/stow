@@ -39,7 +39,7 @@ Stow needs macOS 26 or later, on Apple silicon or Intel. It checks for updates b
 
 These are early releases, and not everything has been checked on real hardware yet. Intel Macs, network
 drives, iCloud, editing 7Z and TAR archives, and Extract and Repack are among what’s left; the
-[roadmap](ROADMAP.md#tests-not-yet-conducted) has the full list.
+[roadmap](ROADMAP.md) tracks the rest.
 
 ## What Stow does
 
@@ -82,8 +82,7 @@ change before it packs.
 - **Quick Look.** Press Space on an archive in Finder to see what’s in it without opening Stow.
 - **Glance.** A small window for a quick look and a quick extract. It opens where you last left it.
 - **Tray.** A shelf in the menu bar. Gather files from anywhere, then pack them or drag them out together.
-- **Finder’s menu.** Extract Here, Extract To… and Compress with Stow…, without opening Stow first. You
-  choose what the menu shows, and in what order.
+- **Finder’s menu.** Extract or compress right where the files are. You choose what it offers, in what order.
 
 ## Formats
 
@@ -100,7 +99,8 @@ New ZIPs, 7Zs and disk images can have a password, and everything but a disk ima
 Encrypted and split archives open too, RAR and .z01 sets included. Disk images open without being mounted;
 one with a password opens in Finder instead.
 
-Stow does not create RAR files, because RAR creation is licensed by its authors.
+To change an archive that Stow only opens, Extract and Repack makes a ZIP or 7Z from it. Stow does not create
+RAR files, because RAR creation is licensed by its authors.
 
 ## Your files stay yours
 
