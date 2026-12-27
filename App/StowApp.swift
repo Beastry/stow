@@ -653,12 +653,14 @@ final class AppState {
             let wasGlance = glance.isShown
             glance.close()
             mainWindowDismissed = false
-            clearArchive()
             if workspaceOwner != nil {
                 mainWindowDismissed = true
+                // Before its archive goes, or it closes with a toolbar whose items are gone. `clearArchive`
+                // takes the toolbar off a closed window first (#460).
                 archiveWindow?.close()
-                passOnPackRequest()
             }
+            clearArchive()
+            if workspaceOwner != nil { passOnPackRequest() }
             if wasGlance { workspace.presentMostRecentArchive() }
         }
     }
