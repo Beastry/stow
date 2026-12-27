@@ -1,0 +1,494 @@
+#!/usr/bin/env python3
+"""Checks a finished Stow.app for the faults that only finished builds have had.
+
+    scripts/check-release-build.py <Stow.app> [--only folders,opening,extracting,closing,glance]
+                                   [--rounds 6] [--ways small,button,…] [--out <folder>]
+
+It drives a copy with an identity of its own that keeps Stow's sandbox (`copy-for-checking.sh`), and opens
+archives with it through Launch Services, as Finder does. The app given isn't changed; the installed Stow, its
+settings and everyone's archives are left alone.
+
+    folders     An archive in an ordinary folder and one in Downloads open without macOS asking
+                (`check-protected-folder.sh`). 0.1.24 waited for an answer.
+    opening     Opening a large archive doesn't copy it. Stow copies without a word when it can't clone, and
+                the first fix for 0.1.24 did that with every archive.
+    extracting  Extract All gives the files that were packed, from ZIP, 7Z and TAR.GZ, and Stow doesn't write
+                them a second time.
+    closing     Archive windows close in every way there is, the first archive's and a second one's, while
+                the main thread is busy. SwiftUI used to abort in about one close out of four (#460).
+    glance      To Glance and back, then quit: nothing hangs, nothing crashes, and no process stays behind.
+    group       Not run unless asked for. Stow writes to the App Group it shares with its Finder extension;
+                without it, both use a pasteboard and say nothing, as every release up to 0.1.16 did (#431).
+                Takes a build signed by the team, under its own name. So it's only for a Mac without a Stow,
+                like the one that makes the release.
+
+`extracting`, `closing` and `glance` need a build with `App/Integration/ReleaseRun.swift` in it, `folders` and
+`closing` macOS 27.3, because 27.0.1 doesn't show their faults. All of it takes three to four minutes. Windows
+come and go in front, so leave the Mac alone, unlocked and with its display on. `folders` and `opening` read
+macOS's log, which takes an administrator's account. When something fails, logs and crash reports are kept in
+the folder the last line names. Exits with 1 when something failed and 2 when it couldn't be checked.
+"""
+import argparse, concurrent.futures, ctypes, glob, itertools, json, os, pathlib, platform, plistlib, re, shutil, signal, stat, subprocess, sys, tempfile, time, zipfile
+
+SCRIPTS = pathlib.Path(__file__).resolve().parent
+PARTS = ["folders", "opening", "extracting", "closing", "glance"]
+ASKED = ["group"]
+BESIDE = {"folders", "opening"}
+WAYS = {  # As `ReleaseRunSession.Closing` has them.
+    "small": "A small archive",
+    "many": "100,000 files",
+    "extracted": "Right after Extract All",
+    "button": "With the red button",
+    "reopened": "And opening it again within 0.15 s",
+    "glance": "After going to Glance and back",
+    "close-archive": "Close Archive",
+    "close-archive-in-glance": "Close Archive in Glance",
+    "quit": "And quitting within 0.06 s",
+}
+SLOW = {"many", "quit"}  # A third of the rounds.
+PLACES = ("first", "second")
+SHOWS = (27, 3)  # The macOS that showed 0.1.24's fault and #460. On 27.0.1 neither build did anything wrong.
+A_SESSION = 3  # Closes, before Stow is started again.
+IDENTIFIER = "app.stow.ReleaseCheck"
+TEAM = "YNQ2233752"
+LSREGISTER = "/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister"
+REPORTS = pathlib.Path.home() / "Library/Logs/DiagnosticReports"
+BIG = 200 << 20  # Bytes in the archive that must not be copied.
+SILENCE = 45  # Seconds without a word from Stow, whose own limits are 20.
+
+
+class Unchecked(Exception):
+    """It says nothing about the build."""
+
+
+# What a process has written ---------------------------------------------------------------------------------
+
+class Usage(ctypes.Structure):
+    """rusage_info_v4 in <sys/resource.h>."""
+    _fields_ = [("uuid", ctypes.c_uint8 * 16)] + [(name, ctypes.c_uint64) for name in (
+        "user_time system_time pkg_idle_wkups interrupt_wkups pageins wired_size resident_size phys_footprint "
+        "proc_start_abstime proc_exit_abstime child_user_time child_system_time child_pkg_idle_wkups "
+        "child_interrupt_wkups child_pageins child_elapsed_abstime diskio_bytesread diskio_byteswritten "
+        "cpu_time_qos_default cpu_time_qos_maintenance cpu_time_qos_background cpu_time_qos_utility "
+        "cpu_time_qos_legacy cpu_time_qos_user_initiated cpu_time_qos_user_interactive billed_system_time "
+        "serviced_system_time logical_writes lifetime_max_phys_footprint instructions cycles billed_energy "
+        "serviced_energy interval_max_phys_footprint runnable_time").split()]
+
+
+libproc = ctypes.CDLL("/usr/lib/libproc.dylib")
+
+
+def written(pid):
+    usage = Usage()
+    return usage.logical_writes if libproc.proc_pid_rusage(pid, 4, ctypes.byref(usage)) == 0 else None
+
+
+# Stow, started as Finder starts it --------------------------------------------------------------------------
+
+def processes(copy):
+    """The copy's own processes: Stow, its engine and 7-Zip."""
+    found = subprocess.run(["pgrep", "-f", f"^{re.escape(str(copy))}/"], capture_output=True, text=True).stdout.split()
+    return [int(pid) for pid in found]
+
+
+def name_of(pid):
+    buffer = ctypes.create_string_buffer(4096)
+    libproc.proc_pidpath(pid, buffer, 4096)
+    return buffer.value.decode(errors="replace").rsplit("/", 1)[-1]
+
+
+def stop(copy):
+    for pid in processes(copy):
+        try: os.kill(pid, signal.SIGKILL)
+        except ProcessLookupError: pass
+
+
+class Stow:
+    def __init__(self, copy, files, log, arguments=()):
+        self.copy, self.log, self.read = copy, log, 0
+        self.writes = {}  # What each process has written, by its name and number.
+        log.touch()
+        self.earlier = set(processes(copy))  # One that was just stopped can take a moment to go.
+        subprocess.run(["open", "-n", "-a", copy, *files, "--stdout", log, "--stderr", log, "--args",
+                        "-ApplePersistenceIgnoreState", "YES", "-onboarding.completed", "<true/>",
+                        # Without the Tray, Stow quits once its last window has closed.
+                        "-tray.enabled", "<true/>", "-tray.menuBarIcon", "<false/>",
+                        "-browse.archiveWindowMode", "browser",
+                        "-extract.folderConflict", "keepBoth", "-extract.fileConflict", "keepBoth", *arguments], check=True)
+        self.started = time.monotonic()
+        self.pid = self.wait_for_process()
+
+    def wait_for_process(self):
+        while time.monotonic() < self.started + 20:
+            for pid in processes(self.copy):
+                if pid not in self.earlier and name_of(pid) == "Stow":
+                    return pid
+            time.sleep(0.05)
+        raise Unchecked("the copy of Stow didn't start")
+
+    @property
+    def is_running(self):
+        return name_of(self.pid) == "Stow"
+
+    def measure(self):
+        for pid in processes(self.copy):
+            amount = written(pid)
+            if amount is not None:
+                self.writes[(name_of(pid), pid)] = amount
+
+    def wrote(self, *names):
+        return sum(amount for (name, _), amount in self.writes.items() if not names or name in names)
+
+    def lines(self):
+        """What the driver has said since the last call."""
+        said = self.log.read_bytes()[self.read:]
+        whole = said[:said.rfind(b"\n") + 1]
+        self.read += len(whole)
+        return [line.removeprefix("release-run ") for line in whole.decode(errors="replace").splitlines() if line.startswith("release-run ")]
+
+    def follow(self, measuring=False):
+        """Every line until Stow has gone. Then `gone`, or `hung` when it was stopped here."""
+        heard, was_running = time.monotonic(), True
+        while True:
+            for line in self.lines():
+                heard = time.monotonic()
+                with open(self.log.with_suffix(".times.txt"), "a") as times: times.write(f"{heard - self.started:7.2f} {line}\n")
+                yield line
+            if not was_running:
+                return (yield "gone")
+            was_running = self.is_running
+            if measuring:
+                self.measure()
+            if time.monotonic() - heard > SILENCE:
+                subprocess.run(["sample", str(self.pid), "2", "-file", self.log.with_suffix(".sample.txt")], capture_output=True)
+                self.stop()
+                return (yield "hung")
+            time.sleep(0.05)
+
+    def stop(self): stop(self.copy)
+
+
+# The archives -----------------------------------------------------------------------------------------------
+
+def make_tree(folder):
+    """A little of what goes wrong when files are written: names, links, permissions, nothing at all."""
+    for name, content in {"Read Me.txt": b"hello\n", "Notes/会议记录.txt": "会议".encode(), "Notes/Über uns.md": b"# \n",
+                          "Notes/Deep/er/still/file.bin": os.urandom(1 << 20), "Empty.dat": b"", ".hidden": b"x",
+                          "Tools/run.sh": b"#!/bin/sh\necho ok\n"}.items():
+        path = folder / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(content)
+    (folder / "Nothing in here").mkdir()
+    (folder / "Tools/run.sh").chmod(0o755)
+    (folder / "Tools/shortcut").symlink_to("run.sh")
+    for path in folder.rglob("*"):
+        if not path.is_symlink():
+            os.utime(path, (1_700_000_000, 1_700_000_000))
+
+
+def zip_of(files, archive):
+    with zipfile.ZipFile(archive, "w", zipfile.ZIP_STORED) as out:
+        for name, content in files:
+            out.writestr(name, content)
+
+
+def make_many(archive):
+    zip_of(((f"Photos/{number // 50_000}/IMG_{number:06d}.jpg", b"") for number in range(100_000)), archive)
+
+
+def differences(original, extracted):
+    """What isn't the same: names, kinds, contents, links, permissions, dates."""
+    def listing(root):
+        return {str(path.relative_to(root)): path for path in root.rglob("*")}
+    if not extracted.is_dir():
+        return [f"{extracted.name} is missing"]
+    ours, theirs = listing(original), listing(extracted)
+    found = [f"{original.name}/{name} is missing" for name in ours.keys() - theirs.keys()]
+    found += [f"{original.name}/{name} is new" for name in theirs.keys() - ours.keys()]
+    for name in ours.keys() & theirs.keys():
+        a, b = ours[name], theirs[name]
+        x, y = a.lstat(), b.lstat()
+        what = None
+        if stat.S_IFMT(x.st_mode) != stat.S_IFMT(y.st_mode): what = "is of another kind"
+        elif a.is_symlink(): what = None if os.readlink(a) == os.readlink(b) else "points somewhere else"
+        elif a.is_file() and not same_contents(a, b): what = "has other contents"
+        elif a.is_file() and (x.st_mode ^ y.st_mode) & 0o100: what = "can no longer be run, or can now"
+        elif a.is_file() and abs(x.st_mtime - y.st_mtime) > 2: what = "has another date"
+        if what: found.append(f"{original.name}/{name} {what}")
+    return sorted(found)
+
+
+def same_contents(a, b):
+    if a.stat().st_size != b.stat().st_size:
+        return False
+    with open(a, "rb") as one, open(b, "rb") as other:
+        while block := one.read(1 << 20):
+            if block != other.read(1 << 20):
+                return False
+    return True
+
+
+# The check --------------------------------------------------------------------------------------------------
+
+class Check:
+    def __init__(self, app, rounds, wanted, work, out):
+        self.app, self.rounds, self.wanted, self.work, self.out = app, rounds, wanted, work, out
+        self.started = time.time()
+        self.rows, self.ways, self.kept = [], {}, set()
+        # One for each window's closes, which run side by side. The first one does everything else.
+        self.copies = {place: work / f"Stow{place.capitalize()}Check.app" for place in PLACES}
+        self.copy = self.copies["first"]
+        self.launches = itertools.count(1)
+
+    def launch(self, files, arguments=(), copy=None):
+        return Stow(copy or self.copy, files, self.out / f"stow-{next(self.launches):03d}.log", arguments)
+
+    def drive(self, folder, files, steps, copy=None):
+        return self.launch([folder / "Out", *files], ["-StowReleaseRun", folder, "-StowReleaseRunSteps", ",".join(steps),
+                                                      "-StowReleaseRunArchives", ",".join(file.name for file in files),
+                                                      "-StowExtractFolder", folder / "Out"], copy)
+
+    def folder(self, name):
+        folder = self.work / name
+        (folder / "Out").mkdir(parents=True)
+        (folder / "Out/Nothing to pack.txt").write_text("Stow won't ask to pack an empty folder.")
+        return folder
+
+    def crash_reports(self, expected=0):
+        """The copies' own, which macOS writes a moment after a crash, or not at all when there were many. They're
+        moved to the logs."""
+        deadline = time.monotonic() + (10 if expected else 3)
+        found = []
+        while True:
+            for path in map(pathlib.Path, glob.glob(str(REPORTS / "*.ips"))):
+                try:
+                    if path.stat().st_mtime < self.started or path in self.kept: continue
+                    if not json.loads(path.open(errors="replace").readline()).get("bundleID", "").startswith(IDENTIFIER): continue
+                    shutil.move(path, self.out / path.name)
+                except (OSError, ValueError): continue  # Half written, or gone again.
+                found.append(self.out / path.name)
+            if len(found) > expected or time.monotonic() >= deadline: return found
+            time.sleep(0.5)
+
+    # Each part gives what it found wrong, and what to say when nothing is.
+
+    def folders(self):
+        needs_a_macos_that_shows_it()
+        run = subprocess.run([SCRIPTS / "check-protected-folder.sh", self.app], capture_output=True, text=True)
+        (self.out / "folders.log").write_text(run.stdout + run.stderr)
+        said = run.stderr.strip() or run.stdout.strip() or "check-protected-folder.sh said nothing"
+        if run.returncode not in (0, 1): raise Unchecked(said)
+        return ([said.splitlines()[0]] if run.returncode else []), "macOS refused nothing and asked nothing, in Downloads either"
+
+    def opening(self):
+        archive = self.folder("opening") / "Big.zip"
+        zip_of([("Big/noise.bin", os.urandom(BIG))], archive)
+        # Stow says there how long the first listing took, in every build since 0.1.5.
+        said = self.out / "opening.log"
+        with open(said, "w") as file:
+            watch = subprocess.Popen(["/usr/bin/log", "stream", "--style", "compact", "--predicate",
+                                      'subsystem == "app.stow.Stow" AND category == "launch"'], stdout=file)
+        try:
+            deadline = time.monotonic() + 10
+            while not said.stat().st_size and time.monotonic() < deadline: time.sleep(0.05)
+            stow = self.launch([archive])
+            def opened(): return f"Stow[{stow.pid}:" in said.read_text(errors="replace")
+            deadline = time.monotonic() + 30
+            while not opened() and time.monotonic() < deadline:
+                stow.measure()
+                time.sleep(0.03)
+            for _ in range(10):
+                stow.measure()
+                time.sleep(0.1)
+            stow.stop()
+        finally:
+            watch.kill()
+        if not opened(): return ["the archive didn't open within 30 s"], ""
+        if not any(name == "StowEngine" for name, _ in stow.writes): raise Unchecked("the engine wasn't seen")
+        amount = f"{stow.wrote() >> 20} MB written to open an archive of {BIG >> 20} MB"
+        return ([f"it was copied: {amount}"] if stow.wrote() > BIG // 10 else []), amount
+
+    def extracting(self):
+        folder, originals = self.folder("extracting"), self.work / "originals"
+        for name in ("From ZIP", "From 7Z", "From TAR"): make_tree(originals / name)
+        (originals / "Big").mkdir()
+        (originals / "Big/noise.bin").write_bytes(os.urandom(BIG))
+        os.utime(originals / "Big/noise.bin", (1_700_000_000, 1_700_000_000))
+        def pack(*command): subprocess.run(command, check=True, cwd=originals, env={**os.environ, "COPYFILE_DISABLE": "1"})
+        pack("zip", "-qry", folder / "a.zip", "From ZIP")
+        pack("zip", "-qr0", folder / "b.zip", "Big")
+        pack("tar", "--format", "7zip", "-cf", folder / "c.7z", "From 7Z")
+        pack("tar", "-czf", folder / "d.tar.gz", "From TAR")
+        stow = self.drive(folder, sorted(folder.glob("?.*")), ["extract"])
+        problems, extracted, last = [], 0, ""
+        for line in stow.follow(measuring=True):
+            if line.startswith("extracted"): extracted += 1
+            if line.startswith("stuck"): problems.append(line.removeprefix("stuck "))
+            if line == "hung": problems.append(f"it stopped answering (after “{last}”)")
+            if line == "gone" and not problems and last != "exited": problems.append(f"it crashed (after “{last}”)")
+            last = line
+        if not problems:
+            for tree in sorted(originals.iterdir()): problems += differences(tree, folder / "Out" / tree.name)
+            if stow.wrote("Stow") > BIG // 10:
+                problems.append(f"Stow wrote {stow.wrote('Stow') >> 20} MB itself: the files were written twice")
+        return problems, (f"{extracted} archives, every file as it was packed; "
+                          f"{BIG >> 20} MB extracted with {stow.wrote('Stow') >> 20} MB written by Stow itself")
+
+    def closing(self):
+        needs_a_macos_that_shows_it()
+        folder = self.folder("closing")
+        for name in ("First", "Second"): zip_of([(f"{name}/file {n}.txt", b"hello") for n in range(12)], folder / f"{name}.zip")
+        if "many" in self.wanted: make_many(folder / "Many.zip")
+        self.ways = {(way, place): {"closes": 0, "crashes": 0, "returned": 0, "problem": None} for way in self.wanted for place in PLACES}
+        with concurrent.futures.ThreadPoolExecutor() as together:
+            for done in [together.submit(self.close_all, folder, place, self.copies[place]) for place in PLACES]: done.result()
+        crashes, closes, returned = (sum(row[what] for row in self.ways.values()) for what in ("crashes", "closes", "returned"))
+        reports = self.crash_reports(expected=crashes)
+        problems = [f"{WAYS[way]}, {place} window: {row['problem']}" for (way, place), row in self.ways.items() if row["problem"]]
+        if crashes: problems.insert(0, f"Stow crashed in {crashes} of {closes} closes")
+        elif reports: problems.append(f"macOS wrote {len(reports)} crash reports")
+        # Known, and rare in front of a person: it takes a Stow that isn't the active app (`presentWindow`).
+        return problems, f"{closes} closes, no crash" + (f"; {returned} times the window came back and closed again" if returned else "")
+
+    def close_all(self, folder, place, copy):
+        """Few closes to a session, and many sessions: the first close after a launch crashed most often."""
+        for way in self.wanted:
+            row, silent = self.ways[way, place], 0
+            rounds = max(2, self.rounds // 3) if way in SLOW else self.rounds
+            last_archive = folder / ("Many.zip" if way == "many" else "First.zip" if place == "first" else "Second.zip")
+            archives = [last_archive] if place == "first" else [folder / "First.zip", last_archive]
+            while row["closes"] < rounds and not row["problem"]:
+                times = 1 if way == "quit" else min(A_SESSION, rounds - row["closes"])
+                stow, last = self.drive(folder, archives, [f"close:{way}:{place}:{times}"], copy), ""
+                before = row["closes"]
+                for line in stow.follow():
+                    if line.startswith("close "): row["closes"] += 1
+                    elif line.startswith("came-back"): row["returned"] += 1
+                    elif line.startswith("stuck"): row["problem"] = line.removeprefix("stuck ")
+                    elif line == "hung": row["problem"] = f"it stopped answering (after “{last}”)"
+                    elif line == "gone" and last != "exited" and not row["problem"]:
+                        if row["closes"] > before: row["crashes"] += 1
+                        else: silent += 1
+                    last = line
+                if silent > 2: row["problem"] = f"it went away before the window closed, three times (after “{last}”)"
+
+    def glance(self):
+        folder = self.folder("glance")
+        zip_of([(f"First/file {n}.txt", b"hello") for n in range(12)], folder / "First.zip")
+        problems, sessions, slowest = [], 3, 0
+        for _ in range(sessions):
+            stow, last, quitting = self.drive(folder, [folder / "First.zip"], ["glance:3"]), "", None
+            for line in stow.follow():
+                if line == "quitting": quitting = time.monotonic()
+                if line.startswith("stuck"): problems.append(line.removeprefix("stuck "))
+                elif line == "hung": problems.append(f"it stopped answering (after “{last}”)")
+                elif line == "gone" and last != "exited": problems.append(f"it crashed (after “{last}”)")
+                last = line if not line.startswith("stuck") else "exited"
+            if quitting: slowest = max(slowest, time.monotonic() - quitting)
+            deadline = time.monotonic() + 10
+            while processes(self.copy) and time.monotonic() < deadline: time.sleep(0.1)
+            if left := {name_of(pid) for pid in processes(self.copy)}: problems.append(f"{', '.join(sorted(left))} kept running after Stow quit")
+            stow.stop()
+            if problems: break
+        if (reports := self.crash_reports()) and not problems: problems.append(f"macOS wrote {len(reports)} crash reports")
+        return problems, f"{sessions * 3} times to Glance and back, {sessions} quits, the slowest in {slowest:.1f} s"
+
+    def group(self):
+        signature = subprocess.run(["codesign", "-dv", self.app], capture_output=True, text=True).stderr
+        if f"TeamIdentifier={TEAM}" not in signature: raise Unchecked("macOS opens the group only to builds signed by the team")
+        library = pathlib.Path.home() / "Library"
+        # On a runner, packaging has started the app before (`smoke-test-app.py`), and nobody's settings are there.
+        if (library / "Containers/app.stow.Stow").exists() and not os.environ.get("GITHUB_ACTIONS"):
+            raise Unchecked("this Mac has a Stow, and this would start as that one")
+        # What the Finder extension needs to know for its menu, published at every launch.
+        settings = library / f"Group Containers/{TEAM}.app.stow.Stow/finder-menu-settings.json"
+        settings.unlink(missing_ok=True)
+        stow = Stow(self.app, [], self.out / "group.log")
+        deadline = time.monotonic() + 20
+        while not settings.exists() and time.monotonic() < deadline: time.sleep(0.2)
+        stow.stop()
+        return ([] if settings.exists() else ["Stow wrote nothing to its App Group: the Finder extension only has the pasteboard"]), \
+            "Stow's settings for the Finder extension are in the App Group"
+
+    def run(self, part):
+        started = time.monotonic()
+        try:
+            problems, fine = getattr(self, part)()
+            result, said = ("FAILED", "; ".join(problems[:4]) + (f"; and {len(problems) - 4} more" if len(problems) > 4 else "")) if problems else ("ok", fine)
+        except Unchecked as reason:
+            result, said = "NOT CHECKED", str(reason)
+        self.rows.append((part, result, f"{time.monotonic() - started:.0f} s", said))
+        print(f"{part}: {result}", flush=True)
+
+    def table(self):
+        lines = ["| Part | Result | Time | |", "| --- | --- | --- | --- |"] + [f"| {' | '.join(row)} |" for row in sorted(self.rows, key=lambda row: (PARTS + ASKED).index(row[0]))]
+        if self.ways:
+            lines += ["", "| Closing | First window: crashes | Second window: crashes |", "| --- | --- | --- |"]
+            def cell(way, place):
+                row = self.ways[way, place]
+                return f"{row['crashes']} of {row['closes']}" + (f", came back {row['returned']} times" if row["returned"] else "") + (f", then stopped: {row['problem']}" if row["problem"] else "")
+            lines += [f"| {title} | {cell(way, 'first')} | {cell(way, 'second')} |" for way, title in WAYS.items() if way in self.wanted]
+        return "\n".join(lines)
+
+
+def needs_a_macos_that_shows_it():
+    if tuple(map(int, platform.mac_ver()[0].split(".")[:2])) < SHOWS:
+        raise Unchecked(f"this fault is only known to show on macOS {'.'.join(map(str, SHOWS))} and later, and this is {platform.mac_ver()[0]}")
+
+
+def is_locked():
+    root = plistlib.loads(subprocess.run(["ioreg", "-n", "Root", "-d1", "-a"], capture_output=True).stdout)
+    return root.get("IOConsoleLocked", False)
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("app", type=pathlib.Path)
+    parser.add_argument("--only", default=",".join(PARTS), help="parts, separated by commas")
+    parser.add_argument("--rounds", type=int, default=6, help="closes for each way and window")
+    parser.add_argument("--ways", default=",".join(WAYS), help="ways to close, separated by commas")
+    parser.add_argument("--out", type=pathlib.Path, help="where the logs go")
+    options = parser.parse_args()
+    app, parts = options.app.resolve(), options.only.split(",")
+    if unknown := set(parts) - {*PARTS, *ASKED}: parser.error(f"no such part: {', '.join(unknown)}")
+    if not (app / "Contents/MacOS/Stow").is_file(): parser.error(f"no Stow at {app}")
+    if is_locked(): sys.exit("The screen is locked, so no window would be drawn. Nothing was checked.")
+
+    signal.signal(signal.SIGTERM, lambda *_: sys.exit(1))
+    work = pathlib.Path(tempfile.mkdtemp(prefix="stow-release-check.", dir="/private/tmp"))
+    out = options.out.resolve() if options.out else work.with_name(work.name.replace("check.", "check-logs."))
+    out.mkdir(parents=True, exist_ok=True)
+    check = Check(app, options.rounds, options.ways.split(","), work, out)
+    awake = subprocess.Popen(["caffeinate", "-du", "-w", str(os.getpid())])
+    try:
+        info = plistlib.loads((app / "Contents/Info.plist").read_bytes())
+        print(f"Stow {info['CFBundleShortVersionString']} ({info['CFBundleVersion']}), {app}", flush=True)
+        if subprocess.run(["codesign", "--verify", "--deep", "--strict", app]).returncode: sys.exit("Its signature is broken.")
+        for place, copy in check.copies.items():
+            subprocess.run([SCRIPTS / "copy-for-checking.sh", app, copy, f"{IDENTIFIER}.{place}"], check=True)
+        if {"extracting", "closing", "glance"} & set(parts) and b"StowReleaseRun" not in (app / "Contents/MacOS/Stow").read_bytes():
+            sys.exit("This build has no ReleaseRun, so only the parts folders and opening can check it: --only folders,opening")
+        # These two mind neither each other nor what's in front.
+        with concurrent.futures.ThreadPoolExecutor() as together: list(together.map(check.run, BESIDE & set(parts)))
+        for part in PARTS + ASKED:
+            if part in parts and part not in BESIDE: check.run(part)
+    finally:
+        awake.kill()
+        for copy in check.copies.values():
+            stop(copy)
+            subprocess.run([LSREGISTER, "-u", copy], capture_output=True)
+        shutil.rmtree(work, ignore_errors=True)
+    table = check.table()
+    print(f"\n{table}")
+    if summary := os.environ.get("GITHUB_STEP_SUMMARY"):
+        with open(summary, "a") as file: file.write(f"\n### {app.name} checked\n\n{table}\n")
+    results = {row[1] for row in check.rows}
+    if results == {"ok"}:
+        if not options.out: shutil.rmtree(out, ignore_errors=True)
+        return
+    print(f"\nLogs: {out}")
+    sys.exit(1 if "FAILED" in results else 2)
+
+
+if __name__ == "__main__":
+    main()

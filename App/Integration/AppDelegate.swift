@@ -60,6 +60,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             DemoScene.apply(to: app)
             MemoryRun.start(app: app)
             SpeedRun.start(app: app)
+            ReleaseRun.start(app: app)
             // Finder, a hand-off or a Service already chose a window (#372). Don't add Welcome.
             guard !receivedExternalRequest else { return }
             if AppRestart.wasRelaunched() {
