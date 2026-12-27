@@ -296,11 +296,20 @@ nonisolated struct PackRequest: Identifiable, Sendable {
             return false
         }) else { return nil }
         var files = [root]
+        func addLookalikes(in folder: URL, path: String) -> Bool {
+            for item in AppleDouble.lookalikeFiles(in: folder) {
+                guard let entry = readableFile(at: item, path: path + "/" + item.lastPathComponent) else { return false }
+                files.append(entry)
+            }
+            return true
+        }
+        guard addLookalikes(in: url, path: name) else { return nil }
         for case let child as URL in walker {
             let path = child.pathComponents.suffix(walker.level).joined(separator: "/")
             guard let entry = readableFile(at: child, path: name + "/" + path) else { return nil }
             files.append(entry)
             if entry.isLink { walker.skipDescendants() }
+            if entry.isFolder, !addLookalikes(in: child, path: entry.path) { return nil }
         }
         return failed ? nil : files
     }

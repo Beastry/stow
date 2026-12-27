@@ -4278,6 +4278,16 @@
         }
       }
     },
+    "The folder is gone": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "文件夹已不在原处"
+          }
+        }
+      }
+    },
     "Central European (Windows-1250)": {
       "localizations": {
         "zh-Hans": {
@@ -20054,6 +20064,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "它已被移动、重新命名或删除，或者所在的磁盘未连接。请将它放回原处或连接磁盘，然后重试。"
+          }
+        }
+      }
+    },
+    "It was moved, renamed or deleted, or its disk isn’t connected. Choose another folder.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "它已被移动、重新命名或删除，或者所在的磁盘未连接。请选择其他文件夹。"
           }
         }
       }

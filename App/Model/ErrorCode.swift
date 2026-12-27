@@ -25,6 +25,7 @@ nonisolated struct ErrorCode: Hashable, Sendable, CustomStringConvertible {
         case damagedStructure = 121
         case diskFull = 130
         case noWriteAccess = 140
+        case folderGone = 141
         case engineMissing = 150
         case engineOutdated = 151
         case engineStopped = 152

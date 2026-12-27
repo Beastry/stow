@@ -11,7 +11,7 @@ struct ErrorCodeTests {
         let reasons = Dictionary(uniqueKeysWithValues: ErrorCode.Reason.allCases.map { ("\($0)", $0.rawValue) })
         #expect(reasons == [
             "notAnArchive": 100, "noReadAccess": 101, "missingVolume": 102, "sourceMissing": 103, "unsupportedMethod": 104, "fileGone": 105, "fileEmpty": 106, "passwordRequired": 110, "wrongPassword": 111,
-            "damagedData": 120, "damagedStructure": 121, "diskFull": 130, "noWriteAccess": 140,
+            "damagedData": 120, "damagedStructure": 121, "diskFull": 130, "noWriteAccess": 140, "folderGone": 141,
             "engineMissing": 150, "engineOutdated": 151, "engineStopped": 152,
             "changedOnDisk": 160, "cancelled": 170, "limit": 180, "appRunning": 181, "unknown": 199,
         ])
