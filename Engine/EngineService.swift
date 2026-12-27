@@ -4,17 +4,11 @@ import Synchronization
 /// Serves one connection from Stow. Every byte of archive data is parsed here (by `7zz`, a child
 /// process that inherits this sandbox), never in the app. Archives arrive as open descriptors. This process
 /// can write to its own container, where extractions land until they're streamed to Stow, and to a
-/// folder that Stow lets it into for one operation.
+/// folder that Stow lets it into for one operation. Nothing is kept for a request that hasn't come yet.
 final class EngineService: NSObject, EngineXPCProtocol, Sendable {
     private let client: ClientProxy
     private let running = Mutex<[String: Task<Void, Never>]>([:])
     private let outputs = Mutex<[String: URL]>([:])
-    /// The parts sent ahead of an operation (`addPart`), still open.
-    private let parts = Mutex<[String: [ArchiveInput.Part]]>([:])
-    /// Stow's clones of the archives that operations are about to read (`addClones`).
-    private let clones = Mutex<[String: SharedFolder]>([:])
-    /// Where extractions are about to go (`addDestination`).
-    private let destinations = Mutex<[String: SharedFolder]>([:])
 
     init(connection: NSXPCConnection) {
         client = ClientProxy(connection.remoteObjectProxy as? EngineClientXPCProtocol)
@@ -32,9 +26,6 @@ final class EngineService: NSObject, EngineXPCProtocol, Sendable {
             defer { outputs.removeAll() }
             return Array(outputs.values)
         }
-        parts.withLock { $0.removeAll() }
-        clones.withLock { $0.removeAll() }
-        destinations.withLock { $0.removeAll() }
         running.withLock { $0.values.forEach { $0.cancel() } }
         urls.forEach { Self.remove($0) }
     }
@@ -43,122 +34,130 @@ final class EngineService: NSObject, EngineXPCProtocol, Sendable {
         reply(EngineContract.version)
     }
 
-    func addPart(_ part: FileHandle, named name: String, operation id: String,
-                 reply: @escaping @Sendable (NSError?) -> Void) {
-        _ = SevenZip.Prepared.moreOpenFiles
-        parts.withLock { $0[id, default: []].append(.init(handle: part, name: name)) }
-        reply(nil)
+    /// The files a request came with, and what is found out about using them.
+    private final class Received: Sendable {
+        let parts: [ArchiveInput.Part]
+        private let clones: SharedFolder?
+        private let taken = Mutex(EngineRoute())
+
+        init(_ files: [SendableHandle], _ sent: SentFiles) throws(EngineError) {
+            guard !files.isEmpty, files.count == sent.names.count else { throw EngineError(.failed) }
+            // Past the number of files a process may have open, they arrive closed, and nothing else says so.
+            guard files.allSatisfy({ $0.handle.fileDescriptor >= 0 }) else { throw EngineError(errno: EMFILE) }
+            parts = zip(files, sent.names).map { .init(handle: $0.handle, name: $1) }
+            do { clones = try sent.clones.map(SharedFolder.init) } catch {
+                clones = nil
+                taken.withLock { $0.reasons.append("clones: " + SharedFolder.problem(error)) }
+            }
+        }
+
+        /// What 7-Zip is given. Clones that are no use are no failure: the files can be copied.
+        var input: ArchiveInput {
+            .parts(parts, clones: clones) { reason in
+                self.taken.withLock { route in
+                    route.readsClones = false
+                    if !route.reasons.contains(reason) { route.reasons.append(reason) }
+                }
+            }
+        }
+
+        /// The folder an extraction is to go into. Nil when it has to be streamed.
+        func destination(_ bookmark: Data?) -> SharedFolder? {
+            guard let bookmark else { return nil }
+            var folder: SharedFolder?, problem: String?
+            do { folder = try SharedFolder(bookmark: bookmark) } catch { problem = SharedFolder.problem(error) }
+            if let found = folder, !found.isEmpty { (folder, problem) = (nil, "not an empty folder") }
+            taken.withLock { route in
+                route.isInPlace = folder != nil
+                if let problem { route.reasons.append("destination: " + problem) }
+            }
+            return folder
+        }
+
+        var route: EngineRoute { taken.withLock { $0 } }
     }
 
-    func addClones(in folder: Data, operation id: String, reply: @escaping @Sendable (NSError?) -> Void) {
-        reply(Self.keep(folder, for: id, in: clones))
-    }
-
-    func addDestination(_ folder: Data, operation id: String, reply: @escaping @Sendable (NSError?) -> Void) {
-        reply(Self.keep(folder, for: id, in: destinations))
-    }
-
-    private static func keep(_ bookmark: Data, for id: String, in folders: borrowing Mutex<[String: SharedFolder]>) -> NSError? {
-        do {
-            let folder = try SharedFolder(bookmark: bookmark)
-            folders.withLock { $0[id] = folder }
-            return nil
-        } catch { return EngineError(error).nsError }
-    }
-
-    /// What 7-Zip is given: the archive itself, or with the `count` parts sent ahead of it. An
-    /// engine that was restarted in between doesn't have them.
-    private func input(_ archive: SendableHandle, named name: String, operation id: String, parts count: Int?) throws(EngineError) -> ArchiveInput {
-        let clones = clones.withLock { $0.removeValue(forKey: id) }
-        guard let count else { return .parts([.init(handle: archive.handle, name: name)], clones: clones) }
-        let others = parts.withLock { $0.removeValue(forKey: id) } ?? []
-        guard others.count == count else { throw EngineError(.connectionLost) }
-        return .parts([.init(handle: archive.handle, name: name)] + others, clones: clones)
-    }
-
-    func listArchive(_ archive: FileHandle, named name: String, request: Data,
-                     reply: @escaping @Sendable (Data?, NSError?) -> Void) {
+    func listArchive(_ files: [FileHandle], request: Data, reply: @escaping @Sendable (Data?, NSError?) -> Void) {
+        let files = files.map(SendableHandle.init)
         let decoded: ListRequest
         do { decoded = try Self.decode(ListRequest.self, from: request) }
         catch {
-            try? archive.close()
+            files.forEach { try? $0.handle.close() }
             reply(nil, EngineError(error).nsError)
             return
         }
-        let archive = SendableHandle(archive)
         let id = decoded.operationID
         let client = client
         running.withLock { running in
             running[id] = Task {
                 defer {
-                    try? archive.handle.close()
+                    files.forEach { try? $0.handle.close() }
                     _ = self.running.withLock { $0.removeValue(forKey: id) }
                 }
                 do {
-                    let input = try input(archive, named: name, operation: id, parts: decoded.parts)
+                    let received = try Received(files, decoded.files)
                     let sent = Mutex(EntryTally())
-                    var listing = try await Self.sevenZip().list(input, password: decoded.password,
+                    var listing = try await Self.sevenZip().list(received.input, password: decoded.password,
                                                                  recovering: decoded.recovering == true,
                                                                  isPart: decoded.isPart == true) { entries in
                         sent.withLock { $0.add(entries) }
                         client.listChunk(id, entries)
                     }
-                    if Task.isCancelled { throw EngineError(.cancelled) }
+                    try Task.checkCancellation()
                     if sent.withLock({ $0 == EntryTally(listing.entries) }) {
                         listing.sentAhead = listing.entries.count
                         listing.entries = []
                     }
+                    listing.route = received.route
                     reply(try JSONEncoder.engine.encode(listing), nil)
                 } catch {
-                    reply(nil, EngineError(error).onWorkingDisk.nsError)
+                    reply(nil, Self.failure(error).onWorkingDisk.nsError)
                 }
             }
         }
     }
 
-    func extract(_ archive: FileHandle, named name: String, request payload: Data,
-                 reply: @escaping @Sendable (Data?, NSError?) -> Void) {
+    func extract(_ files: [FileHandle], request payload: Data, reply: @escaping @Sendable (Data?, NSError?) -> Void) {
+        let files = files.map(SendableHandle.init)
         let request: ExtractRequest
         do {
             request = try Self.decode(ExtractRequest.self, from: payload)
         } catch {
+            files.forEach { try? $0.handle.close() }
             reply(nil, EngineError(error).nsError)
             return
         }
-        let archive = SendableHandle(archive)
         let id = request.operationID
         let client = client
-        let destination = destinations.withLock { $0.removeValue(forKey: id) }
         running.withLock { running in
             running[id] = Task {
                 defer {
-                    try? archive.handle.close()
+                    files.forEach { try? $0.handle.close() }
                     _ = self.running.withLock { $0.removeValue(forKey: id) }
                 }
+                var destination: SharedFolder?
                 do {
-                    let input = try input(archive, named: name, operation: id, parts: request.parts)
+                    let received = try Received(files, request.files)
                     if request.testOnly {
-                        let type = name.lowercased().hasSuffix(".dmg") ? "dmg" : nil
-                        let integrity = try await Self.sevenZip().test(input, type: type,
+                        let type = received.parts[0].name.lowercased().hasSuffix(".dmg") ? "dmg" : nil
+                        let integrity = try await Self.sevenZip().test(received.input, type: type,
                                                                        password: request.password) {
                             client.progress(id, $0)
                         }
-                        reply(try JSONEncoder.engine.encode(ExtractReport(integrity: integrity)), nil)
+                        try Task.checkCancellation()
+                        reply(try JSONEncoder.engine.encode(ExtractReport(integrity: integrity, route: received.route)), nil)
                         return
                     }
+                    destination = received.destination(request.destination)
                     let output: URL
-                    if request.isInPlace == true {
-                        // An engine that was restarted in between doesn't have it.
-                        guard let destination else { throw EngineError(.connectionLost) }
-                        output = destination.url
-                    } else {
+                    if let destination { output = destination.url } else {
                         output = try Self.staging.get().directory
                             .appending(path: "Extract-" + UUID().uuidString, directoryHint: .isDirectory)
                         try FileManager.default.createDirectory(at: output, withIntermediateDirectories: false)
                         outputs.withLock { $0[id] = output }
                     }
                     let extracted = try await Self.sevenZip().extract(
-                        input, into: output, paths: request.paths,
+                        received.input, into: output, paths: request.paths,
                         leavingOut: request.leavingOut, names: request.names ?? [], hasRepeats: request.hasRepeats == true,
                         password: request.password
                     ) { fraction in
@@ -173,21 +172,27 @@ final class EngineService: NSObject, EngineXPCProtocol, Sendable {
                     }
                     let metadata = request.restoreMacMetadata ? AppleDouble.collect(in: output, preserving: helpers) : [:]
                     if request.excludeMacHelperFiles { MacHelperFiles.remove(in: output, preserving: helpers, hasAppleDoubles: request.restoreMacMetadata) }
-                    let audit = try PathContainment.audit(staging: output, separatesHardLinks: request.isInPlace == true)
+                    let audit = try PathContainment.audit(staging: output, separatesHardLinks: destination != nil)
                     let report = ExtractReport(removedLinks: extracted.refusedLinks + audit.removedLinks,
                                                removedItems: audit.removedItems, unwritableItems: extracted.unwritable,
                                                macMetadata: metadata, isRecovered: request.leavingOut != nil || extracted.lacksEnd,
                                                lacksEnd: extracted.lacksEnd ? true : nil,
-                                               hasShownNames: extracted.hasShownNames)
+                                               hasShownNames: extracted.hasShownNames, route: received.route)
+                    try Task.checkCancellation()
                     reply(try JSONEncoder.engine.encode(report), nil)
                 } catch {
                     self.discard(operation: id)
-                    let error = error is CancellationError ? EngineError(.cancelled) : EngineError(error)
-                    reply(nil, (request.isInPlace == true ? error : error.onWorkingDisk).nsError)
+                    let error = Self.failure(error)
+                    reply(nil, (destination != nil ? error : error.onWorkingDisk).nsError)
                 }
                 withExtendedLifetime(destination) {}
             }
         }
+    }
+
+    /// What the running operation says stopped it. Once it's cancelled, that's what did, whatever broke off.
+    private static func failure(_ error: any Error) -> EngineError {
+        Task.isCancelled ? EngineError(.cancelled) : EngineError(error)
     }
 
     func create(from tree: FileHandle, request payload: Data, reply: @escaping @Sendable (Data?, NSError?) -> Void) {
@@ -487,11 +492,10 @@ final class EngineService: NSObject, EngineXPCProtocol, Sendable {
         if let output = outputs.withLock({ $0.removeValue(forKey: operation) }) {
             Self.remove(output)
         }
-        _ = parts.withLock { $0.removeValue(forKey: operation) }
-        _ = clones.withLock { $0.removeValue(forKey: operation) }
-        _ = destinations.withLock { $0.removeValue(forKey: operation) }
     }
 
+    /// An operation that's over can have output waiting, which nobody wants any more. One that hasn't come yet has
+    /// nothing here, and loses nothing: Stow cancels it again once it's sent.
     func cancel(operation: String) {
         if let task = running.withLock({ $0[operation] }) { task.cancel() }
         else { discard(operation: operation) }

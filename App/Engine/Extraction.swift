@@ -355,19 +355,20 @@ enum Extraction {
         guard let source = archive.source else { throw EngineError(.failed, String(localized: "This archive isn’t on disk.")) }
         let wanted = await Wanted(selection, in: archive)
         let engine = ArchiveEngine.shared
-        var staging: URL?, incoming: URL?
+        var staging: URL?, incoming: URL?, detour: String?
         do {
             if writesOnce {
                 let folder = try makeStaging(for: destination)
                 staging = folder
-                if letsEngineIn(folder) { incoming = try makeFolder("Incoming", in: folder) }
+                detour = whyEngineStaysOut(of: folder)
+                if detour == nil { incoming = try makeFolder("Incoming", in: folder) }
             }
             let output = try await engine.extract(
                 source.url, paths: wanted.paths, password: source.password, recovery: source.recovery, names: source.names,
                 hasRepeats: source.hasRepeats,
                 excludeMacHelperFiles: skipSystemFiles,
                 preservedHelperPaths: wanted.helpers, restoreMacMetadata: !archive.appleDoublePaths.isEmpty,
-                into: incoming, onProgress: onProgress)
+                into: incoming, detour: detour, onProgress: onProgress)
             defer { engine.discard(output) }
             if Task.isCancelled { throw EngineError(.cancelled) }
 
@@ -394,16 +395,20 @@ enum Extraction {
         }
     }
 
-    /// Whether the engine may extract into `folder` itself. Only on the disk its container is on, where what it
+    /// Whether the engine may extract into `folder` itself.
+    nonisolated static func letsEngineIn(_ folder: URL) -> Bool { whyEngineStaysOut(of: folder) == nil }
+
+    /// Nil when the engine may extract into `folder` itself. Only on the disk its container is on, where what it
     /// writes is the same as in there: others have rules of their own for names, details and links, and are
     /// written to only once anyway. Not in Stow's container, where macOS marks what Stow writes as made by a
     /// sandboxed app (`makeStaging`), and other apps are to open files with that mark. Nor far down, where the
     /// archive's own paths could get too long for 7-Zip.
-    nonisolated static func letsEngineIn(_ folder: URL) -> Bool {
+    nonisolated static func whyEngineStaysOut(of folder: URL) -> String? {
         var there = stat(), here = stat()
         guard stat(folder.path, &there) == 0, stat(FileManager.default.temporaryDirectory.path, &here) == 0,
-              there.st_dev == here.st_dev, folder.path.utf8.count < 250 else { return false }
-        return isTestingInContainer || !PathParts.contains(folder.path, in: NSHomeDirectory())
+              there.st_dev == here.st_dev else { return "destination on another disk" }
+        guard folder.path.utf8.count < 250 else { return "long path to the destination" }
+        return !isTestingInContainer && PathParts.contains(folder.path, in: NSHomeDirectory()) ? "destination in Stow's container" : nil
     }
 
     /// Tests can only write in Stow's container.

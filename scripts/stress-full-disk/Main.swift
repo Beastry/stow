@@ -2,6 +2,7 @@ import CryptoKit
 import Darwin
 import EngineKit
 import Foundation
+import Synchronization
 
 /// Runs Stow's own code with every amount of free space, from none to enough (#38). Each attempt must
 /// either give the right files or say that this disk is full, and leave nothing behind either way.
@@ -119,7 +120,7 @@ enum Main {
             ("rename in locked 7Z", locked, editing(locked, password: "pw", [.rename(from: "0.bin", to: "renamed.bin")], [])),
         ]
 
-        var problems = 0
+        var problems = try await cancellations(of: [zip, parts, linked, tarball])
         for (name, edited, run) in operations {
             // Some need only one of the two disks, and TAR.ZST needs the encoder.
             if !isOnly, isWorking ? name.hasPrefix("change") : name.hasPrefix("list") || name.hasPrefix("verify") { continue }
@@ -155,6 +156,49 @@ enum Main {
             if worked < 2 { problems += 1 }
             print("\(name): failed \(full) times, then \(worked < 2 ? "never worked" : "worked")")
         }
+        return problems
+    }
+
+    /// Cancels at every point there is until the request is with the engine. The app's tests do that too, but don't
+    /// see the engine's folders.
+    static func cancellations(of archives: [URL]) async throws -> Int {
+        let engine = ArchiveEngine.shared, out = home.appending(path: "cancelled")
+        var problems = 0, points = 0
+        for archive in archives {
+            let opened = Archive(listing: try await engine.list(archive), url: archive)
+            let works: [(name: String, run: @Sendable () async throws -> Void)] = [
+                ("list", { _ = try await engine.list(archive) }),
+                ("verify", { try await engine.verify(archive) }),
+                ("extract", { _ = try await Extraction.run(opened, selection: nil, to: out) { _ in } }),
+            ]
+            for (name, run) in works {
+                var point = 0, isDone = false
+                while !isDone {
+                    point += 1
+                    _ = try folder("cancelled")
+                    let steps = Mutex(0), wanted = point
+                    var found: String?
+                    do {
+                        try await Task {
+                            try await ArchiveEngine.$onStep.withValue({ _ in
+                                let step = steps.withLock { $0 += 1; return $0 }
+                                if step == wanted { withUnsafeCurrentTask { $0?.cancel() } }
+                            }) { try await run() }
+                        }.value
+                        // It had fewer points than that.
+                        isDone = steps.withLock { $0 } < wanted
+                        if !isDone { found = "finished" }
+                    } catch {
+                        if EngineError(error).failure != .cancelled { found = "\(EngineError(error).failure)" }
+                    }
+                    if found == nil, !isDone, !contents(out).isEmpty { found = "left \(contents(out).prefix(3))" }
+                    if found == nil { found = await leftovers() }
+                    if let found { print("  \(name) \(archive.lastPathComponent), cancelled at point \(point): \(found)"); problems += 1 }
+                    if !isDone { points += 1 }
+                }
+            }
+        }
+        print("cancelled at \(points) points: \(problems == 0 ? "nothing left" : "\(problems) problems")")
         return problems
     }
 

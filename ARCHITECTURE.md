@@ -13,6 +13,23 @@ a Zstd-in-7Z decoder registration, and TAR pax reading fixes for archives made b
 - **Contract** (`Shared/EngineContract.swift`): versioned; requests and replies are JSON. No paths
   cross the boundary — Stow sends the archive as an open, read-only `FileHandle`, so the engine needs
   no access to people's files at all.
+- **One message for each operation:** `listArchive` and `extract` carry everything they're about: the open files
+  (one, or all parts of a split archive), their names, the bookmark of their clones and, for an extraction, the
+  bookmark of the destination. Up to contract 11 the parts and bookmarks went ahead in messages of their own and
+  waited in the engine for the request. A cancellation in between threw them away, and the request then failed or
+  took the slow way without a word.
+  - *Many files in one message work* as long as both processes may have them open: 10,000 arrive complete and in
+    order, about 0.035 ms each. Past the receiver's limit the message still arrives without an error, but the last
+    files in it are dead. So the engine raises its limit before it listens, and checks every file it's sent.
+  - *The request always goes first, `cancel` second*, even when the task was cancelled before it started. What the
+    engine is asked to stop it knows, so a cancelled operation always answers `cancelled`.
+  - *The engine says which way it went* (`EngineRoute`, in both replies): whether it read the clones or a copy, and
+    whether it extracted into the destination or has to stream. Stow goes by that, not by what it asked for. A
+    bookmark that can't be used is no failure, only the slower way.
+  - *A detour is one line in macOS's log*, with the reasons and without names or paths. Archives on another disk
+    always leave one, so it's no sign of a fault by itself:
+    `/usr/bin/log show --last 1h --predicate 'subsystem == "app.stow.Stow" AND category == "engine"'` (in zsh,
+    `log` alone is something else).
 - **Listings** (`Shared/PackedEntries.swift`): entries are packed as bytes, in the final reply too, since JSON
   took several times as long and twice the memory for 500,000 of them. Stow checks every length and mark, as
   the engine reads hostile archives. Entries go ahead 2,048 at a time while 7zz still lists; when those turn
@@ -38,7 +55,7 @@ a Zstd-in-7Z decoder registration, and TAR pax reading fixes for archives made b
     after. Written to meanwhile, the operation fails with `changedOnDisk`, whatever 7-Zip made of it: TAR has no
     checksum that would tell. A file that was replaced, renamed or deleted is read to its end as it was. A
     write that puts the old size and time back isn't noticed; formats with checksums still fail on it.
-- **Split archives:** Stow sends the parts one by one (`addPart`), and 7-Zip finds them by name beside the
+- **Split archives:** Stow sends all parts in the one message, and 7-Zip finds them by name beside the
   first. Numbered parts (`.001`) are one file cut up: 7-Zip lists that file as an archive around the real one,
   a level both listing parsers skip. They can be cut from a ZIP, a 7Z or any TAR, and
   open from any part. 7-Zip doesn't read `.tar.lz4` and `.tar.lz`, and Stow's own readers take one file, so the
@@ -104,7 +121,7 @@ a Zstd-in-7Z decoder registration, and TAR pax reading fixes for archives made b
   Rollback removes unchanged owned output and reports locations it cannot safely clean up.
   They get to that staging in one of two ways (`Extraction.stage`):
   - *Right into it.* Extract All, Extract Here and extracting a selection to a folder write each file once. Stow makes an empty
-    folder in its staging and lets the engine into it with a bookmark (`addDestination`), as for
+    folder in its staging and lets the engine into it with a bookmark in the request, as for
     the archive. When the engine is done, Stow renames the folder, and the engine can't get at it any
     more: its access is to the place, also through a folder it has open. (A file it had open for writing it could
     still change, but what's in the files is up to the archive anyway.) The engine has the entitlement

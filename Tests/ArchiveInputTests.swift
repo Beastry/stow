@@ -1,8 +1,6 @@
 import Foundation
-import Synchronization
 import Testing
 @testable import Stow
-import StowEngineHost
 
 /// 7-Zip reads clones that Stow makes of the files it opened, which take no time and no space (#508).
 @Suite("Reading archives without copying them", .enabled(if: SevenZip.bundled() != nil, "7zz isn't bundled"))
@@ -137,7 +135,7 @@ struct ArchiveInputTests {
     private static func cloned(_ input: ArchiveInput, in clones: ArchiveClones) throws -> ArchiveInput {
         let parts: [ArchiveInput.Part] = switch input {
         case .descriptor(let handle, let name): [.init(handle: handle, name: name)]
-        case .parts(let parts, _): parts
+        case .parts(let parts, _, _): parts
         case .file: []
         }
         for part in parts { try #require(clones.add(part.handle, named: part.name)) }
@@ -162,46 +160,10 @@ struct ArchiveInputTests {
         try #require(futimens(writing.fileDescriptor, times) == 0)
         try writing.close()
 
-        let connection = NSXPCConnection(serviceName: EngineHost.serviceName)
-        connection.remoteObjectInterface = NSXPCInterface(with: EngineXPCProtocol.self)
-        connection.exportedInterface = NSXPCInterface(with: EngineClientXPCProtocol.self)
-        connection.exportedObject = Listener()
-        connection.resume()
-        defer { connection.invalidate() }
-        let cloned = await Self.count(handle, named: "a.zip", clones: try #require(clones.bookmark), on: connection)
-        let copied = await Self.count(handle, named: "a.zip", clones: nil, on: connection)
-        #expect(cloned == 5 && copied == nil)
-    }
-
-    /// The engine drops a connection that nobody listens to.
-    private nonisolated final class Listener: NSObject, EngineClientXPCProtocol {
-        func operation(_ id: String, didListChunk data: Data) {}
-        func operation(_ id: String, didProgress fraction: Double) {}
-    }
-
-    /// How many entries the engine lists. Nil when it can't.
-    private static func count(_ file: FileHandle, named name: String, clones: Data?, on connection: NSXPCConnection) async -> Int? {
-        let id = UUID().uuidString
-        guard let request = try? JSONEncoder.engine.encode(ListRequest(operationID: id)) else { return nil }
-        return await withCheckedContinuation { continuation in
-            let waiting = Mutex<CheckedContinuation<Int?, Never>?>(continuation)
-            let finish: @Sendable (Int?) -> Void = { count in waiting.withLock { $0.take() }?.resume(returning: count) }
-            let engine = connection.remoteObjectProxyWithErrorHandler { @Sendable error in
-                Issue.record(error)
-                finish(nil)
-            } as? EngineXPCProtocol
-            if let clones {
-                engine?.addClones(in: clones, operation: id) { @Sendable error in
-                    guard let error else { return }
-                    Issue.record(error)
-                    finish(nil)
-                }
-            }
-            engine?.listArchive(file, named: name, request: request) { @Sendable data, _ in
-                let listing = data.flatMap { try? JSONDecoder.engine.decode(ArchiveListing.self, from: $0) }
-                finish(listing.map { $0.sentAhead ?? $0.entries.count })
-            }
-        }
+        let engine = EngineClient(), bookmark: Data = try #require(clones.bookmark)
+        let cloned = try await engine.list([handle], names: ["a.zip"], clones: bookmark)
+        #expect(cloned.sentAhead == 5 && cloned.route == EngineRoute(readsClones: true, isInPlace: false, reasons: []))
+        await #expect(throws: EngineError.self) { try await engine.list([handle], names: ["a.zip"], clones: nil) }
     }
 
     /// macOS lets a process have only so many such folders at a time. With one left behind each time,

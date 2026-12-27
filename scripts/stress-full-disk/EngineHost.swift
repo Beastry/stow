@@ -13,7 +13,7 @@ public final class EngineHost: NSObject, NSXPCListenerDelegate, @unchecked Senda
     }
 
     public func listener(_ listener: NSXPCListener, shouldAcceptNewConnection connection: NSXPCConnection) -> Bool {
-        connection.exportedInterface = NSXPCInterface(with: EngineXPCProtocol.self)
+        connection.exportedInterface = EngineContract.interface
         connection.remoteObjectInterface = NSXPCInterface(with: EngineClientXPCProtocol.self)
         let service = EngineService(connection: connection)
         connection.exportedObject = service

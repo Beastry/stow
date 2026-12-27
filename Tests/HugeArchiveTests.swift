@@ -24,7 +24,8 @@ struct HugeArchiveTests {
         #expect(PackedEntries.entries(in: Data()) == [])
         // Both are written out by hand, so a new field that nobody added there shows here: it has no value yet.
         let listing = ArchiveListing(type: "7z", physicalSize: 7, entries: Self.everyKind, sentAhead: 6, startOffset: 1, tailSize: 2,
-                                     volumes: 3, comment: Data([1]), recovery: ZipRecovery(verified: 4, damaged: ["a"]), lacksEnd: true)
+                                     volumes: 3, comment: Data([1]), recovery: ZipRecovery(verified: 4, damaged: ["a"]), lacksEnd: true,
+                                     route: EngineRoute(readsClones: false, isInPlace: true, reasons: ["no clones"]))
         for one: Any in [listing, Self.everyKind[4]] {
             for field in Mirror(reflecting: one).children { #expect("\(field.value)" != "nil", "\(field.label ?? "")") }
         }

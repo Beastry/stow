@@ -370,10 +370,10 @@ struct ArchiveStressTests {
         }
     }
 
-    /// What an operation needs goes ahead of its request: the other parts of a split archive, the folder
-    /// to extract into. A cancellation in between has the engine drop them, and it then took itself for
-    /// one that had been restarted: Stow said that it had stopped unexpectedly.
-    @Test func cancellingBetweenThePartsAndTheRequestIsACancellation() async throws {
+    /// At whatever moment, also while the engine works. `EngineMessageTests` has the ones that can be aimed at. What an
+    /// operation needed used to go ahead of its request, and a cancellation in between had the engine say that it
+    /// had stopped unexpectedly.
+    @Test func cancellingAtAnyMomentIsACancellation() async throws {
         let temporary = try TemporaryFolder()
         defer { temporary.cleanUp() }
         let zip = temporary.url.appending(path: "a.zip"), out = try folder(temporary.url.appending(path: "out"))
