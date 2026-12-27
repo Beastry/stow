@@ -4,7 +4,7 @@ Where Stow is, what's left to reach — and pass — ArcZip Pro's feature set, a
 tested yet. Feature-by-feature status lives in [PARITY.md](PARITY.md); the design rules every item
 must follow are in [DESIGN.md](DESIGN.md).
 
-*Last updated 2026-12-26, for the 0.1.25 release. Tracking: [#39](https://github.com/Beastry/stow/issues/39); native acceptance: [#38](https://github.com/Beastry/stow/issues/38); next features: [#444](https://github.com/Beastry/stow/issues/444).*
+*Last updated 2026-12-26, for the 0.1.26 release. Tracking: [#39](https://github.com/Beastry/stow/issues/39); native acceptance: [#38](https://github.com/Beastry/stow/issues/38); next features: [#444](https://github.com/Beastry/stow/issues/444).*
 
 ---
 
@@ -51,9 +51,11 @@ extracting without writing twice (#534), a smaller app and download (#515), the 
 part of the app. **v0.1.24 (927)** had all of this and was withdrawn on the day it came out, 2026-12-25: its
 engine hung on archives in Downloads, on the Desktop and in Documents until a macOS question was answered.
 
-**Current remaining work:** the environment and hand-test matrix (#38), the rest of Actions acceptance (#161;
-most of it passed in 0.1.25) and a look at the Finder menu's icons (#489) in the installed release, one shared engine for the app and
-Quick Look (#515), and media/video delivery (#69).
+**In 0.1.26:** one engine shared by the app and Quick Look, 8 MB less (#515), two faults found while
+checking Actions in the installed 0.1.25 (#535), and a cancelled step shown as a stopped engine (#538).
+Actions acceptance (#161) and the Finder menu's icons (#489) are done: both were checked in signed builds.
+
+**Current remaining work:** the environment and hand-test matrix (#38) and media/video delivery (#69).
 Dedicated VoiceOver acceptance (#93) remains explicitly deferred. The Homebrew tap
 (`brew install --cask Beastry/tap/stow`) follows each published release. Actions extensions or a
 plugin ecosystem are a demand-driven long-term candidate (#268), not a 1.0 gate.
