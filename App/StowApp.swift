@@ -86,6 +86,13 @@ final class AppState {
     private var openingStarted: ContinuousClock.Instant?
     /// Loading and open failures belong to Browser too, without a Welcome interlude.
     var usesBrowserWindow: Bool { browser != nil || isOpening || (openingName != nil && openFailure != nil) }
+    /// The welcome isn't up beside an archive (DESIGN.md). An archive that opened while the welcome asked
+    /// something has another window, and the welcome goes once it neither asks nor shows anything more.
+    var welcomeIsInTheWay: Bool {
+        !usesBrowserWindow && !glance.isShown && additionalSessions.contains { $0.browser != nil && ($0.glance.isShown || !$0.mainWindowDismissed) }
+            && packRequests.isEmpty && passwords.question == nil && openFailure == nil && cloudDownload == nil
+            && !packing.hasActivity && batch.jobs.isEmpty && verify.jobs.isEmpty
+    }
     var presentationDefaults = UserDefaults.standard
 
     func rememberArchiveWindow(_ window: SettingsKeys.ArchiveWindow) {
@@ -1148,6 +1155,9 @@ struct AppRoot: ViewModifier {
                 if isHost { BatchStack(queue: app.batch, verify: app.verify, clearance: controls) }
             }
             .onChange(of: app.usesBrowserWindow, initial: true) { _, browser in handOver(noArchive: !browser) }
+            .onChange(of: host == .welcome && app.welcomeIsInTheWay) { _, isInTheWay in
+                if isInTheWay { dismiss(app.welcomeWindow, id: "welcome") { app.welcomeIsInTheWay } }
+            }
     }
 
     /// SwiftUI doesn't dismiss a window under a sheet, and one that has just been answered is still sliding

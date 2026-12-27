@@ -124,6 +124,62 @@ struct WindowClosingTests {
         }
     }
 
+    // MARK: The welcome beside an archive
+
+    enum Asking: CaseIterable { case pack, password }
+
+    /// An archive that opens while the welcome asks something has a window of its own, and what's set up in
+    /// the welcome's sheet stays. The welcome stayed too, for good.
+    @Test(arguments: Asking.allCases) func theWelcomeGoesOnceItsSheetIsAnswered(_ asking: Asking) async throws {
+        try await StowWindows.run { stow in
+            let app = stow.app
+            app.showMainWindow()
+            try await stow.until("the welcome") { !stow.open("welcome").isEmpty }
+            let welcome = try #require(stow.open("welcome").first)
+            // The password as for one of several archives being extracted.
+            var answer: Task<String?, Never>?
+            switch asking {
+            case .pack: app.askToPack(try stow.request("a.txt"))
+            case .password: answer = Task { await app.passwords.ask(.init(archiveName: "Sealed.zip", purpose: .batchExtract, isRetry: false)) }
+            }
+            try await stow.until("its sheet") { welcome.attachedSheet != nil }
+            let sheet = try #require(welcome.attachedSheet)
+
+            let url = try stow.archive("Archive.zip")
+            app.openPreferred(url)
+            try await stow.until("the archive") { app.archiveSession(for: url)?.archiveWindow?.isVisible == true }
+            try await stow.pass(.milliseconds(400))
+            #expect(welcome.isVisible && welcome.attachedSheet === sheet, "as it was set up")
+
+            if let question = app.passwords.question { app.passwords.answer(nil, to: question.id) } else { try stow.cancel(sheet) }
+            _ = await answer?.value
+            try await stow.until("the welcome has gone") { !welcome.isVisible }
+            #expect(app.archiveSession(for: url)?.archiveWindow?.isVisible == true && !app.hasLifetimeWork)
+        }
+    }
+
+    /// How packing goes shows only there.
+    @Test func theWelcomeStaysWhileItShowsHowPackingGoes() async throws {
+        try await StowWindows.run { stow in
+            let app = stow.app
+            app.showMainWindow()
+            try await stow.until("the welcome") { !stow.open("welcome").isEmpty }
+            app.askToPack(try stow.request("a.txt"))
+            try await stow.until("its sheet") { stow.open("welcome").first?.attachedSheet != nil }
+            let url = try stow.archive("Archive.zip")
+            app.openPreferred(url)
+            try await stow.until("the archive") { app.archiveSession(for: url)?.browser != nil }
+            app.packing.preview(name: "a.zip", phase: .running(0.5))
+            defer { app.packing.dismiss() }
+            try stow.cancel(try #require(stow.open("welcome").first?.attachedSheet))
+            try await stow.until("no sheet") { stow.open("welcome").first?.attachedSheet == nil }
+            try await stow.pass(.milliseconds(300))
+            #expect(stow.open("welcome").count == 1)
+            app.packing.dismiss()
+            try await stow.until("the welcome has gone") { stow.open("welcome").isEmpty }
+        }
+    }
+
     // MARK: Glance under a sheet
 
     /// The Pack sheet went over to Glance empty, and was gone when Glance closed: after a finished step, or
