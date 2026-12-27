@@ -210,6 +210,8 @@ final class BrowserModel {
     /// Set by `AppState`: the archive went to the Trash / the window should close after a step.
     var onArchiveGone: (() -> Void)?
     var onCloseWindow: (() -> Void)?
+    /// A step has failed, and the capsule says so.
+    var onStepFailed: (() -> Void)?
     /// The archive's file has another name or place.
     var onArchiveMoved: (() -> Void)?
     /// Set by `AppState`: Pack… staged the selection; show the Pack sentence for it.
@@ -2228,6 +2230,8 @@ final class BrowserModel {
                                  progress: activity?.phase.progress, depth: levels.count - 1)
         // It may only have moved, with a folder above it; then Try Again finds it.
         if failure.kind == .fileGone { levels.first?.edits.lookForFile() }
+        // Once the capsule has it, which a file opened beside a running step doesn't get.
+        Task { if case .failed = activity?.phase { onStepFailed?() } }
         return .failed(failure)
     }
 
