@@ -145,6 +145,32 @@ struct ArchiveWindowsTests {
         #expect(other.browser?.archive.name == "Third.zip" && !other.mainWindowDismissed)
     }
 
+    /// The Browser hides its title bar's background, and SwiftUI passes that on only to windows of its
+    /// own: every archive after the first had a lighter band with a line under it.
+    @Test func anotherArchivesTitleBarHasNoBandOfItsOwn() async throws {
+        let app = AppState()
+        app.presentsArchiveWindows = false
+        app.openArchive(named: "First.zip")
+        let other = app.sessionForOpening(URL(filePath: "/tmp/Second.zip"))
+        other.openArchive(named: "Second.zip")
+        let controller = ArchiveWindowController(session: other)
+        other.archiveWindowController = controller
+        let window = try #require(controller.window)
+        window.animationBehavior = .none
+        window.orderFront(nil)
+        defer { window.close() }
+        try await until { (window.toolbar?.items.count ?? 0) > 1 }
+        #expect(window.titlebarAppearsTransparent)
+
+        // The toolbar goes with the archive and comes back with the next one (#460).
+        window.performClose(nil)
+        try await until { other.browser == nil }
+        other.openArchive(named: "Third.zip")
+        window.orderFront(nil)
+        try await until { (window.toolbar?.items.count ?? 0) > 1 }
+        #expect(window.titlebarAppearsTransparent)
+    }
+
     /// The first archive's window goes back to the welcome; the others had nothing to show and stayed
     /// open, empty, once the failure card was dismissed.
     @Test(arguments: [false, true])
