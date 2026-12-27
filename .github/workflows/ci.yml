@@ -223,6 +223,14 @@ jobs:
           SIGN_IDENTITY=- PREBUILT_APP=build/DerivedData/Build/Products/Release/Stow.app \
             OUT_DIR=build/package-dry-run scripts/package.sh
 
+      # What only finished builds get wrong, on the packaged app. Without `folders` and `closing`: on this
+      # runner's macOS 27.0.1 the broken 0.1.24 opens archives in Downloads, and Stow from before #529 closes
+      # its windows, so their word would be worth nothing here (RELEASING.md).
+      - name: Check the finished app
+        run: >-
+          scripts/check-release-build.py build/package-dry-run/Stow.app
+          --only opening,extracting,glance --out build/release-check
+
       # #35: the appcast path without Stow's key. A throwaway EdDSA key signs the dry-run DMG with
       # Sparkle's sign_update; CryptoKit checks the signature and the feed must be well-formed.
       - name: Appcast dry run (throwaway key)
@@ -294,6 +302,7 @@ jobs:
           path: |
             build/*.log
             build/Stow-x86_64.xcresult
+            build/release-check
             build/package-dry-run/*.dmg
             build/package-dry-run/appcast.xml
           retention-days: 14
