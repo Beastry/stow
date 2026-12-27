@@ -75,7 +75,9 @@ extension AppState {
         session.presentsArchiveWindows = root.presentsArchiveWindows
         session.glance.presentsWindow = root.glance.presentsWindow && root.presentsArchiveWindows
         session.showMainWindow = { [weak session] in
-            guard let session, session.presentsArchiveWindows else { return }
+            guard let session else { return }
+            session.prepareToShowMainWindow()
+            guard session.presentsArchiveWindows else { return }
             if session.archiveWindowController == nil {
                 session.archiveWindowController = ArchiveWindowController(session: session)
             }

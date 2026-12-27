@@ -429,6 +429,15 @@ final class AppState {
     /// Closed, perhaps while what a request needs was still being extracted: no sheet comes up on it.
     private var windowIsGone: Bool { !glance.isShown && (mainWindowDismissed || workspaceOwner != nil && !usesBrowserWindow) }
 
+    /// A step goes on when its window closes, and may find out only then that it needs a password. Its
+    /// archive comes back to ask: nobody saw the question otherwise, and Stow, at work until it was
+    /// answered, refused to quit.
+    private func comeBackToAsk() {
+        guard windowIsGone, !Task.isCancelled else { return }
+        prepareToShowMainWindow()
+        presentArchive()
+    }
+
     /// SwiftUI never opens a sheet it's asked for while the last one is still on the window, which it
     /// can be for a turn or two after `packRequest` is nil. `onDismiss` may not come at all once the
     /// window is gone, so this looks at the windows.
@@ -596,7 +605,7 @@ final class AppState {
     private func makeBrowser(_ archive: Archive, isListing: Bool = false,
                              installerCanvas: InstallerCanvasStart = .load) -> BrowserModel {
         let model = BrowserModel(archive: archive, isListing: isListing, installerCanvas: installerCanvas)
-        model.passwords = PasswordHook(prompt: passwords)
+        model.passwords = PasswordHook(prompt: passwords, prepare: { [weak self] in self?.comeBackToAsk() })
         // A retained background job may finish after a different archive has taken over.
         model.onArchiveGone = { [weak self, weak model] in
             guard let self, let model, self.browser === model, !self.isOpening else { return }
@@ -727,6 +736,8 @@ final class AppState {
     /// Glance keeps its archive when it closes. Files still open in other apps go on without it, until
     /// one of its windows is back (`EditingWindowDelegate`), unless its own changes still use them (#449).
     func glanceDidClose() {
+        // Until it's back, or the full window takes over (`GlanceController.expand`).
+        mainWindowDismissed = true
         guard let model = browser, !model.externalEdits.copies.isEmpty else { return }
         Task {
             // The full window may be taking over.

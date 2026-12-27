@@ -59,6 +59,43 @@ struct WindowClosingTests {
             #expect(!stow.app.hasLifetimeWork)
         }
     }
+
+    // MARK: A step that goes on without its window
+
+    enum Leaving { case close, closeArchive, glance }
+
+    /// The question had no window: nobody saw it, and Stow stayed at work and refused to quit. (Closing the
+    /// first archive with no other open brings up the welcome, which asks.)
+    @Test(arguments: [(Place.first, Leaving.close), (.first, .glance), (.another, .close), (.another, .closeArchive), (.another, .glance)])
+    func theArchiveComesBackToAskForItsPassword(place: Place, leaving: Leaving) async throws {
+        try await StowWindows.run { stow in
+            let (session, window) = try await stow.show("Sealed.zip", in: place, password: "swordfish")
+            let model = try #require(session.browser)
+            var hasClosed = false
+            let observer = NotificationCenter.default.addObserver(forName: NSWindow.willCloseNotification, object: window, queue: nil) { _ in
+                MainActor.assumeIsolated { hasClosed = true }
+            }
+            defer { NotificationCenter.default.removeObserver(observer) }
+            session.extractAndRepack(model)
+            #expect(model.isRunningStep)
+            switch leaving {
+            case .close: window.performClose(nil)
+            case .closeArchive: session.closeArchive()
+            case .glance:
+                session.glance.collapse(animated: false)
+                session.glance.close()
+            }
+            try await stow.until("the window has closed") { hasClosed }
+
+            try await stow.until("the question") { session.passwords.question != nil }
+            try await stow.until("its window") {
+                session.glance.isShown ? session.glance.window?.isVisible == true : session.archiveWindow?.attachedSheet != nil
+            }
+            #expect(session.browser === model && stow.app.archiveSessions.contains { $0 === session })
+            session.passwords.answer(nil, to: try #require(session.passwords.question).id)
+            try await stow.until("Stow has nothing left to do") { !stow.app.isBusy && !stow.app.hasLifetimeWork }
+        }
+    }
 }
 
 /// The running app with its own windows, see-through: the first archive's and the welcome, which are
