@@ -224,6 +224,47 @@ import Testing
         try await run()
     }
 
+    /// Stop, just as a part turns out to be gone: whoever pressed it isn't told about the part.
+    @Test(arguments: [Kind.numbered, .set], Work.allCases)
+    func whatBreaksAfterStopIsNotToldAnyMore(kind: Kind, work: Work) async throws {
+        let fixture = try await Fixture(kind), engine = ArchiveEngine.shared, first = fixture.files[0], second = fixture.files[1]
+        defer { fixture.folder.cleanUp() }
+        let archive = Archive(listing: try await engine.list(first), url: first), out = try fixture.newFolder()
+        func run(stopping: Bool) async throws {
+            try await ArchiveEngine.$onStep.withValue({ step in
+                guard case .opening(part: 1) = step else { return }
+                try? FileManager.default.removeItem(at: second)
+                if stopping { withUnsafeCurrentTask { $0?.cancel() } }
+            }) {
+                switch work {
+                case .list: _ = try await engine.list(first)
+                case .verify: try await engine.verify(first)
+                case .extract: _ = try await Extraction.run(archive, selection: nil, to: out) { _ in }
+                }
+            }
+        }
+        let kept = try Data(contentsOf: second)
+        await expectEngineFailure(.cancelled) { try await Task { try await run(stopping: true) }.value }
+        #expect(!FileManager.default.fileExists(atPath: second.path) && TemporaryFolder.contents(of: out) == [])
+        // Without Stop, it's what there is to say.
+        try kept.write(to: second)
+        await expectEngineFailure(.missingVolume) { try await run(stopping: false) }
+    }
+
+    /// Asked directly, as Stow says "cancelled" after Stop whatever it hears. Unless the engine was done already.
+    @Test(arguments: Kind.allCases)
+    func theEngineItselfAnswersThatItWasCancelled(kind: Kind) async throws {
+        let fixture = try await Fixture(kind), engine = EngineClient()
+        defer { fixture.folder.cleanUp() }
+        for _ in 0..<5 {
+            let id = UUID().uuidString
+            do {
+                _ = try await engine.extract(fixture.files, clones: nil, into: nil, operation: id, isStopped: true)
+            } catch { #expect(EngineError(error).failure == .cancelled, "\(error)") }
+            engine.discard(id)
+        }
+    }
+
     /// Whether Stow's folders for clones have any of this archive.
     private static func isAnythingLeft(of name: String) -> Bool {
         TemporaryFolder.contents(of: FileManager.default.temporaryDirectory.appending(path: "ArchiveClones")).contains { $0.contains(name) }
@@ -281,11 +322,14 @@ import Testing
     }
 
     func extract(_ files: [URL], clones: Data?, into destination: Data?,
-                 operation id: String = UUID().uuidString) async throws -> (operation: String, report: ExtractReport) {
+                 operation id: String = UUID().uuidString, isStopped: Bool = false) async throws -> (operation: String, report: ExtractReport) {
         let handles = try files.map { try FileHandle(forReadingFrom: $0) }
         let request = ExtractRequest(operationID: id, files: SentFiles(names: files.map(\.lastPathComponent), clones: clones), destination: destination)
         let data = try JSONEncoder.engine.encode(request)
-        return (id, try JSONDecoder.engine.decode(ExtractReport.self, from: await reply { $0.extract(handles, request: data, reply: $1) }))
+        return (id, try JSONDecoder.engine.decode(ExtractReport.self, from: await reply { engine, reply in
+            engine.extract(handles, request: data, reply: reply)
+            if isStopped { engine.cancel(operation: id) }
+        }))
     }
 
     /// What waits for `send`.

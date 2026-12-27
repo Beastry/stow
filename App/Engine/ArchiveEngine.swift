@@ -452,6 +452,9 @@ final class ArchiveEngine {
                 }
             } onCancel: { connection.proxy?.cancel(operation: id) }
         } catch {
+            // After Stop, nobody asks what else went wrong meanwhile: a part that's gone, a disk that was ejected. The
+            // engine answers the same without this, and its tests ask it directly.
+            if Task.isCancelled { throw EngineError(.cancelled) }
             throw SplitArchive.recover(EngineError(error), name: source.name, hasEveryPart: source.hasEveryPart)
         }
     }
@@ -463,13 +466,14 @@ final class ArchiveEngine {
         if files.count > 1 { _ = SevenZip.Prepared.moreOpenFiles }
         var opened: [SendableHandle] = []
         for (index, (file, name)) in zip(files, names).enumerated() {
-            onStep?(.opening(part: index))
             if Task.isCancelled { throw EngineError(.cancelled) }
+            onStep?(.opening(part: index))
             let handle = try await open(file, isPart: isPart)
             // On a disk that can't clone, or another one, the engine copies them all.
             if clones.problem == nil { _ = clones.add(handle.handle, named: name) }
             opened.append(handle)
         }
+        if Task.isCancelled { throw EngineError(.cancelled) }
         return opened
     }
 
