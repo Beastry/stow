@@ -577,7 +577,8 @@ whether the app is running. Editing a file in a signed JAR gives the same warnin
   the archive, and `7zz rn` gives it its own (`StagedNames`). Parts are cut after that, by Stow.
 - **Paths:** to Swift, a slash and an accent that begins the next name are one character, so
   `path.hasPrefix(folder + "/")` and `split(separator: "/")` go wrong. `PathParts` has the one answer to whether
-  something is in a folder, on disk and in an archive, and goes by the bytes.
+  something is in a folder, on disk and in an archive, and goes by the bytes. `scripts/check-path-rules.sh` finds
+  code that asks in another way.
 - **Line breaks in names:** Finder's `Icon\r` goes to `7zz` on the command line, as a list file has one name
   a line. 7-Zip lists "\n" as "_" and doesn't find such an item again, so an edit of one is refused
   (`EditPlan.unchangedItem`).
