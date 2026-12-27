@@ -432,8 +432,26 @@ final class AppState {
     /// A step goes on when its window closes, and may find out only then that it needs a password. Its
     /// archive comes back to ask: nobody saw the question otherwise, and Stow, at work until it was
     /// answered, refused to quit.
-    private func comeBackToAsk() {
+    private func comeBackToAsk(_ model: BrowserModel?) {
         guard windowIsGone, !Task.isCancelled else { return }
+        comeBack(model)
+    }
+
+    /// It comes back when its step fails, too. Nobody was told otherwise, and Stow took itself to be at work.
+    /// The welcome can ask for a password, but has no place for a failure, so the archive takes over from it.
+    /// Not from another archive opened here since, nor from a sheet on the welcome: a click on the Dock icon
+    /// shows it once those have gone.
+    private func comeBackWithFailure(_ model: BrowserModel?) {
+        guard browser === model ? windowIsGone : browser == nil && !isOpening && packRequests.isEmpty && passwords.question == nil
+        else { return }
+        comeBack(model)
+    }
+
+    private func comeBack(_ model: BrowserModel?) {
+        // The last one is the one that's shown again.
+        if let index = finishingBrowsers.firstIndex(where: { $0.model === model }) {
+            finishingBrowsers.append(finishingBrowsers.remove(at: index))
+        }
         prepareToShowMainWindow()
         presentArchive()
     }
@@ -605,7 +623,11 @@ final class AppState {
     private func makeBrowser(_ archive: Archive, isListing: Bool = false,
                              installerCanvas: InstallerCanvasStart = .load) -> BrowserModel {
         let model = BrowserModel(archive: archive, isListing: isListing, installerCanvas: installerCanvas)
-        model.passwords = PasswordHook(prompt: passwords, prepare: { [weak self] in self?.comeBackToAsk() })
+        model.passwords = PasswordHook(prompt: passwords, prepare: { [weak self, weak model] in self?.comeBackToAsk(model) })
+        model.onStepFailed = { [weak self, weak model] in
+            guard let self, let model else { return }
+            self.comeBackWithFailure(model)
+        }
         // A retained background job may finish after a different archive has taken over.
         model.onArchiveGone = { [weak self, weak model] in
             guard let self, let model, self.browser === model, !self.isOpening else { return }

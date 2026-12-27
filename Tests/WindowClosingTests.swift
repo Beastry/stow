@@ -69,24 +69,11 @@ struct WindowClosingTests {
     @Test(arguments: [(Place.first, Leaving.close), (.first, .glance), (.another, .close), (.another, .closeArchive), (.another, .glance)])
     func theArchiveComesBackToAskForItsPassword(place: Place, leaving: Leaving) async throws {
         try await StowWindows.run { stow in
-            let (session, window) = try await stow.show("Sealed.zip", in: place, password: "swordfish")
+            let (session, _) = try await stow.show("Sealed.zip", .sealed, in: place)
             let model = try #require(session.browser)
-            var hasClosed = false
-            let observer = NotificationCenter.default.addObserver(forName: NSWindow.willCloseNotification, object: window, queue: nil) { _ in
-                MainActor.assumeIsolated { hasClosed = true }
-            }
-            defer { NotificationCenter.default.removeObserver(observer) }
             session.extractAndRepack(model)
-            #expect(model.isRunningStep)
-            switch leaving {
-            case .close: window.performClose(nil)
-            case .closeArchive: session.closeArchive()
-            case .glance:
-                session.glance.collapse(animated: false)
-                session.glance.close()
-            }
-            try await stow.until("the window has closed") { hasClosed }
-
+            try #require(model.isRunningStep)
+            try await stow.leave(session, leaving)
             try await stow.until("the question") { session.passwords.question != nil }
             try await stow.until("its window") {
                 session.glance.isShown ? session.glance.window?.isVisible == true : session.archiveWindow?.attachedSheet != nil
@@ -94,6 +81,26 @@ struct WindowClosingTests {
             #expect(session.browser === model && stow.app.archiveSessions.contains { $0 === session })
             session.passwords.answer(nil, to: try #require(session.passwords.question).id)
             try await stow.until("Stow has nothing left to do") { !stow.app.isBusy && !stow.app.hasLifetimeWork }
+        }
+    }
+
+    /// Nobody was told, and Stow stayed at work for good. The first archive's failure was there again only
+    /// after a click on the Dock icon.
+    @Test(arguments: [(Place.first, Leaving.close), (.first, .closeArchive), (.first, .glance),
+                      (.another, .close), (.another, .closeArchive), (.another, .glance)])
+    func theArchiveComesBackWithItsFailedStep(place: Place, leaving: Leaving) async throws {
+        try await StowWindows.run { stow in
+            let (session, _) = try await stow.show("Damaged.zip", .damaged, in: place)
+            let model = try #require(session.browser)
+            session.extractAndRepack(model)
+            try #require(model.isRunningStep)
+            try await stow.leave(session, leaving)
+            try await stow.until("the failure") { if case .failed = model.activity?.phase { true } else { false } }
+            try await stow.until("its window") {
+                session.browser === model && (session.glance.isShown ? session.glance.window : session.archiveWindow)?.isVisible == true
+            }
+            try await stow.until("no welcome beside it") { stow.open("welcome").isEmpty }
+            #expect(!stow.app.isBusy && !stow.app.hasLifetimeWork)
         }
     }
 
@@ -258,10 +265,28 @@ private final class StowWindows {
         try #require(condition(), comment)
     }
 
+    /// Closes the archive's window, or Glance, and waits for that.
+    func leave(_ session: AppState, _ leaving: WindowClosingTests.Leaving) async throws {
+        let window = try #require(session.archiveWindow)
+        var hasClosed = false
+        let observer = NotificationCenter.default.addObserver(forName: NSWindow.willCloseNotification, object: window, queue: nil) { _ in
+            MainActor.assumeIsolated { hasClosed = true }
+        }
+        defer { NotificationCenter.default.removeObserver(observer) }
+        switch leaving {
+        case .close: window.performClose(nil)
+        case .closeArchive: session.closeArchive()
+        case .glance:
+            session.glance.collapse(animated: false)
+            session.glance.close()
+        }
+        try await until("the window has closed") { hasClosed }
+    }
+
     /// Opened as from Finder: on screen with its whole title bar.
-    func show(_ name: String, in place: WindowClosingTests.Place, password: String? = nil) async throws -> (session: AppState, window: NSWindow) {
-        if place == .another, app.browser == nil { _ = try await show("First.zip", in: .first) }
-        let url = try archive(name, password: password)
+    func show(_ name: String, _ content: Content = .plain, in place: WindowClosingTests.Place) async throws -> (session: AppState, window: NSWindow) {
+        if place == .another, !app.usesBrowserWindow { _ = try await show("First.zip", in: .first) }
+        let url = try archive(name, content)
         app.openPreferred(url)
         try await until("\(name) is on screen") {
             guard let session = app.archiveSession(for: url), session.browser?.isListing == false else { return false }
@@ -272,23 +297,37 @@ private final class StowWindows {
         return (session, try #require(session.archiveWindow))
     }
 
-    private func archive(_ name: String, password: String?) throws -> URL {
+    /// `sealed` needs a password for its files, `locked` for their names. A step in `damaged` fails, and
+    /// `broken` isn't an archive.
+    enum Content { case plain, sealed, locked, damaged, broken }
+
+    func archive(_ name: String, _ content: Content = .plain) throws -> URL {
         let url = folder.url.appending(path: name)
-        if let password {
-            try Data("one".utf8).write(to: folder.url.appending(path: "one.txt"))
-            let process = Process()
-            process.executableURL = try #require(SevenZip.bundled()).executable
-            process.arguments = ["a", "-bso0", "-bsp0", "-tzip", "-mem=ZipCrypto", "-p\(password)", url.path, "one.txt"]
-            process.currentDirectoryURL = folder.url
-            try process.run()
-            process.waitUntilExit()
-            try #require(process.terminationStatus == 0)
-        } else {
-            try ZipFixture(entries: [.file("one.txt", "one"), .file("two.txt", "two")]).write(to: url)
+        switch content {
+        case .plain: try ZipFixture(entries: [.file("one.txt", "one"), .file("two.txt", "two")]).write(to: url)
+        case .sealed: try sevenZip(["-tzip", "-mem=ZipCrypto"], to: url)
+        case .locked: try sevenZip(["-t7z", "-mhe=on"], to: url)
+        case .damaged:
+            try ZipFixture(entries: [.file("one.txt", String(repeating: "one", count: 100))]).write(to: url)
+            var bytes = try Data(contentsOf: url)
+            bytes[bytes.startIndex + 60] ^= 0xFF
+            try bytes.write(to: url)
+        case .broken: try Data("plain words".utf8).write(to: url)
         }
         // Stow waits for a file that has just changed, in case it's still being written.
         try FileManager.default.setAttributes([.modificationDate: Date(timeIntervalSinceNow: -3600)], ofItemAtPath: url.path)
         return url
+    }
+
+    private func sevenZip(_ options: [String], to url: URL) throws {
+        try Data("one".utf8).write(to: folder.url.appending(path: "one.txt"))
+        let process = Process()
+        process.executableURL = try #require(SevenZip.bundled()).executable
+        process.arguments = ["a", "-bso0", "-bsp0", "-pswordfish"] + options + [url.path, "one.txt"]
+        process.currentDirectoryURL = folder.url
+        try process.run()
+        process.waitUntilExit()
+        try #require(process.terminationStatus == 0)
     }
 
     /// As Finder's Compress with Stow… asks.
@@ -329,7 +368,8 @@ private final class StowWindows {
             }
             try? await pass(.milliseconds(120))
             for name in ["archive", "main", "welcome", "glance"] { open(name).forEach { $0.close() } }
-            app.prepareToShowMainWindow()
+            // A step that failed without a window is only reached this way.
+            for session in app.archiveSessions where session === app || session.hasLifetimeWork { session.prepareToShowMainWindow() }
         }
         #expect(isAtTheStart, "Stow is as it was")
         if let observer { NotificationCenter.default.removeObserver(observer) }
