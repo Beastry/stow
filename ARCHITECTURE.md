@@ -575,17 +575,25 @@ whether the app is running. Editing a file in a signed JAR gives the same warnin
   one file, and "ß" for "ss" (`PathParts.diskKey`, the one rule for names that clash), so names that differ only in that are numbered. For
   Linux they stay, except in a disk image: one of the files goes by another name until 7-Zip has written
   the archive, and `7zz rn` gives it its own (`StagedNames`). Parts are cut after that, by Stow.
+- **Paths:** to Swift, a slash and an accent that begins the next name are one character, so
+  `path.hasPrefix(folder + "/")` and `split(separator: "/")` go wrong. `PathParts` has the one answer to whether
+  something is in a folder, on disk and in an archive, and goes by the bytes. `scripts/check-path-rules.sh` finds
+  code that asks in another way.
 - **Line breaks in names:** Finder's `Icon\r` goes to `7zz` on the command line, as a list file has one name
   a line. 7-Zip lists "\n" as "_" and doesn't find such an item again, so an edit of one is refused
   (`EditPlan.unchangedItem`).
 - **Links to an archive:** an edit is saved to the file the link points to, and the link stays.
 - **Nothing is left out quietly:** a chosen item that's gone, or a file or folder Stow may not read,
-  stops the pack and is named (`EngineError.unreadableItem`, `PCK-101`, `PCK-103`). Only the folders
+  stops the pack and is named (`EngineError.unreadableItem`, `PCK-101`, `PCK-103`), as does one whose path is
+  longer than macOS takes. Only the folders
   macOS keeps for itself at the top of a disk (`.Trashes`, `.Spotlight-V100` and the like) are skipped when
   they can't be read, and pipes, sockets and devices, which hold nothing to pack.
 - **Folders** get their permissions and dates once everything is in them, in disk image staging and for
   what's added to an archive (`TreeStream.copyFolderDetails`).
-- **Extract and repack** keeps the unpacked files while Try Again is offered, and removes them when the
+- **Chosen items that don't come out** are named, since the archive may have changed after it was listed
+  (`Extraction.Staged.unexplained`). Of two that a Mac's disk takes for one, both come out, the second as 7-Zip
+  names it: "a_1.txt" (`Extraction.Landed`).
+- **Extract and repack** says in the Pack window what didn't come out of the old archive, and keeps the unpacked files while Try Again is offered, and removes them when the
   failure is dismissed or something else is packed.
 
 ## New archives and the sample

@@ -140,9 +140,10 @@ nonisolated enum AppleDouble {
     static func collect(in root: URL, preserving paths: [String] = []) -> [String: [String: Data]] {
         let fileManager = FileManager.default
         guard let walker = fileManager.enumerator(at: root, includingPropertiesForKeys: nil) else { return [:] }
-        let rootPath = root.path.hasSuffix("/") ? root.path : root.path + "/"
-        let items = walker.compactMap { $0 as? URL }.map { (path: String($0.path.dropFirst(rootPath.count)), isFolder: $0.hasDirectoryPath) }
-            .filter { !$0.path.hasPrefix("__MACOSX") }
+        // By their place in the walk, as in `MacHelperFiles.remove`.
+        let items = walker.compactMap { item in
+            (item as? URL).map { (path: $0.pathComponents.suffix(walker.level).joined(separator: "/"), isFolder: $0.hasDirectoryPath) }
+        }.filter { !PathParts.contains($0.path, in: MacMetadata.folderName) }
         var collected: [String: [String: Data]] = [:]
         var budget = transferLimit
         for (relative, isFolder) in [("", true)] + items {
@@ -207,7 +208,7 @@ nonisolated enum AppleDouble {
     /// Whether the archive's listing shows it was packed on a Mac.
     static func cameFromMac(_ storedPaths: some Sequence<String>) -> Bool {
         storedPaths.contains { path in
-            path.hasPrefix("__MACOSX/") || (path as NSString).lastPathComponent.hasPrefix("._")
+            PathParts.path(of: path, inside: MacMetadata.folderName) != nil || (path as NSString).lastPathComponent.hasPrefix("._")
         }
     }
 

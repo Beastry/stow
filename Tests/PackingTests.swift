@@ -1285,9 +1285,38 @@ struct ZIPEntryPasswordTests {
                                                options: .init(resolve: { _ in .skip }),
                                                passwords: PasswordHook { _, _ in "fixture-one" }) { _ in }
         #expect(conflict.passwordCompleted == ["c.txt"])
-        #expect(conflict.unplacedZIPEntries == ["a.txt"])
+        #expect(conflict.unplacedEntries == ["a.txt"])
         #expect(!conflict.isComplete)
         #expect(try Data(contentsOf: conflictOut.appending(path: "a.txt")) == old)
         #expect(try Data(contentsOf: archiveURL) == original)
+    }
+
+    /// The items of such a ZIP come out one by one, and with "a.txt" came the second of that name, as "a_1.txt".
+    @Test func aNameThatIsThereTwiceIsMissed() async throws {
+        let temp = try TemporaryFolder()
+        defer { temp.cleanUp() }
+        let archiveURL = temp.url.appending(path: "mixed.zip")
+        for (name, password) in [("a.txt", "fixture-one"), ("b.txt", "fixture-two"), ("c.txt", "fixture-one")] {
+            try Data(name.utf8).write(to: temp.url.appending(path: name))
+            let zip = Process()
+            zip.executableURL = URL(fileURLWithPath: "/usr/bin/zip")
+            zip.currentDirectoryURL = temp.url
+            zip.arguments = ["-q", "-P", password, archiveURL.lastPathComponent, name]
+            try zip.run()
+            zip.waitUntilExit()
+            try #require(zip.terminationStatus == 0)
+        }
+        // Only the headers have the name as it is; the contents are encrypted.
+        var bytes = try Data(contentsOf: archiveURL)
+        while let range = bytes.range(of: Data("c.txt".utf8)) { bytes.replaceSubrange(range, with: Data("a.txt".utf8)) }
+        try bytes.write(to: archiveURL)
+        let archive = Archive(listing: try await ArchiveEngine.shared.list(archiveURL), url: archiveURL)
+        let out = temp.url.appending(path: "extracted", directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: out, withIntermediateDirectories: false)
+        let result = try await Extraction.run(archive, selection: nil, to: out, options: .init(), passwords: PasswordHook { name, _ in
+            name == "a.txt" ? "fixture-one" : "fixture-two"
+        }) { _ in }
+        #expect(result.passwordCompleted == ["a.txt", "b.txt"] && result.passwordSkipped.isEmpty)
+        #expect(!result.isComplete && result.unplacedEntries == ["a_1.txt"])
     }
 }

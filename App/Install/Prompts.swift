@@ -61,7 +61,7 @@ enum Prompts {
         if conflict.canMerge {
             prompt = Prompt(symbol: "folder.fill",
                             title: String(localized: "A folder named “\(conflict.name)” is already in “\(folder)”."),
-                            message: String(localized: "Merge puts the extracted contents into it; files already there stay unless you choose to replace them. Keep Both adds this one as “\(Extraction.numbered(conflict.name, 2, isFolder: true))”."),
+                            message: String(localized: "Merge puts the extracted contents into it; files already there stay unless you choose to replace them. Keep Both adds this one as “\(PathParts.numbered(conflict.name, 2, isFolder: true))”."),
                             choices: [stop, .init(title: String(localized: "Keep Both")),
                                       .init(title: String(localized: "Merge"), role: .primary)],
                             suppression: String(localized: "Do the same for other folders"))
@@ -69,7 +69,7 @@ enum Prompts {
         } else {
             prompt = Prompt(symbol: "doc.on.doc.fill",
                             title: String(localized: "“\(conflict.name)” is already in “\(folder)”."),
-                            message: String(localized: "Keep Both adds this one as “\(Extraction.numbered(conflict.name, 2, isFolder: Placement.isPlainFolder(conflict.incoming)))”. Replacing moves the existing one to the Trash."),
+                            message: String(localized: "Keep Both adds this one as “\(PathParts.numbered(conflict.name, 2, isFolder: Placement.isPlainFolder(conflict.incoming)))”. Replacing moves the existing one to the Trash."),
                             details: [(String(localized: "Existing"), describe(conflict.existing)),
                                       (String(localized: "Extracted"), describe(conflict.incoming))],
                             choices: [stop, .init(title: String(localized: "Skip")), .init(title: String(localized: "Replace")),

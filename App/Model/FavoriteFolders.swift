@@ -92,7 +92,7 @@ nonisolated extension FavoriteFolders {
         guard let envelope = try? JSONDecoder().decode(Envelope.self, from: Data(encoded.utf8)),
               envelope.version == Self.version, envelope.folders.count <= Self.maximumFolders,
               Set(envelope.folders.map(\.id)).count == envelope.folders.count,
-              envelope.folders.allSatisfy({ !$0.id.isEmpty && $0.place.path.hasPrefix("/") }) else {
+              envelope.folders.allSatisfy({ !$0.id.isEmpty && PathParts.isAbsolute($0.place.path) }) else {
             unreadable = encoded
             return
         }

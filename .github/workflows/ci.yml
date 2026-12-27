@@ -41,6 +41,9 @@ jobs:
       - name: Tests leave the installed app's settings alone
         run: scripts/check-test-settings.sh
 
+      - name: Paths are compared by one rule
+        run: scripts/check-path-rules.sh
+
       - name: Compute 7-Zip cache key
         id: sevenzip
         shell: bash

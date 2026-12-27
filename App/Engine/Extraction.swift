@@ -30,7 +30,8 @@ enum Extraction {
         var restoredMetadata = AppleDouble.Restored()
         var passwordCompleted: [String] = []
         var passwordSkipped: [String] = []
-        var unplacedZIPEntries: [String] = []
+        /// Asked for, and not there: nothing else in here says why.
+        var unplacedEntries: [String] = []
 
         /// Skipped conflicts or safety-filtered payloads are incomplete extraction. In particular,
         /// a successful engine return is not permission to dispose of the only original (#313). A
@@ -63,7 +64,7 @@ enum Extraction {
 
         /// Nothing that was to come out was left behind, as far as Stow could see.
         var hasEverythingAsked: Bool {
-            passwordSkipped.isEmpty && unplacedZIPEntries.isEmpty && placement.skipped == 0 && report.removedItems.isEmpty
+            passwordSkipped.isEmpty && unplacedEntries.isEmpty && placement.skipped == 0 && report.removedItems.isEmpty
                 && report.removedLinks.isEmpty && report.unwritableItems.isEmpty
         }
 
@@ -74,9 +75,9 @@ enum Extraction {
                 findings.append(.init(severity: .caution, title: String(localized: "Skipped encrypted items"),
                                       detail: passwordSkipped.joined(separator: "\n")))
             }
-            if !unplacedZIPEntries.isEmpty {
+            if !unplacedEntries.isEmpty {
                 findings.append(.init(severity: .caution, title: String(localized: "Items left out of the extraction"),
-                                      detail: unplacedZIPEntries.joined(separator: "\n")))
+                                      detail: unplacedEntries.joined(separator: "\n")))
             }
             if !isComplete, !passwordCompleted.isEmpty {
                 findings.append(.init(severity: .info, title: String(localized: "Extracted items"),
@@ -112,12 +113,12 @@ enum Extraction {
         let placement = try await Placement.place(items, in: destination, resolve: options.resolve)
         if let source = archive.source?.url { await Quarantine.propagate(from: source, to: placement.added) }
         return Result(placed: placement.placed, report: staged.report, placement: placement,
-                      restoredMetadata: restored)
+                      restoredMetadata: restored, unplacedEntries: staged.unexplained)
     }
 
     static func partialAdvice(_ result: Result) -> String {
         let retained = String(localized: "The original archive was kept. Review the extracted files before trying again.")
-        guard !result.passwordSkipped.isEmpty || !result.unplacedZIPEntries.isEmpty else { return retained }
+        guard !result.passwordSkipped.isEmpty || !result.unplacedEntries.isEmpty else { return retained }
         return ([retained] + result.findings.filter { $0.severity == .caution || $0.severity == .info }
             .map { $0.title + "\n" + $0.detail }).joined(separator: "\n\n")
     }
@@ -160,6 +161,7 @@ enum Extraction {
         var accepted: [String] = []
         var skipped: [String] = []
         var helpers: [String] = []
+        var beside: [String] = []
         var report = ExtractReport()
         var restored = AppleDouble.Restored()
         var folderAttributes: [URL: [FileAttributeKey: Any]] = [:]
@@ -200,6 +202,8 @@ enum Extraction {
                         report.removedItems += part.report.removedItems
                         restored.files += part.restoredMetadata.files
                         restored.attributes += part.restoredMetadata.attributes
+                        // A second item with this name isn't among `targets`, so the result names it.
+                        beside += part.landed.beside.compactMap { PathParts.path(of: $0.path, inside: part.root.path) }
                         let source = part.url(for: entry)
                         if unsure.contains(entry.path), exists(source), !AppleDouble.isLookalike(source) {
                             helpers.append(entry.path)
@@ -245,7 +249,7 @@ enum Extraction {
             report.removedItems += audited.removedItems
             let surviving = accepted.filter { exists(root.appending(path: $0)) }
             let staged = Staged(folder: stageFolder, root: root, selection: selected,
-                                report: report, restoredMetadata: restored)
+                                report: report, restoredMetadata: restored, landed: await Landed(selected, in: root))
             var result = Result(placed: [], report: report)
             if !surviving.isEmpty {
                 for (folder, attributes) in folderAttributes where exists(folder) {
@@ -259,7 +263,7 @@ enum Extraction {
             }
             result.passwordSkipped = skipped
             let accountedFor = Set(result.passwordCompleted + skipped + helpers)
-            result.unplacedZIPEntries = targets.map(\.path).filter { !accountedFor.contains($0) }
+            result.unplacedEntries = targets.map(\.path).filter { !accountedFor.contains($0) } + beside
             return result
         } catch {
             if Task.isCancelled { throw EngineError(.cancelled) }
@@ -300,15 +304,28 @@ enum Extraction {
         var restoredMetadata = AppleDouble.Restored()
         /// The details of the archive's own top folder, for the folder Stow makes for its contents.
         var topFolderMetadata: [String: Data] = [:]
+        /// What became of `selection`.
+        var landed: Landed
+
+        /// The chosen items that aren't here, and that the report doesn't tell of. The archive may have changed
+        /// since it was listed.
+        var unexplained: [String] {
+            let told = report.removedLinks.map(\.path) + report.removedItems + report.unwritableItems
+            return landed.missing.map(\.path).filter { path in
+                !told.contains { PathParts.contains(path, in: $0) || PathParts.contains($0, in: path) }
+            }
+        }
+
+        /// What to say of it where nothing but this puts it in place. `one`: only the chosen item itself is taken.
+        func result(one: Bool = false) -> Result {
+            Result(placed: [], report: report, restoredMetadata: restoredMetadata,
+                   unplacedEntries: unexplained + (one ? landed.beside.map(\.lastPathComponent) : []))
+        }
 
         /// The selected entries as they landed, or the archive's top-level items.
         @concurrent
         func items(allFolder: Preferences.ExtractAllFolder, folderName: String) async -> [(URL, String)] {
-            if let selection {
-                return selection
-                    .map { (root.appending(path: $0.path), $0.name) }
-                    .filter { Extraction.exists($0.0) }
-            }
+            if selection != nil { return landed.items + landed.beside.map { ($0, $0.lastPathComponent) } }
             let top = Extraction.contents(of: root)
             guard !top.isEmpty else { return [] }
             if top.count == 1 {
@@ -365,7 +382,7 @@ enum Extraction {
             if Task.isCancelled { throw EngineError(.cancelled) }
             let (report, restored, top) = try await finish(output.report, in: root, of: archive, chosen: wanted.selection ?? [])
             return Staged(folder: folder, root: root, selection: wanted.selection, report: report, restoredMetadata: restored,
-                          topFolderMetadata: top)
+                          topFolderMetadata: top, landed: await Landed(wanted.selection, in: root))
         } catch {
             if let staging {
                 // An engine that's gone can have left a 7-Zip behind that still writes.
@@ -481,15 +498,6 @@ enum Extraction {
         }
     }
 
-    /// "Report.pdf" → "Report 2.pdf"; folders ("v1.2" → "v1.2 2") and extensionless names just get the number.
-    nonisolated static func numbered(_ name: String, _ attempt: Int, isFolder: Bool = false) -> String {
-        guard attempt > 1 else { return name }
-        if isFolder { return "\(name) \(attempt)" }
-        let ext = (name as NSString).pathExtension
-        let stem = (name as NSString).deletingPathExtension
-        return ext.isEmpty || stem.isEmpty ? "\(name) \(attempt)" : "\(stem) \(attempt).\(ext)"
-    }
-
     /// "Harbor Handoff.zip" → "Harbor Handoff"; "logs.tar.gz" → "logs"; a set's "Trip.part1.rar" and
     /// "Trip.zip.001" → "Trip".
     static func folderName(for archive: Archive) -> String {
@@ -518,6 +526,51 @@ enum Extraction {
             let inline = parent.isEmpty ? "._\(name)" : "\(parent)/._\(name)"
             let nested = (companions["__MACOSX/" + trimmed] ?? []).sorted()
             return ([inline, "__MACOSX/" + inline].filter(available.contains) + nested).filter { seen.insert($0).inserted }
+        }
+    }
+
+    /// What became of the chosen items.
+    struct Landed: Sendable {
+        /// What there is of them, and the name each is to have.
+        var items: [(URL, String)] = []
+        /// A Mac's disk takes "A.txt" and "a.txt" for one name, and a ZIP can have one name twice. Then 7-Zip has put
+        /// the second beside the first as "a_1.txt", which is what it's called when everything is extracted too.
+        var beside: [URL] = []
+        var missing: [ArchiveEntry] = []
+
+        @concurrent
+        init(_ chosen: [ArchiveEntry]?, in root: URL) async {
+            var files: [String: Set<UInt64>] = [:], folders: [URL] = []
+            for entry in chosen ?? [] {
+                let url = root.appending(path: entry.path), folder = url.deletingLastPathComponent()
+                var info = stat()
+                guard lstat(url.path, &info) == 0 else { missing.append(entry); continue }
+                // Two names for one file are one item, unless a TAR has the file under both.
+                if files[PathParts.diskKey(entry.path), default: []].insert(info.st_ino).inserted { items.append((url, entry.name)) }
+                if folders.last != folder { folders.append(folder) }
+            }
+            for folder in Set(folders) {
+                for item in Extraction.contents(of: folder) {
+                    let name = item.lastPathComponent
+                    guard let original = Self.first(of: name) else { continue }
+                    let place = PathParts.path(of: folder.path, inside: root.path).map { $0 + "/" } ?? ""
+                    var info = stat()
+                    guard files[PathParts.diskKey(place + original)] != nil, lstat(item.path, &info) == 0 else { continue }
+                    // Not one that was chosen itself, nor found before: "D" and "d" can be one folder.
+                    if files[PathParts.diskKey(place + name), default: []].insert(info.st_ino).inserted { beside.append(item) }
+                }
+            }
+        }
+
+        /// "a.txt" for "a_1.txt", as 7-Zip numbers names; nil for a name without such a number.
+        private nonisolated static func first(of name: String) -> String? {
+            let bytes = name.utf8
+            var end = bytes.lastIndex(of: UInt8(ascii: ".")) ?? bytes.endIndex
+            if end == bytes.startIndex { end = bytes.endIndex } // ".hidden_1"
+            let digits = bytes[..<end].reversed().prefix { (UInt8(ascii: "0") ... UInt8(ascii: "9")).contains($0) }.count
+            guard digits > 0, let mark = bytes.index(end, offsetBy: -digits - 1, limitedBy: bytes.startIndex),
+                  bytes[mark] == UInt8(ascii: "_") else { return nil }
+            return String(name[..<mark]) + name[end...]
         }
     }
 

@@ -249,7 +249,7 @@ enum DemoBurst {
                 },
                 Step(at: 300, name: "delete everything", cause: .click) {
                     guard let draft else { return }
-                    draft.selection = Set(draft.files.filter { !$0.path.contains("/") }.map(\.path))
+                    draft.selection = Set(draft.files.filter { !PathParts.hasSlash($0.path) }.map(\.path))
                     draft.removeSelection()
                 },
                 Step(at: 1300, name: "undo: files back", cause: .click) { draft?.undoManager.undo() },

@@ -102,7 +102,7 @@ enum Placement {
         case .keepBoth:
             let isFolder = isPlainFolder(item)
             for attempt in 2...10_000 {
-                let numbered = folder.appending(path: Extraction.numbered(name, attempt, isFolder: isFolder))
+                let numbered = folder.appending(path: PathParts.numbered(name, attempt, isFolder: isFolder))
                 if try await run.move(item, to: numbered) { return numbered }
             }
             throw EngineError(.failed, String(localized: "Couldn’t find a free name for “\(name)”."))

@@ -100,7 +100,7 @@ enum OtherAppFiles {
     static func removeReceived() { try? FileManager.default.removeItem(at: receivedFolder) }
 
     static func isReceived(_ url: URL) -> Bool {
-        url.standardizedFileURL.path.hasPrefix(receivedFolder.standardizedFileURL.path + "/")
+        PathParts.path(of: url.standardizedFileURL.path, inside: receivedFolder.standardizedFileURL.path) != nil
     }
 
     /// Where an Open panel for `file` starts: its folder, except for a received copy (a temporary
@@ -115,7 +115,7 @@ enum OtherAppFiles {
     nonisolated static func keep(_ file: URL, named name: String?, in parent: URL) throws -> URL {
         let folder = parent.appending(path: UUID().uuidString, directoryHint: .isDirectory)
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-        var name = (name ?? file.lastPathComponent).replacingOccurrences(of: "/", with: "-")
+        var name = PathParts.replacing("/", in: name ?? file.lastPathComponent, with: "-")
         if name.isEmpty || name == "." || name == ".." { name = file.lastPathComponent }
         if (name as NSString).pathExtension.isEmpty, !file.pathExtension.isEmpty { name += "." + file.pathExtension }
         let target = folder.appending(path: name)
@@ -126,20 +126,45 @@ enum OtherAppFiles {
     /// Types a promised drop is accepted for: archives and disk images (what the drop zone opens).
     static let promisedTypes: [UTType] = [.archive, .diskImage, .zip]
 
-    /// The files behind `providers` that don't carry a file URL (promises), received into Stow's folder.
-    static func receive(_ providers: [NSItemProvider], into parent: URL = receivedFolder) async -> [URL] {
+    /// What a promised drop brought.
+    struct Received {
         var urls: [URL] = []
+        /// Files the other app promised, but didn't hand over.
+        var missing: [(name: String, error: any Error)] = []
+
+        /// Tells which files didn't arrive; nil when all did.
+        var failure: Failure? {
+            guard let error = missing.first?.error else { return nil }
+            let names = missing.map { "“\($0.name)”" }.formatted(.list(type: .and))
+            // With a full disk, the other app isn't to blame.
+            let advice = (error as? CocoaError)?.code == .fileWriteOutOfSpace ? error.localizedDescription
+                : String(localized: "The other app didn’t hand over every file. Save what’s missing to a folder, then drag it to Stow from there.")
+            return Failure(String(localized: "\(names) didn’t arrive"), advice: advice,
+                           code: ErrorCode(.open, .unknown), error: error)
+        }
+    }
+
+    /// The files behind `providers` that don't carry a file URL (promises), received into Stow's folder.
+    static func receive(_ providers: [NSItemProvider], into parent: URL = receivedFolder) async -> Received {
+        var received = Received()
         for provider in providers {
             guard let type = provider.registeredContentTypes.first(where: { type in promisedTypes.contains { type.conforms(to: $0) } })
             else { continue }
             let suggested = provider.suggestedName
-            let url: URL? = await withCheckedContinuation { continuation in
-                _ = provider.loadFileRepresentation(for: type, openInPlace: false) { file, _, _ in
-                    continuation.resume(returning: file.flatMap { try? keep($0, named: suggested, in: parent) })
+            let result: Result<URL, any Error> = await withCheckedContinuation { continuation in
+                _ = provider.loadFileRepresentation(for: type, openInPlace: false) { file, _, error in
+                    // Kept before this returns: the file is gone afterwards.
+                    continuation.resume(returning: Result {
+                        guard let file else { throw error ?? CocoaError(.fileReadUnknown) }
+                        return try keep(file, named: suggested, in: parent)
+                    })
                 }
             }
-            if let url { urls.append(url) }
+            switch result {
+            case .success(let url): received.urls.append(url)
+            case .failure(let error): received.missing.append((suggested ?? type.localizedDescription ?? type.identifier, error))
+            }
         }
-        return urls
+        return received
     }
 }

@@ -18139,6 +18139,16 @@
         }
       }
     },
+    "What didn’t come out of the archive won’t be in the new one.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "未解压缩的内容不会包含在新压缩包中。"
+          }
+        }
+      }
+    },
     "%@ and %lld more": {
       "localizations": {
         "zh-Hans": {
@@ -20134,6 +20144,26 @@
           "stringUnit": {
             "state": "translated",
             "value": "其中的所有文件都已解压缩。有些工具不写入结束标记；但如果压缩包被截断，后面原本还有更多文件。原压缩包已保留。"
+          }
+        }
+      }
+    },
+    "%@ didn’t arrive": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "未收到%@"
+          }
+        }
+      }
+    },
+    "The other app didn’t hand over every file. Save what’s missing to a folder, then drag it to Stow from there.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "另一个 App 没有提供全部文件。请先将缺少的文件存储到文件夹，再从那里拖到 Stow。"
           }
         }
       }

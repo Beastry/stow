@@ -180,7 +180,7 @@ final class FolderAccess {
 
     /// Whether a remembered grant covers `folder`.
     func covers(_ folder: URL) -> Bool {
-        grants.contains { PathContainment.isInside(folder.standardizedFileURL.path, root: $0.standardizedFileURL.path) }
+        grants.contains { PathParts.contains(folder.standardizedFileURL.path, in: $0.standardizedFileURL.path) }
     }
 
     func revoke(_ folder: URL) {
@@ -226,7 +226,7 @@ final class FolderAccess {
         }
         asking = panel
         guard let chosen = await panel.value else { return nil }
-        guard PathContainment.isInside(folder.standardizedFileURL.path, root: chosen.standardizedFileURL.path) else {
+        guard PathParts.contains(folder.standardizedFileURL.path, in: chosen.standardizedFileURL.path) else {
             return chosen // a different place: use it once, remember nothing
         }
         remember(chosen)

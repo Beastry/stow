@@ -41,12 +41,12 @@ nonisolated enum DiskImageChrome {
     private static func copyVolumeIcon(from app: URL, to volume: URL) throws {
         let manager = FileManager.default
         let resources = app.appending(path: "Contents/Resources")
-        let root = volume.resolvingSymlinksInPath().path + "/"
-        guard resources.resolvingSymlinksInPath().path.hasPrefix(root) else { return }
+        let root = volume.resolvingSymlinksInPath().path
+        guard PathParts.path(of: resources.resolvingSymlinksInPath().path, inside: root) != nil else { return }
         let icons = try manager.contentsOfDirectory(at: resources, includingPropertiesForKeys: [.isRegularFileKey])
             .filter { $0.pathExtension.lowercased() == "icns" }.sorted { $0.lastPathComponent < $1.lastPathComponent }
         guard let icon = icons.first(where: {
-            $0.resolvingSymlinksInPath().path.hasPrefix(root)
+            PathParts.path(of: $0.resolvingSymlinksInPath().path, inside: root) != nil
                 && (try? $0.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile) == true
         }) else { return }
         let target = volume.appending(path: ".VolumeIcon.icns")

@@ -468,11 +468,12 @@ final class EditSession {
             guard taking.contains(key) else { taking.insert(key); continue }
             clashing.append((url, key))
             if reported.insert(key).inserted { result.names.append(url.lastPathComponent) }
+            let isFolder = Placement.isPlainFolder(url)
             var attempt = 2
-            var name = Compatibility.numbered(url.lastPathComponent, attempt, of: url)
+            var name = PathParts.numbered(url.lastPathComponent, attempt, isFolder: isFolder)
             while taking.contains(Self.nameKey(name)) || reserved.contains(Self.nameKey(name)) {
                 attempt += 1
-                name = Compatibility.numbered(url.lastPathComponent, attempt, of: url)
+                name = PathParts.numbered(url.lastPathComponent, attempt, isFolder: isFolder)
             }
             taking.insert(Self.nameKey(name))
             result.keptNames.append(name)
@@ -533,11 +534,12 @@ final class EditSession {
                 }
                 replaced.formUnion(roots[incomingNames[index]] ?? [])
             } else if taking.contains(incomingNames[index]) {
+                let isFolder = Placement.isPlainFolder(url)
                 var attempt = 2
-                name = Compatibility.numbered(original, attempt, of: url)
+                name = PathParts.numbered(original, attempt, isFolder: isFolder)
                 while taking.contains(Self.nameKey(name)) || reserved.contains(Self.nameKey(name)) {
                     attempt += 1
-                    name = Compatibility.numbered(original, attempt, of: url)
+                    name = PathParts.numbered(original, attempt, isFolder: isFolder)
                 }
             }
             taking.insert(Self.nameKey(name))
@@ -634,7 +636,7 @@ final class EditSession {
         var name = original, attempt = 1
         while taken.contains(Self.nameKey(name)) {
             attempt += 1
-            name = Compatibility.numbered(original, attempt)
+            name = PathParts.numbered(original, attempt, isFolder: false)
         }
         return name
     }
@@ -671,7 +673,7 @@ final class EditSession {
     func delete(_ paths: [String]) {
         guard requireEditable(), !paths.isEmpty else { return }
         let selected = Set(paths)
-        let roots = paths.filter { !ArchiveEntry.isInside(selected, $0) }
+        let roots = paths.filter { !PathParts.isInside($0, anyOf: selected) }
         if let reason = refusal(for: roots) { message = reason; return }
         let action = roots.count == 1 ? String(localized: "Delete “\((roots[0] as NSString).lastPathComponent)”") : String(localized: "Delete \(roots.count) Items")
         accept(.delete(paths: roots), action: action)

@@ -484,7 +484,7 @@ nonisolated enum TrayHandoffChannel {
               components.user == nil, components.password == nil, components.port == nil
         else { return nil }
         let path = components.path
-        guard path.hasPrefix("/") else { return nil }
+        guard PathParts.isAbsolute(path) else { return nil }
         return TrayHandoffToken(String(path.dropFirst()))
     }
 

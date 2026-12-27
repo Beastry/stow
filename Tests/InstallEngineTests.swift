@@ -263,6 +263,8 @@ struct InstallEngineTests {
         let outcome = try await Installer.installApp(entry, from: archive, into: destination,
                                                      removeQuarantine: false, ask: { _ in .proceed }, onProgress: { _ in })
         #expect(!outcome.isComplete, "Installing the remaining bundle cannot authorize removing the unfiltered source")
+        #expect(outcome.title(in: "Applications") == String(localized: "Some items were not extracted."))
+        #expect(outcome.result.findings.contains { $0.detail.contains("escape") })
         #expect(!Extraction.exists(outcome.app.appending(path: "Contents/escape")))
         #expect(try Data(contentsOf: archiveURL) == original)
     }

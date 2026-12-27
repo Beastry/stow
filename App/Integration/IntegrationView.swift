@@ -138,8 +138,7 @@ struct SavedItemRow<Trailing: View>: View {
         if path.count > 1, path.hasSuffix("/") { path.removeLast() }
         let home = FolderAccess.home.path(percentEncoded: false).trimmingCharacters(in: CharacterSet(charactersIn: "/"))
         let homePath = "/" + home
-        if path == homePath { return "~" }
-        if path.hasPrefix(homePath + "/") { return "~" + path.dropFirst(homePath.count) }
+        if let rest = PathParts.rest(of: path, after: homePath) { return "~" + rest }
         return path
     }
 

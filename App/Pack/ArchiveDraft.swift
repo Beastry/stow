@@ -80,13 +80,18 @@ final class ArchiveDraft: Identifiable {
         }
     }
 
-    func receivePromises(_ providers: [NSItemProvider]) {
-        guard !isImporting, !isChoosingSources, !isSaving, !isClosed else { return }
+    @discardableResult
+    func receivePromises(_ providers: [NSItemProvider], into folder: URL = OtherAppFiles.receivedFolder) -> Task<Void, Never>? {
+        guard !isImporting, !isChoosingSources, !isSaving, !isClosed else { return nil }
         isChoosingSources = true
-        Task {
-            let urls = await OtherAppFiles.receive(providers)
+        return Task {
+            let received = await OtherAppFiles.receive(providers, into: folder)
             isChoosingSources = false
-            await add(urls)
+            await add(received.urls)
+            // After `add`, which clears the last message. One of its own says that nothing was added.
+            if let failure = received.failure, !isClosed, received.urls.isEmpty || problem == nil {
+                problem = failure.title + "\n" + failure.advice
+            }
         }
     }
 
@@ -151,7 +156,7 @@ final class ArchiveDraft: Identifiable {
                     var index = 1
                     while !taken.insert(PathParts.diskKey(candidate)).inserted {
                         index += 1
-                        candidate = Compatibility.numbered(root, index, of: rest.isEmpty ? file.source : nil)
+                        candidate = PathParts.numbered(root, index, isFolder: rest.isEmpty && file.source.map(Placement.isPlainFolder) ?? false)
                     }
                     mapped[root] = candidate
                 }
@@ -319,7 +324,7 @@ final class ArchiveDraft: Identifiable {
             var index = 1
             while !taken.insert(PathParts.diskKey(name)).inserted {
                 index += 1
-                name = Compatibility.numbered(url.lastPathComponent, index, of: url)
+                name = PathParts.numbered(url.lastPathComponent, index, isFolder: Placement.isPlainFolder(url))
             }
             guard try append(url, path: name) else { continue }
             var failure: Error?

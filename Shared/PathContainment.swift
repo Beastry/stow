@@ -77,10 +77,8 @@ nonisolated enum PathContainment {
         return false
     }
 
-    /// Component-wise containment of two already-resolved absolute paths.
-    static func isInside(_ path: String, root: String) -> Bool {
-        PathParts.names(in: path).starts(with: PathParts.names(in: root))
-    }
+    /// `PathParts.contains` for two paths that `resolvedPath` or macOS has made absolute.
+    static func isInside(_ path: String, root: String) -> Bool { PathParts.contains(path, in: root) }
 
     struct Audit: Equatable, Sendable {
         var removedLinks: [RemovedLink] = []
