@@ -101,7 +101,7 @@ extension AppState {
 
     func openInBrowser(_ url: URL) {
         let destination = workspace.sessionForOpening(url)
-        if destination.passwords.question != nil {
+        if destination.passwords.question != nil || destination.isUnderSheet {
             destination.presentArchive()
             return
         }

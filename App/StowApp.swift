@@ -626,6 +626,9 @@ final class AppState {
 
     /// "Close the window after Extract All or an install": the archive closes with it.
     func closeWindow() {
+        // Glance stays under a sheet, as the full window does (`performClose`). Its Pack sheet would have
+        // waited, unseen, until Glance was back.
+        guard !glance.isShown || !isUnderSheet else { return }
         let archiveWindow = browser?.editingWindow
         cancelOpening()
         glance.close()

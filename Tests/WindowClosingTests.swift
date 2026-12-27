@@ -96,6 +96,50 @@ struct WindowClosingTests {
             try await stow.until("Stow has nothing left to do") { !stow.app.isBusy && !stow.app.hasLifetimeWork }
         }
     }
+
+    // MARK: Glance under a sheet
+
+    /// The Pack sheet went over to Glance empty, and was gone when Glance closed: after a finished step, or
+    /// for the full window that Finder asked for. It waited until Glance was back.
+    @Test(arguments: Place.allCases) func aPackSheetKeepsItsWindow(place: Place) async throws {
+        try await StowWindows.run { stow in
+            let (session, window) = try await stow.show("Archive.zip", in: place)
+            #expect(!session.isUnderSheet)
+            session.askToPack(try stow.request("a.txt"))
+            try await stow.until("the Pack sheet") { window.attachedSheet != nil }
+            #expect(session.isUnderSheet, "Switch to Glance is off")
+            try stow.cancel(try #require(window.attachedSheet))
+            try await stow.until("no sheet") { !session.isUnderSheet && session.packRequests.isEmpty }
+
+            session.glance.collapse(animated: false)
+            try await stow.until("Glance") { session.glance.window?.isVisible == true && !window.isVisible }
+            session.askToPack(try stow.request("b.txt"))
+            try await stow.until("the Pack sheet in Glance") { session.glance.window?.attachedSheet != nil }
+            let sheet = try #require(session.glance.window?.attachedSheet)
+            #expect(session.isUnderSheet, "Open in Full Window is off")
+            // A step that's done, with Settings › Extraction set to close the window after it.
+            session.browser?.onCloseWindow?()
+            // Open in Stow, from Quick Look or Finder.
+            session.openInBrowser(try #require(session.browser?.archive.source?.url))
+            try await stow.pass(.milliseconds(300))
+            #expect(session.glance.isShown && session.glance.window?.attachedSheet === sheet && !window.isVisible)
+            try stow.cancel(sheet)
+            try await stow.until("no sheet in Glance") { !session.isUnderSheet && session.packRequests.isEmpty }
+            session.browser?.onCloseWindow?()
+            #expect(!session.glance.isShown)
+        }
+    }
+
+    /// Glance can close while Stow extracts what it's going to pack.
+    @Test(arguments: Place.allCases) func whatGlanceExtractedIsAskedAboutOnScreen(place: Place) async throws {
+        try await StowWindows.run { stow in
+            let (session, _) = try await stow.show("Archive.zip", in: place)
+            session.glance.collapse(animated: false)
+            session.extractAndRepack(try #require(session.browser))
+            session.glance.close()
+            try await stow.until("the Pack sheet") { stow.app.archiveSessions.contains { $0.packRequest != nil && $0.isUnderSheet } }
+        }
+    }
 }
 
 /// The running app with its own windows, see-through: the first archive's and the welcome, which are
