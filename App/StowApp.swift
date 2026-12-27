@@ -723,6 +723,12 @@ final class AppState {
     /// Called only after AppKit has accepted the close (including the unsaved-edits decision).
     /// Automatic Welcome/Browser handovers and transfers to Glance do not end the session.
     func mainWindowDidClose(_ host: AppRoot.Host) {
+        // Closed after its archive went, perhaps before SwiftUI has noticed: Close Archive, and a click on
+        // the close button right behind it. `clearArchive` found the window open and left its toolbar on.
+        // Not in here, where AppKit still uses it, but before the window's next layout.
+        if host == .browser, browser == nil {
+            ApplicationLifecycle.outsideTasks { [weak self] in self?.takeToolbarOffClosedWindow() }
+        }
         guard WindowSwitch.ownsOpening(host, hasArchive: usesBrowserWindow,
                                        glanceIsShown: glance.isShown) else { return }
         mainWindowDismissed = true
@@ -822,10 +828,7 @@ final class AppState {
 
     private func clearArchive() {
         releaseFinishedWork()
-        // A closed window is laid out a few more times. When the archive's toolbar items go in one of
-        // those passes, SwiftUI may still measure them, and aborts (macOS 27.3, #460). So the toolbar
-        // goes first. SwiftUI brings it back with the window's next archive.
-        if let archiveWindow, !archiveWindow.isVisible { archiveWindow.toolbar = nil }
+        takeToolbarOffClosedWindow()
         browser?.cancelTransfers()
         if let browser, browser.isTransferring || {
             if case .running = browser.activity?.phase { return true }
@@ -844,6 +847,13 @@ final class AppState {
         openingName = nil
         openingURL = nil
         openFailure = nil
+    }
+
+    /// A closed window is laid out a few more times. When the archive's toolbar items go in one of
+    /// those passes, SwiftUI may still measure them, and aborts (macOS 27.3, #460). So the toolbar
+    /// goes first. SwiftUI brings it back with the window's next archive.
+    private func takeToolbarOffClosedWindow() {
+        if let archiveWindow, !archiveWindow.isVisible { archiveWindow.toolbar = nil }
     }
 
     private func releaseScope() {
