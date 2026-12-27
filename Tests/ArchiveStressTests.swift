@@ -370,6 +370,50 @@ struct ArchiveStressTests {
         }
     }
 
+    /// What an operation needs goes ahead of its request: the other parts of a split archive, the folder
+    /// to extract into. A cancellation in between has the engine drop them, and it then took itself for
+    /// one that had been restarted: Stow said that it had stopped unexpectedly.
+    @Test func cancellingBetweenThePartsAndTheRequestIsACancellation() async throws {
+        let temporary = try TemporaryFolder()
+        defer { temporary.cleanUp() }
+        let zip = temporary.url.appending(path: "a.zip"), out = try folder(temporary.url.appending(path: "out"))
+        try ZipFixture(entries: [.file("a.txt", "a"), .file("b.txt", "b")]).write(to: zip)
+        await expectEngineFailure(.cancelled) {
+            try await Task {
+                withUnsafeCurrentTask { $0?.cancel() }
+                _ = try await ArchiveEngine.shared.extract(zip, paths: [], into: out) { _ in }
+            }.value
+        }
+        #expect(TemporaryFolder.contents(of: out) == [])
+
+        let tree = try folder(temporary.url.appending(path: "tree")), packed = try folder(temporary.url.appending(path: "packed"))
+        var noise = Noise(state: Self.seed)
+        try Data((0..<60_000).map { _ in UInt8(truncatingIfNeeded: noise.next()) }).write(to: tree.appending(path: "a.bin"))
+        var request = CreateRequest(operationID: UUID().uuidString, archiveName: "a", format: .sevenZip, level: .fastest, verify: false)
+        request.volumeSize = 10_000
+        let first = try #require(try await pack(tree, request, into: packed).first)
+        let works: [@MainActor () async throws -> Void] = [
+            { _ = try await ArchiveEngine.shared.list(first) },
+            { try await ArchiveEngine.shared.verify(first) },
+            { ArchiveEngine.shared.discard(try await ArchiveEngine.shared.extract(first, paths: [], into: out) { _ in }) },
+        ]
+        for work in works {
+            // Moments spread over the whole of it, wherever on this Mac the gap falls.
+            try await work()
+            let start = ContinuousClock.now
+            try await work()
+            let whole = ContinuousClock.now - start
+            let steps = Self.rounds(60)
+            for step in 0..<steps {
+                _ = try folder(out)
+                let task = Task { try await work() }
+                try await Task.sleep(for: whole * step / steps, tolerance: .zero)
+                task.cancel()
+                if case .failure(let error) = await task.result { #expect(EngineError(error).failure == .cancelled, "\(step) of \(steps)") }
+            }
+        }
+    }
+
     /// Selected files reach 7-Zip as lines of a list, which it trims and unquotes.
     @Test func filesWithNamesAListWouldChangeCanBeSelected() async throws {
         let temporary = try TemporaryFolder()
