@@ -51,9 +51,9 @@ extracting without writing twice (#534), a smaller app and download (#515), the 
 part of the app. **v0.1.24 (927)** had all of this and was withdrawn on the day it came out, 2026-12-25: its
 engine hung on archives in Downloads, on the Desktop and in Documents until a macOS question was answered.
 
-**In 0.1.26:** one engine shared by the app and Quick Look, 8 MB less (#515), and two faults found while
-checking Actions in the installed 0.1.25 (#535). Actions acceptance (#161) and the Finder menu's icons (#489)
-are done: both were checked in signed builds.
+**In 0.1.26:** one engine shared by the app and Quick Look, 8 MB less (#515), two faults found while
+checking Actions in the installed 0.1.25 (#535), and a cancelled step shown as a stopped engine (#538).
+Actions acceptance (#161) and the Finder menu's icons (#489) are done: both were checked in signed builds.
 
 **Current remaining work:** the environment and hand-test matrix (#38) and media/video delivery (#69).
 Dedicated VoiceOver acceptance (#93) remains explicitly deferred. The Homebrew tap
