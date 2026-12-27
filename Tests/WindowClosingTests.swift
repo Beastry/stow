@@ -104,6 +104,26 @@ struct WindowClosingTests {
         }
     }
 
+    // MARK: A window with nothing left to show
+
+    enum Unopened: CaseIterable { case broken, locked }
+
+    /// The first archive's window stayed, empty: SwiftUI doesn't dismiss it while the sheet that said why is
+    /// still sliding away.
+    @Test(arguments: Unopened.allCases, [false, true])
+    func anArchiveThatCantBeOpenedTakesItsWindowAlong(_ unopened: Unopened, besideAnother: Bool) async throws {
+        try await StowWindows.run { stow in
+            stow.app.openPreferred(try stow.archive(unopened == .broken ? "Broken.zip" : "Locked.7z", unopened == .broken ? .broken : .locked))
+            try await stow.until("why it can't be opened, or its password") { stow.open("main").first?.attachedSheet != nil }
+            if besideAnother { _ = try await stow.show("Other.zip", in: .another) }
+            let sheet = try #require(stow.open("main").first?.attachedSheet)
+            if let question = stow.app.passwords.question { stow.app.passwords.answer(nil, to: question.id) } else { try stow.cancel(sheet) }
+            try await stow.until("no empty window") { stow.open("main").isEmpty }
+            try await stow.until("the welcome only by itself") { stow.open("welcome").count == (besideAnother ? 0 : 1) }
+            #expect(stow.open("archive").count == (besideAnother ? 1 : 0) && !stow.app.hasLifetimeWork)
+        }
+    }
+
     // MARK: Glance under a sheet
 
     /// The Pack sheet went over to Glance empty, and was gone when Glance closed: after a finished step, or

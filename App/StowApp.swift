@@ -1150,6 +1150,18 @@ struct AppRoot: ViewModifier {
             .onChange(of: app.usesBrowserWindow, initial: true) { _, browser in handOver(noArchive: !browser) }
     }
 
+    /// SwiftUI doesn't dismiss a window under a sheet, and one that has just been answered is still sliding
+    /// away. The window goes after it, unless it's needed again by then.
+    private func dismiss(_ window: NSWindow?, id: String, when isInTheWay: @escaping () -> Bool) {
+        let dismissWindow = dismissWindow
+        dismissWindow(id: id)
+        guard let window, window.attachedSheet != nil else { return }
+        Task {
+            repeat { try? await Task.sleep(for: .milliseconds(50)) } while window.attachedSheet != nil
+            if isInTheWay() { dismissWindow(id: id) }
+        }
+    }
+
     /// An archive opened in the welcome, or the Browser's archive closed: the other window takes
     /// over. Glance showing the archive keeps the Browser away. A key press switches them without
     /// window animation (DESIGN.md › Motion).
@@ -1161,8 +1173,9 @@ struct AppRoot: ViewModifier {
             return
         }
         guard !app.mainWindowDismissed else { return }
+        let window = host == .welcome ? app.welcomeWindow : app.archiveWindow
         if app.glance.isShown {
-            dismissWindow(id: host == .welcome ? "welcome" : "main")
+            dismiss(window, id: host == .welcome ? "welcome" : "main") { !isHost }
             return
         }
         let leaving: String, arriving: String?
@@ -1178,7 +1191,7 @@ struct AppRoot: ViewModifier {
             ApplicationLifecycle.shared.presenting(arriving)
             openWindow(id: arriving)
         }
-        dismissWindow(id: leaving)
+        dismiss(window, id: leaving) { !isHost }
         if host == .browser, arriving == nil { app.firstWindowGaveWay() }
     }
 }
