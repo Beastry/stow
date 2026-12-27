@@ -59,7 +59,7 @@ final class ArchiveEngine {
                 guard listing.entries.count == count else { throw EngineError(.connectionLost) }
             }
             return listing
-        } catch { throw SplitArchive.recover(EngineError(error), name: archive.lastPathComponent, hasEveryPart: source.hasEveryPart) }
+        } catch { throw Self.explained(error, for: archive, source) }
     }
 
     /// An extraction waiting inside the engine: `receive` it, then `discard` it.
@@ -116,9 +116,7 @@ final class ArchiveEngine {
             } onCancel: {
                 connection.proxy?.cancel(operation: id)
             }
-        } catch {
-            throw SplitArchive.recover(EngineError(error), name: archive.lastPathComponent, hasEveryPart: source.hasEveryPart)
-        }
+        } catch { throw Self.explained(error, for: archive, source) }
         return Output(operationID: id, report: try await Self.decode(ExtractReport.self, from: reply), isInPlace: extraction.isInPlace == true)
     }
 
@@ -317,7 +315,7 @@ final class ArchiveEngine {
             if Task.isCancelled { throw EngineError(.cancelled) }
             guard let report = try await Self.decode(ExtractReport.self, from: reply).integrity else { throw EngineError(.failed) }
             return report
-        } catch { throw SplitArchive.recover(EngineError(error), name: archive.lastPathComponent, hasEveryPart: source.hasEveryPart) }
+        } catch { throw Self.explained(error, for: archive, source) }
     }
 
     /// Streams the extracted files into `folder` (which must exist).
@@ -458,6 +456,13 @@ final class ArchiveEngine {
             // macOS words it as a file that can't be saved, and Stow then blamed the folder it was extracting to.
             throw .unreadable(archive.lastPathComponent)
         } catch { throw EngineError(.failed, error.localizedDescription) }
+    }
+
+    /// Why reading `archive` failed. After a cancellation it's that, whatever the engine says: one that
+    /// overtakes the request has the engine drop what was sent ahead, and it misses that then.
+    private static func explained(_ error: any Error, for archive: URL, _ source: Source) -> EngineError {
+        if Task.isCancelled { return EngineError(.cancelled) }
+        return SplitArchive.recover(EngineError(error), name: archive.lastPathComponent, hasEveryPart: source.hasEveryPart)
     }
 
     /// Sends the engine what the operation that follows reads besides `source.file`: the other parts, one
