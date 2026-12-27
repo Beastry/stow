@@ -124,7 +124,8 @@ struct PackRequestTests {
         #expect(app.sessionForOpening(archive) === app)
     }
 
-    /// Its sheet goes with the window. The request behind it would have waited for good, out of sight.
+    /// They would have waited for good, out of sight. The first one's sheet hadn't come up yet either: an
+    /// archive doesn't close under one.
     @Test func aWaitingRequestOutlivesItsWindow() async throws {
         let app = AppState()
         app.presentsArchiveWindows = false
@@ -135,7 +136,7 @@ struct PackRequestTests {
         for url in urls { session.askToPack(request(url)) }
         session.closeArchive()
         try await until("the next request in the other window") { app.packRequest != nil }
-        #expect(app.packRequests.map(\.origins) == [[urls[1]], [urls[2]]])
+        #expect(app.packRequests.map(\.origins) == urls.map { [$0] })
         #expect(session.packRequests.isEmpty)
         app.releaseFinishedWork()
         #expect(app.additionalSessions.isEmpty)
@@ -219,14 +220,18 @@ struct PackRequestTests {
         try await until("replaced") { !isThere(requests[0]) }
         #expect(isThere(requests[1]))
 
-        // Its window gone. The one that waited comes up elsewhere, and keeps its folder.
+        // Its window gone before its sheet came up: it comes up elsewhere, with its folder, and the one
+        // that waited after it. Then it's cancelled there.
         let session = app.sessionForOpening(URL(filePath: "/tmp/Second.zip"))
         session.openArchive(named: "Second.zip")
         app.packRequest = nil
         requests = [try extracted("c.txt"), try extracted("d.txt")]
         requests.forEach(session.askToPack)
         session.closeArchive()
-        try await until("the next one in the other window") { app.packRequest?.id == requests[1].id }
+        try await until("both in the other window") { app.packRequests.map(\.id) == requests.map(\.id) }
+        #expect(requests.allSatisfy(isThere))
+        app.packRequest = nil
+        try await until("the next one") { app.packRequest?.id == requests[1].id }
         try await until("closed") { !isThere(requests[0]) }
         #expect(isThere(requests[1]))
 

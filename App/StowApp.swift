@@ -429,6 +429,15 @@ final class AppState {
     /// Closed, perhaps while what a request needs was still being extracted: no sheet comes up on it.
     private var windowIsGone: Bool { !glance.isShown && (mainWindowDismissed || workspaceOwner != nil && !usesBrowserWindow) }
 
+    /// A step goes on when its window closes, and may find out only then that it needs a password. Its
+    /// archive comes back to ask: nobody saw the question otherwise, and Stow, at work until it was
+    /// answered, refused to quit.
+    private func comeBackToAsk() {
+        guard windowIsGone, !Task.isCancelled else { return }
+        prepareToShowMainWindow()
+        presentArchive()
+    }
+
     /// SwiftUI never opens a sheet it's asked for while the last one is still on the window, which it
     /// can be for a turn or two after `packRequest` is nil. `onDismiss` may not come at all once the
     /// window is gone, so this looks at the windows.
@@ -596,7 +605,7 @@ final class AppState {
     private func makeBrowser(_ archive: Archive, isListing: Bool = false,
                              installerCanvas: InstallerCanvasStart = .load) -> BrowserModel {
         let model = BrowserModel(archive: archive, isListing: isListing, installerCanvas: installerCanvas)
-        model.passwords = PasswordHook(prompt: passwords)
+        model.passwords = PasswordHook(prompt: passwords, prepare: { [weak self] in self?.comeBackToAsk() })
         // A retained background job may finish after a different archive has taken over.
         model.onArchiveGone = { [weak self, weak model] in
             guard let self, let model, self.browser === model, !self.isOpening else { return }
@@ -617,6 +626,9 @@ final class AppState {
 
     /// "Close the window after Extract All or an install": the archive closes with it.
     func closeWindow() {
+        // Glance stays under a sheet, as the full window does (`performClose`). Its Pack sheet would have
+        // waited, unseen, until Glance was back.
+        guard !glance.isShown || !isUnderSheet else { return }
         let archiveWindow = browser?.editingWindow
         cancelOpening()
         glance.close()
@@ -637,25 +649,56 @@ final class AppState {
         }
     }
 
+    /// The command is off under a sheet (`canCloseArchive`), but Stow also closes an archive itself, once
+    /// its file has gone to the Trash. SwiftUI doesn't dismiss a window under its sheet: the first archive's
+    /// stayed, empty, beside the welcome. So the archive waits for whatever is asked in front of it.
     func closeArchive() {
         let model = browser
         let opening = openingID
         Task {
-            guard browser === model, openingID == opening else { return }
-            guard await model?.confirmDiscardingEdits() ?? true else { return }
-            guard browser === model, openingID == opening else { return }
+            repeat {
+                await untilNothingIsAsked()
+                guard browser === model, openingID == opening else { return }
+                guard await model?.confirmDiscardingEdits() ?? true else { return }
+                guard browser === model, openingID == opening else { return }
+            } while isUnderSheet
             let wasGlance = glance.isShown
             glance.close()
             mainWindowDismissed = false
-            clearArchive()
             if workspaceOwner != nil {
                 mainWindowDismissed = true
+                // Before its archive goes, or it closes with a toolbar whose items are gone. `clearArchive`
+                // takes the toolbar off a closed window first (#460).
                 archiveWindow?.close()
-                // A Pack sheet goes with its window. Left set, it would keep the next ones waiting unseen.
-                packRequest = nil
             }
+            clearArchive()
+            if workspaceOwner != nil { passOnPackRequest() }
             if wasGlance { workspace.presentMostRecentArchive() }
         }
+    }
+
+    /// Until no sheet is on the archive's window. The next Pack sheet comes up a moment after the last one
+    /// has gone, so a request that waits for its turn counts as well, though not for good.
+    private func untilNothingIsAsked() async {
+        var lastSheet = ContinuousClock.now
+        while isUnderSheet || !windowsOnScreen.isEmpty && !packRequests.isEmpty && .now - lastSheet < .seconds(2) {
+            if isUnderSheet { lastSheet = .now }
+            try? await Task.sleep(for: .milliseconds(50))
+        }
+    }
+
+    /// The window has gone, and nobody has seen the sheet for this request: another window shows it.
+    private func passOnPackRequest() {
+        guard let packRequest else { return }
+        waitingPackRequests.insert(packRequest, at: 0)
+        self.packRequest = nil
+    }
+
+    /// The first archive has closed, and the welcome stays away because others are open. What the archive's
+    /// last step still asks for, such as a Pack sheet for what it extracted, comes up in one of theirs.
+    func firstWindowGaveWay() {
+        mainWindowDismissed = true
+        passOnPackRequest()
     }
 
     /// Closes an archive window that has nothing left to show, because its archive couldn't be opened
@@ -672,11 +715,8 @@ final class AppState {
             guard !usesBrowserWindow, !glance.isShown, !mainWindowDismissed else { return }
             mainWindowDismissed = true
             archiveWindow?.close()
-            // Asked for behind the failure card, so nobody has seen its sheet: another window shows it.
-            if let packRequest {
-                waitingPackRequests.insert(packRequest, at: 0)
-                self.packRequest = nil
-            }
+            // Asked for behind the failure card.
+            passOnPackRequest()
         }
     }
 
@@ -699,6 +739,8 @@ final class AppState {
     /// Glance keeps its archive when it closes. Files still open in other apps go on without it, until
     /// one of its windows is back (`EditingWindowDelegate`), unless its own changes still use them (#449).
     func glanceDidClose() {
+        // Until it's back, or the full window takes over (`GlanceController.expand`).
+        mainWindowDismissed = true
         guard let model = browser, !model.externalEdits.copies.isEmpty else { return }
         Task {
             // The full window may be taking over.
@@ -718,6 +760,9 @@ final class AppState {
             scopedURL = work.scopedURL
             sourceGrant = work.grant
         }
+        // A window kept from before is shown again. While another app is in front it doesn't become key,
+        // and Glance, which had the archive last, would go on taking its questions unseen.
+        if !glance.isShown, let archiveWindow { browser?.editingWindow = archiveWindow }
     }
 
     /// The menu-bar item, Tray contents and any resumable archive session stay live.
@@ -1112,6 +1157,7 @@ struct AppRoot: ViewModifier {
             openWindow(id: arriving)
         }
         dismissWindow(id: leaving)
+        if host == .browser, arriving == nil { app.firstWindowGaveWay() }
     }
 }
 
@@ -1195,12 +1241,13 @@ struct StowCommands: Commands {
                 .disabled(app.passwords.question != nil)
             Divider()
             Button("Close Archive") {
-                guard let owner = app.workspace.focusedArchiveSession else { return }
+                // Checked again, as Close is: a sheet may have come up since the menu was drawn.
+                guard let owner = app.workspace.focusedArchiveSession, owner.canCloseArchive else { return }
                 owner.passwords.performCommand { owner.closeArchive() }
             }
                 .disabled(app.passwords.question != nil)
                 .keyboardShortcut("w", modifiers: [.command, .shift])
-                .disabled(app.workspace.focusedArchiveSession?.browser == nil)
+                .disabled(app.workspace.focusedArchiveSession?.canCloseArchive != true)
         }
         CommandGroup(after: .help) {
             Button("Welcome to Stow") { OnboardingRouter.shared.open() }

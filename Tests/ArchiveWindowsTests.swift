@@ -145,6 +145,40 @@ struct ArchiveWindowsTests {
         #expect(other.browser?.archive.name == "Third.zip" && !other.mainWindowDismissed)
     }
 
+    /// Close Archive cleared the archive first and then closed its window, with a toolbar whose items had
+    /// gone: what SwiftUI aborted on in #460.
+    @Test func closeArchiveTakesTheToolbarBeforeTheArchiveToo() async throws {
+        let app = AppState()
+        app.presentsArchiveWindows = false
+        app.openArchive(named: "First.zip")
+        let other = app.sessionForOpening(URL(filePath: "/tmp/Second.zip"))
+        other.openArchive(named: "Second.zip")
+        let controller = ArchiveWindowController(session: other)
+        other.archiveWindowController = controller
+        let window = try #require(controller.window)
+        window.animationBehavior = .none
+        window.orderFront(nil)
+        defer { window.close() }
+        try await until { (window.toolbar?.items.count ?? 0) > 1 }
+
+        var toolbarOutlastedArchive: Bool?, hadArchive: Bool?
+        withObservationTracking { _ = other.browser } onChange: {
+            MainActor.assumeIsolated { toolbarOutlastedArchive = window.isVisible || window.toolbar != nil }
+        }
+        let observer = NotificationCenter.default.addObserver(forName: NSWindow.willCloseNotification, object: window, queue: nil) { _ in
+            MainActor.assumeIsolated { hadArchive = other.browser != nil }
+        }
+        defer { NotificationCenter.default.removeObserver(observer) }
+        other.closeArchive()
+        try await until { other.browser == nil }
+        #expect(toolbarOutlastedArchive == false && hadArchive == true)
+        #expect(!window.isVisible && window.toolbar == nil && other.mainWindowDismissed)
+        // The close has nothing left to clear.
+        await other.closingArchive?.value
+        app.releaseFinishedWork()
+        #expect(app.additionalSessions.isEmpty && app.browser?.archive.name == "First.zip")
+    }
+
     /// The Browser hides its title bar's background, and SwiftUI passes that on only to windows of its
     /// own: every archive after the first had a lighter band with a line under it.
     @Test func anotherArchivesTitleBarHasNoBandOfItsOwn() async throws {

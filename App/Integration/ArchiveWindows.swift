@@ -37,6 +37,21 @@ extension AppState {
         })
     }
 
+    /// The full window and Glance, as far as they're open. With Stow hidden (⌘H), all of them count.
+    var windowsOnScreen: [NSWindow] {
+        [archiveWindow, glance.window].compactMap(\.self).filter { $0.isVisible || $0.isMiniaturized || NSApp.isHidden }
+    }
+
+    /// A sheet asks something in front of this archive.
+    var isUnderSheet: Bool {
+        // Says when a sheet comes or goes, for the menus.
+        let _ = WindowCloseCommand.shared.isEnabled
+        return windowsOnScreen.contains { $0.attachedSheet != nil }
+    }
+
+    /// Close Archive is off under a sheet, as Close is (`WindowCloseCommand`).
+    var canCloseArchive: Bool { browser != nil && !isUnderSheet }
+
     private var browserWindowIsOpen: Bool {
         archiveWindow?.isVisible == true || archiveWindow?.isMiniaturized == true
     }
@@ -60,7 +75,9 @@ extension AppState {
         session.presentsArchiveWindows = root.presentsArchiveWindows
         session.glance.presentsWindow = root.glance.presentsWindow && root.presentsArchiveWindows
         session.showMainWindow = { [weak session] in
-            guard let session, session.presentsArchiveWindows else { return }
+            guard let session else { return }
+            session.prepareToShowMainWindow()
+            guard session.presentsArchiveWindows else { return }
             if session.archiveWindowController == nil {
                 session.archiveWindowController = ArchiveWindowController(session: session)
             }
@@ -84,7 +101,7 @@ extension AppState {
 
     func openInBrowser(_ url: URL) {
         let destination = workspace.sessionForOpening(url)
-        if destination.passwords.question != nil {
+        if destination.passwords.question != nil || destination.isUnderSheet {
             destination.presentArchive()
             return
         }

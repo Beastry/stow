@@ -569,7 +569,8 @@ final class EditingWindowDelegate: NSObject, NSWindowDelegate {
         if let window, window.delegate == nil { window.delegate = original }
     }
 
-    func attach(_ window: NSWindow, model: BrowserModel) {
+    /// `isShown`: the archive is in this window, not only its hidden view.
+    func attach(_ window: NSWindow, model: BrowserModel, isShown: Bool = true) {
         if self.model !== model, self.model?.editingWindow === window {
             self.model?.editingWindow = nil
         }
@@ -579,8 +580,9 @@ final class EditingWindowDelegate: NSObject, NSWindowDelegate {
         self.window = window
         self.model = model
         // A hidden full/Glance view can rebuild after another archive opens. It must not
-        // take editing ownership from the model's current key window.
-        if window.isKeyWindow || model.editingWindow?.isKeyWindow != true {
+        // take editing ownership from the window the archive is in, which isn't key either while
+        // another app is in front.
+        if window.isKeyWindow || isShown && model.editingWindow?.isKeyWindow != true {
             model.editingWindow = window
         }
         if window.isVisible { model.externalEdits.reopen() }

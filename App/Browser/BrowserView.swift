@@ -159,7 +159,7 @@ struct BrowserView: View {
                 WindowReader { window in
                     window.isExcludedFromWindowsMenu = false
                     NSApp.addWindowsItem(window, title: model.archive.name, filename: false)
-                    editingDelegate.attach(window, model: model)
+                    editingDelegate.attach(window, model: model, isShown: !app.glance.isShown)
                     model.quickLook.attach(to: window)
                     model.dragOut.install(in: window)
                     app.glance.prepareMainWindow(window)
@@ -234,7 +234,8 @@ struct BrowserView: View {
         Button("Rename Archive…", systemImage: "pencil") { Task { await model.renameArchive() } }
             .disabled(model.archive.source == nil || model.editSession.isSaving || model.levels.count != 1 || model.missingArchiveName != nil)
         Divider()
-        Button("Close Archive", systemImage: "xmark") { app.closeArchive() }
+        Button("Close Archive", systemImage: "xmark") { if app.canCloseArchive { app.closeArchive() } }
+            .disabled(!app.canCloseArchive)
     }
 
     /// Notices about the listing itself, under the navigation row.
