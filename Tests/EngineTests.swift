@@ -561,10 +561,10 @@ struct ExtractionTests {
     }
 
     @Test func numberedNamesKeepTheExtension() {
-        #expect(Extraction.numbered("Report.pdf", 1) == "Report.pdf")
-        #expect(Extraction.numbered("Report.pdf", 2) == "Report 2.pdf")
-        #expect(Extraction.numbered("Photos", 3) == "Photos 3")
-        #expect(Extraction.numbered(".hidden", 2) == ".hidden 2")
+        #expect(PathParts.numbered("Report.pdf", 1, isFolder: false) == "Report.pdf")
+        #expect(PathParts.numbered("Report.pdf", 2, isFolder: false) == "Report 2.pdf")
+        #expect(PathParts.numbered("Photos", 3, isFolder: false) == "Photos 3")
+        #expect(PathParts.numbered(".hidden", 2, isFolder: false) == ".hidden 2")
     }
 }
 

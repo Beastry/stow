@@ -87,7 +87,7 @@ nonisolated enum TrayCollection {
                 var child = staging.appending(path: url.lastPathComponent)
                 while fileManager.fileExists(atPath: child.path) || (try? fileManager.destinationOfSymbolicLink(atPath: child.path)) != nil {
                     attempt += 1
-                    child = staging.appending(path: Extraction.numbered(url.lastPathComponent, attempt, isFolder: isFolder))
+                    child = staging.appending(path: PathParts.numbered(url.lastPathComponent, attempt, isFolder: isFolder))
                 }
                 try fileManager.copyItem(at: url, to: child)
             }
@@ -145,7 +145,7 @@ nonisolated enum TrayExport {
             let isFolder = Placement.isPlainFolder(source)
             for attempt in 1...10_000 {
                 try checkCancellation()
-                let target = parent.appending(path: Extraction.numbered(source.lastPathComponent, attempt, isFolder: isFolder))
+                let target = parent.appending(path: PathParts.numbered(source.lastPathComponent, attempt, isFolder: isFolder))
                 do {
                     let receipt = try ExclusivePublication.publishSynchronously(source: staged, to: target,
                         options: publicationOptions, checkCancellation: checkCancellation)

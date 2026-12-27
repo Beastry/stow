@@ -206,7 +206,7 @@ nonisolated struct PackRequest: Identifiable, Sendable {
             var attempt = 1
             while !taken.insert(PathParts.diskKey(name)).inserted {
                 attempt += 1
-                name = Compatibility.numbered(url.lastPathComponent, attempt, of: url)
+                name = PathParts.numbered(url.lastPathComponent, attempt, isFolder: Placement.isPlainFolder(url))
             }
             request.roots.append(name)
             // One that's already gone stays on the list, so packing says so instead of leaving it out.
@@ -926,7 +926,7 @@ nonisolated struct PackContents: Equatable, Sendable {
                 if owner == original { return Place(path: folder.path + candidate, key: place) }
                 attempt += 1
                 if sources.isEmpty { for file in kept { sources[file.path] = file.source } }
-                candidate = Compatibility.numbered(wanted, attempt, of: sources[original])
+                candidate = PathParts.numbered(wanted, attempt, isFolder: sources[original].map(Placement.isPlainFolder) ?? false)
                 place = folder.key + key(candidate)
             }
             owners[place] = original
@@ -1037,17 +1037,6 @@ nonisolated enum Compatibility {
         // As when packing one by one: leave room for the extension, a part number and " 2".
         return PathParts.replacing(":", in: component(trimmed, for: audience), with: "-")
             .truncated(toBytes: PackNameTemplate.maximumBytes)
-    }
-
-    /// "Report.pdf" → "Report 2.pdf"; folders and extensionless names just get the number. `item` is
-    /// what has the name: the folder "v1.2" becomes "v1.2 2", while an app keeps its ".app".
-    static func numbered(_ name: String, _ attempt: Int, of item: URL? = nil) -> String {
-        guard attempt > 1 else { return name }
-        let ext = (name as NSString).pathExtension
-        let stem = (name as NSString).deletingPathExtension
-        let values = try? item?.resourceValues(forKeys: [.isDirectoryKey, .isPackageKey])
-        let isFolder = values?.isDirectory == true && values?.isPackage != true
-        return ext.isEmpty || stem.isEmpty || isFolder ? "\(name) \(attempt)" : "\(stem) \(attempt).\(ext)"
     }
 
     /// `overrides`: names people typed, by original path.

@@ -148,7 +148,7 @@ enum DemoScene {
             Task {
                 try? await Task.sleep(for: .milliseconds(500))
                 let prompt: Prompt = scene == "external-edit-close" ? .keepExternalEdits([copy.name], archive: model.archive.name)
-                    : .externalConflict(.changed, name: copy.name, keptAs: Compatibility.numbered(copy.name, 2), archive: model.archive.name,
+                    : .externalConflict(.changed, name: copy.name, keptAs: PathParts.numbered(copy.name, 2, isFolder: false), archive: model.archive.name,
                                         existing: model.archive.entry(at: copy.path).map { ($0.size, $0.modified) }, incoming: copy.latest)
                 _ = await Prompts.present(prompt, on: model.editingWindow)
             }

@@ -31,6 +31,15 @@ nonisolated enum PathParts {
         return String(result)
     }
 
+    /// What the `attempt`th of several items with one name is called: "Report.pdf" → "Report 2.pdf". The number
+    /// goes after all of a plain folder's name ("v1.2" → "v1.2 2"), as after ".hidden" and "README". An app is
+    /// a folder, but not a plain one, and keeps its ".app" (`Placement.isPlainFolder`).
+    static func numbered(_ name: String, _ attempt: Int, isFolder: Bool) -> String {
+        guard attempt > 1 else { return name }
+        let ending = (name as NSString).pathExtension, stem = (name as NSString).deletingPathExtension
+        return isFolder || ending.isEmpty || stem.isEmpty ? "\(name) \(attempt)" : "\(stem) \(attempt).\(ending)"
+    }
+
     /// Where `path` is inside `root`, seen from there; nil for `root` itself and for a path elsewhere.
     static func path(of path: String, inside root: String) -> String? {
         guard let rest = rest(of: path, after: root), !rest.isEmpty else { return nil }
