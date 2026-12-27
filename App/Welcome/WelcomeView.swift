@@ -150,8 +150,9 @@ struct WelcomeView: View {
         // an archive (Mail attachments, chat apps) fall through to here and are received first.
         .onDrop(of: OtherAppFiles.promisedTypes, isTargeted: $isPromiseTargeted) { providers in
             Task {
-                let urls = await OtherAppFiles.receive(providers)
-                if !urls.isEmpty { _ = handleDrop(urls) }
+                let received = await OtherAppFiles.receive(providers)
+                if let failure = received.failure { _ = await Prompts.explain(failure) }
+                _ = handleDrop(received.urls)
             }
             return true
         }

@@ -20147,6 +20147,26 @@
           }
         }
       }
+    },
+    "%@ didn’t arrive": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "未收到%@"
+          }
+        }
+      }
+    },
+    "The other app didn’t hand over every file. Save what’s missing to a folder, then drag it to Stow from there.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "另一个 App 没有提供全部文件。请先将缺少的文件存储到文件夹，再从那里拖到 Stow。"
+          }
+        }
+      }
     }
   },
   "version": "1.0"
