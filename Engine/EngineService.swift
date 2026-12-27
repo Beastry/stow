@@ -379,7 +379,9 @@ final class EngineService: NSObject, EngineXPCProtocol, Sendable {
                                size: type == S_IFREG ? Int64(info.st_size) : 0)
         }
         var entries = try FileManager.default.subpathsOfDirectory(atPath: input.path).map(entry)
-        // `FileManager` never lists a file named "._…", and the app only sends those that are someone's own (#446).
+        // Most of `FileManager` leaves out files named "._…", though this call lists them on macOS 27.3, also in the
+        // sandbox. So they're asked for as well: `EditPlan` adds a path once, however often it's here. Stow only sends
+        // those that are someone's own (#446).
         entries += try AppleDouble.files(in: input).map { try entry($0.lastPathComponent) }
         for folder in entries where folder.isFolder {
             entries += try AppleDouble.files(in: input.appending(path: folder.path)).map { try entry(folder.path + "/" + $0.lastPathComponent) }
