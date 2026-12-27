@@ -6,7 +6,7 @@ import Synchronization
 final class ServiceDelegate: NSObject, NSXPCListenerDelegate {
     func listener(_ listener: NSXPCListener, shouldAcceptNewConnection connection: NSXPCConnection) -> Bool {
         guard IdleExit.shared.connected() else { return false }
-        connection.exportedInterface = NSXPCInterface(with: EngineXPCProtocol.self)
+        connection.exportedInterface = EngineContract.interface
         // Before the service asks for its progress proxy, or the proxy has no interface to speak.
         connection.remoteObjectInterface = NSXPCInterface(with: EngineClientXPCProtocol.self)
         let service = EngineService(connection: connection)
@@ -64,6 +64,8 @@ final class IdleExit: Sendable {
     }
 }
 
+// Before the first request: every part of a split archive comes with it.
+_ = SevenZip.Prepared.moreOpenFiles
 EngineService.prepareStaging()
 let delegate = ServiceDelegate()
 let listener = NSXPCListener.service()

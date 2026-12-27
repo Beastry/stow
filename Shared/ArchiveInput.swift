@@ -7,8 +7,8 @@ nonisolated enum ArchiveInput: Sendable {
     case descriptor(FileHandle, name: String)
     /// Every file of a set that 7-Zip puts together itself, the one it opens first: numbered parts
     /// (`SplitArchive`), or parts with headers of their own (`LinkedSet`). With one part, a whole archive.
-    /// `clones`: where Stow has put clones of them.
-    case parts([Part], clones: SharedFolder? = nil)
+    /// `clones`: where Stow has put clones of them. `onCopy` hears why they're copied, when they are.
+    case parts([Part], clones: SharedFolder? = nil, onCopy: (@Sendable (String) -> Void)? = nil)
 
     struct Part: Sendable {
         let handle: FileHandle
@@ -21,7 +21,7 @@ nonisolated enum ArchiveInput: Sendable {
         switch self {
         case .file(let url): url.lastPathComponent
         case .descriptor(_, let name): (name as NSString).lastPathComponent
-        case .parts(let parts, _): ((parts.first?.name ?? "") as NSString).lastPathComponent
+        case .parts(let parts, _, _): ((parts.first?.name ?? "") as NSString).lastPathComponent
         }
     }
 }
@@ -40,6 +40,12 @@ nonisolated final class SharedFolder: Sendable {
     }
 
     deinit { url.stopAccessingSecurityScopedResource() }
+
+    /// What macOS said when it couldn't make or open one, by number: its words name the folder.
+    static func problem(_ error: any Error) -> String { "\((error as NSError).domain) \((error as NSError).code)" }
+
+    /// Whether there's nothing in the folder. False when that can't be seen.
+    var isEmpty: Bool { (try? FileManager.default.contentsOfDirectory(atPath: url.path))?.isEmpty == true }
 
     /// What the engine needs to get into `folder`.
     static func bookmark(for folder: URL) throws -> Data {
@@ -82,6 +88,7 @@ nonisolated extension SevenZip {
         private let clones: SharedFolder?
         /// `parts` as they were at the start.
         private let stamps: [Stamp]
+        private let onCopy: (@Sendable (String) -> Void)?
 
         static var changed: EngineError {
             EngineError(.changedOnDisk, String(localized: "The archive changed while Stow was reading it. Try again."))
@@ -92,27 +99,30 @@ nonisolated extension SevenZip {
             switch input {
             case .file(let url): self.init(path: url.path, parts: [], folder: nil)
             case .descriptor(let handle, let name): try self.init(parts: [.init(handle: handle, name: name)])
-            case .parts(let parts, let clones): try self.init(parts: parts, clones: clones)
+            case .parts(let parts, let clones, let onCopy): try self.init(parts: parts, clones: clones, onCopy: onCopy)
             }
         }
 
-        private init(path: String, parts: [ArchiveInput.Part], folder: URL?, clones: SharedFolder? = nil) {
+        private init(path: String, parts: [ArchiveInput.Part], folder: URL?, clones: SharedFolder? = nil,
+                     onCopy: (@Sendable (String) -> Void)? = nil) {
             self.path = path
             self.parts = parts
             self.folder = folder
             self.clones = clones
+            self.onCopy = onCopy
             stamps = parts.map { Stamp($0.handle.fileDescriptor) }
         }
 
-        private init(parts: [ArchiveInput.Part], clones: SharedFolder? = nil) throws(EngineError) {
+        private init(parts: [ArchiveInput.Part], clones: SharedFolder? = nil, onCopy: (@Sendable (String) -> Void)? = nil) throws(EngineError) {
             guard let first = parts.first else { throw EngineError(.failed) }
             let joined = parts.count > 1 ? SplitArchive.joinedName(first.name) : nil
             if joined == nil, let clones, parts.allSatisfy({ Self.isClone(Self.place(of: $0.name, in: clones.url), of: $0) }) {
-                self.init(path: Self.place(of: first.name, in: clones.url).path, parts: parts, folder: nil, clones: clones)
+                self.init(path: Self.place(of: first.name, in: clones.url).path, parts: parts, folder: nil, clones: clones, onCopy: onCopy)
                 return
             }
+            onCopy?(joined != nil ? "parts to join" : clones == nil ? "no clones" : "not clones of these files")
             let folder = try Self.makeFolder()
-            self.init(path: Self.place(of: joined ?? first.name, in: folder).path, parts: parts, folder: folder)
+            self.init(path: Self.place(of: joined ?? first.name, in: folder).path, parts: parts, folder: folder, onCopy: onCopy)
             do throws(EngineError) {
                 if joined != nil {
                     try Self.copy(parts, to: URL(filePath: path))
@@ -164,6 +174,7 @@ nonisolated extension SevenZip {
         func privateCopy() throws(EngineError) -> Prepared? {
             guard let first = parts.first, parts.count == 1 || isNumbered else { return nil }
             if parts.count == 1 { return self }
+            onCopy?("names to write")
             let folder = try Self.makeFolder()
             let place = Self.place(of: isNumbered ? SplitArchive.baseName(first.name) ?? first.name : first.name, in: folder)
             let copy = Prepared(path: place.path, parts: [], folder: folder)

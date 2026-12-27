@@ -1,4 +1,5 @@
 import Foundation
+import os
 import StowEngineHost
 import Synchronization
 
@@ -25,41 +26,31 @@ final class ArchiveEngine {
         calls += 1
         defer { calls -= 1 }
         let id = UUID().uuidString
-        let source = try await Self.open(archive)
-        defer { try? source.file.handle.close() }
+        let source = try await Self.source(of: archive)
         // One part of a split archive is never the whole of it, however intact its files are.
         let isPart = SplitArchive.baseName(archive.lastPathComponent) != nil
-        let recovering = recovering && !isPart && source.parts == nil
-        let request = try await Self.encode(ListRequest(operationID: id, password: password, recovering: recovering, parts: source.parts, isPart: isPart))
+        let recovering = recovering && !isPart && source.files.count == 1
         let sent = Mutex<[[ListedEntry]]>([])
         progress.registerList(id) { entries in
             sent.withLock { $0.append(entries) }
             onChunk(entries)
         }
         defer { progress.removeList(id) }
-        let connection = XPCConnection(try await verifiedConnection())
-        do {
-            let clones = try await send(source, as: name, operation: id, on: connection)
-            defer { clones.remove() }
-            let reply = try await withTaskCancellationHandler {
-                try await Self.call(on: connection) { proxy, once in
-                    proxy.listArchive(source.file.handle, named: name ?? source.name, request: request) { data, error in
-                        Self.resume(once, data, error)
-                    }
-                    // The request must precede cancel even when already cancelled at entry.
-                    if Task.isCancelled { proxy.cancel(operation: id) }
-                }
-            } onCancel: { connection.proxy?.cancel(operation: id) }
-            var listing = try await Self.decode(ArchiveListing.self, from: reply)
-            if Task.isCancelled { throw EngineError(.cancelled) }
-            if let count = listing.sentAhead {
-                // Messages on one connection arrive in order, so the entries are here before the reply is.
-                listing.entries = await sent.withLock { $0 }.joinedOnce()
-                listing.sentAhead = nil
-                guard listing.entries.count == count else { throw EngineError(.connectionLost) }
-            }
-            return listing
-        } catch { throw Self.explained(error, for: archive, source) }
+        let clones = ArchiveClones()
+        defer { clones.remove() }
+        let reply = try await ask(id, about: source, as: name, clones) { files in
+            ListRequest(operationID: id, files: files, password: password, recovering: recovering, isPart: isPart)
+        } send: { $0.listArchive($1, request: $2, reply: $3) }
+        var listing = try await Self.decode(ArchiveListing.self, from: reply)
+        if Task.isCancelled { throw EngineError(.cancelled) }
+        if let count = listing.sentAhead {
+            // Messages on one connection arrive in order, so the entries are here before the reply is.
+            listing.entries = await sent.withLock { $0 }.joinedOnce()
+            listing.sentAhead = nil
+            guard listing.entries.count == count else { throw EngineError(.connectionLost) }
+        }
+        Self.note(listing.route, [clones.problem])
+        return listing
     }
 
     /// An extraction waiting inside the engine: `receive` it, then `discard` it.
@@ -67,57 +58,46 @@ final class ArchiveEngine {
         let operationID: String
         let report: ExtractReport
         /// It's in the folder that was asked for, and nothing waits.
-        var isInPlace = false
+        var isInPlace: Bool { report.route?.isInPlace == true }
     }
 
     /// Extracts (and audits) inside the engine. Cancelling the task stops 7-Zip. `recovery` is the
     /// listing's, for a damaged ZIP that was opened with one. `names` are `ArchiveSource.names`; whether
     /// the files got them is in the report (`LegacyNames.repair`). Into `folder`, which is empty, if the engine
-    /// can get there (`Output.isInPlace`).
+    /// can get there (`Output.isInPlace`). `detour`: why there is no such folder, where there should be one.
     func extract(_ archive: URL, paths: [String], password: String? = nil, recovery: ZipRecovery? = nil,
                  names: [ZipNames.Name] = [], hasRepeats: Bool = false,
                  excludeMacHelperFiles: Bool = true,
-                 preservedHelperPaths: [String] = [], restoreMacMetadata: Bool = false, into folder: URL? = nil, onProgress: @escaping @Sendable (Double) -> Void) async throws(EngineError) -> Output {
+                 preservedHelperPaths: [String] = [], restoreMacMetadata: Bool = false, into folder: URL? = nil,
+                 detour: String? = nil, onProgress: @escaping @Sendable (Double) -> Void) async throws(EngineError) -> Output {
         calls += 1
         defer { calls -= 1 }
         let id = UUID().uuidString
-        let source = try await Self.open(archive)
-        defer { try? source.file.handle.close() }
-        var extraction = ExtractRequest(operationID: id, paths: paths, password: password,
-                                        excludeMacHelperFiles: excludeMacHelperFiles,
-                                        preservedHelperPaths: preservedHelperPaths,
-                                        restoreMacMetadata: restoreMacMetadata,
-                                        leavingOut: recovery?.leftOut, names: names.isEmpty ? nil : names,
-                                        hasRepeats: hasRepeats ? true : nil,
-                                        parts: source.parts)
+        let source = try await Self.source(of: archive)
         progress.register(id, onProgress)
         defer { progress.remove(id) }
-
-        let connection = XPCConnection(try await verifiedConnection())
-        let reply: Data
-        do {
-            let clones = try await send(source, operation: id, on: connection)
-            defer { clones.remove() }
-            if let folder, let bookmark = await Self.bookmark(for: folder) {
-                do {
-                    try await send(id, on: connection) { $0.addDestination(bookmark, operation: id, reply: $1) }
-                    extraction.isInPlace = true
-                } catch let error where EngineError(error).failure != .connectionLost {} // It's streamed then.
-            }
-            let request = try await Self.encode(extraction)
-            reply = try await withTaskCancellationHandler {
-                try await Self.call(on: connection) { proxy, once in
-                    proxy.extract(source.file.handle, named: source.name, request: request) { data, error in
-                        Self.resume(once, data, error)
-                    }
-                    // The request must precede cancel even when already cancelled at entry.
-                    if Task.isCancelled { proxy.cancel(operation: id) }
-                }
-            } onCancel: {
-                connection.proxy?.cancel(operation: id)
-            }
-        } catch { throw Self.explained(error, for: archive, source) }
-        return Output(operationID: id, report: try await Self.decode(ExtractReport.self, from: reply), isInPlace: extraction.isInPlace == true)
+        var destination: Data?, detour = detour
+        let wantsInPlace = folder != nil || detour != nil
+        if let folder {
+            do { destination = try await Self.bookmark(for: folder) } catch { detour = "bookmark of the destination: " + SharedFolder.problem(error) }
+        }
+        let clones = ArchiveClones()
+        defer { clones.remove() }
+        let reply = try await ask(id, about: source, clones) { files in
+            ExtractRequest(operationID: id, files: files, paths: paths, password: password,
+                           excludeMacHelperFiles: excludeMacHelperFiles,
+                           preservedHelperPaths: preservedHelperPaths,
+                           restoreMacMetadata: restoreMacMetadata,
+                           leavingOut: recovery?.leftOut, names: names.isEmpty ? nil : names,
+                           hasRepeats: hasRepeats ? true : nil, destination: destination)
+        } send: { $0.extract($1, request: $2, reply: $3) }
+        if Task.isCancelled {
+            discard(operation: id)
+            throw EngineError(.cancelled)
+        }
+        let report = try await Self.decode(ExtractReport.self, from: reply)
+        Self.note(report.route, wantsInPlace: wantsInPlace, [clones.problem, detour])
+        return Output(operationID: id, report: report)
     }
 
     /// A finished archive waiting inside the engine: `receive` it, then `discard` it.
@@ -190,9 +170,10 @@ final class ArchiveEngine {
                 onProgress: @escaping @Sendable (Double) -> Void) async throws(EngineError) -> EditReport {
         calls += 1
         defer { calls -= 1 }
-        let source = try await Self.open(archive)
-        defer { try? source.file.handle.close() }
-        guard source.parts == nil else { throw EngineError(.failed, String(localized: "This archive format cannot be edited.")) }
+        let source = try await Self.source(of: archive)
+        guard source.files.count == 1 else { throw EngineError(.failed, String(localized: "This archive format cannot be edited.")) }
+        let file = try await Self.open(source.files[0].url, isPart: source.isPart)
+        defer { try? file.handle.close() }
         let id = request.operationID
         let payload = try await Self.encode(request)
         progress.register(id, onProgress)
@@ -210,7 +191,7 @@ final class ArchiveEngine {
         do {
             reply = .success(try await withTaskCancellationHandler {
                 try await Self.call(on: connection) { proxy, once in
-                    proxy.edit(source.file.handle, named: source.name, tree: reading.handle, request: payload) { data, error in
+                    proxy.edit(file.handle, named: source.files[0].name, tree: reading.handle, request: payload) { data, error in
                         Self.resume(once, data, error)
                     }
                     // The request must precede cancel even when already cancelled at entry.
@@ -294,28 +275,19 @@ final class ArchiveEngine {
         calls += 1
         defer { calls -= 1 }
         let id = UUID().uuidString
-        let source = try await Self.open(archive)
-        defer { try? source.file.handle.close() }
-        let request = try await Self.encode(ExtractRequest(operationID: id, password: password, testOnly: true, parts: source.parts))
+        let source = try await Self.source(of: archive)
         progress.register(id, onProgress)
         defer { progress.remove(id) }
-        let connection = XPCConnection(try await verifiedConnection())
-        do {
-            let clones = try await send(source, operation: id, on: connection)
-            defer { clones.remove() }
-            let reply = try await withTaskCancellationHandler {
-                try await Self.call(on: connection) { proxy, once in
-                    proxy.extract(source.file.handle, named: source.name, request: request) { data, error in
-                        Self.resume(once, data, error)
-                    }
-                    // The request must precede cancel even when already cancelled at entry.
-                    if Task.isCancelled { proxy.cancel(operation: id) }
-                }
-            } onCancel: { connection.proxy?.cancel(operation: id) }
-            if Task.isCancelled { throw EngineError(.cancelled) }
-            guard let report = try await Self.decode(ExtractReport.self, from: reply).integrity else { throw EngineError(.failed) }
-            return report
-        } catch { throw Self.explained(error, for: archive, source) }
+        let clones = ArchiveClones()
+        defer { clones.remove() }
+        let reply = try await ask(id, about: source, clones) { files in
+            ExtractRequest(operationID: id, files: files, password: password, testOnly: true)
+        } send: { $0.extract($1, request: $2, reply: $3) }
+        if Task.isCancelled { throw EngineError(.cancelled) }
+        let report = try await Self.decode(ExtractReport.self, from: reply)
+        Self.note(report.route, [clones.problem])
+        guard let integrity = report.integrity else { throw EngineError(.failed) }
+        return integrity
     }
 
     /// Streams the extracted files into `folder` (which must exist).
@@ -424,106 +396,115 @@ final class ArchiveEngine {
         } catch { throw EngineError(error) }
     }
 
-    /// An archive as the engine gets it.
+    /// The files an archive is made of.
     private struct Source {
-        let file: SendableHandle
-        /// What 7-Zip goes by: the name on disk, except where 7-Zip looks for the other parts by another.
-        let name: String
-        /// Parts that go ahead of `file` (`send`): every other one of a split archive, numbered or not.
-        var others: [LinkedSet.Member] = []
-
+        /// Every part of a split one, the one 7-Zip opens first at the front. The names are what 7-Zip goes by: those
+        /// on disk, except where it looks for the other parts by another.
+        let files: [LinkedSet.Member]
+        /// Found as a part, also when it's the only one.
+        var isPart = true
         /// Numbered parts whose sizes say that the last one is there: what's wrong is damage then.
         var hasEveryPart = false
-
-        var parts: Int? { others.isEmpty ? nil : others.count }
+        let name: String
     }
 
-    private static func open(_ archive: URL) async throws(EngineError) -> Source {
+    private static func source(of archive: URL) async throws(EngineError) -> Source {
         try await ArchiveFile.check(archive)
-        if let set = try await linkedSet(of: archive) {
-            return Source(file: SendableHandle(try await openPart(set.main.url)), name: set.main.name, others: set.others)
+        let name = archive.lastPathComponent
+        if let set = try await linkedSet(of: archive) { return Source(files: [set.main] + set.others, name: name) }
+        guard let whole = SplitArchive.baseName(name) else {
+            return Source(files: [.init(url: archive, name: name)], isPart: false, name: name)
         }
-        if let whole = SplitArchive.baseName(archive.lastPathComponent) {
-            // Numbered parts go as they are: 7-Zip reads them as one file. A single one is the whole archive.
-            let parts = try await parts(of: archive)
-            guard let first = parts.first else { throw EngineError(.missingVolume) }
-            return Source(file: SendableHandle(try await openPart(first)), name: parts.count == 1 ? whole : first.lastPathComponent,
-                          others: parts.dropFirst().map { .init(url: $0, name: $0.lastPathComponent) },
-                          hasEveryPart: SplitArchive.hasEveryPart(parts.map { SevenZip.Prepared.size(atPath: $0.path) }))
-        }
-        do { return Source(file: SendableHandle(try FileHandle(forReadingFrom: archive)), name: archive.lastPathComponent) }
-        catch CocoaError.fileWriteNoPermission, CocoaError.fileReadNoPermission {
-            // macOS words it as a file that can't be saved, and Stow then blamed the folder it was extracting to.
-            throw .unreadable(archive.lastPathComponent)
-        } catch { throw EngineError(.failed, error.localizedDescription) }
+        // Numbered parts go as they are: 7-Zip reads them as one file. A single one is the whole archive.
+        let parts = try await parts(of: archive)
+        guard !parts.isEmpty else { throw EngineError(.missingVolume) }
+        return Source(files: parts.map { .init(url: $0, name: parts.count == 1 ? whole : $0.lastPathComponent) },
+                      hasEveryPart: SplitArchive.hasEveryPart(parts.map { SevenZip.Prepared.size(atPath: $0.path) }), name: name)
     }
 
-    /// Why reading `archive` failed. After a cancellation it's that, whatever the engine says: one that
-    /// overtakes the request has the engine drop what was sent ahead, and it misses that then.
-    private static func explained(_ error: any Error, for archive: URL, _ source: Source) -> EngineError {
-        if Task.isCancelled { return EngineError(.cancelled) }
-        return SplitArchive.recover(EngineError(error), name: archive.lastPathComponent, hasEveryPart: source.hasEveryPart)
+    /// Where a cancellation can come while an archive is sent. For tests, which cancel at each.
+    enum Step: Sendable, Equatable {
+        case opening(part: Int), sending(operation: String), sent(operation: String)
     }
+    @TaskLocal nonisolated static var onStep: (@Sendable (Step) -> Void)?
 
-    /// Sends the engine what the operation that follows reads besides `source.file`: the other parts, one
-    /// after another, and clones of everything (`remove` them when it's done). `name` is what the file will
-    /// be sent as. Whatever stops it, the engine is told to drop what it has.
-    private func send(_ source: Source, as name: String? = nil, operation id: String,
-                      on connection: XPCConnection) async throws(EngineError) -> ArchiveClones {
-        let clones = ArchiveClones()
+    /// Opens every file of an archive, clones them, and sends them with the request: one message, so the engine
+    /// either has all of it or has never heard of it. Gives the reply.
+    private func ask(_ id: String, about source: Source, as name: String? = nil, _ clones: ArchiveClones,
+                     request: (SentFiles) -> some Encodable & Sendable,
+                     send: @escaping (EngineXPCProtocol, [FileHandle], Data, @escaping @Sendable (Data?, NSError?) -> Void) -> Void)
+        async throws(EngineError) -> Data {
         do {
-            // On a disk that can't clone, or another one, the engine copies them all.
-            var isCloned = await Self.clone(source.file, named: name ?? source.name, to: clones)
-            for part in source.others {
-                try Task.checkCancellation()
-                let file = SendableHandle(try await Self.openPart(part.url))
-                defer { try? file.handle.close() }
-                if isCloned { isCloned = await Self.clone(file, named: part.name, to: clones) }
-                try await send(id, on: connection) { proxy, reply in
-                    proxy.addPart(file.handle, named: part.name, operation: id, reply: reply)
+            let names = name.map { [$0] + source.files.dropFirst().map(\.name) } ?? source.files.map(\.name)
+            let files = try await Self.open(source.files.map(\.url), isPart: source.isPart, cloning: names, to: clones)
+            defer { files.forEach { try? $0.handle.close() } }
+            let request = try await Self.encode(request(SentFiles(names: names, clones: await Self.bookmark(for: clones))))
+            let connection = XPCConnection(try await verifiedConnection())
+            return try await withTaskCancellationHandler {
+                try await Self.call(on: connection) { proxy, once in
+                    Self.onStep?(.sending(operation: id))
+                    send(proxy, files.map(\.handle), request) { data, error in Self.resume(once, data, error) }
+                    Self.onStep?(.sent(operation: id))
+                    // The request must precede cancel even when already cancelled at entry.
+                    if Task.isCancelled { proxy.cancel(operation: id) }
+                    // The message has them now. A set can be hundreds of files, and an extraction can take an hour.
+                    files.forEach { try? $0.handle.close() }
                 }
-            }
-            if isCloned, let folder = await Self.bookmark(for: clones) {
-                do { try await send(id, on: connection) { $0.addClones(in: folder, operation: id, reply: $1) } }
-                catch let error where EngineError(error).failure != .connectionLost {} // It copies them instead.
-            }
-            if !source.others.isEmpty { try Task.checkCancellation() }
-            return clones
+            } onCancel: { connection.proxy?.cancel(operation: id) }
         } catch {
-            connection.proxy?.discard(operation: id)
-            throw error is CancellationError ? EngineError(.cancelled) : EngineError(error)
+            throw SplitArchive.recover(EngineError(error), name: source.name, hasEveryPart: source.hasEveryPart)
         }
     }
 
-    /// One message ahead of operation `id`.
-    private func send(_ id: String, on connection: XPCConnection,
-                      _ message: @escaping @Sendable (EngineXPCProtocol, @escaping @Sendable (NSError?) -> Void) -> Void) async throws {
-        let _: Bool = try await withTaskCancellationHandler {
-            try await Self.call(on: connection) { (proxy, once: ResumeOnce<Bool>) in
-                message(proxy) { error in
-                    if let error { once.resume(throwing: EngineError(error)) } else { once.resume(returning: true) }
-                }
-                // The request must precede cancel even when already cancelled at entry.
-                if Task.isCancelled { proxy.cancel(operation: id) }
-            }
-        } onCancel: { connection.proxy?.cancel(operation: id) }
+    /// Off the main actor: a file that's still in the cloud comes down first.
+    @concurrent
+    private nonisolated static func open(_ files: [URL], isPart: Bool, cloning names: [String],
+                                         to clones: ArchiveClones) async throws(EngineError) -> [SendableHandle] {
+        if files.count > 1 { _ = SevenZip.Prepared.moreOpenFiles }
+        var opened: [SendableHandle] = []
+        for (index, (file, name)) in zip(files, names).enumerated() {
+            onStep?(.opening(part: index))
+            if Task.isCancelled { throw EngineError(.cancelled) }
+            let handle = try await open(file, isPart: isPart)
+            // On a disk that can't clone, or another one, the engine copies them all.
+            if clones.problem == nil { _ = clones.add(handle.handle, named: name) }
+            opened.append(handle)
+        }
+        return opened
     }
 
     @concurrent
-    private nonisolated static func clone(_ file: SendableHandle, named name: String, to clones: ArchiveClones) async -> Bool {
-        clones.add(file.handle, named: name)
+    private nonisolated static func open(_ file: URL, isPart: Bool) async throws(EngineError) -> SendableHandle {
+        if isPart { return SendableHandle(try SplitArchive.openPart(file)) }
+        do { return SendableHandle(try FileHandle(forReadingFrom: file)) }
+        catch CocoaError.fileWriteNoPermission, CocoaError.fileReadNoPermission {
+            // macOS words it as a file that can't be saved, and Stow then blamed the folder it was extracting to.
+            throw .unreadable(file.lastPathComponent)
+        } catch { throw EngineError(.failed, error.localizedDescription) }
     }
 
     @concurrent
     private nonisolated static func bookmark(for clones: ArchiveClones) async -> Data? { clones.bookmark }
 
     @concurrent
-    private nonisolated static func bookmark(for folder: URL) async -> Data? { try? SharedFolder.bookmark(for: folder) }
+    private nonisolated static func bookmark(for folder: URL) async throws -> Data { try SharedFolder.bookmark(for: folder) }
 
-    /// Off the main actor: a part that's still in the cloud comes down first.
-    @concurrent
-    private nonisolated static func openPart(_ part: URL) async throws(EngineError) -> FileHandle {
-        try SplitArchive.openPart(part)
+    private nonisolated static let log = Logger(subsystem: "app.stow.Stow", category: "engine")
+
+    /// Leaves a line in macOS's log when the engine took a slower way than it might have: the files are right either
+    /// way, so nothing else shows it. 0.1.23 copied every archive in full, and nobody noticed.
+    private nonisolated static func note(_ route: EngineRoute?, wantsInPlace: Bool = false, _ problems: [String?]) {
+        guard let line = route.flatMap({ detour($0, wantsInPlace: wantsInPlace, problems.compactMap(\.self)) }) else { return }
+        log.notice("\(line, privacy: .public)")
+    }
+
+    /// Without names of files and paths.
+    nonisolated static func detour(_ route: EngineRoute, wantsInPlace: Bool, _ problems: [String]) -> String? {
+        var ways: [String] = []
+        if !route.readsClones { ways.append("copied the archive to read it") }
+        if wantsInPlace, !route.isInPlace { ways.append("wrote the files twice") }
+        guard !ways.isEmpty else { return nil }
+        return "Took a slower way: \(ways.joined(separator: ", ")) (\((problems + route.reasons).joined(separator: "; ")))"
     }
 
     private nonisolated static func resume(_ once: ResumeOnce<Data>, _ data: Data?, _ error: NSError?) {
@@ -590,7 +571,7 @@ final class ArchiveEngine {
         generation += 1
         let current = generation
         let connection = NSXPCConnection(serviceName: EngineHost.serviceName)
-        connection.remoteObjectInterface = NSXPCInterface(with: EngineXPCProtocol.self)
+        connection.remoteObjectInterface = EngineContract.interface
         connection.exportedInterface = NSXPCInterface(with: EngineClientXPCProtocol.self)
         connection.exportedObject = progress
         // Interrupted: the engine crashed or was killed; launchd relaunches it on the next message.

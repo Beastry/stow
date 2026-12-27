@@ -32,7 +32,8 @@ refusal and payload/source integrity, and rejects failed, skipped or missing tes
 result bundles are retained in the printed `build/packing-stress.*` directory.
 
 Full-disk stress (#38): `scripts/stress-full-disk.sh` packs, extracts, checks and edits with every
-amount of free space on small disk images it makes and detaches, in a minute or two. Pass it the zstd
+amount of free space on small disk images it makes and detaches, in a minute or two. It first cancels at every
+point until a request is with the engine, and looks for what's left in both processes' folders. Pass it the zstd
 package's checkout (`build/SourcePackages/checkouts/zstd` after a build) to cover TAR.ZST too.
 
 `ArchiveStressTests` runs a little of everything in CI, against the sandboxed engine. For longer runs, set

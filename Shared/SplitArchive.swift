@@ -113,7 +113,7 @@ nonisolated extension SplitArchive {
     /// One part, to be read: a file with something in it, not a link to one somewhere else.
     static func openPart(_ part: URL) throws(EngineError) -> FileHandle {
         let descriptor = Darwin.open(part.path, O_RDONLY | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC)
-        guard descriptor >= 0 else { throw EngineError(.missingVolume) }
+        guard descriptor >= 0 else { throw errno == EMFILE ? EngineError(errno: EMFILE) : EngineError(.missingVolume) }
         let input = FileHandle(fileDescriptor: descriptor, closeOnDealloc: true)
         var info = stat()
         guard fstat(descriptor, &info) == 0, info.st_mode & S_IFMT == S_IFREG, info.st_size > 0 else {

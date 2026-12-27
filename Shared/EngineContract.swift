@@ -5,12 +5,16 @@ import Foundation
 /// The Objective-C surface stays tiny and stable; requests and replies travel as versioned JSON so
 /// fields can be added without touching it. Bump `version` for any change an older peer can't read.
 ///
-/// Stow opens the archive and sends a read-only `FileHandle`, and access to a private folder with a clone
-/// of it for 7-Zip to open (`addClones`). The engine extracts into its own container, audits the
-/// result, and streams it back as an Apple Archive over a pipe Stow provides, or extracts into an empty
-/// folder that Stow lets it into and takes back (`addDestination`). Creating works like the stream in
-/// reverse: Stow streams the files to pack as an Apple Archive, the engine compresses them in its container
-/// and streams the finished archive back. Beside those folders of Stow's the engine reaches nothing.
+/// Stow opens the archive and sends it as read-only `FileHandle`s, with access to a private folder that has
+/// clones of the files for 7-Zip to open (`SentFiles`). The engine extracts into an empty folder that Stow lets
+/// it into and takes back (`ExtractRequest.destination`), or into its own container, from where it streams the
+/// result back as an Apple Archive over a pipe Stow provides. Either way it audits the result first. Creating
+/// works like the stream in reverse: Stow streams the files to pack as an Apple Archive, the engine compresses
+/// them in its container and streams the finished archive back. Beside those folders of Stow's the engine
+/// reaches nothing.
+///
+/// A request is one message with everything that belongs to it. Up to version 11 some of it went ahead, and a
+/// cancellation or a new engine in between left the rest without it.
 nonisolated enum EngineContract {
     /// Where the engine is in Stow.app. To connect to it, see `EngineHost`.
     static let bundlePath = "Contents/Frameworks/StowEngineHost.framework/Versions/A/XPCServices/StowEngine.xpc"
@@ -22,7 +26,19 @@ nonisolated enum EngineContract {
     /// 9: `PackedEntries`, and listings without the entries that went ahead (`ArchiveListing.sentAhead`).
     /// 10: `addClones`.
     /// 11: `addDestination`.
-    static let version = 11
+    /// 12: one message for each operation: `SentFiles` and `ExtractRequest.destination` for the three above.
+    ///     The replies say which way the engine took (`EngineRoute`).
+    static let version = 12
+
+    /// What both sides speak. A list has to say what's in it, or nothing arrives.
+    static var interface: NSXPCInterface {
+        let interface = NSXPCInterface(with: EngineXPCProtocol.self)
+        guard let files = NSSet(array: [NSArray.self, FileHandle.self]) as? Set<AnyHashable> else { return interface }
+        for request in [#selector(EngineXPCProtocol.listArchive(_:request:reply:)), #selector(EngineXPCProtocol.extract(_:request:reply:))] {
+            interface.setClasses(files, for: request, argumentIndex: 0, ofReply: false)
+        }
+        return interface
+    }
 }
 
 @objc(StowEngineProtocol)
@@ -30,28 +46,15 @@ nonisolated protocol EngineXPCProtocol {
     /// Replies with the engine's contract version; the client refuses to talk to a mismatch.
     func handshake(clientVersion: Int, reply: @escaping @Sendable (Int) -> Void)
 
-    /// Sends one part of a split archive ahead of the operation that reads it, under the name
-    /// 7-Zip looks for. The engine keeps them open until that operation ends or `discard` drops them.
-    func addPart(_ part: FileHandle, named name: String, operation: String, reply: @escaping @Sendable (NSError?) -> Void)
+    /// `files`: the archive, or every part of a split one, the one 7-Zip opens first at the front. `request`: JSON
+    /// `ListRequest`. Replies with JSON `ArchiveListing`; its entries go ahead of it in `didListChunk`.
+    func listArchive(_ files: [FileHandle], request: Data, reply: @escaping @Sendable (Data?, NSError?) -> Void)
 
-    /// Gives the operation that follows a folder with clones of the files it's sent (`ArchiveClones`), as
-    /// a bookmark that carries access to it. Without one, the engine copies them.
-    func addClones(in folder: Data, operation: String, reply: @escaping @Sendable (NSError?) -> Void)
-
-    /// Gives the extraction that follows an empty folder to extract into (`ExtractRequest.isInPlace`), as a bookmark
-    /// like the above. The engine keeps nothing then, and Stow clears the folder away after a failure.
-    func addDestination(_ folder: Data, operation: String, reply: @escaping @Sendable (NSError?) -> Void)
-
-    /// `name` is the archive's file name, a hint for format detection. `request`: JSON `ListRequest`.
-    /// Replies with JSON `ArchiveListing`; its entries go ahead of it in `didListChunk`.
-    func listArchive(_ archive: FileHandle, named name: String, request: Data,
-                     reply: @escaping @Sendable (Data?, NSError?) -> Void)
-
-    /// Extracts inside the engine and audits the result. `request`: JSON `ExtractRequest`. Replies
-    /// with JSON `ExtractReport`; progress goes to the connection's `EngineClientXPCProtocol`. The
-    /// output stays in the engine until `send` streams it or `discard` drops it.
-    func extract(_ archive: FileHandle, named name: String, request: Data,
-                 reply: @escaping @Sendable (Data?, NSError?) -> Void)
+    /// Extracts and audits the result. `files` as above. `request`: JSON `ExtractRequest`. Replies with JSON
+    /// `ExtractReport`; progress goes to the connection's `EngineClientXPCProtocol`. Files that aren't in the
+    /// folder Stow sent (`EngineRoute.isInPlace`) stay in the engine until `send` streams them or `discard`
+    /// drops them. After a failure the engine keeps nothing, and Stow clears its folder away.
+    func extract(_ files: [FileHandle], request: Data, reply: @escaping @Sendable (Data?, NSError?) -> Void)
 
     /// Reads the files to pack from `tree` (an Apple Archive, as `TreeStream.write(_:to:)` sends it) and
     /// compresses them. `request`: JSON `CreateRequest`. Replies with JSON `CreateReport`; progress goes
@@ -68,10 +71,11 @@ nonisolated protocol EngineXPCProtocol {
     /// Writes an extraction's (or creation's) output to `stream` as an uncompressed Apple Archive, closes it, replies.
     func send(operation: String, to stream: FileHandle, reply: @escaping @Sendable (NSError?) -> Void)
 
-    /// Deletes an extraction's output, and what was sent for an operation that didn't start.
+    /// Deletes an operation's output.
     func discard(operation: String)
 
-    /// Stops a running listing, extraction or creation; its reply arrives with `EngineFailure.cancelled`.
+    /// Stops a running listing, extraction or creation; its reply arrives with `EngineFailure.cancelled`. One that
+    /// gets here before the request stops nothing, so Stow sends it after the request in any case.
     func cancel(operation: String)
 }
 
@@ -85,15 +89,33 @@ nonisolated protocol EngineClientXPCProtocol {
 
 // MARK: - Payloads
 
+/// What belongs to the files that go along with a request.
+nonisolated struct SentFiles: Codable, Sendable {
+    /// One for each file, in the same order: what 7-Zip goes by, for the format and to find the other parts.
+    var names: [String]
+    /// A folder with clones of them all, under these names (`ArchiveClones`), as a bookmark that carries access
+    /// to it. Without one, the engine copies the files to read them.
+    var clones: Data? = nil
+}
+
+/// Which way the engine took. It finds out what it can use, and Stow goes by this.
+nonisolated struct EngineRoute: Codable, Equatable, Sendable {
+    /// 7-Zip read Stow's clones. If not, the engine copied the files first.
+    var readsClones = true
+    /// The files are in `ExtractRequest.destination`. If not, they wait for `send`.
+    var isInPlace = false
+    /// Why it's the slower way, for macOS's log: no names of files, no paths.
+    var reasons: [String] = []
+}
+
 nonisolated struct ListRequest: Codable, Sendable {
     var operationID: String
     var version = EngineContract.version
+    var files: SentFiles
     var password: String?
     /// Lists what can be proven of a ZIP whose list of files is damaged, instead of failing.
     /// Optional, like the fields below that came after the version was set, so either side reads the other's.
     var recovering: Bool? = nil
-    /// How many parts were sent with `addPart`; nil for an archive in one file.
-    var parts: Int? = nil
     /// The file is numbered as a part, though it's the only one there.
     var isPart: Bool? = nil
 }
@@ -143,12 +165,14 @@ nonisolated struct ArchiveListing: Sendable {
     var recovery: ZipRecovery? = nil
     /// Every file in the TAR is whole, but the empty blocks that end one are missing (`SevenZip.lacksOnlyItsEnd`).
     var lacksEnd: Bool? = nil
+    /// Set by the engine.
+    var route: EngineRoute? = nil
 }
 
 /// Written out only for the entries, which travel packed.
 nonisolated extension ArchiveListing: Codable {
     private enum CodingKeys: CodingKey {
-        case version, type, physicalSize, entries, sentAhead, startOffset, tailSize, volumes, comment, recovery, lacksEnd
+        case version, type, physicalSize, entries, sentAhead, startOffset, tailSize, volumes, comment, recovery, lacksEnd, route
     }
 
     init(from decoder: any Decoder) throws {
@@ -163,7 +187,8 @@ nonisolated extension ArchiveListing: Codable {
                   volumes: try values.decodeIfPresent(Int.self, forKey: .volumes),
                   comment: try values.decodeIfPresent(Data.self, forKey: .comment),
                   recovery: try values.decodeIfPresent(ZipRecovery.self, forKey: .recovery),
-                  lacksEnd: try values.decodeIfPresent(Bool.self, forKey: .lacksEnd))
+                  lacksEnd: try values.decodeIfPresent(Bool.self, forKey: .lacksEnd),
+                  route: try values.decodeIfPresent(EngineRoute.self, forKey: .route))
     }
 
     func encode(to encoder: any Encoder) throws {
@@ -179,12 +204,14 @@ nonisolated extension ArchiveListing: Codable {
         try values.encodeIfPresent(comment, forKey: .comment)
         try values.encodeIfPresent(recovery, forKey: .recovery)
         try values.encodeIfPresent(lacksEnd, forKey: .lacksEnd)
+        try values.encodeIfPresent(route, forKey: .route)
     }
 }
 
 nonisolated struct ExtractRequest: Codable, Sendable {
     var version = EngineContract.version
     var operationID: String
+    var files: SentFiles
     /// Raw archive paths to extract (folders include their contents). Empty means everything.
     var paths: [String] = []
     var password: String?
@@ -202,10 +229,9 @@ nonisolated struct ExtractRequest: Codable, Sendable {
     var names: [ZipNames.Name]? = nil
     /// A TAR's listing had several files with one name (`SevenZip.replacesRepeats`).
     var hasRepeats: Bool? = nil
-    /// How many parts were sent with `addPart`; nil for an archive in one file.
-    var parts: Int? = nil
-    /// Into the folder sent with `addDestination`; otherwise the output waits for `send`.
-    var isInPlace: Bool? = nil
+    /// An empty folder to extract into, as a bookmark that carries access to it. Without one, or if the engine can't
+    /// get there, the output waits for `send`.
+    var destination: Data? = nil
 }
 
 /// A symbolic link that would have pointed outside the destination. It is not created.
@@ -233,6 +259,8 @@ nonisolated struct ExtractReport: Codable, Sendable {
     var lacksEnd: Bool? = nil
     /// The files already have the names in `ExtractRequest.names`; otherwise they have 7-Zip's.
     var hasShownNames: Bool? = nil
+    /// Set by the engine.
+    var route: EngineRoute? = nil
 }
 
 /// What `create` can write. Compressed TARs are a TAR compressed as a second step. DMG is made by

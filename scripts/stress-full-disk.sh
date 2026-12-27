@@ -35,9 +35,9 @@ swiftc "${flags[@]}" -module-name EngineKit -emit-library -static -emit-module \
   -emit-module-path "$work/EngineKit.swiftmodule" -o "$work/libEngineKit.a" \
   Shared/*.swift Engine/EngineService.swift \
   scripts/stress-full-disk/{EngineHost,Temporary}.swift
-service='NSXPCConnection(serviceName: EngineContract.serviceName)'
+service='NSXPCConnection(serviceName: EngineHost.serviceName)'
 grep -qF "$service" App/Engine/ArchiveEngine.swift || { echo "ArchiveEngine.swift connects in another way now" >&2; exit 2; }
-{ echo "import EngineKit"; sed "s/$service/NSXPCConnection(listenerEndpoint: EngineHost.shared.endpoint)/" App/Engine/ArchiveEngine.swift; } > "$work/ArchiveEngine.swift"
+{ echo "import EngineKit"; sed -e '/^import StowEngineHost$/d' -e "s/$service/NSXPCConnection(listenerEndpoint: EngineHost.shared.endpoint)/" App/Engine/ArchiveEngine.swift; } > "$work/ArchiveEngine.swift"
 swiftc "${flags[@]}" -default-isolation MainActor -module-name FullDiskCheck -I "$work" -L "$work" -lEngineKit \
   -o "$work/check" Shared/*.swift "$work/ArchiveEngine.swift" \
   App/Engine/{ArchiveClones,ArchiveCreation,ArchiveSaver,ExclusivePublication,Extraction,LegacyNames,Placement,PublicationRecovery}.swift \
