@@ -196,7 +196,7 @@ Settings keys (UserDefaults; the resettable list and defaults are in `SettingsKe
 | `Preview`, `QuickLook` | Quick Look extension and its view (also compiled into the app for review) |
 | `FinderSync`, `Handoff` | Finder context-menu extension and the one-time token hand-off |
 | `App/Welcome` | Empty state / drop target |
-| `website/` | Marketing site, deployed with the rendered docs to GitHub Pages (`scripts/build-site.py`, `.github/workflows/pages.yml`) |
+| `website/` | Stow’s page and its pictures. <https://beastry.app/stow/> shows it: [Beastry/beastry.app](https://github.com/Beastry/beastry.app) brings changes over with `scripts/import-stow.mjs`. GitHub Pages has the rendered docs, and its front page leads to beastry.app (`scripts/build-site.py`, `.github/workflows/pages.yml`) |
 | `ROADMAP.md` | Follow-up plan: remaining features, design polish, release work, and tests not yet run |
 | `RELEASING.md` | Signed, notarized release builds and the Sparkle appcast: secrets, `scripts/package.sh`, `scripts/generate-appcast.sh`, the Release workflow |
 | `.claude/skills` | Project-level agent skills (design engineering, Apple design, Swift) — MIT, © Emil Kowalski |

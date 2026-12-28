@@ -11,7 +11,7 @@
 
 <p align="center">
   <a href="https://github.com/Beastry/stow/releases/latest"><b>Download</b></a> &nbsp;·&nbsp;
-  <a href="https://beastry.github.io/stow/">Website</a>
+  <a href="https://beastry.app/stow/">Website</a>
 </p>
 
 <p align="center">

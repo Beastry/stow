@@ -1116,6 +1116,7 @@ transition frame by frame, by click and as after a key press, for review.
   (`Design/AppIcon.svg`), never redrawn. Nothing moves in on load or on scroll.
 - **Sections size themselves from the page column, not the window.** beastry.app shows this page beside a
   side rail, so inside `<main>` use `cqi` and `@container page`; only the nav, `.wrap` and footer use `@media`.
+- The page is public in one place, <https://beastry.app/stow/>. The front page on GitHub Pages only leads there.
 - The documentation pages take the same colors and heading weights from `scripts/build-site.py`.
 - The picture links unfurl into is `Design/SocialCard.html`; its header has the command that retakes it.
 
