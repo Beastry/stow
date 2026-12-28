@@ -2348,7 +2348,9 @@ struct TrayView: View {
             // The arrow keys reach rows below the fold too. Keyboard-speed, so no animation.
             .onChange(of: tray.cursor) { _, row in
                 guard let row, Motion.byKeyboard else { return }
-                proxy.scrollTo(row)
+                // A turn later: with the pointer over the Tray's top or bottom strip, SwiftUI passed over the
+                // second `scrollTo` in each direction.
+                Task { proxy.scrollTo(row) }
             }
             // Tab onto the list, Return on a folder and Back out of it leave the keyboard on a row.
             .onChange(of: isListFocused) { _, focused in if focused { selectForKeyboard() } }

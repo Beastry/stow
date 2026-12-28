@@ -42,6 +42,14 @@ struct TrayListTests {
             return top >= offset - 6 && top + pitch <= offset + list.contentView.bounds.height + 6
         }
 
+        /// The window goes to the pointer, which stays where it is: with its bottom strip under it, or clear of it.
+        func place(underThePointer: Bool) async throws {
+            let frame = try #require(list.window).frame, pointer = NSEvent.mouseLocation
+            list.window?.setFrameOrigin(underThePointer ? NSPoint(x: pointer.x - frame.width / 2, y: pointer.y - 40)
+                                                        : NSPoint(x: pointer.x + 50, y: pointer.y + 50))
+            for _ in 0..<3 { try await window.settle() }
+        }
+
         func scroll(to y: CGFloat) async throws {
             list.contentView.scroll(to: NSPoint(x: 0, y: y))
             list.reflectScrolledClipView(list.contentView)
@@ -54,18 +62,22 @@ struct TrayListTests {
         }
     }
 
-    /// The arrow keys selected rows below the fold and left them there, out of sight.
-    @Test func arrowsKeepTheRowInView() async throws {
+    /// The arrow keys selected rows below the fold and left them there, out of sight. Later that was so for one
+    /// row in each direction, while the pointer was over the Tray but not over its rows.
+    @Test(arguments: [false, true]) func arrowsKeepTheRowInView(underThePointer: Bool) async throws {
         let bench = try await Bench(count: 20)
         defer { bench.close() }
+        try await bench.place(underThePointer: underThePointer)
         for row in 0..<20 {
             try await bench.window.press(.down)
             #expect(bench.selected == row && bench.shows(row), "\(row)")
         }
         try await bench.window.press(.down)
         #expect(bench.selected == 19)
-        for _ in 1..<20 { try await bench.window.press(.up) }
-        #expect(bench.selected == 0 && bench.shows(0))
+        for row in (0..<19).reversed() {
+            try await bench.window.press(.up)
+            #expect(bench.selected == row && bench.shows(row), "\(row), going up")
+        }
         try await bench.window.press(.down, .shift)
         #expect(bench.tray.selection == Set(bench.tray.items[0...1].map(\.id)))
     }
