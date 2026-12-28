@@ -475,6 +475,22 @@ final class AppState {
         }
         prepareToShowMainWindow()
         presentArchive()
+        // SwiftUI loses a request for a window it's still closing, and on a busy Mac that takes a while. So
+        // Stow looks whether the window came.
+        Task {
+            for _ in 0..<20 {
+                try? await Task.sleep(for: .milliseconds(500))
+                guard !mainWindowDismissed, !hasWindow, passwords.question != nil || browser != nil && browser === model
+                else { return }
+                presentArchive()
+            }
+        }
+    }
+
+    /// On screen, in the Dock or hidden with Stow. The welcome counts while there's no archive.
+    private var hasWindow: Bool {
+        !windowsOnScreen.isEmpty || !usesBrowserWindow && welcomeWindow.map { $0.isVisible || $0.isMiniaturized } ?? false
+            || NSApp.isHidden
     }
 
     /// SwiftUI never opens a sheet it's asked for while the last one is still on the window, which it
