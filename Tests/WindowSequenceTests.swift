@@ -71,6 +71,7 @@ struct WindowSequenceTests {
                     for _ in 0..<(Self.setting("SEQUENCES").flatMap(Int.init) ?? 1) {
                         let result = try await run(desk, steps)
                         print("WINDOWS replay of \(Step.text(steps)): \(result.faults.isEmpty ? "no fault" : "FAULT")\n\(result.report)")
+                        if let fault = result.faults.first { Issue.record("\(Step.text(steps)): \(fault)") }
                     }
                 }
                 return
