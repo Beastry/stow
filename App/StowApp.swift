@@ -1082,9 +1082,11 @@ struct StowApp: App {
         }
         let dismiss = dismissWindow
         app.closeCreationWindow = { dismiss(id: "creation") }
-        app.showCreationWindow = {
+        app.showCreationWindow = { [weak app] in
             ApplicationLifecycle.shared.presentWindow("creation") { open(id: "creation") }
-            dismiss(id: "welcome")
+            // Only one that's there. SwiftUI makes a window it's asked to dismiss, and a welcome made beside an
+            // archive brings the archive forward, in front of the new one.
+            if let welcome = app?.welcomeWindow, welcome.isVisible || welcome.isMiniaturized { dismiss(id: "welcome") }
         }
         SettingsRouter.shared.open = {
             ApplicationLifecycle.shared.presentWindow(ApplicationLifecycle.settingsWindow) { openSettings() }
