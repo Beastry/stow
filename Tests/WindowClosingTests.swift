@@ -310,7 +310,9 @@ struct WindowClosingTests {
             if let question = app.passwords.question { app.passwords.answer(nil, to: question.id) } else { try stow.cancel(sheet) }
             _ = await answer?.value
             try await stow.until("the welcome has gone") { !welcome.isVisible }
-            #expect(app.archiveSession(for: url)?.archiveWindow?.isVisible == true && !app.hasLifetimeWork)
+            // It goes as soon as the archive has its window, where a slow Mac may still be reading it.
+            try await stow.until("the archive, and nothing more to do") { app.archiveSession(for: url)?.browser != nil && !app.hasLifetimeWork }
+            #expect(app.archiveSession(for: url)?.archiveWindow?.isVisible == true)
         }
     }
 
