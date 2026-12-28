@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """Builds the GitHub Pages site into _site/.
 
-- website/ is the home page, as is (with {{REPO_URL}} filled in).
+- The home page is https://beastry.app/stow/, which is made from website/index.html. Here the front page only
+  leads there, so there is one public copy. The rest of website/ (pictures, release notes) is copied as is.
 - README, DEVELOPING, ARCHITECTURE, ROADMAP, PARITY and DESIGN become pages under docs/, rendered by GitHub's own Markdown API
   (so tables, task lists and anchors look exactly as they do on github.com) and wrapped in a page that
   uses the website's design tokens.
@@ -26,6 +27,7 @@ TOKEN = os.environ.get("GITHUB_TOKEN", "")
 if not REPO:
     sys.exit("GITHUB_REPOSITORY is required (owner/name)")
 REPO_URL = f"https://github.com/{REPO}"
+HOME = "https://beastry.app/stow/"
 
 # Source → (page, title shown in the nav)
 DOCS = {
@@ -102,6 +104,43 @@ def add_heading_ids(page: str) -> str:
     return re.sub(r"<h([1-4])((?:\s[^>]*)?)>(.*?)</h\1>", repl, page, flags=re.S)
 
 
+# GitHub Pages cannot answer with a redirect, so the page itself leads on: the script keeps ?query and #section,
+# the refresh works without scripts, and the link works without either. The head keeps the title and the picture
+# that an old link shows when it is shared.
+REDIRECT = """<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+{head}
+<meta property="og:url" content="{home}">
+<link rel="canonical" href="{home}">
+<link rel="icon" type="image/svg+xml" href="favicon.svg">
+<script>location.replace("{home}" + location.search + location.hash)</script>
+<meta http-equiv="refresh" content="0; url={home}">
+<style>
+body {{ margin: 0; min-height: 100vh; display: grid; place-items: center; background: #fbf9f7; color: #26221f;
+  font: 17px/1.5 -apple-system, BlinkMacSystemFont, system-ui, sans-serif; }}
+a {{ color: #98490f; }}
+@media (prefers-color-scheme: dark) {{ body {{ background: #151312; color: #f3ede6; }} a {{ color: #eda669; }} }}
+</style>
+</head>
+<body>
+<p>Stow’s page is at <a href="{home}">beastry.app/stow</a>.</p>
+</body>
+</html>
+"""
+
+
+def redirect_page(page: str) -> str:
+    """The front page: website/index.html's title and sharing details, and nothing else of it."""
+    head = re.findall(r'^<title>.*</title>$|^<meta (?:name="(?:description|color-scheme|twitter:card)"|property="og:).*>$',
+                      page.split("</head>")[0], flags=re.M)
+    if not any(line.startswith("<title>") for line in head) or not any('"og:image"' in line for line in head):
+        sys.exit("website/index.html: no title or sharing picture found for the front page")
+    return REDIRECT.format(head="\n".join(head), home=HOME)
+
+
 TEMPLATE = """<!doctype html>
 <html lang="en">
 <head>
@@ -164,7 +203,7 @@ footer {{ border-top: 1px solid var(--line); padding: 28px 16px 48px; text-align
 <body>
 <header class="nav">
   <div class="nav-inner">
-    <a class="brand" href="../"><img src="../favicon.svg" width="24" height="24" alt="">Stow</a>
+    <a class="brand" href="{home}"><img src="../favicon.svg" width="24" height="24" alt="">Stow</a>
     <nav class="links" aria-label="Documents">{nav}<a href="{repo_url}">GitHub</a></nav>
   </div>
 </header>
@@ -182,7 +221,7 @@ def main() -> None:
         shutil.rmtree(OUT)
     shutil.copytree(ROOT / "website", OUT)
     index = OUT / "index.html"
-    index.write_text(index.read_text().replace("{{REPO_URL}}", REPO_URL))
+    index.write_text(redirect_page(index.read_text()))
 
     docs = OUT / "docs"
     docs.mkdir()
@@ -193,7 +232,7 @@ def main() -> None:
         )
         body = add_heading_ids(fix_links(render((ROOT / source).read_text())))
         (docs / page).write_text(TEMPLATE.format(title=html.escape(title), nav=nav, body=body,
-                                                 repo_url=REPO_URL, source=source))
+                                                 repo_url=REPO_URL, home=HOME, source=source))
         print(f"docs/{page}")
     (OUT / ".nojekyll").write_text("")
     print(f"built {OUT}")

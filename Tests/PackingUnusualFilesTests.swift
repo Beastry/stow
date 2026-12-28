@@ -212,6 +212,23 @@ struct PackingUnusualFilesTests {
         #expect(try await ArchiveEngine.shared.list(archive).entries.map(\.path).contains("Project/a.txt"))
     }
 
+    /// An empty `.Trashes` file keeps macOS from making the folder on a USB stick. It was taken for one that can't
+    /// be read, and the folder listed after it was left out along with it.
+    @Test func aFileNamedLikeADisksOwnFolderTakesNoOtherWithIt() throws {
+        let own = [".Trashes", ".Spotlight-V100", ".fseventsd", ".TemporaryItems"]
+        var files: [String: String] = [:]
+        // The disk decides on the order: some of these come before a folder wherever it is.
+        for number in 0..<6 {
+            files["d\(number)/file.txt"] = "\(number)"
+            for name in own { files["d\(number)/\(name)"] = ""; files["d\(number)/e/\(name)"] = "" }
+        }
+        for name in own { files[name] = "" }
+        let place = try Place(files)
+        defer { place.cleanUp() }
+        let inside = try FileManager.default.subpathsOfDirectory(atPath: place.project.path)
+        #expect(PackRequest.collect([place.project]).files.map(\.path).sorted() == (["Project"] + inside.map { "Project/" + $0 }).sorted())
+    }
+
     // MARK: Nothing is left out quietly
 
     /// The engine's own disk takes "a.txt" and "A.txt" for one file, so one replaced the other.
@@ -317,6 +334,58 @@ struct PackingUnusualFilesTests {
         defer { draft.close() }
         await draft.add([project])
         #expect(draft.problem == nil && draft.files.map(\.path).sorted() == ["Project", "Project/broken"])
+    }
+
+    /// After a link, `skipDescendants()` skips the next folder instead. The frameworks in an app are full of links,
+    /// and lost their `Versions` without a word when the app was added to an archive or to a new one's window.
+    @Test func foldersNextToLinksGoInWithEverythingInThem() async throws {
+        var files: [String: String] = [:]
+        for number in 0..<6 { files["d\(number)/file.txt"] = "\(number)"; files["d0/e\(number)/deep.txt"] = "\(number)" }
+        let place = try Place(files)
+        defer { place.cleanUp() }
+        // The order things are listed in is the disk's own, so there are links to come before any of them.
+        for folder in ["", "d0/", "d1/"] {
+            for (number, target) in ["d1", "d2", "nowhere", "d3/file.txt", ".", "d0/e1"].enumerated() {
+                try FileManager.default.createSymbolicLink(atPath: place.project.appending(path: folder + "link\(number)").path,
+                                                           withDestinationPath: target)
+            }
+        }
+        let inside = try FileManager.default.subpathsOfDirectory(atPath: place.project.path)
+        try #require(inside.count == 42)
+        let wanted = (["Project"] + inside.map { "Project/" + $0 }).sorted()
+        #expect(PackRequest.collect([place.project]).files.map(\.path).sorted() == wanted)
+        #expect(PackRequest.collectForEditing(place.project, named: "Project")?.map(\.path).sorted() == wanted)
+        let draft = ArchiveDraft(rules: { PackExclusions() })
+        defer { draft.close() }
+        await draft.add([place.project])
+        #expect(draft.problem == nil && draft.files.map(\.path).sorted() == wanted)
+
+        // All the way into an archive.
+        let archive = place.out.appending(path: "Trip.zip")
+        try ZipFixture(entries: [.file("a.txt", "a")]).write(to: archive)
+        let session = EditSession(base: try await ArchiveEngine.shared.list(archive), url: archive, name: "Trip.zip")
+        #expect(session.add([place.project], into: ""))
+        #expect(await session.save(password: nil), "\(session.message ?? "")")
+        #expect(try await ArchiveEngine.shared.list(archive).entries.map(\.path).sorted() == (wanted + ["a.txt"]).sorted())
+    }
+
+    /// What the rules leave out is passed over with everything in it, and nothing else is.
+    @Test func aRuleLeavesOutItsOwnFolderAndNoOther() async throws {
+        var files: [String: String] = [:]
+        for number in 0..<6 { files["d\(number)/file.txt"] = "\(number)"; files["skip\(number)/file.txt"] = "\(number)" }
+        let place = try Place(files)
+        defer { place.cleanUp() }
+        for number in 0..<6 {
+            try FileManager.default.createSymbolicLink(atPath: place.project.appending(path: "skiplink\(number)").path, withDestinationPath: "d1")
+        }
+        let rules = PackExclusions(rules: [.init(kind: .wildcard, pattern: "skip*")])
+        let draft = ArchiveDraft(rules: { rules })
+        defer { draft.close() }
+        await draft.add([place.project])
+        let wanted = (["Project"] + (0..<6).flatMap { ["Project/d\($0)", "Project/d\($0)/file.txt"] }).sorted()
+        #expect(draft.problem == nil && draft.files.map(\.path).sorted() == wanted)
+        #expect(draft.leftOut.count == 12)
+        #expect(PackRequest.collect([place.project], exclusions: rules).files.map(\.path).sorted() == wanted)
     }
 
     // MARK: Stop and Try Again

@@ -350,6 +350,50 @@ struct WorkFolderTests {
         #expect(notes.contents().isEmpty)
     }
 
+    /// Someone moved or renamed the folder Stow was extracting into. What was in it so far went along, and stayed
+    /// there for good, hidden: up to everything the archive holds.
+    @Test func aFolderMovedAwayMeanwhileIsClearedWhereItWent() throws {
+        let folder = try TemporaryFolder(), notes = try TemporaryFolder()
+        defer {
+            folder.cleanUp()
+            notes.cleanUp()
+        }
+        let exports = folder.url.appending(path: "Exports"), moved = folder.url.appending(path: "Moved")
+        try FileManager.default.createDirectory(at: exports, withIntermediateDirectories: false)
+        let made = try make([".stow-staging-A", ".stow-collect-B", "Mine"], in: exports), work = WorkFolders(notes: notes.url)
+        for url in made.dropLast() { work.note(url) }
+        // Published under its own name, it's no longer Stow's.
+        try FileManager.default.moveItem(at: made[1], to: exports.appending(path: "Collected"))
+        try FileManager.default.moveItem(at: exports, to: moved)
+        // Another folder with the old name changes nothing.
+        try FileManager.default.createDirectory(at: exports, withIntermediateDirectories: false)
+        for url in made.dropLast() { work.remove(url) }
+        #expect(folder.contents() == ["Exports", "Moved", "Moved/Collected", "Moved/Collected/file", "Moved/Mine", "Moved/Mine/file"])
+        #expect(notes.contents().isEmpty)
+    }
+
+    /// The disk went away in the middle: what's on it can only go when it's back.
+    @Test func whatIsOnADiskThatWentAwayGoesOnceItIsBack() async throws {
+        let folder = try TemporaryFolder(), notes = try TemporaryFolder()
+        defer {
+            folder.cleanUp()
+            notes.cleanUp()
+        }
+        let disk = folder.url.appending(path: "Disk")
+        try FileManager.default.createDirectory(at: disk, withIntermediateDirectories: false)
+        let made = try make([".stow-staging-A"], in: disk)[0], work = WorkFolders(notes: notes.url)
+        work.note(made)
+        try FileManager.default.removeItem(at: disk)
+        work.remove(made)
+        #expect(notes.contents().count == 1, "Stow still knows of it")
+        await WorkFolders(notes: notes.url).sweep(keepingPackages: false).value
+        #expect(notes.contents().count == 1, "at the next launch the disk is still away")
+        try FileManager.default.createDirectory(at: disk, withIntermediateDirectories: false)
+        _ = try make([".stow-staging-A", "Mine"], in: disk)
+        await WorkFolders(notes: notes.url).sweep(keepingPackages: false).value
+        #expect(folder.contents() == ["Disk", "Disk/Mine", "Disk/Mine/file"] && notes.contents().isEmpty)
+    }
+
     /// On a disk without a folder for it, a save writes beside the archive.
     @Test(arguments: ["Photos.zip", String(repeating: "n", count: 195) + ".zip"])
     func aSaveCutShortLeavesOnlyTheArchive(name: String) async throws {

@@ -69,8 +69,8 @@ nonisolated enum TreeStream {
     /// Writes `items` to `descriptor`, entry by entry, under their archive paths — renamed and
     /// filtered on the way, without ever opening the folders around them (the sandbox only grants the
     /// items themselves). `attributes` adds extended attributes. Reports bytes of file data written.
-    /// Doesn't close the descriptor.
-    static func write(_ items: [Item], to descriptor: Int32, attributes: Bool,
+    /// Doesn't close the descriptor. `isCancelled`: for a thread that isn't a task's.
+    static func write(_ items: [Item], to descriptor: Int32, attributes: Bool, isCancelled: () -> Bool = { Task.isCancelled },
                       onBytes: (Int64) -> Void = { _ in }) throws(EngineError) {
         guard let bytes = ArchiveByteStream.fileStream(fd: FileDescriptor(rawValue: descriptor), automaticClose: false),
               let encoder = ArchiveStream.encodeStream(writingTo: bytes) else {
@@ -79,12 +79,12 @@ nonisolated enum TreeStream {
         do {
             var taken: [String: String] = [:]
             for item in items {
-                if Task.isCancelled { throw EngineError(.cancelled) }
+                if isCancelled() { throw EngineError(.cancelled) }
                 // The engine's disk would keep only the later one.
                 if let other = taken.updateValue(item.path, forKey: PathParts.diskKey(item.path)), other != item.path {
                     throw EngineError(.failed, String(localized: "“\(PathParts.name(of: other))” and “\(PathParts.name(of: item.path))” can’t go in together: to a Mac’s disk their names are the same."))
                 }
-                try write(item, to: encoder, attributes: attributes, onBytes: onBytes)
+                try write(item, to: encoder, attributes: attributes, isCancelled: isCancelled, onBytes: onBytes)
             }
             try encoder.close()
             try bytes.close()
@@ -113,7 +113,7 @@ nonisolated enum TreeStream {
         access(path, folder ? R_OK | X_OK : R_OK) == 0 || ![EACCES, EPERM].contains(errno)
     }
 
-    private static func write(_ item: Item, to encoder: ArchiveStream, attributes: Bool,
+    private static func write(_ item: Item, to encoder: ArchiveStream, attributes: Bool, isCancelled: () -> Bool,
                               onBytes: (Int64) -> Void) throws {
         let path = item.source.path
         let name = item.source.lastPathComponent
@@ -171,7 +171,7 @@ nonisolated enum TreeStream {
         if let file {
             var remaining = size
             while remaining > 0 {
-                if Task.isCancelled { throw EngineError(.cancelled) }
+                if isCancelled() { throw EngineError(.cancelled) }
                 let chunk = try file.nextChunk(Int(min(Int64(chunkSize), remaining))) ?? Data()
                 guard !chunk.isEmpty else {
                     throw EngineError(.failed, String(localized: "“\(name)” changed while it was being packed."))

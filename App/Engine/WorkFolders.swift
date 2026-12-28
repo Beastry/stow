@@ -81,6 +81,10 @@ nonisolated struct WorkFolders: Sendable {
         return file
     }
 
+    private static func note(in file: URL) -> Note? {
+        (try? Data(contentsOf: file)).flatMap { try? JSONDecoder().decode(Note.self, from: $0) }
+    }
+
     private static func exists(_ path: String) -> Bool {
         var info = stat()
         return lstat(path, &info) == 0
@@ -88,10 +92,12 @@ nonisolated struct WorkFolders: Sendable {
 
     /// Its work is over.
     func remove(_ folder: URL) {
-        try? FileManager.default.removeItem(at: folder)
-        // Still there (a disk that went away): the next launch tries again.
-        var info = stat()
-        if lstat(folder.path, &info) != 0, errno == ENOENT { forget(folder) }
+        if (try? FileManager.default.removeItem(at: folder)) != nil { return forget(folder) }
+        // It may have another name by now, as what it was for; have been moved, along with the folder it's in; or be
+        // on a disk that went away. What can't be removed now is tried again at the next launch.
+        let file = file(for: folder)
+        guard let note = Self.note(in: file), clear(note) else { return }
+        try? FileManager.default.removeItem(at: file)
     }
 
     /// `remove`, off the main thread: what a stopped extraction leaves can be 100,000 files.
@@ -114,7 +120,7 @@ nonisolated struct WorkFolders: Sendable {
     @concurrent
     private func clear(_ files: [URL], keepingPackages: Bool) async {
         for file in files {
-            guard let note = (try? Data(contentsOf: file)).flatMap({ try? JSONDecoder().decode(Note.self, from: $0) }) else {
+            guard let note = Self.note(in: file) else {
                 try? FileManager.default.removeItem(at: file)
                 continue
             }

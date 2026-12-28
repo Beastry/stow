@@ -347,7 +347,8 @@ final class ArchiveDraft: Identifiable {
                 let kept = result.files.count
                 if try append(child, path: path, unless: { walk.rule(for: $0, level: level) }) {
                     try appendLookalikes(in: child, path: path, level: level + 1)
-                } else if result.files.count == kept ? result.leftOut.last?.file.isFolder == true : result.files.last?.isLink == true {
+                } else if result.files.count == kept, result.leftOut.last?.file.isFolder == true {
+                    // Only a folder's: after a link or a file this skips the next folder. No link is followed anyway.
                     enumerator.skipDescendants()
                 }
             }
