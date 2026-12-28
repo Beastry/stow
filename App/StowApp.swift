@@ -73,6 +73,8 @@ final class AppState {
         }
     }
     private var finishingBrowsers: [FinishingArchive] = []
+    /// Whose step asked last.
+    @ObservationIgnored private weak var askingBrowser: BrowserModel?
     var hasLifetimeWork: Bool {
         additionalSessions.contains(where: \.hasLifetimeWork) || isBusy || !packRequests.isEmpty
             || tray.hasRelatedInteraction || archiveDraft?.packRequest != nil
@@ -138,7 +140,7 @@ final class AppState {
             self?.tray.removeCleanedTemporaryGroup(at: url)
         }
         if workspaceOwner == nil { TrayTemporaryGroups.purgeAbandoned(keeping: []) }
-        batch.passwords = PasswordHook(prompt: passwords, prepare: { [weak self] in
+        batch.passwords = PasswordHook(prompt: passwords, whenAsked: { [weak self] in
             guard let self else { return }
             if !self.glance.isShown { self.showMainWindow() }
         })
@@ -440,8 +442,20 @@ final class AppState {
     /// archive comes back to ask: nobody saw the question otherwise, and Stow, at work until it was
     /// answered, refused to quit.
     private func comeBackToAsk(_ model: BrowserModel?) {
+        askingBrowser = model
         guard windowIsGone, !Task.isCancelled else { return }
         comeBack(model)
+    }
+
+    /// The window has closed. A question that came up just before had no sheet yet to keep it open.
+    private func comeBackIfAsked() {
+        guard passwords.question != nil else { return }
+        Task {
+            // Closing cancels what only the window needed, and that takes its question back.
+            try? await Task.sleep(for: .milliseconds(100))
+            guard passwords.question != nil, windowIsGone else { return }
+            comeBack(askingBrowser)
+        }
     }
 
     /// It comes back when its step fails, too. Nobody was told otherwise, and Stow took itself to be at work.
@@ -630,7 +644,7 @@ final class AppState {
     private func makeBrowser(_ archive: Archive, isListing: Bool = false,
                              installerCanvas: InstallerCanvasStart = .load) -> BrowserModel {
         let model = BrowserModel(archive: archive, isListing: isListing, installerCanvas: installerCanvas)
-        model.passwords = PasswordHook(prompt: passwords, prepare: { [weak self, weak model] in self?.comeBackToAsk(model) })
+        model.passwords = PasswordHook(prompt: passwords, whenAsked: { [weak self, weak model] in self?.comeBackToAsk(model) })
         model.onStepFailed = { [weak self, weak model] in
             guard let self, let model else { return }
             self.comeBackWithFailure(model)
@@ -701,6 +715,7 @@ final class AppState {
                 archiveWindow?.close()
             }
             clearArchive()
+            comeBackIfAsked()
             if workspaceOwner != nil { passOnPackRequest() }
             if wasGlance { workspace.presentMostRecentArchive() }
         }
@@ -709,9 +724,10 @@ final class AppState {
     /// Until no sheet is on the archive's window. The next Pack sheet comes up a moment after the last one
     /// has gone, so a request that waits for its turn counts as well, though not for good.
     private func untilNothingIsAsked() async {
-        var lastSheet = ContinuousClock.now
-        while isUnderSheet || !windowsOnScreen.isEmpty && !packRequests.isEmpty && .now - lastSheet < .seconds(2) {
-            if isUnderSheet { lastSheet = .now }
+        // Two seconds' worth of turns, not two seconds: on a busy Mac those can go by before the sheet has had one.
+        var turns = 0
+        while isUnderSheet || !windowsOnScreen.isEmpty && !packRequests.isEmpty && turns < 40 {
+            turns = isUnderSheet ? 0 : turns + 1
             try? await Task.sleep(for: .milliseconds(50))
         }
     }
@@ -728,6 +744,7 @@ final class AppState {
     func firstWindowGaveWay() {
         mainWindowDismissed = true
         passOnPackRequest()
+        comeBackIfAsked()
     }
 
     /// Closes an archive window that has nothing left to show, because its archive couldn't be opened
@@ -761,13 +778,18 @@ final class AppState {
         guard WindowSwitch.ownsOpening(host, hasArchive: usesBrowserWindow,
                                        glanceIsShown: glance.isShown) else { return }
         mainWindowDismissed = true
-        guard host == .browser else { clearArchive(); return }
+        guard host == .browser else {
+            clearArchive()
+            comeBackIfAsked()
+            return
+        }
         // This runs inside AppKit's close, which still uses the toolbar `clearArchive` takes away.
         let opening = openingID
         closingArchive = Task {
             // Opened or shown again in the meantime: it's no longer this close's to clear.
             guard mainWindowDismissed, !glance.isShown, openingID == opening else { return }
             clearArchive()
+            comeBackIfAsked()
         }
     }
 
@@ -1009,7 +1031,9 @@ struct StowApp: App {
         app.showMainWindow = { [weak app] in
             guard let app else { return }
             app.prepareToShowMainWindow()
-            if !app.usesBrowserWindow, let other = app.additionalSessions.last(where: { $0.usesBrowserWindow || $0.glance.isShown }) {
+            // The welcome comes up beside other archives only to ask (`welcomeIsInTheWay`).
+            if !app.usesBrowserWindow, app.passwords.question == nil,
+               let other = app.additionalSessions.last(where: { $0.usesBrowserWindow || $0.glance.isShown }) {
                 other.presentArchive()
                 return
             }

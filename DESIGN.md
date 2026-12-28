@@ -637,7 +637,8 @@ display/motion preferences.
 for the same window (Finder's menu, the Tray, a folder dropped on the Dock icon) brings that window
 forward and opens its own sheet once this one closes. An archive opened while the welcome has a
 Pack sheet, or asks for a password, gets a window of its own. The welcome goes once that's answered
-and it has no progress or results left to show.
+and it has no progress or results left to show. It also comes up beside open archives when an
+extraction without a window, such as one from Finder's menu, needs a password.
 
 **One archive or one per item (#366).** Said in the Pack sentence and, since the user couldn't
 find it there (2026-12-21), also by a segmented **One Archive / One per Item** at the end of the

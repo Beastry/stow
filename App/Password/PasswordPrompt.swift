@@ -40,14 +40,15 @@ final class PasswordPrompt {
     }
 
     /// Shows `question` and waits for the answer; nil means cancelled. Cancelling the calling task
-    /// dismisses the question.
-    func ask(_ question: Question) async -> String? {
+    /// dismisses the question. `whenAsked`: once it's there, to bring up a window for it.
+    func ask(_ question: Question, whenAsked: () -> Void = {}) async -> String? {
         if let current = self.question { answer(nil, to: current.id) }
         let id = question.id
         return await withTaskCancellationHandler {
             await withCheckedContinuation { continuation in
                 self.continuation = continuation
                 self.question = question
+                whenAsked()
             }
         } onCancel: {
             Task { @MainActor in self.answer(nil, to: id) }

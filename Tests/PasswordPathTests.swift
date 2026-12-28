@@ -352,7 +352,7 @@ extension VaultTests {
             try await with { url, prompt in
                 var tried: [String?] = []
                 var asked = 0
-                let hook = PasswordHook(prompt: prompt, prepare: { asked += 1 })
+                let hook = PasswordHook(prompt: prompt, whenAsked: { asked += 1 })
                 try await run(loop, url, hook) { password in
                     tried.append(password)
                     if password == nil { ArchivePasswordVault.remember("one", for: url) }

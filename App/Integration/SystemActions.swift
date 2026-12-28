@@ -179,7 +179,7 @@ final class SystemActions {
         let session = BatchPasswordSession()
         defer { session.clear() }
         var passwords = app.map { owner in
-            PasswordHook(prompt: owner.passwords, prepare: { [weak owner] in
+            PasswordHook(prompt: owner.passwords, whenAsked: { [weak owner] in
                 guard let owner, !owner.glance.isShown else { return }
                 owner.showMainWindow()
             })
