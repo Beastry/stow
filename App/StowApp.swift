@@ -469,12 +469,27 @@ final class AppState {
     }
 
     private func comeBack(_ model: BrowserModel?) {
+        takeBack(model)
+        presentArchive()
+    }
+
+    private func takeBack(_ model: BrowserModel?) {
         // The last one is the one that's shown again.
         if let index = finishingBrowsers.firstIndex(where: { $0.model === model }) {
             finishingBrowsers.append(finishingBrowsers.remove(at: index))
         }
         prepareToShowMainWindow()
-        presentArchive()
+    }
+
+    /// Opened again while a step still goes on that was running when it closed: the archive comes back with
+    /// that step. Opened afresh, it was in two windows as soon as the step had something to ask.
+    func takeBackClosedArchive(at url: URL) -> Bool {
+        let key = RecentArchives.key(for: url)
+        guard browser == nil, !isOpening, let work = finishingBrowsers.last(where: { work in
+            !work.isReleasable && work.model.levels.first?.edits.url.map { RecentArchives.key(for: $0) == key } == true
+        }) else { return false }
+        takeBack(work.model)
+        return true
     }
 
     /// SwiftUI never opens a sheet it's asked for while the last one is still on the window, which it

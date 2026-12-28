@@ -133,6 +133,39 @@ struct WindowClosingTests {
         }
     }
 
+    /// The step needed its password only after the archive had been opened again, and brought its own window
+    /// back to ask: the archive was in two windows.
+    @Test(arguments: [(Place.first, Leaving.close), (.first, .closeArchive), (.another, .close), (.another, .closeArchive)])
+    func anArchiveOpenedAgainComesBackWithItsStep(place: Place, leaving: Leaving) async throws {
+        try await StowWindows.run { stow in
+            let (session, _) = try await stow.show("Sealed.zip", .sealed, in: place)
+            let model = try #require(session.browser)
+            let url = try #require(model.archive.source?.url)
+            var isAsking = false, mayAsk = false
+            model.passwords.ask = { [ask = model.passwords.ask] question in
+                isAsking = true
+                while !mayAsk { try? await Task.sleep(for: .milliseconds(10)) }
+                return await ask(question)
+            }
+            session.extractAndRepack(model)
+            try await stow.until("the step needs a password") { isAsking }
+            try await stow.leave(session, leaving)
+            try await stow.until("the archive has closed") { session.browser == nil }
+
+            stow.app.openPreferred(url)
+            #expect(stow.app.archiveSession(for: url) === session && session.browser === model)
+            try await stow.until("its window") { session.archiveWindow?.isVisible == true }
+            mayAsk = true
+            try await stow.until("the question") { stow.asks(in: session) }
+            try await stow.pass(.milliseconds(400))
+            #expect(stow.app.archiveSessions.count { $0.browser?.archive.source?.url == url } == 1)
+            #expect(stow.open("main").count + stow.open("archive").count == (place == .first ? 1 : 2))
+            #expect(stow.open("welcome").isEmpty)
+            session.passwords.answer(nil, to: try #require(session.passwords.question).id)
+            try await stow.until("Stow has nothing left to do") { !stow.app.isBusy && !stow.app.hasLifetimeWork }
+        }
+    }
+
     /// Several archives extracted at once, or one from Finder's menu, ask in the first window. The welcome
     /// closed in the same moment.
     @Test func aQuestionThatComesAsTheWelcomeClosesIsStillAsked() async throws {

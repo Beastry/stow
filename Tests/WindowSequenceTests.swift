@@ -31,12 +31,14 @@ struct WindowSequenceTests {
         try await check("comparisons", usual: [1], Step.randomForOne) { try await $0.compare($1) }
     }
 
-    /// The last four that were fixed, under every rule here. `WindowClosingTests` has a test for each fault
+    /// The last five that were fixed, under every rule here. `WindowClosingTests` has a test for each fault
     /// that this found, and makes the moments they take itself.
     @Test func fixedFaultsStayAway() async throws {
         try await withDesk { desk in
             for text in ["open broken; esc broken", "pack; open a; escWelcome", "open a; open damaged; repack damaged +0; close damaged",
-                         "open a; open sealed; repack sealed +asked; close sealed"] {
+                         "open a; open sealed; repack sealed +asked; close sealed",
+                         "open a; open sealed; repack sealed +0; close sealed +0; open sealed",
+                         "open sealed; repack sealed +0; close sealed +0; open sealed"] {
                 let steps = try #require(Step.sequence(text))
                 var outcome = Outcome()
                 // On a busy Mac a sheet can be up before the step that has to come first.

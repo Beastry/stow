@@ -67,7 +67,9 @@ extension AppState {
 
     func sessionForOpening(_ url: URL) -> AppState {
         let root = workspace
-        if let existing = archiveSession(for: url) { return existing }
+        if let existing = archiveSession(for: url) ?? root.archiveSessions.first(where: { $0.takeBackClosedArchive(at: url) }) {
+            return existing
+        }
         // An archive takes the welcome's place, and a sheet open on it would start afresh over there, without
         // what's set up or typed in it.
         if !root.usesBrowserWindow && !root.glance.isShown && root.packRequests.isEmpty && root.passwords.question == nil { return root }
