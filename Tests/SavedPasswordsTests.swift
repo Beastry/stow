@@ -348,7 +348,6 @@ extension VaultTests {
                 saved.changed()
                 try await window.wait { window.formHeight > without + 15 }
                 ArchivePasswordVault.wipe()
-                // Within a point: the form may still have been easing into place when it was measured.
                 try await window.wait { abs(window.formHeight - without) < 1 }
             }
         }
@@ -474,11 +473,15 @@ final class HostedWindow {
         #expect(condition(), comment, sourceLocation: sourceLocation)
     }
 
+    /// Until the form keeps its height. It eases into place for about 220 ms, and longer on a busy Mac.
     func settle() async throws {
-        for _ in 0..<4 {
+        let deadline = ContinuousClock.now + .seconds(5)
+        var heights: [CGFloat] = []
+        repeat {
             host.layoutSubtreeIfNeeded()
+            heights.append(formHeight)
             try await Task.sleep(for: .milliseconds(50))
-        }
+        } while (heights.count < 4 || Set(heights.suffix(4)).count > 1) && ContinuousClock.now < deadline
     }
 
     // MARK: Lists
