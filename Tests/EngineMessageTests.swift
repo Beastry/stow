@@ -284,6 +284,33 @@ import Testing
     }
 
     /// Names and files that don't belong together can only come from a mistake in Stow, and nothing is read then.
+    /// A picture from each window's archive, say, right after many were opened together. The files come through pipes,
+    /// and waiting for them took up every thread Swift has: with ten at once on a Mac with eight cores, nothing went on.
+    @Test func manyTransfersAtOnceAllEnd() async throws {
+        let folder = try TemporaryFolder()
+        defer { folder.cleanUp() }
+        // More than a pipe holds.
+        var state: UInt32 = 5
+        let content = Data((0..<900_000).map { _ in
+            state = state &* 1_664_525 &+ 1_013_904_223
+            return UInt8(truncatingIfNeeded: state >> 24)
+        })
+        let source = folder.url.appending(path: "photo.bin"), url = folder.url.appending(path: "Photos.zip")
+        try content.write(to: source)
+        try #require(try await #require(SevenZip.bundled()).run(["a", "-mx1", url.path, source.path], password: nil).status == 0)
+        let archive = Archive(listing: try await ArchiveEngine.shared.list(url), url: url)
+        let entry = try #require(archive.entry(at: "photo.bin"))
+        // With no thread left, not even a time limit would end the test, nor any after it.
+        let watchdog = DispatchWorkItem { fatalError("The transfers wait for each other.") }
+        DispatchQueue.global().asyncAfter(deadline: .now() + 90, execute: watchdog)
+        defer { watchdog.cancel() }
+        for count in [ProcessInfo.processInfo.activeProcessorCount * 4, 100] {
+            let caches = (0..<count).map { _ in PreviewCache() }
+            let works = caches.map { cache in Task { try Data(contentsOf: try await cache.file(for: entry, in: archive)) == content } }
+            for work in works { #expect(try await work.value) }
+        }
+    }
+
     @Test func filesWithoutNamesAreRefused() async throws {
         let fixture = try await Fixture(.numbered), engine = EngineClient()
         defer { fixture.folder.cleanUp() }

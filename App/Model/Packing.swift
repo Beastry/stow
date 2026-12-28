@@ -308,7 +308,7 @@ nonisolated struct PackRequest: Identifiable, Sendable {
             let path = child.pathComponents.suffix(walker.level).joined(separator: "/")
             guard let entry = readableFile(at: child, path: name + "/" + path) else { return nil }
             files.append(entry)
-            if entry.isLink { walker.skipDescendants() }
+            // A link isn't followed anyway, and `skipDescendants` after one skips the next folder.
             if entry.isFolder, !addLookalikes(in: child, path: entry.path) { return nil }
         }
         return failed ? nil : files
