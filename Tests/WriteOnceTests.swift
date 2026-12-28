@@ -119,6 +119,8 @@ import Testing
             }
             #expect(TemporaryFolder.contents(of: staged.folder).allSatisfy { PathParts.first(of: $0) == "Contents" })
             var report = staged.report
+            #expect(report.route?.isInPlace == isDirect)
+            report.route = nil
             report.removedLinks.sort { $0.path < $1.path }
             let files = TemporaryFolder.contents(of: staged.root).map { staged.root.appending(path: $0) }
             let regular = try files.filter { try $0.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile == true }

@@ -109,6 +109,7 @@ extension ErrorCode.Reason {
         case .damagedStructure: "damaged structure"
         case .diskFull: "not enough space"
         case .noWriteAccess: "can’t write to the destination"
+        case .folderGone: "the destination is gone"
         case .engineMissing: "archive engine missing"
         case .engineOutdated: "archive engine out of date"
         case .engineStopped: "archive engine stopped"

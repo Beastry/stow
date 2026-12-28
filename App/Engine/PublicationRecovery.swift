@@ -9,7 +9,9 @@ nonisolated enum PublicationRecovery {
 
     static func retained(_ paths: [URL]) -> EngineError {
         let locations = Array(Set(paths.map(\.path))).sorted().joined(separator: "\n")
-        return EngineError(.failed, String(localized: "Cleanup could not finish. Review these locations before trying again: \(locations)"))
+        var error = EngineError(.failed, String(localized: "Cleanup could not finish. Review these locations before trying again: \(locations)"))
+        error.namesLeftovers = true
+        return error
     }
 
     static func engineError(_ error: any Error) -> EngineError {

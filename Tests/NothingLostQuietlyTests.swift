@@ -144,14 +144,21 @@ struct NothingLostQuietlyTests {
         defer { folder.cleanUp() }
         let zip = folder.url.appending(path: "Trip.zip"), docs = try subfolder("Docs", in: folder)
         try ZipFixture(entries: [.file("a.txt", "a")]).write(to: zip)
+        let deep = docs.appending(path: "Deep", directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: deep, withIntermediateDirectories: false)
         try Data("notes".utf8).write(to: docs.appending(path: "notes.txt"))
         try Data("my own".utf8).write(to: docs.appending(path: "._todo"))
+        try Data("too".utf8).write(to: deep.appending(path: "._deep"))
+        // What a Mac keeps about "notes.txt" on a disk that has no place for it stays out, as before.
+        try Data([0, 5, 0x16, 7, 0, 2, 0, 0]).write(to: docs.appending(path: "._notes.txt"))
         let session = EditSession(base: try await ArchiveEngine.shared.list(zip), url: zip, name: "Trip.zip")
         #expect(session.add([docs], into: ""))
         let isSaved = await session.save(password: nil)
         let paths = try await ArchiveEngine.shared.list(zip).entries.map(\.path)
-        // The engine doesn't look for such a file among what it was sent (`EngineService.stagedEntries`), so for now
-        // the app doesn't send it.
-        withKnownIssue { #expect(!isSaved || paths.contains("Docs/._todo"), "\(paths)") }
+        #expect(isSaved && paths.sorted() == ["Docs", "Docs/._todo", "Docs/Deep", "Docs/Deep/._deep", "Docs/notes.txt", "a.txt"], "\(paths)")
+        let out = try subfolder("Out", in: folder)
+        _ = try await #require(SevenZip.bundled()).extract(zip, into: out) { _ in }
+        #expect(try String(contentsOf: out.appending(path: "Docs/._todo"), encoding: .utf8) == "my own")
+        #expect(try String(contentsOf: out.appending(path: "Docs/Deep/._deep"), encoding: .utf8) == "too")
     }
 }

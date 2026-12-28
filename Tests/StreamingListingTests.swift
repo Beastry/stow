@@ -101,7 +101,7 @@ struct StreamingListingTests {
     @Test func chunksRoundTripOverTheWire() throws {
         let entries = try #require(SevenZip.parseListingFast(Self.output)).listing.entries
         #expect(PackedEntries.entries(in: PackedEntries.data(for: entries)) == entries)
-        let request = ListRequest(operationID: "list-test", password: "secret")
+        let request = ListRequest(operationID: "list-test", files: SentFiles(names: ["a.zip"]), password: "secret")
         let decoded = try JSONDecoder.engine.decode(ListRequest.self, from: JSONEncoder.engine.encode(request))
         #expect(decoded.operationID == request.operationID)
         #expect(decoded.version == EngineContract.version)
