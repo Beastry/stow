@@ -15,7 +15,7 @@ import Testing
 /// whether it takes a certain moment. CI runs a few fixed seeds. For more (each as `TEST_RUNNER_…`):
 /// `STOW_WINDOW_SEQUENCES` is how many, and `STOW_WINDOW_SEED` where they start, at random without it.
 /// `STOW_WINDOW_REPLAY` runs one that was printed, or several with `|` between them, as often as
-/// `STOW_WINDOW_SEQUENCES` says. With `STOW_WINDOW_KNOWN` they don't go round the known faults.
+/// `STOW_WINDOW_SEQUENCES` says.
 @MainActor
 @Suite("Window sequences", .serialized, .enabled(if: SevenZip.bundled() != nil, "7zz isn't bundled"))
 struct WindowSequenceTests {
@@ -31,31 +31,21 @@ struct WindowSequenceTests {
         try await check("comparisons", usual: [1], Step.randomForOne) { try await $0.compare($1) }
     }
 
-    /// The last three that were fixed (#550), under every rule here. `WindowClosingTests` has a test for each
-    /// fault that this found and that has been fixed.
+    /// The last four that were fixed, under every rule here. `WindowClosingTests` has a test for each fault
+    /// that this found, and makes the moments they take itself.
     @Test func fixedFaultsStayAway() async throws {
         try await withDesk { desk in
-            for text in ["open broken; esc broken", "pack; open a; escWelcome", "open a; open damaged; repack damaged +0; close damaged"] {
+            for text in ["open broken; esc broken", "pack; open a; escWelcome", "open a; open damaged; repack damaged +0; close damaged",
+                         "open a; open sealed; repack sealed +asked; close sealed"] {
                 let steps = try #require(Step.sequence(text))
-                let outcome = try await desk.run(steps)
-                #expect(outcome.performed == steps, "\(text): every step has something to act on")
-                #expect(outcome.faults.isEmpty, "\(outcome.report)")
-            }
-        }
-    }
-
-    @Test func knownFaultsAreStillThere() async throws {
-        try await withDesk { desk in
-            for fault in KnownFault.allCases {
-                desk.meets = [fault]
-                let steps = try #require(Step.sequence(fault.sequence))
-                var outcome = try await desk.run(steps)
-                // Now and then a sheet is up before the step that has to come first.
-                for _ in 0..<4 where outcome.performed != steps { outcome = try await desk.run(steps) }
-                #expect(outcome.performed == steps, "\(fault): every step has something to act on")
-                withKnownIssue("\(fault)") {
-                    #expect(!outcome.faults.contains { $0.rule == fault.rule }, "\(outcome.report)")
+                var outcome = Outcome()
+                // On a busy Mac a sheet can be up before the step that has to come first.
+                for _ in 0..<5 where outcome.performed != steps {
+                    outcome = try await desk.run(steps)
+                    #expect(outcome.faults.isEmpty, "\(outcome.report)")
                 }
+                let needsMoment = steps.contains { $0.pause != .settled }
+                #expect(outcome.performed == steps || needsMoment, "\(text): every step has something to act on")
             }
         }
     }
@@ -74,7 +64,6 @@ struct WindowSequenceTests {
     private func check(_ name: String, usual: [UInt64], _ make: (UInt64) -> [Step],
                        _ run: (Desk, [Step]) async throws -> Outcome) async throws {
         try await withDesk { desk in
-            if Self.setting("KNOWN") != nil { desk.meets = Set(KnownFault.allCases) }
             if let replay = Self.setting("REPLAY") {
                 desk.isLogging = true
                 for text in replay.split(separator: "|").map(String.init) {
@@ -110,27 +99,6 @@ struct WindowSequenceTests {
                 Issue.record(Comment(rawValue: text))
             }
             print("WINDOWS \(seeds.count) \(name) from seed \(seeds[0]): \(failed) with a fault, \(ContinuousClock.now - clock)")
-        }
-    }
-}
-
-/// Faults the sequences found that aren't fixed yet. The random ones go round them, so that they can find
-/// others; `knownFaultsAreStillThere` shows that each is still there. Whoever fixes one takes it out here.
-private enum KnownFault: CaseIterable {
-    /// An archive's window closes in the 50 milliseconds between a step's question and its sheet. The step
-    /// waits, unseen, until Quit brings the question back. One that comes after the close does so at once.
-    case windowClosesOnQuestion
-
-    var sequence: String {
-        switch self {
-        case .windowClosesOnQuestion: "open a; open sealed; repack sealed +asked; close sealed"
-        }
-    }
-
-    /// What it breaks, possibly among others.
-    var rule: Rule {
-        switch self {
-        case .windowClosesOnQuestion: .questionsAreSeen
         }
     }
 }
@@ -384,8 +352,6 @@ private final class Desk {
     private typealias Item = Step.Item
 
     let app: AppState
-    /// The known faults a sequence may run into. It goes round the others.
-    var meets: Set<KnownFault> = []
     /// Every step as it happens, for a sequence that ends the app.
     var isLogging = false
     private let delegate: AppDelegate
@@ -667,9 +633,6 @@ private final class Desk {
         return false
     }
 
-    /// Whether a known fault is ahead that this sequence goes round.
-    private func avoids(_ fault: KnownFault) -> Bool { !meets.contains(fault) }
-
     /// A closed window has to lose its toolbar before its archive (#529). SwiftUI sees to that for the first
     /// archive's window, which it closes only once it has noticed that the archive is gone.
     private func willClose(_ window: NSWindow?) {
@@ -712,7 +675,6 @@ private final class Desk {
             guard let item = step.item, let session, let shown, WindowCloseCommand.canClose(shown) else { return false }
             // Its sheet is up a few milliseconds after Finder asks for it. Nobody closes the window in between.
             if session.packRequest != nil { return false }
-            if avoids(.windowClosesOnQuestion), session.browser != nil, session.passwords.question != nil { return false }
             let hasArchive = session.browser != nil, asks = session.browser?.asksBeforeClosing == true && !session.glance.isShown
             let isGlance = session.glance.isShown
             WindowCloseCommand.shared.perform(in: shown, app: session)
@@ -1042,8 +1004,7 @@ private final class Desk {
         let settled = try await settle()
         var found = faults(closed: closed)
         if !found.isEmpty || !settled {
-            // Those that are known need no second look.
-            try await pass(.milliseconds(meets.isEmpty ? 1200 : 300))
+            try await pass(.milliseconds(1200))
             let after = faults(closed: closed)
             found = after.filter { fault in found.contains { $0.rule == fault.rule } || !settled }
             if !settled, found.isEmpty, try await !settle() { found.append(Fault(rule: .settles, what: "something keeps changing")) }
