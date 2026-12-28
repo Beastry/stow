@@ -147,7 +147,7 @@ struct OpeningWindowTests {
         let creation = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 100, height: 100),
                                 styleMask: [.titled, .closable], backing: .buffered, defer: false)
         app.browser?.editingWindow = archive
-        archive.identifier = NSUserInterfaceItemIdentifier("main-ownership-test")
+        archive.identifier = NSUserInterfaceItemIdentifier("archive-ownership-test")
         creation.identifier = NSUserInterfaceItemIdentifier("creation-ownership-test")
         archive.isReleasedWhenClosed = false
         creation.isReleasedWhenClosed = false

@@ -20,23 +20,27 @@ struct ArchiveWindowsTests {
         let store = try #require(UserDefaults(suiteName: UUID().uuidString))
         app.presentationDefaults = store
         app.receive([a, b, a])
-        #expect(app.archiveSessions.count == 2)
+        try #require(app.additionalSessions.count == 2)
         try await loaded(app)
-        let second = try #require(app.additionalSessions.first)
-        #expect(app.browser?.archive.name == "a.zip")
+        let first = app.additionalSessions[0], second = app.additionalSessions[1]
+        #expect(first.browser?.archive.name == "a.zip")
         #expect(second.browser?.archive.name == "b.zip")
+        #expect(app.browser == nil, "the welcome's")
         #expect(second.tray === app.tray && second.recents === app.recents)
-        #expect(second.passwords !== app.passwords)
-        #expect(second.browser?.editingUndoManager !== app.browser?.editingUndoManager)
+        #expect(second.passwords !== first.passwords)
+        #expect(second.browser?.editingUndoManager !== first.browser?.editingUndoManager)
         let alias = temp.url.appending(path: "alias.zip")
         try FileManager.default.createSymbolicLink(at: alias, withDestinationURL: a)
-        #expect(app.sessionForOpening(alias) === app)
+        #expect(app.sessionForOpening(alias) === first)
         second.mainWindowDidClose(.browser)
         await second.closingArchive?.value
-        #expect(second.browser == nil && app.browser?.archive.name == "a.zip")
+        #expect(second.browser == nil && first.browser?.archive.name == "a.zip")
+        app.releaseFinishedWork()
+        #expect(app.additionalSessions.count == 1)
+        first.mainWindowDidClose(.browser)
+        await first.closingArchive?.value
         app.releaseFinishedWork()
         #expect(app.additionalSessions.isEmpty)
-        app.mainWindowDidClose(.browser)
     }
 
     @Test func finderReopensHiddenGlanceWithTheSameSelection() async throws {
@@ -53,17 +57,17 @@ struct ArchiveWindowsTests {
         app.presentationDefaults = store
         app.presentsArchiveWindows = false
         app.glance.presentsWindow = false
-        app.glance.closeMainWindow = {}
-        app.showMainWindow = { Issue.record("Reopening this archive should present Glance") }
         app.openPreferred(url)
+        let session = try #require(app.archiveSession(for: url))
+        session.showMainWindow = { Issue.record("Reopening this archive should present Glance") }
         try await loaded(app)
-        let model = try #require(app.browser)
+        let model = try #require(session.browser)
         model.select(["Recording.mp3"])
-        app.glance.close()
+        session.glance.close()
         app.openPreferred(url)
-        #expect(app.glance.isShown && app.browser === model)
+        #expect(session.glance.isShown && session.browser === model)
         #expect(model.selection == ["Recording.mp3"])
-        #expect(app.archiveSessions.count == 1)
+        #expect(app.additionalSessions.count == 1)
     }
 
     /// ApplicationLifecycle observes the sessions and calls this on every evaluation. A pass that
@@ -239,8 +243,7 @@ struct ArchiveWindowsTests {
         #expect(window.frame.size == size && window.frame.height - window.contentLayoutRect.height == titleBar)
     }
 
-    /// The first archive's window goes back to the welcome; the others had nothing to show and stayed
-    /// open, empty, once the failure card was dismissed.
+    /// It had nothing to show and stayed open, empty, once the failure card was dismissed.
     @Test(arguments: [false, true])
     func anotherArchiveThatCannotBeOpenedLeavesNoEmptyWindow(cancelled: Bool) async throws {
         let temp = try TemporaryFolder()
@@ -283,9 +286,6 @@ struct ArchiveWindowsTests {
         other.openArchive(named: "Second.zip")
         await other.closingEmptyWindow?.value
         #expect(!other.mainWindowDismissed && other.browser != nil)
-        app.openArchive(named: "First.zip")
-        app.closeWindowWithoutArchive()
-        #expect(app.closingEmptyWindow == nil, "The first window goes back to the welcome instead")
     }
 
     private func until(_ condition: () -> Bool) async throws {
@@ -316,11 +316,6 @@ struct ArchiveWindowsTests {
         second.archiveWindow = secondWindow
         #expect(app.session(owning: firstWindow) === app)
         #expect(app.session(owning: secondWindow) === second)
-        #expect(app.glance.ownedMainWindows == [firstWindow])
-        let welcome = NSWindow()
-        app.welcomeWindow = welcome
-        #expect(app.glance.ownedMainWindows == [firstWindow, welcome])
-        #expect(second.glance.ownedMainWindows == [secondWindow])
         #expect(app.session(owning: NSWindow()) == nil)
         second.glance.presentsWindow = false
         second.glance.closeMainWindow = { second.mainWindowDidClose(.browser) }
@@ -364,7 +359,7 @@ struct ArchiveWindowsTests {
         app.presentationDefaults = store
         app.system.send([a, b, a])
         try await loaded(app)
-        #expect(app.archiveSessions.count == 2)
+        #expect(app.additionalSessions.count == 2)
         let first = try #require(app.archiveSession(for: a))
         let second = try #require(app.archiveSession(for: b))
         let model = try #require(second.browser)

@@ -160,7 +160,7 @@ final class GlanceController: NSObject, NSWindowDelegate {
 
     override init() {
         super.init()
-        closeMainWindow = { [weak self] in self?.ownedMainWindows.forEach { $0.close() } }
+        closeMainWindow = { [weak self] in self?.mainWindow?.close() }
         for name in [NSWindow.didBecomeKeyNotification, NSWindow.didChangeOcclusionStateNotification] {
             observers.append(NotificationCenter.default.addObserver(forName: name, object: nil, queue: .main) { [weak self] note in
                 let window = (note.object as? NSWindow).map(WindowBox.init)
@@ -169,20 +169,15 @@ final class GlanceController: NSObject, NSWindowDelegate {
         }
     }
 
-    /// Suppress an obsolete SwiftUI host while Glance owns this archive.
+    /// The full window stays away while Glance has its archive.
     private func mainWindowAppeared(_ window: NSWindow) {
-        guard window.isVisible, ownedMainWindows.contains(window) else { return }
-        if mainWindowAnimation != .default {
-            // It's up; whatever opens it next (the Dock, the Window menu) gets the usual opening.
-            mainWindowAnimation = .default
-            window.animationBehavior = .default
-        }
+        guard window.isVisible, window === mainWindow else { return }
         guard isShown, presentsWindow else { return }
-        // Explicit transfers call expand() first. A late scene presentation belongs to
-        // the old host and must never reverse that transfer or close a reopened Browser.
+        // Explicit transfers call expand() first. A late presentation must never reverse that transfer or
+        // close a reopened Browser.
         window.orderOut(nil)
         Task { @MainActor [weak self, weak window] in
-            guard let self, isShown, let window, ownedMainWindows.contains(window) else { return }
+            guard let self, isShown, let window, window === mainWindow else { return }
             window.close()
         }
     }
@@ -208,8 +203,7 @@ final class GlanceController: NSObject, NSWindowDelegate {
     func presentArchive(near pointer: CGPoint? = nil, animated: Bool = false) {
         // Transfer ownership before the full window emits willCloseNotification.
         isShown = true
-        // The archive's own full window; a welcome window that happens to be up isn't what it takes over from.
-        let replaced = model == nil ? nil : ownedMainWindows.first(where: \.isVisible)?.frame
+        let replaced = model == nil || mainWindow?.isVisible != true ? nil : mainWindow?.frame
         closeMainWindow()
         show(near: pointer, over: replaced, animated: animated)
     }
@@ -227,8 +221,6 @@ final class GlanceController: NSObject, NSWindowDelegate {
         app?.rememberArchiveWindow(.browser)
         close()
         mainWindowAnimation = byKeyboard ? .none : .default
-        // A full window SwiftUI kept around is ordered in again; a new one gets it in `prepareMainWindow`.
-        for window in ownedMainWindows { window.animationBehavior = mainWindowAnimation }
         (openMainWindow ?? app?.showMainWindow)?()
     }
 
@@ -239,13 +231,12 @@ final class GlanceController: NSObject, NSWindowDelegate {
         return entry
     }
 
-    /// How the next full window comes up; `expand` sets it, and it's back to the default once one has.
-    @ObservationIgnored private var mainWindowAnimation = NSWindow.AnimationBehavior.default
+    /// How the full window comes up when it takes over from Glance.
+    @ObservationIgnored private var mainWindowAnimation: NSWindow.AnimationBehavior?
 
-    /// The browser hands over its window as soon as it exists, before SwiftUI puts it on screen.
-    func prepareMainWindow(_ window: NSWindow) {
-        guard ownedMainWindows.contains(window) else { return }
-        window.animationBehavior = mainWindowAnimation
+    /// How the full window comes up now: without animation for a key press.
+    func takeMainWindowAnimation() -> NSWindow.AnimationBehavior {
+        mainWindowAnimation.take() ?? (Motion.byKeyboard ? .none : .default)
     }
 
     /// Opens an archive from Finder or Quick Look straight into Glance: the window appears right away and
@@ -407,7 +398,7 @@ final class GlanceController: NSObject, NSWindowDelegate {
         let window = GlanceWindow(contentRect: CGRect(origin: .zero, size: size),
                                   styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView],
                                   backing: .buffered, defer: true)
-        window.identifier = NSUserInterfaceItemIdentifier(app?.workspaceOwner == nil ? Self.windowIdentifier : "glance-" + (app?.sessionID.uuidString ?? UUID().uuidString))
+        window.identifier = NSUserInterfaceItemIdentifier("glance-" + (app?.sessionID ?? UUID()).uuidString)
         window.isReleasedWhenClosed = false
         // No title bar to see: the header inside the window names the archive and moves it.
         window.titlebarAppearsTransparent = true
@@ -431,25 +422,8 @@ final class GlanceController: NSObject, NSWindowDelegate {
         return window
     }
 
-    var ownedMainWindows: [NSWindow] {
-        guard let app else { return [] }
-        guard let browser = app.archiveWindow else {
-            return app.workspaceOwner == nil ? Self.mainWindows : []
-        }
-        guard app.workspaceOwner == nil else { return [browser] }
-        return [browser, app.welcomeWindow].compactMap { $0 }
-    }
-
-    static let windowIdentifier = "glance"
-
-    /// The full window (SwiftUI's `Window(id: "main")`), however many times it was reopened, and the
-    /// welcome window that stands in for it while no archive is open.
-    static var mainWindows: [NSWindow] {
-        NSApp.windows.filter { window in
-            let id = window.identifier?.rawValue ?? ""
-            return ["main", "welcome"].contains { id == $0 || id.hasPrefix($0 + "-") }
-        }
-    }
+    /// The archive's full window.
+    private var mainWindow: NSWindow? { app?.archiveWindow }
 
     static var isKeyboardEvent: Bool { NSApp.currentEvent?.type == .keyDown }
 

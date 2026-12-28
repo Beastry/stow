@@ -31,6 +31,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         NSApp.servicesProvider = services
         NSUpdateDynamicServices()
         OpenActivation.shared.install()
+        // Before the first window, whichever that is.
+        SettingsAppearance.apply()
     }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
@@ -66,8 +68,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             if AppRestart.wasRelaunched() {
                 // Back from a language restart: show where the language was chosen, now in it.
                 SettingsRouter.shared.show(.general)
-            } else if app.usesBrowserWindow || app.glance.isShown {
-                if !app.glance.isShown { app.showMainWindow() }
+            } else if app.archiveSessions.contains(where: \.isOnScreen) {
+                // A design scene's archive; others have shown theirs.
+                if app.usesBrowserWindow, !app.glance.isShown { app.showMainWindow() }
             } else if openedByItself {
                 if Onboarding.shouldShowAutomatically() {
                     OnboardingRouter.shared.isFirstLaunchGuide = true
@@ -300,7 +303,7 @@ final class DockMenuController: NSObject {
     static func includes(_ window: NSWindow) -> Bool {
         guard window.isVisible || window.isMiniaturized else { return false }
         let id = window.identifier?.rawValue ?? ""
-        return ["main", "archive", "welcome", "creation", "glance", ApplicationLifecycle.settingsWindow].contains {
+        return ["archive", "welcome", "creation", "glance", ApplicationLifecycle.settingsWindow].contains {
             id == $0 || id.hasPrefix($0 + "-")
         }
     }

@@ -11,8 +11,9 @@ extension AppState {
     /// Several archives, one after another. One that's open in a window counts as that window's.
     func verifyArchives(_ urls: [URL]) {
         guard !urls.isEmpty else { return }
-        presentArchive()
-        verify.enqueue(SplitArchive.archives(from: urls).map { checkOfOpenArchive($0) ?? VerifyQueue.Request(url: $0) })
+        let session = sessionInCharge
+        session.presentArchive()
+        session.verify.enqueue(SplitArchive.archives(from: urls).map { checkOfOpenArchive($0) ?? VerifyQueue.Request(url: $0) })
     }
 
     /// What to check when a window has this file open, with its password and pending edits.

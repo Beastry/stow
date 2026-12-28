@@ -7,12 +7,12 @@ import Testing
 @Suite("Closing archive windows", .serialized, .enabled(if: SevenZip.bundled() != nil, "7zz isn't bundled"))
 @MainActor
 struct WindowClosingTests {
-    /// In the first archive's window, which is SwiftUI's, and in another's, which is Stow's.
+    /// Opened first, in the welcome's place, or beside another archive.
     enum Place: CaseIterable { case first, another }
 
     // MARK: Close Archive under a sheet
 
-    /// SwiftUI doesn't dismiss a window under its sheet. The first archive's stayed, empty, and the welcome
+    /// SwiftUI didn't dismiss a window under its sheet: the first archive's stayed, empty, and the welcome
     /// came up beside it with the Pack sheet. Another archive's closed, and what was set up in the sheet
     /// went with it.
     @Test(arguments: Place.allCases) func theArchiveStaysUntilItsPackSheetsAreAnswered(place: Place) async throws {
@@ -37,7 +37,7 @@ struct WindowClosingTests {
             try stow.cancel(try #require(window.attachedSheet))
             try await stow.until("the archive has closed") { !window.isVisible && session.browser == nil }
             try await stow.until("only what belongs there") {
-                stow.open("main").count == (place == .first ? 0 : 1) && stow.open("welcome").count == (place == .first ? 1 : 0)
+                stow.open("archive").count == (place == .first ? 0 : 1) && stow.open("welcome").count == (place == .first ? 1 : 0)
             }
             #expect(stow.app.archiveSessions.allSatisfy(\.packRequests.isEmpty) && !stow.app.hasLifetimeWork)
         }
@@ -74,7 +74,7 @@ struct WindowClosingTests {
             first.extractAndRepack(try #require(first.browser))
             first.closeArchive()
             try await stow.until("the Pack sheet") { window.attachedSheet != nil }
-            #expect(first.packRequests.isEmpty && stow.open("main").isEmpty && stow.open("welcome").isEmpty)
+            #expect(first.packRequests.isEmpty && stow.open("archive") == [window] && stow.open("welcome").isEmpty)
             let folder = try #require(stow.app.archiveSessions.compactMap(\.packRequest).first?.temporarySource)
             try stow.cancel(try #require(window.attachedSheet))
             try await stow.until("what was extracted is gone") { !FileManager.default.fileExists(atPath: folder.path) }
@@ -159,15 +159,15 @@ struct WindowClosingTests {
             try await stow.until("the question") { stow.asks(in: session) }
             try await stow.pass(.milliseconds(400))
             #expect(stow.app.archiveSessions.count { $0.browser?.archive.source?.url == url } == 1)
-            #expect(stow.open("main").count + stow.open("archive").count == (place == .first ? 1 : 2))
+            #expect(stow.open("archive").count == (place == .first ? 1 : 2))
             #expect(stow.open("welcome").isEmpty)
             session.passwords.answer(nil, to: try #require(session.passwords.question).id)
             try await stow.until("Stow has nothing left to do") { !stow.app.isBusy && !stow.app.hasLifetimeWork }
         }
     }
 
-    /// Several archives extracted at once, or one from Finder's menu, ask in the first window. The welcome
-    /// closed in the same moment.
+    /// Several archives extracted at once, or one from Finder's menu, ask on the welcome. It closed in the
+    /// same moment.
     @Test func aQuestionThatComesAsTheWelcomeClosesIsStillAsked() async throws {
         try await StowWindows.run { stow in
             let app = stow.app
@@ -187,10 +187,10 @@ struct WindowClosingTests {
     @Test func aQuestionForSeveralArchivesIsAskedBesideAnother() async throws {
         try await StowWindows.run { stow in
             let app = stow.app
-            _ = try await stow.show("Archive.zip", in: .first)
-            _ = try await stow.show("Other.zip", in: .another)
-            app.closeArchive()
-            try await stow.until("only the other's window") { stow.open("main").isEmpty && !app.usesBrowserWindow }
+            let (first, _) = try await stow.show("Archive.zip", in: .first)
+            let (_, window) = try await stow.show("Other.zip", in: .another)
+            first.closeArchive()
+            try await stow.until("only the other's window") { stow.open("archive") == [window] }
             try await stow.pass(.milliseconds(300))
             try #require(stow.open("welcome").isEmpty)
             let answer = Task { await app.batch.passwords.ask(stow.question) }
@@ -225,17 +225,19 @@ struct WindowClosingTests {
 
     enum Unopened: CaseIterable { case broken, locked }
 
-    /// The first archive's window stayed, empty: SwiftUI doesn't dismiss it while the sheet that said why is
+    /// The first archive's window stayed, empty: SwiftUI didn't dismiss it while the sheet that said why was
     /// still sliding away.
     @Test(arguments: Unopened.allCases, [false, true])
     func anArchiveThatCantBeOpenedTakesItsWindowAlong(_ unopened: Unopened, besideAnother: Bool) async throws {
         try await StowWindows.run { stow in
-            stow.app.openPreferred(try stow.archive(unopened == .broken ? "Broken.zip" : "Locked.7z", unopened == .broken ? .broken : .locked))
-            try await stow.until("why it can't be opened, or its password") { stow.open("main").first?.attachedSheet != nil }
+            let url = try stow.archive(unopened == .broken ? "Broken.zip" : "Locked.7z", unopened == .broken ? .broken : .locked)
+            stow.app.openPreferred(url)
+            let session = try #require(stow.app.archiveSession(for: url))
+            try await stow.until("why it can't be opened, or its password") { session.archiveWindow?.attachedSheet != nil }
             if besideAnother { _ = try await stow.show("Other.zip", in: .another) }
-            let sheet = try #require(stow.open("main").first?.attachedSheet)
-            if let question = stow.app.passwords.question { stow.app.passwords.answer(nil, to: question.id) } else { try stow.cancel(sheet) }
-            try await stow.until("no empty window") { stow.open("main").isEmpty }
+            let window = try #require(session.archiveWindow), sheet = try #require(window.attachedSheet)
+            if let question = session.passwords.question { session.passwords.answer(nil, to: question.id) } else { try stow.cancel(sheet) }
+            try await stow.until("no empty window") { !window.isVisible }
             try await stow.until("the welcome only by itself") { stow.open("welcome").count == (besideAnother ? 0 : 1) }
             #expect(stow.open("archive").count == (besideAnother ? 1 : 0) && !stow.app.hasLifetimeWork)
         }
@@ -252,7 +254,7 @@ struct WindowClosingTests {
             let url = try stow.archive("Archive.zip", .broken)
             app.openPreferred(url)
             let session = try #require(app.archiveSession(for: url))
-            #expect((session === app) == (place == .first) && session.glance.isShown == inGlance)
+            #expect(session !== app && session.glance.isShown == inGlance)
             try await stow.until("why it can't be opened") { session.openFailure != nil && session.isUnderSheet }
 
             _ = try stow.archive("Archive.zip")
@@ -270,9 +272,10 @@ struct WindowClosingTests {
             let (first, _) = try await stow.show("Archive.zip", in: .first)
             first.glance.collapse(animated: false)
             stow.app.openPreferred(try stow.archive("Broken.zip", .broken))
-            try await stow.until("why it can't be opened") { stow.app.additionalSessions.first?.glance.window?.attachedSheet != nil }
-            try stow.cancel(try #require(stow.app.additionalSessions.first?.glance.window?.attachedSheet))
-            try await stow.until("nothing of it is left") { stow.app.additionalSessions.isEmpty }
+            let broken = try #require(stow.app.additionalSessions.last)
+            try await stow.until("why it can't be opened") { broken.glance.window?.attachedSheet != nil }
+            try stow.cancel(try #require(broken.glance.window?.attachedSheet))
+            try await stow.until("nothing of it is left") { stow.app.additionalSessions.count == 1 }
             #expect(first.glance.isShown && stow.open("glance").count == 1)
         }
     }
@@ -330,6 +333,66 @@ struct WindowClosingTests {
             #expect(stow.open("welcome").count == 1)
             app.packing.dismiss()
             try await stow.until("the welcome has gone") { stow.open("welcome").isEmpty }
+        }
+    }
+
+    // MARK: What runs beside the archive
+
+    /// The last archive makes way for the welcome, whichever was opened first. Only the first one's did.
+    @Test func theLastArchiveClosedByTheCommandBringsTheWelcomeBack() async throws {
+        try await StowWindows.run { stow in
+            let (first, _) = try await stow.show("Archive.zip", in: .first)
+            let (other, window) = try await stow.show("Other.zip", in: .another)
+            first.closeArchive()
+            try await stow.until("only the other's window") { stow.open("archive") == [window] }
+            try await stow.pass(.milliseconds(300))
+            #expect(stow.open("welcome").isEmpty)
+            other.closeArchive()
+            try await stow.until("the welcome") { stow.open("archive").isEmpty && stow.open("welcome").count == 1 }
+        }
+    }
+
+    /// The welcome shows how extracting several archives goes. An archive opened there took over, results and
+    /// all; now it's another session's window.
+    @Test(arguments: [Leaving.close, .closeArchive]) func resultsChangeWindowsWithTheArchive(leaving: Leaving) async throws {
+        try await StowWindows.run { stow in
+            let app = stow.app
+            app.showMainWindow()
+            try await stow.until("the welcome") { !stow.open("welcome").isEmpty }
+            app.batch.preview([("a.zip", .done), ("b.zip", .running(0.5))])
+            let work = app.work
+            defer {
+                work.batch.preview([])
+                app.packing.dismiss()
+            }
+            let (session, _) = try await stow.show("Archive.zip", in: .first)
+            #expect(session.work === work && app.work.isIdle)
+            try await stow.until("the welcome has gone") { stow.open("welcome").isEmpty }
+
+            // Packed meanwhile: the welcome has that, too.
+            session.packing.preview(name: "c.zip", phase: .running(0.5))
+            try await stow.leave(session, leaving)
+            try await stow.until("the archive has closed") { session.browser == nil }
+            #expect(app.work === work && session.work.isIdle && work.packing.hasActivity)
+            try await stow.until("nothing of it is left") { app.additionalSessions.isEmpty }
+            #expect(stow.open("welcome").count == (leaving == .close ? 0 : 1))
+        }
+    }
+
+    /// Checking several archives came to a password as the window closed.
+    @Test func aQuestionGoesWithTheWorkThatAsksIt() async throws {
+        try await StowWindows.run { stow in
+            let (session, window) = try await stow.show("Archive.zip", in: .first)
+            session.batch.preview([("a.zip", .running(0.5))])
+            let work = session.work
+            defer { work.batch.preview([]) }
+            let answer = Task.immediate { await work.batch.passwords.ask(stow.question) }
+            #expect(session.passwords.question == stow.question && window.attachedSheet == nil)
+            window.performClose(nil)
+            try await stow.until("its sheet, on the welcome") { stow.asks(in: stow.app) }
+            #expect(session.passwords.question == nil && work.batch.passwords.isAsking)
+            stow.app.passwords.answer("swordfish", to: try #require(stow.app.passwords.question).id)
+            #expect(await answer.value == "swordfish")
         }
     }
 
@@ -417,7 +480,7 @@ struct WindowClosingTests {
     }
 }
 
-/// The running app with its own windows, see-through: the first archive's and the welcome, which are
+/// The running app with its own windows, see-through: the archives' and the welcome, which is
 /// SwiftUI's, the others' and Glance. `AppRoot` hands over between them only there.
 @MainActor
 private final class StowWindows {
@@ -426,9 +489,6 @@ private final class StowWindows {
     private let before: UserDefaults
     private let suite = "WindowClosing.\(UUID().uuidString)"
     private var observer: (any NSObjectProtocol)?
-    /// Has the name the Browser's frame is kept under, which only one window can have: where these windows
-    /// are is none of an installed Stow's business.
-    private let frameHolder = NSWindow(contentRect: .zero, styleMask: [.titled], backing: .buffered, defer: true)
 
     static func run(_ body: (StowWindows) async throws -> Void) async throws {
         let stow = try StowWindows()
@@ -446,8 +506,6 @@ private final class StowWindows {
         let store = try #require(UserDefaults(suiteName: suite))
         store.set("lastUsed", forKey: SettingsKeys.archiveWindowMode)
         app.presentationDefaults = store
-        frameHolder.isReleasedWhenClosed = false
-        frameHolder.setFrameAutosaveName(RootView.frameName)
         observer = NotificationCenter.default.addObserver(forName: NSWindow.willBeginSheetNotification, object: nil, queue: .main) { _ in
             MainActor.assumeIsolated { Self.hide() }
         }
@@ -468,7 +526,7 @@ private final class StowWindows {
     }
 
     private static func hide() {
-        let windows = ["main", "welcome", "archive", "glance"].flatMap(scene) + NSApp.windows.filter { $0.sheetParent != nil }
+        let windows = ["welcome", "archive", "glance"].flatMap(scene) + NSApp.windows.filter { $0.sheetParent != nil }
         for window in windows where window.alphaValue != 0 {
             window.alphaValue = 0
             window.ignoresMouseEvents = true
@@ -517,7 +575,7 @@ private final class StowWindows {
 
     /// Opened as from Finder: on screen with its whole title bar.
     func show(_ name: String, _ content: Content = .plain, in place: WindowClosingTests.Place) async throws -> (session: AppState, window: NSWindow) {
-        if place == .another, !app.usesBrowserWindow { _ = try await show("First.zip", in: .first) }
+        if place == .another, !app.archiveSessions.contains(where: \.isOnScreen) { _ = try await show("First.zip", in: .first) }
         let url = try archive(name, content)
         app.openPreferred(url)
         try await until("\(name) is on screen") {
@@ -525,7 +583,7 @@ private final class StowWindows {
             return session.archiveWindow?.isVisible == true && (session.archiveWindow?.toolbar?.items.count ?? 0) > 1
         }
         let session = try #require(app.archiveSession(for: url))
-        #expect((session === app) == (place == .first))
+        #expect(session !== app && app.archiveSessions.filter(\.isOnScreen).count == (place == .first ? 1 : 2))
         return (session, try #require(session.archiveWindow))
     }
 
@@ -591,7 +649,7 @@ private final class StowWindows {
 
     private var isAtTheStart: Bool {
         app.archiveSessions.count == 1 && !app.usesBrowserWindow && !app.glance.isShown && app.packRequests.isEmpty
-            && !["main", "archive", "glance", "welcome"].contains { !open($0).isEmpty }
+            && !["archive", "glance", "welcome"].contains { !open($0).isEmpty }
     }
 
     /// By force where it takes that, so one test says nothing about the next.
@@ -610,8 +668,8 @@ private final class StowWindows {
             try? await pass(.milliseconds(120))
             // Stow closes an archive's window itself. In the moment between its archive going and that,
             // closing it here can crash SwiftUI (#460).
-            for _ in 0..<50 where !open("archive").isEmpty || !open("main").isEmpty { try? await pass(.milliseconds(20)) }
-            for name in ["archive", "main", "welcome", "glance"] { open(name).forEach { $0.close() } }
+            for _ in 0..<50 where !open("archive").isEmpty { try? await pass(.milliseconds(20)) }
+            for name in ["archive", "welcome", "glance"] { open(name).forEach { $0.close() } }
             // A step that failed without a window is only reached this way.
             for session in app.archiveSessions where session === app || session.hasLifetimeWork { session.prepareToShowMainWindow() }
         }
@@ -619,7 +677,6 @@ private final class StowWindows {
         if let observer { NotificationCenter.default.removeObserver(observer) }
         app.presentationDefaults = before
         UserDefaults(suiteName: suite)?.removePersistentDomain(forName: suite)
-        frameHolder.setFrameAutosaveName("")
         folder.cleanUp()
     }
 }

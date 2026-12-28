@@ -107,7 +107,7 @@ struct PackRequestTests {
         #expect(sheet.sheetParent == nil)
     }
 
-    /// An archive opened from Finder took over the welcome, and the sheet open on it.
+    /// An archive opened from Finder took over the welcome's session, and the sheet open on it.
     @Test func anArchiveOpenedMeanwhileGetsAWindowOfItsOwn() async throws {
         let folder = try TemporaryFolder()
         defer { folder.cleanUp() }
@@ -121,7 +121,6 @@ struct PackRequestTests {
         #expect(app.sessionForOpening(archive) !== app)
         #expect(!app.usesBrowserWindow && app.packRequest?.origins == [item])
         app.packRequest = nil
-        #expect(app.sessionForOpening(archive) === app)
     }
 
     /// They would have waited for good, out of sight. The first one's sheet hadn't come up yet either: an
@@ -266,10 +265,13 @@ struct PackRequestTests {
         try await Task.sleep(for: .milliseconds(200))
         #expect(isThere(request) && session.packing.hasActivity)
 
+        // The archive closes, and the welcome has the failure from then on.
         session.closeArchive()
         try await until("the window is closed") { session.mainWindowDismissed }
         app.releaseFinishedWork()
         #expect(app.additionalSessions.isEmpty)
+        #expect(isThere(request) && app.packing.hasActivity)
+        app.packing.dismiss()
         try await until("nobody can try again") { !isThere(request) }
     }
 

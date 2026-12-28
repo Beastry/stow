@@ -6,9 +6,8 @@ import Testing
 /// Stow's archive windows through random sequences of what people, Finder and Stow's own steps do to
 /// them, in any order and with any time in between.
 ///
-/// It drives the running app's own state: the first archive is in SwiftUI's own Browser window, the
-/// others are in Stow's (`ArchiveWindowController`), and Glance, the welcome window and every sheet are
-/// the real ones, only see-through. After each sequence every `Rule` has to hold, then everything is closed
+/// It drives the running app's own state: the archives' windows (`ArchiveWindowController`), Glance, the
+/// welcome window and every sheet are the real ones, only see-through. After each sequence every `Rule` has to hold, then everything is closed
 /// as a person would, and nothing may be left.
 ///
 /// A seed always gives the same sequence. A failure prints it, a shorter one that still fails, and
@@ -25,8 +24,8 @@ struct WindowSequenceTests {
         try await check("sequences", usual: [10, 584, 1466], Step.random) { try await $0.run($1) }
     }
 
-    /// SwiftUI has the first archive's window, Stow the others'. What happens to an archive mustn't depend
-    /// on which of them it's in, as its title bar did.
+    /// The first archive takes the welcome's place, and others open beside it. What happens to an archive
+    /// mustn't depend on that. It did while the first one had a window of another kind.
     @Test func everyArchivesWindowEndsTheSame() async throws {
         try await check("comparisons", usual: [1], Step.randomForOne) { try await $0.compare($1) }
     }
@@ -329,7 +328,7 @@ private enum Rule: String {
     case settles
     /// Afterwards an archive opens as at the start.
     case stillWorks
-    /// The first archive's window and another's end the same after the same.
+    /// An archive ends the same after the same, whether it was opened first or beside another.
     case sameInEveryWindow
 }
 
@@ -385,9 +384,6 @@ private final class Desk {
     private var either: Set<Item> = []
     /// Its window closes unless the question about its changes is cancelled.
     private var closing: Set<Item> = []
-    /// Closed in the first window during a step that fails. It comes back to say so, but waits for the Dock
-    /// icon while that window has another archive or the welcome has a sheet up: a gap #550 left on purpose.
-    private var failing: Set<Item> = []
     /// Closed with Close Archive during a step.
     private var waiting: Set<Item> = []
     private var quitting = false
@@ -536,7 +532,7 @@ private final class Desk {
 
     /// The archive's full window, when it's on screen.
     private func browserWindow(_ session: AppState) -> NSWindow? {
-        session === app ? Self.scene("main").first(where: Self.isOut) : Self.isOut(session.archiveWindow) ? session.archiveWindow : nil
+        Self.isOut(session.archiveWindow) ? session.archiveWindow : nil
     }
 
     private func glanceWindow(_ session: AppState) -> NSWindow? { Self.isOut(session.glance.window) ? session.glance.window : nil }
@@ -560,7 +556,7 @@ private final class Desk {
     private func hide() {
         for window in NSApp.windows {
             let id = window.identifier?.rawValue ?? ""
-            guard ["main", "welcome", "archive", "glance"].contains(where: { id == $0 || id.hasPrefix($0 + "-") }) || window.sheetParent != nil else { continue }
+            guard ["welcome", "archive", "glance"].contains(where: { id == $0 || id.hasPrefix($0 + "-") }) || window.sheetParent != nil else { continue }
             if window.alphaValue != 0 { window.alphaValue = 0 }
             window.ignoresMouseEvents = true
             window.animationBehavior = .none
@@ -636,12 +632,11 @@ private final class Desk {
         return false
     }
 
-    /// A closed window has to lose its toolbar before its archive (#529). SwiftUI sees to that for the first
-    /// archive's window, which it closes only once it has noticed that the archive is gone.
+    /// A closed window has to lose its toolbar before its archive (#529).
     private func willClose(_ window: NSWindow?) {
         guard let window, let session = app.archiveSessions.first(where: { $0.archiveWindow === window }),
               session.browser == nil, (window.toolbar?.items.count ?? 0) > 1 else { return }
-        if session !== app { keptToolbars += 1 }
+        keptToolbars += 1
         // A crash would end every test after this one.
         Task { if !window.isVisible { window.toolbar = nil } }
     }
@@ -760,7 +755,6 @@ private final class Desk {
     }
 
     private func close(_ item: Item, asking: Bool) {
-        if item == .damaged, let session = session(item), session === app, isRunning(session) { failing.insert(item) }
         // A Pack request that's ready at that moment shows the archive again.
         let requests = app.archiveSessions.flatMap(\.packRequests).compactMap(\.origins.first)
         if packs.contains(where: { $0.value == .waiting && !requests.contains($0.key) }) { either.insert(item) }
@@ -818,7 +812,7 @@ private final class Desk {
         func fault(_ rule: Rule, _ what: String) { found.append(Fault(rule: rule, what: what)) }
         var hasReason = false
         for (index, session) in app.archiveSessions.enumerated() {
-            let item = item(of: session), name = item.map { "“\($0.rawValue)”" } ?? "nothing", place = index == 0 ? "the first window" : "another archive's window"
+            let item = item(of: session), name = item.map { "“\($0.rawValue)”" } ?? "nothing", place = session === app ? "the welcome" : index == 1 ? "the first archive's window" : "another archive's window"
             let browser = browserWindow(session), glance = glanceWindow(session)
             let host = window(session), sheet = host?.attachedSheet
             let isPrompt = sheet.map(Self.isPrompt) ?? false
@@ -859,7 +853,7 @@ private final class Desk {
                 fault(.openingCardGoes, "“Opening…” stays over \(name) (\(place))")
             }
         }
-        if app.isBusy || app.hasLifetimeWork && failing.isEmpty, !hasReason {
+        if app.isBusy || app.hasLifetimeWork, !hasReason {
             fault(.busyOnlyWithWork, "Stow takes itself to be at work\(app.isBusy ? " and refuses to quit" : "")")
         }
         let owned = app.archiveSessions.flatMap { [$0.archiveWindow, $0.glance.window] }.compactMap(\.self)
@@ -878,7 +872,7 @@ private final class Desk {
             // One that's asking for its password has been given it already.
             if session(item)?.isOpening == true { continue }
             // A step that goes on after its window has closed still needs it.
-            if !isOpen, count == 1, app.isBusy || failing.contains(item) { continue }
+            if !isOpen, count == 1, app.isBusy { continue }
             if count != (isOpen ? 1 : 0) { fault(.accessGoesWithTheArchive, "“\(item.rawValue)” is \(isOpen ? "open" : "closed"), with access given \(count) times") }
         }
         let requests = app.archiveSessions.flatMap(\.packRequests).compactMap(\.origins.first)
@@ -929,7 +923,7 @@ private final class Desk {
         return outcome
     }
 
-    /// The same steps with `a` in the first window and in another archive's.
+    /// The same steps with `a` opened first and opened beside another.
     func compare(_ steps: [Step]) async throws -> Outcome {
         var outcome = Outcome(), pictures: [String] = []
         for order in [[Item.a, .b], [.b, .a]] {
@@ -946,10 +940,10 @@ private final class Desk {
             }
             pictures.append(picture)
             outcome.performed = Array(one.performed.dropFirst(3))
-            outcome.trace += [order[0] == .a ? "in the first window" : "in another's"] + one.trace.dropFirst(3).map { "  \($0)" } + ["  at the end   [\(state())]", "  \(picture)"]
+            outcome.trace += [order[0] == .a ? "opened first" : "opened beside another"] + one.trace.dropFirst(3).map { "  \($0)" } + ["  at the end   [\(state())]", "  \(picture)"]
         }
         if pictures[0] != pictures[1] {
-            outcome.faults = [Fault(rule: .sameInEveryWindow, what: "first window: \(pictures[0]); another's: \(pictures[1])")]
+            outcome.faults = [Fault(rule: .sameInEveryWindow, what: "opened first: \(pictures[0]); beside another: \(pictures[1])")]
         }
         return outcome
     }
@@ -1063,7 +1057,7 @@ private final class Desk {
 
     /// By force where it takes that, so one sequence says nothing about the next.
     private func startOver() async throws {
-        (wanted, aside, either, closing, waiting, failing, packs, quitting) = ([], [], [], [], [], [], [:], false)
+        (wanted, aside, either, closing, waiting, packs, quitting) = ([], [], [], [], [], [:], false)
         for round in 0..<8 {
             for session in app.archiveSessions {
                 if let question = session.passwords.question { session.passwords.answer(nil, to: question.id) }
@@ -1082,10 +1076,10 @@ private final class Desk {
             // Stow closes its windows itself, if it can.
             for _ in 0..<(round == 0 ? 20 : 4) where !isAsAtTheStart { try await pass(.milliseconds(20)) }
             for session in app.archiveSessions { browserWindow(session)?.close() }
-            for window in Self.scene("archive") + Self.scene("glance") + Self.scene("main") + Self.scene("welcome") where window.isVisible { window.close() }
+            for window in Self.scene("archive") + Self.scene("glance") + Self.scene("welcome") where window.isVisible { window.close() }
             if round > 0 { app.additionalSessions.removeAll { round > 2 || !$0.usesBrowserWindow && !$0.hasLifetimeWork } }
             // Takes back an archive whose window closed on a failed step.
-            app.prepareToShowMainWindow()
+            app.archiveSessions.forEach { $0.prepareToShowMainWindow() }
             try await settle(for: .milliseconds(round == 0 ? 60 : 150), atMost: .seconds(2))
             if isAsAtTheStart { break }
         }
@@ -1100,7 +1094,7 @@ private final class Desk {
 
     private var isAsAtTheStart: Bool {
         app.archiveSessions.count == 1 && !app.usesBrowserWindow && !app.glance.isShown && app.packRequests.isEmpty
-            && !app.hasLifetimeWork && !["main", "archive", "glance"].contains { !Self.scene($0).filter(Self.isOut).isEmpty }
+            && !app.hasLifetimeWork && !["archive", "glance"].contains { !Self.scene($0).filter(Self.isOut).isEmpty }
     }
 
     /// The same fault with as few steps as possible, and with time to settle after each if it needs no
