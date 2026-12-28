@@ -166,7 +166,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         if app?.archiveDraft?.isSaving == true || app?.archiveDraft?.isImporting == true {
             app?.showCreationWindow()
         } else {
-            app?.archiveSessions.last(where: { $0.isBusy })?.presentArchive()
+            app?.presentWhatRuns()
         }
         sayStillRunning()
     }

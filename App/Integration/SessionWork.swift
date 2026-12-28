@@ -17,6 +17,7 @@ final class SessionWork {
 
     /// Nothing runs, and there's nothing to say.
     var isIdle: Bool { !packing.hasActivity && batch.jobs.isEmpty && verify.jobs.isEmpty }
+    var isRunning: Bool { packing.isRunning || batch.isActive || verify.isActive }
 
     init() {
         packing.onDirectoryCleaned = { [weak self] in self?.session?.tray.removeCleanedTemporaryGroup(at: $0) }
@@ -75,6 +76,17 @@ extension AppState {
         // welcome is done with that (`releaseFinishedWork`).
         if root.work.isIdle { exchangeWork(with: root) }
         work.moveQuestion(from: passwords)
+    }
+
+    /// Stow doesn't quit while something runs, and shows it. What an archive ran that has closed is on the
+    /// welcome, which comes up beside other archives then.
+    func presentWhatRuns() {
+        let root = workspace
+        guard let busy = archiveSessions.last(where: { $0.isBusy }) else { return }
+        if busy.usesBrowserWindow || busy.glance.isShown || busy.keepsClosedArchive { return busy.presentArchive() }
+        // It still waits for its turn there. The results the welcome shows wait instead.
+        if busy !== root, busy.work.isRunning, !root.work.isRunning { busy.exchangeWork(with: root) }
+        if root.work.isIdle { root.presentArchive() } else { root.showWelcome() }
     }
 
     private func exchangeWork(with other: AppState) {

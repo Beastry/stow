@@ -481,6 +481,37 @@ struct WindowClosingTests {
         }
     }
 
+    /// Stow doesn't quit while something runs, and shows it. The archive it ran in had closed: a window with
+    /// nothing in it came up, or another archive.
+    @Test(arguments: [false, true]) func quittingShowsWhatAClosedArchiveRuns(besideAnother: Bool) async throws {
+        try await StowWindows.run { stow in
+            let app = stow.app
+            if besideAnother { _ = try await stow.show("Other.zip", in: .first) }
+            let (session, _) = try await stow.show("Archive.zip", in: besideAnother ? .another : .first)
+            let work = session.work, own = app.work
+            defer { work.batch.preview([]); own.batch.preview([]) }
+            work.batch.preview([("a.zip", .running(0.5))])
+            // The welcome's own results are in the way.
+            if !besideAnother { own.batch.preview([("b.zip", .done)]) }
+            try await stow.leave(session, .close)
+            try await stow.until("the archive has closed") { session.browser == nil }
+            try await stow.pass(.milliseconds(300))
+
+            app.presentWhatRuns()
+            try await stow.until("the welcome with it") { !stow.open("welcome").isEmpty && app.work === work }
+            // It stays, and no window without an archive comes up.
+            try await stow.pass(.milliseconds(500))
+            #expect(!stow.open("welcome").isEmpty && stow.open("archive").count == (besideAnother ? 1 : 0))
+
+            work.batch.preview([])
+            if besideAnother {
+                try await stow.until("the welcome has gone") { stow.open("welcome").isEmpty }
+            } else {
+                try await stow.until("the welcome's own results") { app.work === own }
+            }
+        }
+    }
+
     /// Both ask on the welcome then, and the second question answered the first with nothing.
     @Test func aQuestionWaitsForTheOneTheWelcomeAsks() async throws {
         try await StowWindows.run { stow in

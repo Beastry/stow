@@ -124,6 +124,8 @@ final class AppState {
 
     /// Brings back the main window (it may have been closed while Stow kept running).
     var showMainWindow: () -> Void = {}
+    /// The welcome, also beside archives. It goes by itself once it has nothing to show (`welcomeIsInTheWay`).
+    @ObservationIgnored var showWelcome: () -> Void = {}
     /// Brings up the welcome after the last archive, without taking Stow to the front.
     @ObservationIgnored var bringBackWelcome: () -> Void = {}
     /// What runs in this window beside its archive.
@@ -182,7 +184,7 @@ final class AppState {
         if archiveDraft?.isImporting == true || archiveDraft?.isSaving == true { return true }
         if pendingCommands > 0 || system.pendingRequests > 0
             || finishingBrowsers.contains(where: { if $0.model.isTransferring { true } else if case .running = $0.model.activity?.phase { true } else { false } }) { return true }
-        if packing.isRunning || batch.isActive || verify.isActive || isOpening || browser?.isUnlocking == true || browser?.isTransferring == true || passwords.question != nil { return true }
+        if work.isRunning || isOpening || browser?.isUnlocking == true || browser?.isTransferring == true || passwords.question != nil { return true }
         if case .running = browser?.activity?.phase { return true }
         return false
     }
@@ -1068,7 +1070,10 @@ struct StowApp: App {
             if app.passwords.question == nil, case let archive = app.mostRecentArchiveSession, archive !== app {
                 return archive.presentArchive()
             }
-            app.prepareToShowMainWindow()
+            app.showWelcome()
+        }
+        app.showWelcome = { [weak app] in
+            app?.prepareToShowMainWindow()
             ApplicationLifecycle.shared.presentWindow("welcome") { open(id: "welcome") }
         }
         app.bringBackWelcome = {
