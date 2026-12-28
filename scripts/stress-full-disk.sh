@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Packs, extracts, checks and edits with every amount of free space, on small disk images (#38).
+# Packs, extracts, checks and edits with every amount of free space, on small disk images (#38), of USB
+# sticks too: exFAT and FAT32 have no exclusive rename.
 # The app's tests can't do this: their sandbox doesn't allow hdiutil. So this builds the app's and the
 # engine's own sources into a command line tool, with the engine behind an XPC connection in the same
 # process. Takes a minute or two.
@@ -40,18 +41,19 @@ grep -qF "$service" App/Engine/ArchiveEngine.swift || { echo "ArchiveEngine.swif
 { echo "import EngineKit"; sed -e '/^import StowEngineHost$/d' -e "s/$service/NSXPCConnection(listenerEndpoint: EngineHost.shared.endpoint)/" App/Engine/ArchiveEngine.swift; } > "$work/ArchiveEngine.swift"
 swiftc "${flags[@]}" -default-isolation MainActor -module-name FullDiskCheck -I "$work" -L "$work" -lEngineKit \
   -o "$work/check" Shared/*.swift "$work/ArchiveEngine.swift" \
-  App/Engine/{ArchiveClones,ArchiveCreation,ArchiveSaver,ExclusivePublication,Extraction,LegacyNames,Placement,PublicationRecovery}.swift \
+  App/Engine/{ArchiveClones,ArchiveCreation,ArchiveSaver,ExclusivePublication,ExFATNames,Extraction,LegacyNames,Placement,PublicationRecovery}.swift \
   App/Model/{Archive,ArchiveComment,Checkup,DiskImage,NameEncoding,NameOrder,SearchIndex,StoredNames,Preferences,ZipCommentSave}.swift \
   scripts/stress-full-disk/{Main,Stubs,Temporary}.swift
 cp Vendor/7zip/7zz "$work/7zz"
 
 # HFS+ counts every block; APFS, which most Macs use, holds some back. With one disk for everything, the engine
 # extracts right into the destination.
-cases=(HFS+-working HFS+-destination HFS+-only APFS-working APFS-destination APFS-only)
+cases=(HFS+-working HFS+-destination HFS+-only APFS-working APFS-destination APFS-only ExFAT-destination "MS-DOS FAT32-destination")
+if [[ -n "${STOW_CHECK_DISKS:-}" ]]; then IFS=, read -ra cases <<< "$STOW_CHECK_DISKS"; fi
 for case in "${cases[@]}"; do
   side=${case##*-} run="$work/$case"
   mkdir -p "$run/disk" "$run/home" "$run/tmp"
-  hdiutil create -quiet -size 32m -fs "${case%-*}" -volname "Stow $side" "$run/disk.dmg"
+  hdiutil create -quiet -size "$([[ $case == MS-DOS* ]] && echo 40m || echo 32m)" -fs "${case%-*}" -volname Stow "$run/disk.dmg"
   hdiutil attach -quiet -nobrowse -noautoopen -mountpoint "$run/disk" "$run/disk.dmg"
   mounted+=("$run/disk")
   temporary="$run/tmp"

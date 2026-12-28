@@ -32,7 +32,8 @@ refusal and payload/source integrity, and rejects failed, skipped or missing tes
 result bundles are retained in the printed `build/packing-stress.*` directory.
 
 Full-disk stress (#38): `scripts/stress-full-disk.sh` packs, extracts, checks and edits with every
-amount of free space on small disk images it makes and detaches, in a minute or two. It first cancels at every
+amount of free space on small disk images it makes and detaches (APFS, HFS+, exFAT, FAT32), in a few minutes;
+`STOW_CHECK_DISKS=ExFAT-destination` runs one of them. It first cancels at every
 point until a request is with the engine, and looks for what's left in both processes' folders. Pass it the zstd
 package's checkout (`build/SourcePackages/checkouts/zstd` after a build) to cover TAR.ZST too.
 
@@ -73,7 +74,7 @@ and by counting, since no time limit fits every Mac.
 
 Finished builds: `scripts/check-release-build.py <Stow.app>` looks for the faults that tests can't show,
 because they need a finished, sandboxed app: a macOS question about an archive in Downloads, archives copied or
-extracted files written twice where Stow has a silent fallback, crashes when windows close, a hang in Glance or on
+extracted files written twice where Stow has a silent fallback, USB sticks with exFAT and FAT32, crashes when windows close, a hang in Glance or on
 quitting. It's the step before publishing ([RELEASING.md](RELEASING.md)), and good after changes to the engine's
 access to files or to windows, on a Release build. It starts a copy that keeps the sandbox (`copy-for-checking.sh`)
 and opens archives with it through Launch Services; `App/Integration/ReleaseRun.swift` does the rest inside

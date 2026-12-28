@@ -7,12 +7,11 @@ implementation under review: exact-byte preview/extraction, encrypted/split, Del
 and corruption/cancellation tests are separate from standalone Zstd/TAR.ZST support. See the
 [decoder handoff](Handoff/zstd-7z-decoder-316.md) for the 512 MiB per-window bound and release limits.
 
-Physical FSKit exFAT publication (#317) now uses an exclusive-copy compatibility path when
-`RENAME_EXCL` is unsupported. Sandboxed physical-volume acceptance covers extraction, metadata,
-conflicts, cancellation/recovery, APFS-owned Tray export and split archive creation. Copy output
-is temporarily visible; unknown filesystems and unrepresentable metadata fail safely. See the
-[repair and acceptance evidence](Handoff/exfat-publication-repair-2026-11-07.md). The earlier
-image-mount limitation and #341 capacity diagnosis are historical. Older checkmarks remain scoped to stated evidence.
+USB disks with exFAT and FAT32 have no `RENAME_EXCL`. Stow takes the name first there and renames onto it, so
+links, accented names and thousands of small files work as on the Mac's own disk
+([ARCHITECTURE.md](ARCHITECTURE.md)). The copy that #317 made instead is left for items from another disk; its
+[repair and acceptance evidence](Handoff/exfat-publication-repair-2026-11-07.md) is historical in the rest.
+Older checkmarks remain scoped to stated evidence.
 
 Goal: everything ArcZip does, done at least as well, plus what it doesn't do. Stow is open source
 and free — there is no Free/Pro split, so every row below ships to everyone.

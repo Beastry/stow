@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Checks a finished Stow.app for the faults that only finished builds have had.
 
-    scripts/check-release-build.py <Stow.app> [--only folders,opening,extracting,closing,glance]
+    scripts/check-release-build.py <Stow.app> [--only folders,opening,extracting,disks,closing,glance]
                                    [--rounds 6] [--ways small,button,…] [--out <folder>]
 
 It drives a copy with an identity of its own that keeps Stow's sandbox (`copy-for-checking.sh`), and opens
@@ -14,6 +14,8 @@ settings and everyone's archives are left alone.
                 the first fix for 0.1.24 did that with every archive.
     extracting  Extract All gives the files that were packed, from ZIP, 7Z and TAR.GZ, and Stow doesn't write
                 them a second time.
+    disks       The same on USB sticks, for which it makes images with exFAT and FAT32, and packing there too.
+                Up to 0.1.26 nothing could be extracted to FAT32, and to exFAT no archive with a link in it.
     closing     Archive windows close in every way there is, the first archive's and a second one's, while
                 the main thread is busy. SwiftUI used to abort in about one close out of four (#460).
     glance      New Archive opens in front of the archive. To Glance and back, then quit: nothing hangs, nothing
@@ -23,16 +25,16 @@ settings and everyone's archives are left alone.
                 Takes a build signed by the team, under its own name. So it's only for a Mac without a Stow,
                 like the one that makes the release.
 
-`extracting`, `closing` and `glance` need a build with `App/Integration/ReleaseRun.swift` in it, `folders` and
-`closing` macOS 27.3, because 27.0.1 doesn't show their faults. All of it takes three to four minutes. Windows
+`extracting`, `disks`, `closing` and `glance` need a build with `App/Integration/ReleaseRun.swift` in it, `folders` and
+`closing` macOS 27.3, because 27.0.1 doesn't show their faults. All of it takes about four minutes. Windows
 come and go in front, so leave the Mac alone, unlocked and with its display on. `folders` and `opening` read
 macOS's log, which takes an administrator's account. When something fails, logs and crash reports are kept in
 the folder the last line names. Exits with 1 when something failed and 2 when it couldn't be checked.
 """
-import argparse, concurrent.futures, ctypes, glob, itertools, json, os, pathlib, platform, plistlib, re, shutil, signal, stat, subprocess, sys, tempfile, time, zipfile
+import argparse, concurrent.futures, ctypes, glob, itertools, json, os, pathlib, platform, plistlib, re, shutil, signal, stat, subprocess, sys, tempfile, time, unicodedata, zipfile
 
 SCRIPTS = pathlib.Path(__file__).resolve().parent
-PARTS = ["folders", "opening", "extracting", "closing", "glance"]
+PARTS = ["folders", "opening", "extracting", "disks", "closing", "glance"]
 ASKED = ["group"]
 BESIDE = {"folders", "opening"}
 WAYS = {  # As `ReleaseRunSession.Closing` has them.
@@ -54,6 +56,7 @@ IDENTIFIER = "app.stow.ReleaseCheck"
 TEAM = "YNQ2233752"
 LSREGISTER = "/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister"
 REPORTS = pathlib.Path.home() / "Library/Logs/DiagnosticReports"
+STICKS = ("ExFAT", "MS-DOS FAT32")  # As hdiutil calls them.
 BIG = 200 << 20  # Bytes in the archive that must not be copied.
 SILENCE = 45  # Seconds without a word from Stow, whose own limits are 20, …
 EXTRACTING = 140  # … and 120 for Extract All.
@@ -199,10 +202,12 @@ def make_many(archive):
     zip_of(((f"Photos/{number // 50_000}/IMG_{number:06d}.jpg", b"") for number in range(100_000)), archive)
 
 
-def differences(original, extracted):
-    """What isn't the same: names, kinds, contents, links, permissions, dates."""
+def differences(original, extracted, on_a_stick=False):
+    """What isn't the same: names, kinds, contents, links, permissions, dates. A stick has no permissions, and macOS
+    keeps what else it knows of a file there in another one, whose name starts with "._"."""
     def listing(root):
-        return {str(path.relative_to(root)): path for path in root.rglob("*")}
+        return {unicodedata.normalize("NFC", str(path.relative_to(root))): path for path in root.rglob("*")
+                if not (on_a_stick and path.name.startswith("._") and os.path.lexists(path.with_name(path.name[2:])))}
     if not extracted.is_dir():
         return [f"{extracted.name} is missing"]
     ours, theirs = listing(original), listing(extracted)
@@ -215,7 +220,7 @@ def differences(original, extracted):
         if stat.S_IFMT(x.st_mode) != stat.S_IFMT(y.st_mode): what = "is of another kind"
         elif a.is_symlink(): what = None if os.readlink(a) == os.readlink(b) else "points somewhere else"
         elif a.is_file() and not same_contents(a, b): what = "has other contents"
-        elif a.is_file() and (x.st_mode ^ y.st_mode) & 0o100: what = "can no longer be run, or can now"
+        elif a.is_file() and not on_a_stick and (x.st_mode ^ y.st_mode) & 0o100: what = "can no longer be run, or can now"
         elif a.is_file() and abs(x.st_mtime - y.st_mtime) > 2: what = "has another date"
         if what: found.append(f"{original.name}/{name} {what}")
     return sorted(found)
@@ -336,6 +341,49 @@ class Check:
                 problems.append(f"Stow wrote {stow.wrote('Stow') >> 20} MB itself: the files were written twice")
         return problems, (f"{extracted} archives, every file as it was packed; "
                           f"{BIG >> 20} MB extracted with {stow.wrote('Stow') >> 20} MB written by Stow itself")
+
+    def disks(self):
+        problems, said = [], []
+        for number, format in enumerate(STICKS):
+            image, folder = self.work / f"stick{number}.dmg", self.work / f"stick{number}"
+            folder.mkdir()
+            def hdiutil(*command): subprocess.run(["hdiutil", *command], check=True, capture_output=True)
+            hdiutil("create", "-size", "100m", "-fs", format, "-volname", "STICK", image)
+            hdiutil("attach", "-nobrowse", "-noautoopen", "-mountpoint", folder, image)
+            try:
+                found = self.one_disk(folder)
+            finally:
+                subprocess.run(["hdiutil", "detach", "-force", folder], capture_output=True)
+            name = format.split()[-1]
+            problems += [f"{name}: {problem}" for problem in found]
+        return problems, "exFAT and FAT32: every file as it was packed, links too, nothing left beside them, and packed again"
+
+    def one_disk(self, folder):
+        originals, out, problems, last = self.work / "for sticks", folder / "Out", [], ""
+        names = {"Aus ZIP": "a.zip", "Aus 7Z": "b.7z", "Aus TAR": "c.tar.gz"}
+        if not originals.exists():
+            for name in names: make_tree(originals / name)
+        def pack(*command): subprocess.run(command, check=True, cwd=originals, env={**os.environ, "COPYFILE_DISABLE": "1"})
+        pack("zip", "-qry", folder / "a.zip", "Aus ZIP")
+        pack("tar", "--format", "7zip", "-cf", folder / "b.7z", "Aus 7Z")
+        pack("tar", "-czf", folder / "c.tar.gz", "Aus TAR")
+        out.mkdir()
+        (out / "Nothing to pack.txt").write_text("Stow won't ask to pack an empty folder.")
+        stow = self.drive(folder, [folder / name for name in names.values()], ["extract", "pack:Aus ZIP"])
+        for line in stow.follow():
+            if line.startswith("stuck"): problems.append(line.removeprefix("stuck "))
+            if line == "hung": problems.append(f"it stopped answering (after “{last}”)")
+            if line == "gone" and not problems and last != "exited": problems.append(f"it crashed (after “{last}”)")
+            last = line
+        if problems: return problems
+        for name in names: problems += differences(originals / name, out / name, on_a_stick=True)
+        there = {path.name for path in out.iterdir() if not path.name.startswith("._")}
+        if extra := there - {*names, "Nothing to pack.txt", "Aus ZIP.zip"}: problems.append(f"left behind: {', '.join(sorted(extra))}")
+        if "Aus ZIP.zip" not in there: return problems + ["the new archive is missing"]
+        again = self.work / f"again {folder.name}"
+        subprocess.run(["ditto", "-xk", out / "Aus ZIP.zip", again], check=True)
+        # Links and all; what was a program isn't one any more, once it has been on such a disk.
+        return problems + [f"packed again, {problem}" for problem in differences(originals / "Aus ZIP", again / "Aus ZIP", on_a_stick=True)]
 
     def closing(self):
         needs_a_macos_that_shows_it()
@@ -470,7 +518,7 @@ def main():
         for place, copy in check.copies.items():
             if subprocess.run([SCRIPTS / "copy-for-checking.sh", app, copy, f"{IDENTIFIER}.{place}"]).returncode:
                 raise Unchecked("No copy could be made of it, so nothing was checked.")
-        if {"extracting", "closing", "glance"} & set(parts) and b"StowReleaseRun" not in (app / "Contents/MacOS/Stow").read_bytes():
+        if {"extracting", "disks", "closing", "glance"} & set(parts) and b"StowReleaseRun" not in (app / "Contents/MacOS/Stow").read_bytes():
             raise Unchecked("This build has no ReleaseRun, so only the parts folders and opening can check it: --only folders,opening")
         # These two mind neither each other nor what's in front.
         with concurrent.futures.ThreadPoolExecutor() as together: list(together.map(check.run, BESIDE & set(parts)))

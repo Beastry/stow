@@ -251,22 +251,24 @@ enum Main {
         let archive = folder.appending(path: "a.zip"), zip = Process()
         zip.executableURL = URL(filePath: "/usr/bin/zip")
         zip.currentDirectoryURL = tree
-        zip.arguments = ["-q", "-X", "-r", "-s", "64k", archive.path, "."]
+        zip.arguments = ["-q", "-X", "-y", "-r", "-s", "64k", archive.path, "."]
         try zip.run()
         zip.waitUntilExit()
         guard zip.terminationStatus == 0, contents(folder).contains("a.z02") else { throw Problem(text: "zip made no set") }
         return archive
     }
 
+    /// Some disks list "Größe" in another spelling than it was written in, and links need more than a file does.
     static func fill(_ folder: URL, bytes: Int) throws {
         var random = SystemRandomNumberGenerator()
         for index in 0..<10 {
-            let url = folder.appending(path: index < 6 ? "\(index).bin" : "文件夹 \(index % 2)/\(index).bin")
+            let url = folder.appending(path: index < 6 ? "\(index).bin" : "Größe 文件夹 \(index % 2)/\(index).bin")
             try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
             var data = Data(count: bytes)
             data.withUnsafeMutableBytes { for place in $0.bindMemory(to: UInt64.self).indices { $0.bindMemory(to: UInt64.self)[place] = random.next() } }
             try data.write(to: url)
         }
+        try FileManager.default.createSymbolicLink(atPath: folder.appending(path: "shortcut").path, withDestinationPath: "0.bin")
     }
 
     static func contents(_ folder: URL) -> [String] {
@@ -281,6 +283,10 @@ enum Main {
         var result: [String: String] = [:]
         for path in contents(folder) {
             let url = folder.appending(path: path)
+            if let target = try? FileManager.default.destinationOfSymbolicLink(atPath: url.path) {
+                result[path] = "link to \(target)"
+                continue
+            }
             let isFolder = try url.resourceValues(forKeys: [.isDirectoryKey]).isDirectory == true
             result[path] = isFolder ? "folder" : SHA256.hash(data: try Data(contentsOf: url)).description
         }

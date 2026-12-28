@@ -8,7 +8,8 @@ import Darwin
 ///     -StowReleaseRun <folder> -StowReleaseRunSteps close:glance:second:3
 ///     -StowReleaseRunArchives First.zip,Second.zip -StowExtractFolder <folder>/Out
 ///
-/// The steps are `close:<how>:<which window>:<times>`, `extract`, `new-archive` and `glance:<times>`. `close`
+/// The steps are `close:<how>:<which window>:<times>`, `extract`, `pack:<folder in Out>`, `new-archive` and
+/// `glance:<times>`. `close`
 /// always closes the last archive's window: the first archive's needs one archive, a second one's needs two. The
 /// script opens `Out` with the archives, so that Stow may write there with no more rights than a released one
 /// has, and names them, because Stow can't list `<folder>`. Before and after each step Stow prints a
@@ -72,6 +73,7 @@ struct ReleaseRunSession {
                     for round in 0..<rounds { try await close(archives, way, place, round) }
                     withExtendedLifetime(busy) {}
                 case "extract": try await extract()
+                case "pack": try await pack(words.dropFirst().joined(separator: ":"))
                 case "new-archive": try await newArchive()
                 case "glance": try await glance(times: words.count > 1 ? Int(words[1]) ?? 1 : 1)
                 default: return fail("no such step: \(step)")
@@ -181,6 +183,20 @@ struct ReleaseRunSession {
         }
         if let failure { throw Stuck(what: "\(name) wasn't extracted: \(failure.title)") }
         report("extracted \(Int((ContinuousClock.now - started) / .milliseconds(1))) \(name)")
+    }
+
+    /// Something in `Out`, packed beside it, as Pack does once a folder is chosen.
+    private func pack(_ name: String) async throws {
+        let out = folder.appending(path: "Out", directoryHint: .isDirectory)
+        report("pack \(name)")
+        await MemoryRunSession.startPacking(out.appending(path: name), into: out, with: app)
+        var failure: Failure?
+        try await until("\(name) wasn't packed", within: .seconds(120)) {
+            if case .failed(let reason) = app.packing.activity?.phase { failure = reason }
+            return failure != nil || app.packing.activity?.phase == .done
+        }
+        if let failure { throw Stuck(what: "\(name) wasn't packed: \(failure.title)") }
+        report("packed \(name)")
     }
 
     private func glance(times: Int) async throws {

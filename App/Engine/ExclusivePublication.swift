@@ -1,8 +1,10 @@
 import Foundation
 import Darwin
 
-/// Publishes without replacing an existing name. The compatibility copy is visible while it is
-/// written; it is not an atomic publication. Source staging must remain private until commit.
+/// Publishes without replacing an existing name: with one exclusive rename, or where a disk has none, by taking
+/// the name first (`move`). From another disk, and where neither works, the item is copied. That compatibility
+/// copy is visible while it is written; it is not an atomic publication. Source staging must remain private
+/// until commit.
 nonisolated enum ExclusivePublication {
     enum Failure: Error, Sendable {
         case collision
@@ -45,6 +47,10 @@ nonisolated enum ExclusivePublication {
     struct Options: Sendable {
         var destinationIdentity: DirectoryIdentity?
         var forceCopy = false
+        /// Take the name first on a disk that has an exclusive rename.
+        var forceReservation = false
+        /// Test seam: Stow has taken the name, and nothing has been put there yet.
+        var didReserve: (@Sendable (URL) throws -> Void)?
         /// Exercise the native companion protocol on a filesystem without AppleDouble storage.
         var forceMetadataCompanions = false
         var checkCancellation: @Sendable () throws -> Void = { try Task.checkCancellation() }
@@ -139,7 +145,7 @@ nonisolated enum ExclusivePublication {
                     guard fstatat(parentFD, node.name, &current, AT_SYMLINK_NOFOLLOW) == 0,
                           node.fingerprint == Fingerprint(current),
                           ExclusivePublication.matchesManifest(node, parent: parentFD),
-                          renameatx_np(parentFD, node.name, sourceParent, source.lastPathComponent, UInt32(RENAME_EXCL)) == 0 else {
+                          (try? ExclusivePublication.move(node.name, in: parentFD, to: source.lastPathComponent, in: sourceParent)) == 0 else {
                         throw Failure.rollbackIncomplete([target])
                     }
                 } else {
@@ -225,7 +231,10 @@ nonisolated enum ExclusivePublication {
         let sourceParent = open(source.deletingLastPathComponent().path, O_SEARCH | O_NOFOLLOW | O_CLOEXEC)
         guard sourceParent >= 0 else { throw system("open source parent", source) }
         defer { close(sourceParent) }
+        // Only a name written as macOS lists it can be deleted there (`ExFATNames`).
+        let name = isExFAT(parent) ? target.lastPathComponent.decomposedStringWithCanonicalMapping : target.lastPathComponent
         if !options.forceCopy {
+            if isExFAT(sourceParent) { ExFATNames.respell(in: source) }
             var incoming = stat()
             guard fstatat(sourceParent, source.lastPathComponent, &incoming, AT_SYMLINK_NOFOLLOW) == 0 else {
                 throw system("stat source manifest", source)
@@ -235,20 +244,22 @@ nonisolated enum ExclusivePublication {
                 manifest = try captureManifest(name: source.lastPathComponent, parent: sourceParent, target: target,
                                                options: options, checkCancellation: checkCancellation)
             } else { manifest = nil }
-            if renameatx_np(sourceParent, source.lastPathComponent, parent, target.lastPathComponent, UInt32(RENAME_EXCL)) == 0 {
+            let code = try move(source.lastPathComponent, in: sourceParent, to: name, in: parent, reserving: options.forceReservation) {
+                try options.didReserve?(target)
+            }
+            if code == 0 {
                 var status = stat()
-                guard fstatat(parent, target.lastPathComponent, &status, AT_SYMLINK_NOFOLLOW) == 0 else {
+                guard fstatat(parent, name, &status, AT_SYMLINK_NOFOLLOW) == 0 else {
                     throw Failure.rollbackIncomplete([target])
                 }
                 guard (manifest?.fingerprint ?? Fingerprint(incoming)).matchesExceptChangeTime(status) else {
                     throw Failure.rollbackIncomplete([target])
                 }
-                let node = Node(name: target.lastPathComponent, url: target, fd: -1, status: status)
+                let node = Node(name: name, url: target, fd: -1, status: status)
                 node.children = manifest?.children ?? []
                 transferred = true
                 return try Receipt(source: source, target: target, parentFD: parent, node: node, copied: false)
             }
-            let code = errno
             if code == EEXIST || code == ENOTEMPTY { throw Failure.collision }
             guard code == ENOTSUP || code == EXDEV else { throw system("exclusive rename", target, code) }
         }
@@ -257,7 +268,7 @@ nonisolated enum ExclusivePublication {
         }
         var root: Node?
         do {
-            try copy(name: source.lastPathComponent, sourceParent: sourceParent, targetName: target.lastPathComponent,
+            try copy(name: source.lastPathComponent, sourceParent: sourceParent, targetName: name,
                      destinationParent: parent, target: target, options: options, checkCancellation: checkCancellation) { root = $0 }
             try options.checkCancellation(); try checkCancellation()
         } catch {
@@ -270,6 +281,52 @@ nonisolated enum ExclusivePublication {
         }
         transferred = true
         return try Receipt(source: source, target: target, parentFD: parent, node: root!, copied: true)
+    }
+
+    /// Gives an item another place, but never the place of something else. exFAT, FAT and many servers can't promise
+    /// that with a rename. There Stow takes the name first, with an empty folder or file of its own, and the rename
+    /// replaces only that: a folder that has something in it by then can't be replaced, and a file is looked at once
+    /// more. Gives 0 or the reason, `EEXIST` when the name is taken.
+    fileprivate static func move(_ name: String, in parent: Int32, to newName: String, in newParent: Int32, reserving: Bool = false,
+                                 didReserve: () throws -> Void = {}) throws -> Int32 {
+        if !reserving {
+            if renameatx_np(parent, name, newParent, newName, UInt32(RENAME_EXCL)) == 0 { return 0 }
+            guard errno == ENOTSUP else { return errno }
+        }
+        var item = stat(), folder = stat(), found = stat()
+        guard fstatat(parent, name, &item, AT_SYMLINK_NOFOLLOW) == 0, fstat(newParent, &folder) == 0 else { return errno }
+        guard item.st_dev == folder.st_dev else { return EXDEV }
+        // The item's details come along in a file of this name, and would replace another one.
+        if keepsDetailsInFiles(newParent), !newName.hasPrefix("._"),
+           fstatat(newParent, "._" + newName, &found, AT_SYMLINK_NOFOLLOW) == 0 { return EEXIST }
+
+        let isFolder = item.st_mode & S_IFMT == S_IFDIR
+        if isFolder {
+            guard mkdirat(newParent, newName, 0o700) == 0 else { return errno }
+        } else {
+            let made = openat(newParent, newName, O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW | O_CLOEXEC, 0o600)
+            guard made >= 0 else { return errno }
+            close(made)
+        }
+        var reserved = stat()
+        let isKnown = fstatat(newParent, newName, &reserved, AT_SYMLINK_NOFOLLOW) == 0
+        func isStillEmpty() -> Bool {
+            var now = stat()
+            return isKnown && fstatat(newParent, newName, &now, AT_SYMLINK_NOFOLLOW) == 0 && Fingerprint(reserved).owns(now)
+                && (isFolder || now.st_size == 0)
+        }
+        /// Whether nothing of Stow's is left under the name.
+        func giveBack() -> Bool { isStillEmpty() && unlinkat(newParent, newName, isFolder ? AT_REMOVEDIR : 0) == 0 }
+        do { try didReserve() } catch {
+            _ = giveBack()
+            throw error
+        }
+        guard isStillEmpty() else { return EEXIST }
+        if renameat(parent, name, newParent, newName) == 0 { return 0 }
+        let code = errno
+        // Someone else's by now, or a disk where a folder never takes the place of another.
+        guard giveBack() else { return EEXIST }
+        return code == EEXIST || code == ENOTEMPTY ? ENOTSUP : code
     }
 
     /// Snapshot while staging is still private. A top-level directory stamp alone cannot detect
@@ -354,7 +411,7 @@ nonisolated enum ExclusivePublication {
         if fstatat(destinationParent, targetName, &existing, AT_SYMLINK_NOFOLLOW) == 0 { throw Failure.collision }
         if errno != ENOENT { throw system("inspect output name", target) }
         var companion: Node?
-        if (isExFAT(destinationParent) || options.forceMetadataCompanions), !targetName.hasPrefix("._") {
+        if (keepsDetailsInFiles(destinationParent) || options.forceMetadataCompanions), !targetName.hasPrefix("._") {
             let companionName = "._" + targetName
             let companionURL = target.deletingLastPathComponent().appendingPathComponent(companionName)
             let companionFD = openat(destinationParent, companionName, O_RDWR | O_CREAT | O_EXCL | O_NOFOLLOW | O_CLOEXEC, 0o600)
@@ -394,7 +451,7 @@ nonisolated enum ExclusivePublication {
         var metadataComplete = false
         var companionWasConsumed = false
         defer {
-            if isExFAT(destinationParent) { _ = fsync(output) }
+            if keepsDetailsInFiles(destinationParent) { _ = fsync(output) }
             var latest = stat()
             if fstat(output, &latest) == 0 { node.fingerprint = Fingerprint(latest) }
             close(output); node.fd = -1
@@ -475,7 +532,7 @@ nonisolated enum ExclusivePublication {
         }
         // Includes modes, timestamps, ACLs, resource forks and extended attributes. Unsupported
         // metadata is a failure, rather than silently losing an audited staging tree's metadata.
-        if name.hasPrefix("._"), isExFAT(sourceParent), flistxattr(input, nil, 0, 0) < 0, errno == EPERM {
+        if name.hasPrefix("._"), keepsDetailsInFiles(sourceParent), flistxattr(input, nil, 0, 0) < 0, errno == EPERM {
             // FSKit denies xattr APIs on raw helper files themselves. Their metadata payload is
             // the copied data, including when a helper was explicitly selected as the root.
             guard fchmod(output, opened.st_mode & 0o7777) == 0 else { throw system("copy helper mode", target) }
@@ -494,31 +551,33 @@ nonisolated enum ExclusivePublication {
         }
     }
 
-    private static func supportsCompatibilityCopy(_ fd: Int32) -> Bool {
-        var info = statfs()
-        guard fstatfs(fd, &info) == 0 else { return false }
-        let type = withUnsafePointer(to: &info.f_fstypename) {
+    /// The name macOS has for a disk's format: "apfs", "exfat", "msdos" for every FAT, "smbfs".
+    static func type(of info: statfs) -> String {
+        withUnsafePointer(to: info.f_fstypename) {
             $0.withMemoryRebound(to: CChar.self, capacity: Int(MFSTYPENAMELEN)) { String(cString: $0).lowercased() }
         }
-        // APFS/HFS keep xattrs on the owned inode. exFAT needs the explicit companion path
-        // protocol below. Other filesystems retain the previous safe unsupported refusal.
-        return type == "apfs" || type == "hfs" || type == "exfat"
     }
 
-    private static func isExFAT(_ fd: Int32) -> Bool {
+    private static func type(_ fd: Int32) -> String? {
         var info = statfs()
-        guard fstatfs(fd, &info) == 0 else { return false }
-        return withUnsafePointer(to: &info.f_fstypename) {
-            $0.withMemoryRebound(to: CChar.self, capacity: Int(MFSTYPENAMELEN)) {
-                String(cString: $0).lowercased().contains("exfat")
-            }
-        }
+        return fstatfs(fd, &info) == 0 ? type(of: info) : nil
     }
 
-    /// Only native exFAT metadata companions are interpreted; root helper selections never
+    private static func supportsCompatibilityCopy(_ fd: Int32) -> Bool {
+        // APFS/HFS keep xattrs on the owned inode. exFAT and FAT need the explicit companion path
+        // protocol above. Other filesystems retain the previous safe unsupported refusal.
+        ["apfs", "hfs"].contains(type(fd)) || keepsDetailsInFiles(fd)
+    }
+
+    private static func isExFAT(_ fd: Int32) -> Bool { type(fd) == "exfat" }
+
+    /// Whether macOS keeps extended attributes there in a "._" file beside the item's own.
+    private static func keepsDetailsInFiles(_ fd: Int32) -> Bool { ["exfat", "msdos"].contains(type(fd)) }
+
+    /// Only native exFAT and FAT metadata companions are interpreted; root helper selections never
     /// enter this path. Ordinary ._ payloads remain real files and retain exclusive collision rules.
     static func isSemanticCompanion(_ name: String, parent: Int32, requireExFAT: Bool = true) throws -> Bool {
-        guard name.hasPrefix("._"), !requireExFAT || isExFAT(parent) else { return false }
+        guard name.hasPrefix("._"), !requireExFAT || keepsDetailsInFiles(parent) else { return false }
         let paired = String(name.dropFirst(2))
         let input = openat(parent, paired, O_RDONLY | O_NOFOLLOW | O_CLOEXEC)
         guard input >= 0 else { return false }

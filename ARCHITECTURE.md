@@ -116,9 +116,19 @@ a Zstd-in-7Z decoder registration, and TAR pax reading fixes for archives made b
   come as U+EF80–U+EFFF, one for each byte (`addStoredNames`), and are read like those in a ZIP without the flag.
   `tar -C Docs .` on a Mac keeps the top folder's details as `._.`; they go to the folder Stow makes for the contents.
 - **Extraction:** the engine extracts with `-bsp1` progress, and removes links that point outside and
-  device files. Then Stow has the files in private staging on the destination volume, audits them again, and publishes with an exclusive rename. FSKit exFAT uses an exclusive,
-  cancellable copy when that rename is unsupported; partial output is visible during copying.
+  device files. Then Stow has the files in private staging on the destination volume, audits them again, and publishes with an exclusive rename.
   Rollback removes unchanged owned output and reports locations it cannot safely clean up.
+  - *exFAT, FAT and servers have no exclusive rename.* There Stow takes the name first, with an empty folder or
+    file of its own, and renames onto that (`ExclusivePublication.move`): macOS never replaces a folder that has
+    something in it, and an empty file is looked at again right before. Up to 0.1.26 everything was copied a second time
+    instead. That lost against links, refused FAT altogether, and took ten times as long with many small
+    files. The copy is still there for an item from another disk, and where a folder can't be replaced at all;
+    its partial output is visible while it's written.
+  - *Accented names on exFAT* (`ExFATNames`). macOS lists them in one spelling and deletes them only under the one
+    they were written with, so a folder with "Über uns.md" from an archive in it could be renamed but not deleted,
+    and Stow's staging stayed behind. Everything gets the name it's listed under before it's put in place.
+  - `scripts/stress-full-disk.sh` has both kinds of stick, and `check-release-build.py` drives the finished app on them.
+    Servers have only been reasoned about.
   They get to that staging in one of two ways (`Extraction.stage`):
   - *Right into it.* Extract All, Extract Here and extracting a selection to a folder write each file once. Stow makes an empty
     folder in its staging and lets the engine into it with a bookmark in the request, as for
