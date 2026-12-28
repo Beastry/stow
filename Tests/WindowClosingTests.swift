@@ -183,6 +183,30 @@ struct WindowClosingTests {
         }
     }
 
+    /// SwiftUI loses a request for a window it's still closing, as once on a slow Mac. Here the first one for
+    /// the welcome that comes after the close is lost.
+    @Test func aWelcomeThatDoesNotComeIsAskedForAgain() async throws {
+        try await StowWindows.run { stow in
+            let app = stow.app, show = app.showMainWindow
+            defer { app.showMainWindow = show }
+            show()
+            try await stow.until("the welcome") { !stow.open("welcome").isEmpty }
+            let answer = Task.immediate { await app.passwords.ask(stow.question) }
+            var requests = 0
+            app.showMainWindow = {
+                requests += 1
+                if requests > 1 { show() }
+            }
+            stow.open("welcome").first?.performClose(nil)
+            try await stow.until("its sheet") { stow.asks(in: app) }
+            // Once it's there, it isn't brought to the front again and again.
+            try await stow.pass(.milliseconds(1200))
+            #expect(requests == 2)
+            app.passwords.answer("swordfish", to: try #require(app.passwords.question).id)
+            #expect(await answer.value == "swordfish")
+        }
+    }
+
     /// The first archive has closed and another's window is open, so there is no welcome.
     @Test func aQuestionForSeveralArchivesIsAskedBesideAnother() async throws {
         try await StowWindows.run { stow in

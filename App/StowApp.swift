@@ -466,7 +466,20 @@ final class AppState {
     private func comeBack(_ model: BrowserModel?) {
         takeBack(model)
         presentArchive()
+        // SwiftUI loses a request for the welcome while it's still closing it, and on a busy Mac that takes a
+        // while. So Stow looks whether it came. An archive's window is Stow's own.
+        guard workspaceOwner == nil else { return }
+        Task {
+            for _ in 0..<20 {
+                try? await Task.sleep(for: .milliseconds(500))
+                guard !mainWindowDismissed, !hasWelcome, passwords.question != nil else { return }
+                presentArchive()
+            }
+        }
     }
+
+    /// On screen, in the Dock or hidden with Stow.
+    private var hasWelcome: Bool { welcomeWindow.map { $0.isVisible || $0.isMiniaturized } ?? false || NSApp.isHidden }
 
     private func takeBack(_ model: BrowserModel?) {
         // The last one is the one that's shown again.
