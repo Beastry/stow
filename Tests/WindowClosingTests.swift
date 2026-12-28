@@ -379,6 +379,111 @@ struct WindowClosingTests {
         }
     }
 
+    enum NoArchive: CaseIterable { case closedWhileOpening, byTheCommand, broken }
+
+    /// Glance took along what the welcome was showing, and then its archive never came: what still ran was
+    /// in a session without a window, and Stow refused to quit.
+    @Test(arguments: NoArchive.allCases) func workGoesBackWhenGlanceClosesWithoutItsArchive(how: NoArchive) async throws {
+        try await StowWindows.run { stow in
+            let app = stow.app
+            app.presentationDefaults.set("glance", forKey: SettingsKeys.archiveWindowMode)
+            app.showMainWindow()
+            try await stow.until("the welcome") { !stow.open("welcome").isEmpty }
+            app.batch.preview([("a.zip", .done), ("b.zip", .running(0.5))])
+            let work = app.work
+            defer { work.batch.preview([]) }
+            let url = try stow.archive("Next.zip", how == .broken ? .broken : .plain)
+            app.openPreferred(url)
+            let session = try #require(app.archiveSession(for: url))
+            #expect(session.work === work && session.glance.isShown)
+            switch how {
+            case .closedWhileOpening: session.glance.stopOpening()
+            case .byTheCommand: WindowCloseCommand.shared.perform(in: session.glance.window, app: session)
+            case .broken:
+                try await stow.until("why it can't be opened") { session.glance.window?.attachedSheet != nil }
+                try stow.cancel(try #require(session.glance.window?.attachedSheet))
+            }
+            try await stow.until("Glance has gone") { !session.glance.isShown }
+            try await stow.until("nothing of it is left") { app.additionalSessions.isEmpty }
+            #expect(app.work === work && work.session === app)
+        }
+    }
+
+    /// Open in Stow, on Glance's failure card, opens the archive in the full window. What Glance showed comes along.
+    @Test func workStaysWhenTheFullWindowTakesOverFromAnEmptyGlance() async throws {
+        try await StowWindows.run { stow in
+            let app = stow.app
+            app.presentationDefaults.set("glance", forKey: SettingsKeys.archiveWindowMode)
+            app.showMainWindow()
+            try await stow.until("the welcome") { !stow.open("welcome").isEmpty }
+            app.batch.preview([("b.zip", .running(0.5))])
+            let work = app.work
+            defer { work.batch.preview([]) }
+            let url = try stow.archive("Next.zip", .plain)
+            app.openPreferred(url)
+            let session = try #require(app.archiveSession(for: url))
+            session.glance.stopOpening()
+            session.open(url)
+            session.showMainWindow()
+            try await stow.until("the archive") { session.browser?.isListing == false }
+            try await stow.pass(.milliseconds(200))
+            #expect(session.work === work && session.archiveWindow?.isVisible == true)
+        }
+    }
+
+    /// The welcome had results of its own when an archive's window closed with some. Those were gone as soon
+    /// as nothing ran there any more, a failure too.
+    @Test func resultsWaitUntilTheWelcomeIsDoneWithItsOwn() async throws {
+        try await StowWindows.run { stow in
+            let app = stow.app
+            let (session, _) = try await stow.show("Archive.zip", in: .first)
+            let work = session.work, own = app.work
+            defer {
+                work.batch.preview([])
+                own.batch.preview([])
+            }
+            work.batch.preview([("a.zip", .done)])
+            own.batch.preview([("b.zip", .running(0.5))])
+            try await stow.leave(session, .close)
+            try await stow.until("the archive has closed") { session.browser == nil }
+            try await stow.pass(.milliseconds(300))
+            #expect(app.work === own && session.work === work && app.additionalSessions.contains { $0 === session })
+
+            own.batch.preview([])
+            try await stow.until("they're on the welcome") { app.work === work }
+            try await stow.until("nothing of the archive is left") { app.additionalSessions.isEmpty }
+        }
+    }
+
+    /// Both ask on the welcome then, and the second question answered the first with nothing.
+    @Test func aQuestionWaitsForTheOneTheWelcomeAsks() async throws {
+        try await StowWindows.run { stow in
+            let app = stow.app
+            let (session, _) = try await stow.show("Archive.zip", in: .first)
+            let work = session.work, own = app.work
+            defer {
+                work.batch.preview([])
+                own.batch.preview([])
+            }
+            work.batch.preview([("a.zip", .running(0.5))])
+            own.batch.preview([("b.zip", .running(0.5))])
+            let second = PasswordPrompt.Question(archiveName: "a.zip", purpose: .batchExtract, isRetry: false)
+            let answers = (Task.immediate { await own.batch.passwords.ask(stow.question) },
+                           Task.immediate { await work.batch.passwords.ask(second) })
+            #expect(app.passwords.question == stow.question && session.passwords.question == second)
+            session.archiveWindow?.performClose(nil)
+            try await stow.until("the archive has closed") { session.browser == nil }
+            try await stow.pass(.milliseconds(400))
+            #expect(app.passwords.question == stow.question)
+
+            app.passwords.answer("one", to: stow.question.id)
+            #expect(await answers.0.value == "one")
+            try await stow.until("the second question") { app.passwords.question == second }
+            app.passwords.answer("two", to: second.id)
+            #expect(await answers.1.value == "two")
+        }
+    }
+
     /// Checking several archives came to a password as the window closed.
     @Test func aQuestionGoesWithTheWorkThatAsksIt() async throws {
         try await StowWindows.run { stow in

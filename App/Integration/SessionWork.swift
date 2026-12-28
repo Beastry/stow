@@ -31,7 +31,12 @@ final class SessionWork {
     private var asker: AppState? { session.map { $0.usesBrowserWindow || $0.glance.isShown ? $0 : $0.workspace } }
 
     private func ask(_ question: PasswordPrompt.Question) async -> String? {
-        while let asker {
+        while let asker, !Task.isCancelled {
+            // A new question would take the place of the one that's there, and answer it with nothing.
+            guard asker.passwords.question == nil else {
+                try? await Task.sleep(for: .milliseconds(100))
+                continue
+            }
             asked = question.id
             asksAgain = false
             let answer = await asker.passwords.ask(question) { if !asker.glance.isShown { asker.showMainWindow() } }
@@ -66,7 +71,8 @@ extension AppState {
     func giveWorkToWelcome() {
         let root = workspace, work = work
         guard root !== self, !work.isIdle else { return }
-        // The welcome can still have some of its own. This then goes on here, without a window.
+        // The welcome can still have some of its own. This then goes on here, without a window, until the
+        // welcome is done with that (`releaseFinishedWork`).
         if root.work.isIdle { exchangeWork(with: root) }
         work.moveQuestion(from: passwords)
     }

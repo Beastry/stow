@@ -16,11 +16,11 @@ extension AppState {
     }
 
     /// With another of Stow's windows in front, Settings for one, the archive used last. The welcome's
-    /// commands are its own.
+    /// commands are its own, and so are those of a new archive, which its session packs.
     var commandSession: AppState {
         if let focusedArchiveSession { return focusedArchiveSession }
         let root = workspace
-        if let window = NSApp.keyWindow, window === root.welcomeWindow { return root }
+        if let window = NSApp.keyWindow, window === root.welcomeWindow || ArchiveDraft.focused(in: window) != nil { return root }
         return root.lastUsed(root.archiveSessions.filter(\.isOnScreen)) ?? root
     }
 

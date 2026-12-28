@@ -820,7 +820,13 @@ final class AppState {
     func glanceDidClose() {
         // Until it's back, or the full window takes over (`GlanceController.expand`).
         mainWindowDismissed = true
-        guard let model = browser, !model.externalEdits.copies.isEmpty else { return }
+        guard let model = browser else {
+            // Closed before its archive was there, or it couldn't be opened: nothing brings this session back,
+            // unless the full window takes over in the same turn (Open in Stow on the failure card).
+            if workspaceOwner != nil { Task { if hasLeft { leaveWindow() } } }
+            return
+        }
+        guard !model.externalEdits.copies.isEmpty else { return }
         Task {
             // The full window may be taking over.
             try? await Task.sleep(for: .seconds(1))
@@ -868,6 +874,7 @@ final class AppState {
 
     func releaseFinishedWork() {
         for session in additionalSessions { session.releaseFinishedWork() }
+        if hasWorkToTakeBack { additionalSessions.first(where: \.keepsWorkUnseen)?.giveWorkToWelcome() }
         // Write these lists only when something leaves them. ApplicationLifecycle observes both and
         // calls this on every evaluation; even an empty removeAll counts as a change, so it would
         // evaluate again at once, forever, and rebuild the menu bar each time (File › Open Recent
@@ -894,10 +901,14 @@ final class AppState {
         }
     }
 
-    /// A secondary archive session whose window is gone and that has nothing left to finish.
-    private var isFinishedSession: Bool {
-        mainWindowDismissed && !usesBrowserWindow && !glance.isShown && !hasLifetimeWork
-    }
+    /// A secondary archive session whose window is gone and that has nothing left to finish or to show.
+    private var isFinishedSession: Bool { hasLeft && work.isIdle && !hasLifetimeWork }
+    private var hasLeft: Bool { mainWindowDismissed && !usesBrowserWindow && !glance.isShown }
+
+    /// Its window closed while the welcome had work of its own to show. It waits here for its turn.
+    private var keepsWorkUnseen: Bool { hasLeft && !work.isIdle }
+    /// The welcome has nothing more of its own to show, and a closed archive has.
+    var hasWorkToTakeBack: Bool { work.isIdle && additionalSessions.contains(where: \.keepsWorkUnseen) }
 
     private func clearArchive() {
         releaseFinishedWork()
