@@ -332,9 +332,10 @@ Stow stays sandboxed (user-selected files only) and asks for the narrowest acces
   without replacing existing names. Installer packages are unpacked the same way beside the archive;
   Stow doesn't quit by itself while Installer has one, and leaves it there when it's told to.
   `WorkFolders` lists these folders while they exist, with a bookmark, and the next launch removes
-  what a crash or a power cut left. It does the same for the file a save writes beside an archive on
-  a disk with no replacement folder (`.Name.zip.stow-saving-…`), unless the archive itself is gone:
-  then that file can be the only copy, and stays.
+  what a crash or a power cut left, or what was on a disk that went away. One that was moved along
+  with the folder you chose is removed where it is now. It does the same for the file a save writes
+  beside an archive on a disk with no replacement folder (`.Name.zip.stow-saving-…`), unless the
+  archive itself is gone: then that file can be the only copy, and stays.
 - **What Extract and Repack extracted goes with its request.** `AppState.packRequest` removes the
   folder when the request ends (cancelled, replaced, its window gone) and quitting removes the rest.
   A pack that has begun owns it until it's done or can't be tried again. Not the sheet: SwiftUI
