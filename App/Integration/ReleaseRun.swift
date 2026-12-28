@@ -2,18 +2,18 @@ import AppKit
 import Darwin
 
 /// Takes a copy of a finished Stow through what has only ever gone wrong in finished builds: windows that
-/// close while Stow is busy, the way to Glance and back, extracting, quitting.
+/// close while Stow is busy, a new archive's window, the way to Glance and back, extracting, quitting.
 /// `scripts/check-release-build.py` starts the copy, opens the archives with it as Finder would, and says
 ///
 ///     -StowReleaseRun <folder> -StowReleaseRunSteps close:glance:second:3
 ///     -StowReleaseRunArchives First.zip,Second.zip -StowExtractFolder <folder>/Out
 ///
-/// The steps are `close:<how>:<which window>:<times>`, `extract` and `glance:<times>`. `close` always closes the
-/// last archive's window: the first archive's needs one archive, a second one's needs two. The script opens
-/// `Out` with the archives, so that Stow may write there with no more rights than a released one has, and names
-/// them, because Stow can't list `<folder>`. Before and after each step Stow prints a `release-run` line, and
-/// `exited` when it quits in good order: without that one it crashed or was stopped. Nothing here runs without
-/// the argument.
+/// The steps are `close:<how>:<which window>:<times>`, `extract`, `new-archive` and `glance:<times>`. `close`
+/// always closes the last archive's window: the first archive's needs one archive, a second one's needs two. The
+/// script opens `Out` with the archives, so that Stow may write there with no more rights than a released one
+/// has, and names them, because Stow can't list `<folder>`. Before and after each step Stow prints a
+/// `release-run` line, and `exited` when it quits in good order: without that one it crashed or was stopped.
+/// Nothing here runs without the argument.
 @MainActor
 enum ReleaseRun {
     static func start(app: AppState) {
@@ -72,6 +72,7 @@ struct ReleaseRunSession {
                     for round in 0..<rounds { try await close(archives, way, place, round) }
                     withExtendedLifetime(busy) {}
                 case "extract": try await extract()
+                case "new-archive": try await newArchive()
                 case "glance": try await glance(times: words.count > 1 ? Int(words[1]) ?? 1 : 1)
                 default: return fail("no such step: \(step)")
                 }
@@ -142,7 +143,24 @@ struct ReleaseRunSession {
         report("closed \(way.rawValue) \(place.rawValue) \(round)")
     }
 
-    // MARK: - Extracting, Glance
+    // MARK: - A new archive, extracting, Glance
+
+    /// It opens in front of the archive. The first one after a launch with an archive opened behind it, because
+    /// closing a welcome window that wasn't there brought the archive forward.
+    private func newArchive() async throws {
+        func window() -> NSWindow? { ApplicationLifecycle.window(for: "creation", in: NSApp.windows) }
+        report("new-archive")
+        app.beginNewArchive()
+        try await until("the new archive's window didn't open") { window() != nil }
+        // Whatever comes forward after it has done so by then.
+        await settle(.milliseconds(700))
+        guard let window = window(), NSApp.orderedWindows.first(where: { $0.isVisible && $0.canBecomeMain }) === window else {
+            throw Stuck(what: "the new archive's window was behind another one")
+        }
+        app.discardArchiveDraft()
+        try await until("the new archive's window didn't close") { !window.isVisible }
+        await settle(.milliseconds(350))
+    }
 
     private func extract() async throws {
         for session in app.archiveSessions {

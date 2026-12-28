@@ -1082,9 +1082,11 @@ struct StowApp: App {
         }
         let dismiss = dismissWindow
         app.closeCreationWindow = { dismiss(id: "creation") }
-        app.showCreationWindow = {
+        app.showCreationWindow = { [weak app] in
             ApplicationLifecycle.shared.presentWindow("creation") { open(id: "creation") }
-            dismiss(id: "welcome")
+            // Beside an archive the welcome goes by itself (`welcomeIsInTheWay`). Without one yet, SwiftUI would
+            // make it to dismiss it, and a new welcome brings the archive forward, in front of the new one.
+            if app?.archiveSessions.contains(where: \.isOnScreen) != true { dismiss(id: "welcome") }
         }
         SettingsRouter.shared.open = {
             ApplicationLifecycle.shared.presentWindow(ApplicationLifecycle.settingsWindow) { openSettings() }

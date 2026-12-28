@@ -16,7 +16,8 @@ settings and everyone's archives are left alone.
                 them a second time.
     closing     Archive windows close in every way there is, the first archive's and a second one's, while
                 the main thread is busy. SwiftUI used to abort in about one close out of four (#460).
-    glance      To Glance and back, then quit: nothing hangs, nothing crashes, and no process stays behind.
+    glance      New Archive opens in front of the archive. To Glance and back, then quit: nothing hangs, nothing
+                crashes, and no process stays behind.
     group       Not run unless asked for. Stow writes to the App Group it shares with its Finder extension;
                 without it, both use a pasteboard and say nothing, as every release up to 0.1.16 did (#431).
                 Takes a build signed by the team, under its own name. So it's only for a Mac without a Stow,
@@ -379,7 +380,7 @@ class Check:
         zip_of([(f"First/file {n}.txt", b"hello") for n in range(12)], folder / "First.zip")
         problems, sessions, slowest = [], 3, 0
         for _ in range(sessions):
-            stow, last, quitting = self.drive(folder, [folder / "First.zip"], ["glance:3"]), "", None
+            stow, last, quitting = self.drive(folder, [folder / "First.zip"], ["new-archive", "glance:3"]), "", None
             for line in stow.follow():
                 if line == "quitting": quitting = time.monotonic()
                 if line.startswith("stuck"): problems.append(line.removeprefix("stuck "))
@@ -393,7 +394,7 @@ class Check:
             stow.stop()
             if problems: break
         if (reports := self.crash_reports()) and not problems: problems.append(f"macOS wrote {len(reports)} crash reports")
-        return problems, f"{sessions * 3} times to Glance and back, {sessions} quits, the slowest in {slowest:.1f} s"
+        return problems, f"{sessions} new archives in front, {sessions * 3} times to Glance and back, {sessions} quits, the slowest in {slowest:.1f} s"
 
     def group(self):
         signature = subprocess.run(["codesign", "-dv", self.app], capture_output=True, text=True).stderr
