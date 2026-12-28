@@ -43,6 +43,28 @@ struct WindowClosingTests {
         }
     }
 
+    /// Its two seconds were up while a busy Mac held Stow, and the archive closed before the next Pack sheet
+    /// had had a chance to come up.
+    @Test(arguments: Place.allCases) func theArchiveWaitsForItsNextPackSheetOnABusyMac(place: Place) async throws {
+        try await StowWindows.run { stow in
+            let (session, window) = try await stow.show("Archive.zip", in: place)
+            let requests = try ["a.txt", "b.txt"].map(stow.request)
+            requests.forEach(session.askToPack)
+            try await stow.until("the first Pack sheet") { window.attachedSheet != nil }
+            let sheet = try #require(window.attachedSheet)
+            session.closeArchive()
+            try stow.cancel(sheet)
+            let deadline = ContinuousClock.now + .seconds(10)
+            while window.attachedSheet === sheet, ContinuousClock.now < deadline { await Task.yield() }
+            // Already there on a Mac that's busy by itself.
+            if window.attachedSheet == nil { stow.hold(for: 2.2) }
+            try await stow.until("the next Pack sheet") { window.attachedSheet != nil }
+            #expect(session.browser != nil && session.packRequest?.id == requests[1].id)
+            try stow.cancel(try #require(window.attachedSheet))
+            try await stow.until("the archive has closed") { !window.isVisible && session.browser == nil }
+        }
+    }
+
     /// With another archive open, closing the first brings up no welcome. The Pack sheet for what it was
     /// still extracting then had no window, and Stow took itself to be at work.
     @Test func whatTheFirstArchiveExtractedComesUpInTheOthersWindow() async throws {
@@ -81,6 +103,68 @@ struct WindowClosingTests {
             #expect(session.browser === model && stow.app.archiveSessions.contains { $0 === session })
             session.passwords.answer(nil, to: try #require(session.passwords.question).id)
             try await stow.until("Stow has nothing left to do") { !stow.app.isBusy && !stow.app.hasLifetimeWork }
+        }
+    }
+
+    /// The question was there, but not its sheet yet, which takes SwiftUI a few hundredths of a second. The
+    /// window closed in between, and only Quit brought the question back.
+    @Test(arguments: [(Place.first, Leaving.close), (.first, .closeArchive), (.another, .close), (.another, .closeArchive)])
+    func aQuestionThatComesAsTheWindowClosesIsStillAsked(place: Place, leaving: Leaving) async throws {
+        try await StowWindows.run { stow in
+            let (session, window) = try await stow.show("Sealed.zip", .sealed, in: place)
+            let model = try #require(session.browser)
+            var question: PasswordPrompt.Question?
+            model.passwords.ask = { [ask = model.passwords.ask] in
+                let asked = $0
+                let answer = Task.immediate { await ask(asked) }
+                question = session.passwords.question
+                #expect(question != nil && window.attachedSheet == nil)
+                if leaving == .close { window.performClose(nil) } else { session.closeArchive() }
+                return await answer.value
+            }
+            session.extractAndRepack(model)
+            try await stow.until("the question") { question != nil }
+            // Longer than closing takes, so it's the sheet that stays.
+            try await stow.pass(.milliseconds(400))
+            try await stow.until("its sheet") { stow.asks(in: session) }
+            #expect(session.passwords.question == question)
+            session.passwords.answer(nil, to: try #require(question).id)
+            try await stow.until("Stow has nothing left to do") { !stow.app.isBusy && !stow.app.hasLifetimeWork }
+        }
+    }
+
+    /// Several archives extracted at once, or one from Finder's menu, ask in the first window. The welcome
+    /// closed in the same moment.
+    @Test func aQuestionThatComesAsTheWelcomeClosesIsStillAsked() async throws {
+        try await StowWindows.run { stow in
+            let app = stow.app
+            app.showMainWindow()
+            try await stow.until("the welcome") { !stow.open("welcome").isEmpty }
+            let answer = Task.immediate { await app.batch.passwords.ask(stow.question) }
+            let question = try #require(app.passwords.question)
+            stow.open("welcome").first?.performClose(nil)
+            try #require(stow.open("welcome").isEmpty)
+            try await stow.until("its sheet") { stow.asks(in: app) }
+            app.passwords.answer("swordfish", to: question.id)
+            #expect(await answer.value == "swordfish")
+        }
+    }
+
+    /// The first archive has closed and another's window is open, so there is no welcome.
+    @Test func aQuestionForSeveralArchivesIsAskedBesideAnother() async throws {
+        try await StowWindows.run { stow in
+            let app = stow.app
+            _ = try await stow.show("Archive.zip", in: .first)
+            _ = try await stow.show("Other.zip", in: .another)
+            app.closeArchive()
+            try await stow.until("only the other's window") { stow.open("main").isEmpty && !app.usesBrowserWindow }
+            try await stow.pass(.milliseconds(300))
+            try #require(stow.open("welcome").isEmpty)
+            let answer = Task { await app.batch.passwords.ask(stow.question) }
+            try await stow.until("its sheet") { stow.asks(in: app) }
+            app.passwords.answer("swordfish", to: try #require(app.passwords.question).id)
+            #expect(await answer.value == "swordfish")
+            try await stow.until("no welcome beside it") { stow.open("welcome").isEmpty }
         }
     }
 
@@ -371,6 +455,9 @@ private final class StowWindows {
         } while ContinuousClock.now < end
     }
 
+    /// Nothing in Stow gets a turn, as on a Mac that's busy with other things.
+    func hold(for seconds: TimeInterval) { Thread.sleep(forTimeInterval: seconds) }
+
     func until(_ comment: Comment, _ condition: () -> Bool) async throws {
         let deadline = ContinuousClock.now + .seconds(10)
         while !condition(), ContinuousClock.now < deadline { try await pass(.milliseconds(10)) }
@@ -440,6 +527,15 @@ private final class StowWindows {
         try process.run()
         process.waitUntilExit()
         try #require(process.terminationStatus == 0)
+    }
+
+    /// As for one of several archives that are extracted.
+    let question = PasswordPrompt.Question(archiveName: "Sealed.zip", purpose: .batchExtract, isRetry: false)
+
+    /// The question is up in a window that belongs to `session`.
+    func asks(in session: AppState) -> Bool {
+        session.passwords.question != nil
+            && [session.archiveWindow, session.welcomeWindow].contains { $0?.isVisible == true && $0?.attachedSheet != nil }
     }
 
     /// As Finder's Compress with Stow… asks.

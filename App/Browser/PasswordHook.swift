@@ -21,12 +21,10 @@ struct PasswordHook {
     }
 
     /// Asks through the app's password sheet, worded for what the password is for.
-    init(prompt: PasswordPrompt, prepare: @escaping () -> Void = {}) {
+    /// `whenAsked` brings up a window for it.
+    init(prompt: PasswordPrompt, whenAsked: @escaping () -> Void = {}) {
         pendingQuestion = { prompt.question != nil }
-        ask = { question in
-            prepare()
-            return await prompt.ask(question)
-        }
+        ask = { await prompt.ask($0, whenAsked: whenAsked) }
         isWired = true
     }
 
