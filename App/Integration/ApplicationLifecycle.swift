@@ -113,7 +113,9 @@ final class ApplicationLifecycle {
         generation += 1
         let current = generation
         let state = withObservationTracking {
-            residency(of: app)
+            // For `releaseFinishedWork`: says when the welcome's own results have gone.
+            _ = app.hasWorkToTakeBack
+            return residency(of: app)
         } onChange: { [weak self] in
             Task { @MainActor in
                 guard let self, self.generation == current else { return }

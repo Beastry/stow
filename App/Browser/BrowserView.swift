@@ -162,7 +162,6 @@ struct BrowserView: View {
                     editingDelegate.attach(window, model: model, isShown: !app.glance.isShown)
                     model.quickLook.attach(to: window)
                     model.dragOut.install(in: window)
-                    app.glance.prepareMainWindow(window)
                 }
                 .id(ObjectIdentifier(model))
             }

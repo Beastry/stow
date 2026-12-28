@@ -183,14 +183,22 @@ a Zstd-in-7Z decoder registration, and TAR pax reading fixes for archives made b
   Stow, Compress… and Verify open theirs with activation (`HandoffAction.bringsStowForward`, #417).
 - **File types**: Settings › File Types sets Stow as the default per type, remembers the previous
   app and switches back. macOS confirms each change in its own dialog.
+- **Archive windows**: every archive has a session (`AppState`) and an AppKit window
+  (`ArchiveWindowController`) of its own, whichever was opened first. The session that owns the others
+  belongs to the welcome and holds no archive, apart from the design scenes' and some tests'. What runs beside an
+  archive (packing, extracting several, checking) is a `SessionWork`: it goes along from the welcome to
+  the archive opened there, and back once that window has closed. Until 0.1.26 the first archive shared
+  the welcome's session and had a SwiftUI window, so every rule about closing existed twice, and most
+  faults were in only one of them. `WindowSequenceTests` checks that an archive ends the same either way.
 - **Login item & residency**: `SMAppService` remains opt-in. Enable Tray to keep a menu-bar resident
   after normal windows close; with Tray disabled and no pending work, Stow exits. A resident Stow
   gives back what it holds for windows shortly after the last one closes (hidden panels, cached
   previews and images, the engine's connection, then free pages; `ApplicationLifecycle`), and
   its caches under memory pressure. SwiftUI keeps a closed window for its next opening: Welcome,
   Welcome to Stow and Settings swap their content for an empty placeholder a second after they
-  close (`ClosedWindows`); the Browser and the new-archive window let go of their archive and
-  draft instead, as SwiftUI goes on laying out their toolbar items while they're hidden. StowEngine exits a
+  close (`ClosedWindows`); the new-archive window lets go of its draft instead, as SwiftUI goes on
+  laying out its toolbar items while it's hidden. An archive's window isn't SwiftUI's
+  (`ArchiveWindowController`) and goes with its session. StowEngine exits a
   few seconds after its last connection goes (`IdleExit`); launchd starts it again for the next
   operation. From 0.1.16 to 0.1.19 Stow quit instead and kept the Tray in a small menu-bar helper
   (#393). It saved about 17 MB but made two processes share one icon and one drag, so it was

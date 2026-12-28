@@ -364,15 +364,16 @@ struct GlanceTests {
         defer { settings.close() }
         let missing = FileManager.default.temporaryDirectory.appending(path: "Glance \(UUID().uuidString).zip")
 
+        app.presentsArchiveWindows = false
         app.receive([missing])
-        #expect(app.glance.isShown == glanceSetting)
-        #expect(harness.mainClosed == (glanceSetting ? 1 : 0))
-        #expect(harness.mainOpened == (glanceSetting ? 0 : 1))
-        if glanceSetting { #expect(app.glance.pendingName == missing.lastPathComponent) }
+        let session = try #require(app.additionalSessions.first)
+        #expect(session.glance.isShown == glanceSetting && session.isOnScreen)
+        #expect(harness.mainOpened == 0 && !app.glance.isShown, "The archive has its own window")
+        if glanceSetting { #expect(session.glance.pendingName == missing.lastPathComponent) }
 
         let deadline = ContinuousClock.now + .seconds(10)
-        while app.isOpening, ContinuousClock.now < deadline { try await Task.sleep(for: .milliseconds(10)) }
-        #expect(app.openFailure?.url?.lastPathComponent == missing.lastPathComponent)
+        while session.isOpening, ContinuousClock.now < deadline { try await Task.sleep(for: .milliseconds(10)) }
+        #expect(session.openFailure?.url?.lastPathComponent == missing.lastPathComponent)
     }
 
     @Test func settingDefaultsToTheFullWindow() throws {

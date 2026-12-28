@@ -86,10 +86,10 @@ struct SpeedRunSession {
             case .pack: await pack()
             case .rounds: await rounds(archive)
             default:
-                if app.browser == nil {
+                if session.browser == nil {
                     guard await open(archive) else { return finish("it didn't open") }
                 }
-                guard let model = app.browser else { return finish("no browser") }
+                guard let model = session.browser else { return finish("no browser") }
                 switch step {
                 case .browse: await browse(model)
                 case .sort: await sort(model)
@@ -107,18 +107,21 @@ struct SpeedRunSession {
         finish(nil)
     }
 
+    /// The open archive's, and the welcome's without one.
+    private var session: AppState { app.mostRecentArchiveSession }
+
     // MARK: - Steps
 
     private func open(_ archive: URL, _ label: String = "open") async -> Bool {
         let started = ContinuousClock.now
         watch.begin()
         app.openInBrowser(archive)
-        guard await until({ app.browser?.visibleEntries.isEmpty == false || app.openFailure != nil }, timeout: .seconds(300)) else { return false }
+        guard await until({ session.browser?.visibleEntries.isEmpty == false || session.openFailure != nil }, timeout: .seconds(300)) else { return false }
         await settle(.zero)
         let first = ContinuousClock.now - started
-        guard await until({ app.browser?.isListing == false && !app.isOpening }, timeout: .seconds(300)) else { return false }
+        guard await until({ session.browser?.isListing == false && !session.isOpening }, timeout: .seconds(300)) else { return false }
         let full = ContinuousClock.now - started
-        await quiet(started, label, "first=\(first.ms) full=\(full.ms) files=\(app.browser?.archive.files.count ?? 0)")
+        await quiet(started, label, "first=\(first.ms) full=\(full.ms) files=\(session.browser?.archive.files.count ?? 0)")
         return true
     }
 
@@ -281,10 +284,10 @@ struct SpeedRunSession {
     private func verify(_ model: BrowserModel) async {
         let started = ContinuousClock.now
         watch.begin()
-        app.verifyOpenArchive()
-        _ = await until({ app.verify.jobs.first?.isFinished == true }, timeout: .seconds(600))
+        session.verifyOpenArchive()
+        _ = await until({ session.verify.jobs.first?.isFinished == true }, timeout: .seconds(600))
         await quiet(started, "verify", "finished=\((ContinuousClock.now - started).ms)")
-        app.verify.clearFinished()
+        session.verify.clearFinished()
     }
 
     private func edit(_ model: BrowserModel) async {
@@ -307,9 +310,9 @@ struct SpeedRunSession {
         watch.begin()
         var started = ContinuousClock.now
         app.pack([source])
-        guard await until({ app.packRequest != nil }, timeout: .seconds(120)) else { return report("pack-sheet", "failed") }
+        guard await until({ session.packRequest != nil }, timeout: .seconds(120)) else { return report("pack-sheet", "failed") }
         await quiet(started, "pack-sheet", "opened=\((ContinuousClock.now - started).ms)")
-        app.packRequest = nil
+        session.packRequest = nil
         await quiet(.now, nil)
         guard let request = try? await PackRequest.gather([source], exclusions: .load()) else { return }
         // What the window does when someone picks another audience.
@@ -328,11 +331,11 @@ struct SpeedRunSession {
                                        threads: options.effectiveThreads(global: PackPreferences.threads))
             watch.begin()
             started = .now
-            app.packing.start(.init(items: report.items, totalBytes: report.totalBytes, attributes: options.effectiveKeepsMacMetadata,
+            session.packing.start(.init(items: report.items, totalBytes: report.totalBytes, attributes: options.effectiveKeepsMacMetadata,
                                     request: create, name: "Packed", destination: folder.appending(path: "Out", directoryHint: .isDirectory)))
-            _ = await until({ app.packing.activity?.phase == .done }, timeout: .seconds(900))
+            _ = await until({ session.packing.activity?.phase == .done }, timeout: .seconds(900))
             await quiet(started, "pack-\(format.rawValue)", "finished=\((ContinuousClock.now - started).ms)")
-            app.packing.dismiss()
+            session.packing.dismiss()
             await settle(.seconds(1))
         }
         for file in (try? FileManager.default.contentsOfDirectory(at: folder.appending(path: "Out"), includingPropertiesForKeys: nil)) ?? []
@@ -342,14 +345,14 @@ struct SpeedRunSession {
     /// Memory after closing, and after ten more rounds.
     private func rounds(_ archive: URL) async {
         for round in 0...10 {
-            if app.browser == nil {
+            if session.browser == nil {
                 watch.begin()
                 guard await open(archive, "round-\(round)-open") else { return }
             }
             let started = ContinuousClock.now
             watch.begin()
-            for window in NSApp.windows where window.isVisible && window.identifier?.rawValue.hasPrefix("main") == true { window.performClose(nil) }
-            _ = await until({ app.browser == nil }, timeout: .seconds(20))
+            for window in NSApp.windows where window.isVisible && window.identifier?.rawValue.hasPrefix("archive-") == true { window.performClose(nil) }
+            _ = await until({ session.browser == nil }, timeout: .seconds(20))
             await quiet(started, "round-\(round)-closing")
             await settle(.seconds(6))
             report("round-\(round)-closed", "now=\(megabytes(MemoryRun.physicalFootprint()))")

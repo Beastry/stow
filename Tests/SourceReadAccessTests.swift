@@ -208,6 +208,25 @@ struct SourceReadAccessTests {
         #expect(app.openFailure == nil)
     }
 
+    /// Every archive has a session of its own, which would say it again.
+    @Test func theFolderNoticeCountsForEveryWindow() async throws {
+        let folder = try TemporaryFolder()
+        defer { folder.cleanUp() }
+        let app = AppState()
+        var notices = 0
+        for name in ["first.zip", "second.zip"] {
+            let archive = folder.url.appending(path: name)
+            try ZipFixture(entries: [.file("hello.txt", "usable")]).write(to: archive)
+            let session = AppState(workspaceOwner: app)
+            session.sourceReadAccess = unsavableFolderAccess()
+            app.additionalSessions.append(session)
+            session.open(archive)
+            try await waitUntilFinished(session)
+            if try #require(session.browser).sourceAccessNotice != nil { notices += 1 }
+        }
+        #expect(notices == 1)
+    }
+
     @Test func failedOpenDoesNotConsumeTheFolderNotice() async throws {
         let folder = try TemporaryFolder()
         defer { folder.cleanUp() }
@@ -278,7 +297,7 @@ struct SourceAccessPresentationTests {
         return window
     }
 
-    @Test(arguments: ["main", "main-1", "welcome", "welcome-1", "glance"])
+    @Test(arguments: ["archive-1", "welcome", "welcome-1", "glance-1"])
     func archiveWindowOwnsItsPicker(_ identifier: String) {
         let host = window(identifier), settings = window("settings")
         defer { host.orderOut(nil); settings.orderOut(nil) }
@@ -288,7 +307,7 @@ struct SourceAccessPresentationTests {
 
     @Test func unrelatedAndHiddenWindowsUseStandalonePresentation() {
         let settings = window("settings"), onboarding = window("onboarding")
-        let hidden = window("main", visible: false)
+        let hidden = window("archive-1", visible: false)
         defer { settings.orderOut(nil); onboarding.orderOut(nil) }
         #expect(SourceAccessPresentation.parent(keyWindow: settings,
                                                 windows: [settings, onboarding, hidden]) == nil)
@@ -296,14 +315,14 @@ struct SourceAccessPresentationTests {
     }
 
     @Test func occupiedHostAndItsSheetCannotOwnAnotherPicker() {
-        let host = window("main"), sheet = window("welcome", visible: false)
+        let host = window("archive-1"), sheet = window("welcome", visible: false)
         host.beginSheet(sheet)
         defer { host.endSheet(sheet); sheet.orderOut(nil); host.orderOut(nil) }
         #expect(SourceAccessPresentation.parent(keyWindow: sheet, windows: [host, sheet]) == nil)
     }
 
     @Test func activeArchiveWinsOverWelcomeWhenSettingsHasFocus() {
-        let welcome = window("welcome"), browser = window("main"), glance = window("glance")
+        let welcome = window("welcome"), browser = window("archive-1"), glance = window("glance-1")
         defer { welcome.orderOut(nil); browser.orderOut(nil); glance.orderOut(nil) }
         #expect(SourceAccessPresentation.parent(keyWindow: nil, windows: [welcome, browser, glance]) === glance)
         glance.orderOut(nil)

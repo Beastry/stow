@@ -15,7 +15,25 @@ extension AppState {
         }
     }
 
-    var commandSession: AppState { focusedArchiveSession ?? workspace }
+    /// With another of Stow's windows in front, Settings for one, the archive used last. The welcome's
+    /// commands are its own, and so are those of a new archive, which its session packs.
+    var commandSession: AppState {
+        if let focusedArchiveSession { return focusedArchiveSession }
+        let root = workspace
+        if let window = NSApp.keyWindow, window === root.welcomeWindow || ArchiveDraft.focused(in: window) != nil { return root }
+        return root.lastUsed(root.archiveSessions.filter(\.isOnScreen)) ?? root
+    }
+
+    /// Where something for several archives runs and shows its results: in this window, or, once it has closed
+    /// or while the welcome is away, in the archive's used last.
+    var sessionInCharge: AppState {
+        if workspaceOwner != nil { return isOnScreen ? self : workspace.sessionInCharge }
+        return welcomeWindow?.isVisible == true ? self : mostRecentArchiveSession
+    }
+
+    private func lastUsed(_ sessions: [AppState]) -> AppState? {
+        sessions.first { $0.sessionID == lastArchiveSessionID } ?? sessions.last
+    }
 
     func session(owning window: NSWindow?) -> AppState? {
         guard let window else { return nil }
@@ -67,25 +85,25 @@ extension AppState {
 
     func sessionForOpening(_ url: URL) -> AppState {
         let root = workspace
-        if let existing = archiveSession(for: url) { return existing }
-        // An archive takes the welcome's place, and a sheet open on it would start afresh over there, without
-        // what's set up or typed in it.
-        if !root.usesBrowserWindow && !root.glance.isShown && root.packRequests.isEmpty && root.passwords.question == nil { return root }
+        if let existing = archiveSession(for: url) ?? root.archiveSessions.first(where: { $0.takeBackClosedArchive(at: url) }) {
+            return existing
+        }
         let session = AppState(workspaceOwner: root)
         session.presentationDefaults = root.presentationDefaults
         session.presentsArchiveWindows = root.presentsArchiveWindows
         session.glance.presentsWindow = root.glance.presentsWindow && root.presentsArchiveWindows
-        session.showMainWindow = { [weak session] in
-            guard let session else { return }
-            session.prepareToShowMainWindow()
-            guard session.presentsArchiveWindows else { return }
-            if session.archiveWindowController == nil {
-                session.archiveWindowController = ArchiveWindowController(session: session)
-            }
-            session.archiveWindowController?.present()
-        }
+        session.showMainWindow = { [weak session] in session?.showArchiveWindow() }
+        session.takeWorkFromWelcome()
         root.additionalSessions.append(session)
         return session
+    }
+
+    func showArchiveWindow() {
+        prepareToShowMainWindow()
+        guard presentsArchiveWindows else { return }
+        let controller = archiveWindowController ?? ArchiveWindowController(session: self)
+        archiveWindowController = controller
+        controller.present(glance.takeMainWindowAnimation())
     }
 
     func presentArchive() {
@@ -119,10 +137,11 @@ extension AppState {
         destination.showMainWindow()
     }
 
+    /// The archive used last, or one that has closed and isn't finished. With none, the welcome.
     var mostRecentArchiveSession: AppState {
         let root = workspace
-        let available = root.archiveSessions.filter { $0.usesBrowserWindow || $0.glance.isShown }
-        return available.first { $0.sessionID == root.lastArchiveSessionID } ?? available.last ?? root
+        return root.lastUsed(root.archiveSessions.filter { $0.usesBrowserWindow || $0.glance.isShown })
+            ?? root.lastUsed(root.archiveSessions.filter(\.keepsClosedArchive)) ?? root
     }
 
     func presentMostRecentArchive() {
@@ -149,8 +168,7 @@ nonisolated enum ArchiveWindowPlacement {
     }
 }
 
-/// Secondary Browser windows reuse the existing workspace and native toolbar. Their close,
-/// password and edit state belongs to their session, never to the app-wide Welcome scene.
+/// An archive's window. All of them are alike, and each belongs to its archive's session.
 final class ArchiveWindowController: NSWindowController {
     init(session: AppState) {
         let window = NSWindow(contentRect: NSRect(origin: .zero, size: ArchiveWindowPlacement.defaultSize),
@@ -158,10 +176,11 @@ final class ArchiveWindowController: NSWindowController {
                               backing: .buffered, defer: false)
         window.identifier = NSUserInterfaceItemIdentifier("archive-" + session.sessionID.uuidString)
         window.isReleasedWhenClosed = false
+        window.isRestorable = false
         window.tabbingMode = .disallowed
         window.toolbarStyle = .unified
         // The Browser hides its title bar's background (#242). SwiftUI does that only in a window of
-        // its own; without this, another archive's title bar had a band with a line under it.
+        // its own; without this, the title bar had a band with a line under it.
         window.titlebarAppearsTransparent = true
         let host = NSHostingController(rootView: RootView().environment(session))
         host.sceneBridgingOptions = [.title, .toolbars]
@@ -173,10 +192,10 @@ final class ArchiveWindowController: NSWindowController {
         session.archiveWindow = window
     }
 
-    /// Another archive's window opens as the Browser people already have: the size of the front
-    /// Browser window and a step down and to the right of it, or, with none on screen, where the
-    /// Browser was last left. Never placed from whichever window happens to be key (Settings,
-    /// Welcome and Glance are not Browsers), and never at a size of its own.
+    /// With no other archive's window on screen, it opens where one was last left, and its own place is
+    /// remembered from then on. Beside others it gets the size of the front one, a step down and to the right
+    /// of it, and isn't remembered. Never placed from whichever window happens to be key (Settings, Welcome
+    /// and Glance are not Browsers), and never at a size of its own.
     private static func place(_ window: NSWindow, among browsers: [NSWindow]) {
         let front = NSApp.orderedWindows.first { candidate in
             candidate !== window && candidate.isVisible && !candidate.isMiniaturized
@@ -184,15 +203,28 @@ final class ArchiveWindowController: NSWindowController {
         }
         if let front, let visible = (front.screen ?? NSScreen.main)?.visibleFrame {
             window.setFrame(ArchiveWindowPlacement.frame(after: front.frame, visible: visible), display: false)
-        } else if !window.setFrameUsingName(RootView.frameName) {
-            window.center()
+        } else {
+            if !window.setFrameUsingName(RootView.frameName), let visible = (window.screen ?? NSScreen.main)?.visibleFrame {
+                // `center()` puts it above the middle, SwiftUI's windows are in it.
+                window.setFrameOrigin(NSPoint(x: visible.midX - window.frame.width / 2, y: visible.midY - window.frame.height / 2))
+            }
+            if remembersFrame { window.setFrameAutosaveName(RootView.frameName) }
         }
+    }
+
+    /// Where a design scene's window or a test's is doesn't count.
+    private static var remembersFrame: Bool {
+        UserDefaults.standard.string(forKey: "StowScene") == nil && NSClassFromString("XCTestCase") == nil
     }
 
     required init?(coder: NSCoder) { nil }
 
-    func present() {
+    /// `animation` is for when it isn't on screen yet; a window in front of others only comes forward.
+    func present(_ animation: NSWindow.AnimationBehavior) {
         guard let window, let id = window.identifier?.rawValue else { return }
+        window.animationBehavior = animation
         ApplicationLifecycle.shared.presentWindow(id) { window.makeKeyAndOrderFront(nil) }
+        // Whatever shows or closes it next (the Dock, the Window menu, its close button) animates as usual.
+        window.animationBehavior = .default
     }
 }

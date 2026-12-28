@@ -526,7 +526,7 @@ enum DemoScene {
                     NSApp.activate()
                     try? await Task.sleep(for: .milliseconds(200))
                 }
-                NSApp.windows.first { $0.identifier?.rawValue.hasPrefix("main") == true && $0.isVisible }?.makeKeyAndOrderFront(nil)
+                NSApp.windows.first { $0.identifier?.rawValue.hasPrefix("archive-") == true && $0.isVisible }?.makeKeyAndOrderFront(nil)
                 try? await Task.sleep(for: .milliseconds(200))
                 _ = await Prompts.ask(question)
             }
@@ -561,7 +561,7 @@ enum DemoScene {
                 try? await Task.sleep(for: .milliseconds(800))
                 // As after a real open: Stow in front, its window key, so the picker comes down as a sheet.
                 NSApp.activate()
-                NSApp.windows.first { $0.identifier?.rawValue.hasPrefix("main") == true && $0.isVisible }?.makeKeyAndOrderFront(nil)
+                NSApp.windows.first { $0.identifier?.rawValue.hasPrefix("archive-") == true && $0.isVisible }?.makeKeyAndOrderFront(nil)
                 try? await Task.sleep(for: .milliseconds(200))
                 await SourceReadAccess.showPanelForDemo(file, fileOnly: scene == "source-access-file")
             }
@@ -983,7 +983,7 @@ enum DemoScene {
                 // The Browser opens a moment after the welcome window; wait for it rather than
                 // resizing whichever window happens to be up first.
                 // Draft scenes size the new-archive window (#302).
-                let identifier = scene.hasPrefix("draft") ? "creation" : "main"
+                let identifier = scene.hasPrefix("draft") ? "creation" : "archive-"
                 for _ in 0..<20 where scene != "settings" && !NSApp.windows.contains(where: { $0.identifier?.rawValue.hasPrefix(identifier) == true && $0.isVisible }) {
                     try? await Task.sleep(for: .milliseconds(100))
                 }

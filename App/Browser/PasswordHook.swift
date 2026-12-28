@@ -28,6 +28,13 @@ struct PasswordHook {
         isWired = true
     }
 
+    /// For work that changes windows: `prompt` says which one asks now.
+    init(prompt: @escaping () -> PasswordPrompt?, ask: @escaping (Question) async -> String?) {
+        pendingQuestion = { prompt()?.question != nil }
+        self.ask = ask
+        isWired = true
+    }
+
     private init() {
         ask = { _ in nil }
         isWired = false

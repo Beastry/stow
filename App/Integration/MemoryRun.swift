@@ -80,18 +80,19 @@ struct MemoryRunSession {
             // keeps its models in its own function, so this one holds nothing once the window closes.
             guard await browse(archive) else { return fail("Browse.zip didn't open in the Browser") }
             await measure("browser")
-            close("main")
+            close("archive")
             await settle(idle)
             await measure("browser-closed")
         }
 
         if steps.contains(.glance) {
             // Glance.
-            app.glance.open(archive)
+            let glance = app.sessionForOpening(archive).glance
+            glance.open(archive)
             guard await opened() else { return fail("Browse.zip didn't open in Glance") }
             await settle(.seconds(3))
             await measure("glance")
-            app.glance.window?.performClose(nil)
+            glance.window?.performClose(nil)
             await settle(idle)
             await measure("glance-closed")
         }
@@ -101,7 +102,7 @@ struct MemoryRunSession {
             guard await extractAll(archive) else { return fail("Extract All didn't finish") }
             await settle(.seconds(2))
             await measure("extract")
-            close("main")
+            close("archive")
             await settle(idle)
             await measure("extract-closed")
         }
@@ -120,16 +121,16 @@ struct MemoryRunSession {
             // Packing: the Pack sentence for Pack/, then the pack itself into Out/, as Pack does once a
             // folder is chosen.
             app.pack([pack])
-            guard await until({ app.packRequest != nil }) else { return fail("The Pack sentence didn't open") }
+            guard await until({ session.packRequest != nil }) else { return fail("The Pack sentence didn't open") }
             await settle(.seconds(2))
             await measure("pack-sheet")
-            app.packRequest = nil
+            session.packRequest = nil
             await startPacking(pack, into: out)
-            guard await until({ app.packing.activity?.phase == .done }, timeout: .seconds(120)) else {
+            guard await until({ session.packing.activity?.phase == .done }, timeout: .seconds(120)) else {
                 return fail("Packing didn't finish")
             }
             await measure("packing")
-            _ = await until({ app.packing.activity == nil }, timeout: .seconds(15))
+            _ = await until({ session.packing.activity == nil }, timeout: .seconds(15))
             close("welcome")
             await settle(idle)
             await measure("packing-closed")
@@ -163,11 +164,14 @@ struct MemoryRunSession {
         NSApp.terminate(nil)
     }
 
+    /// The open archive's, and the welcome's without one.
+    private var session: AppState { app.mostRecentArchiveSession }
+
     /// The archive is listed and on screen.
     private func opened() async -> Bool {
         let ready = await until({
-            guard let browser = app.browser else { return false }
-            return !app.isOpening && !browser.isListing
+            guard let browser = session.browser else { return false }
+            return !session.isOpening && !browser.isListing
         }, timeout: .seconds(60))
         await settle(.seconds(1))
         return ready
@@ -175,7 +179,7 @@ struct MemoryRunSession {
 
     private func browse(_ archive: URL) async -> Bool {
         app.openInBrowser(archive)
-        guard await opened(), let model = app.browser else { return false }
+        guard await opened(), let model = session.browser else { return false }
         let folders = [""] + model.archive.files.filter(\.isNavigable).map(\.path).sorted()
         for mode in BrowserModel.ViewMode.allCases {
             model.viewMode = mode
@@ -195,7 +199,7 @@ struct MemoryRunSession {
 
     private func extractAll(_ archive: URL) async -> Bool {
         app.openInBrowser(archive)
-        guard await opened(), let model = app.browser else { return false }
+        guard await opened(), let model = session.browser else { return false }
         model.extractAll()
         return await until({ model.activity?.phase == .done }, timeout: .seconds(120))
     }
@@ -219,7 +223,7 @@ struct MemoryRunSession {
                                    level: options.level, password: nil, volumeSize: nil,
                                    keepsMacMetadata: keepsMetadata, verify: false,
                                    threads: options.effectiveThreads(global: PackPreferences.threads))
-        app.packing.start(.init(items: report.items, totalBytes: report.totalBytes, attributes: keepsMetadata,
+        session.packing.start(.init(items: report.items, totalBytes: report.totalBytes, attributes: keepsMetadata,
                                 request: create, name: name, destination: destination))
     }
 

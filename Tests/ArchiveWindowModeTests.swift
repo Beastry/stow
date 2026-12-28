@@ -57,19 +57,16 @@ struct ArchiveWindowModeTests {
         defer { store.removePersistentDomain(forName: name) }
         let app = AppState()
         app.presentationDefaults = store
-        var presented = false
-        app.showMainWindow = {
-            #expect(app.isOpening && app.usesBrowserWindow)
-            #expect(app.browser == nil)
-            presented = true
-        }
+        app.presentsArchiveWindows = false
         app.receive([URL(filePath: "/tmp/missing-\(UUID().uuidString).zip")])
-        #expect(presented)
+        let session = try #require(app.additionalSessions.first)
+        #expect(session.isOpening && session.isOnScreen && session.browser == nil)
+        #expect(app.welcomeIsInTheWay)
         app.mainWindowDidClose(.welcome)
-        #expect(app.isOpening) // An obsolete Welcome cannot cancel Browser's load.
-        app.mainWindowDidClose(.browser)
-        await app.closingArchive?.value
-        #expect(!app.isOpening && app.mainWindowDismissed)
+        #expect(session.isOpening, "The welcome doesn't take it along")
+        session.mainWindowDidClose(.browser)
+        await session.closingArchive?.value
+        #expect(!session.isOpening && session.mainWindowDismissed)
     }
 
     /// A folder handed to Stow (`open -a Stow <folder>`, a launcher) opened an archive window that

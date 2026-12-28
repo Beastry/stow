@@ -380,8 +380,8 @@ struct LinkedSetOpeningTests {
 
     private func opened(_ app: AppState) async throws {
         let deadline = ContinuousClock.now + .seconds(20)
-        while app.isOpening, ContinuousClock.now < deadline { try await Task.sleep(for: .milliseconds(10)) }
-        #expect(!app.isOpening)
+        while app.archiveSessions.contains(where: \.isOpening), ContinuousClock.now < deadline { try await Task.sleep(for: .milliseconds(10)) }
+        #expect(app.archiveSessions.allSatisfy { !$0.isOpening })
     }
 
     /// One window for the set, whichever part it was opened with, and nothing in it can be changed.
@@ -394,15 +394,15 @@ struct LinkedSetOpeningTests {
         let app = try app()
         app.receive(chosen.map { folder.url.appending(path: $0) })
         try await opened(app)
-        let model = try #require(app.browser)
-        #expect(app.openFailure == nil && app.archiveSessions.count == 1)
+        let session = try #require(app.additionalSessions.first), model = try #require(session.browser)
+        #expect(session.openFailure == nil && app.additionalSessions.count == 1)
         #expect(model.archive.name == fixture.main && model.archive.source?.volumes == fixture.names.count)
         #expect(model.editSession.readOnlyReason != nil && model.savedArchiveOffer == nil)
         #expect(Extraction.folderName(for: model.archive) == fixture.stem)
         // Another part of it is the archive that's open.
         app.openPreferred(folder.url.appending(path: fixture.names[1]))
-        #expect(app.browser === model && app.archiveSessions.count == 1)
-        app.mainWindowDidClose(.browser)
+        #expect(session.browser === model && app.additionalSessions.count == 1)
+        session.mainWindowDidClose(.browser)
     }
 
     @Test(arguments: [(SplitFixture.trip, "Trip.z02", "Trip.zip"), (.harbor, "Harbor.part3.rar", "Harbor.part2.rar"),
@@ -415,8 +415,8 @@ struct LinkedSetOpeningTests {
         let app = try app()
         app.receive([folder.url.appending(path: chosen)])
         try await opened(app)
-        let failure = try #require(app.openFailure?.failure)
-        #expect(app.browser == nil && failure.kind == .missingParts && failure.code.description == "OPN-102")
+        let session = try #require(app.additionalSessions.first), failure = try #require(session.openFailure?.failure)
+        #expect(session.browser == nil && failure.kind == .missingParts && failure.code.description == "OPN-102")
         #expect([failure.title, failure.advice].contains { $0.contains(gone) })
     }
 }

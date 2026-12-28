@@ -48,7 +48,7 @@ struct ReleaseRunSession {
         case closeArchive = "close-archive", closeArchiveInGlance = "close-archive-in-glance"
     }
 
-    /// The first archive's window is SwiftUI's; every other one is Stow's own (`ArchiveWindowController`).
+    /// Alone, or beside another archive's window.
     enum Place: String { case first, second }
 
     private struct Stuck: Error { let what: String }
@@ -95,7 +95,7 @@ struct ReleaseRunSession {
     private func close(_ archives: [URL], _ way: Closing, _ place: Place, _ round: Int) async throws {
         for url in archives where !isOpen(url) { try await open(url) }
         guard let url = archives.last, let session = app.archiveSession(for: url),
-              (session.workspaceOwner == nil) == (place == .first) else { throw Stuck(what: "the archives came up in other windows") }
+              (app.archiveSessions.count { $0.browser != nil } == 1) == (place == .first) else { throw Stuck(what: "the archives came up in other windows") }
         switch way {
         case .extracted:
             guard let model = session.browser else { throw Stuck(what: "no archive") }

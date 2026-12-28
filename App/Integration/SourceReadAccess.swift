@@ -109,8 +109,8 @@ enum SourceAccessPresentation {
             guard window.isVisible, window.attachedSheet == nil, window.sheetParent == nil,
                   !(window is NSPanel) else { return nil }
             let id = window.identifier?.rawValue ?? ""
-            if id == GlanceController.windowIdentifier || id.hasPrefix("glance-") { return 0 }
-            if id == "main" || id.hasPrefix("main-") || id.hasPrefix("archive-") { return 1 }
+            if id.hasPrefix("glance-") { return 0 }
+            if id.hasPrefix("archive-") { return 1 }
             if id == "welcome" || id.hasPrefix("welcome-") { return 2 }
             return nil
         }
