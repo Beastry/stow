@@ -200,7 +200,7 @@ is still open). Explicitly deferred work is not a merge or release blocker for t
 
 | # | What | Why it hasn't been done / how to run it |
 | --- | --- | --- |
-| 1 | Signed Finder menu and external drives | The installed, signed release's Finder commands hand work to Stow and show its progress (#393, #419). The menu people arrange themselves, with presets and favorite folders, passed in 0.1.23 (#451). External drives and the rest of the hand-off matrix remain. |
+| 1 | Signed Finder menu and external drives | The installed, signed release's Finder commands hand work to Stow and show its progress (#393, #419). The menu people arrange themselves, with presets and favorite folders, passed in 0.1.23 (#451). Extracting, packing, editing, saving and ejecting passed on a real exFAT drive and on FAT32 images, in the app's windows. Finder's menu on external drives and the rest of the hand-off matrix remain. |
 | 2 | Source/destination folder grants and Finder entry points | Signed-app folder Allow, automatic retry, second file after restart, sibling isolation, wrong-file refusal, Escape and Forget/restart passed. The owner checked opening from WeChat by hand, and #212 is closed (2026-12-25). |
 | 3 | Default app changes and restore | User exercised File Types and confirmed per-type macOS dialogs. Record exact selected types, resulting associations and Switch Back; the full matrix is not yet verified. |
 | 4 | Repair Finder Menu via Settings | Correct installed extension registration verified; the complete System Settings/relaunch recovery workflow remains unverified. |

@@ -125,7 +125,7 @@ struct MemoryRunSession {
             await settle(.seconds(2))
             await measure("pack-sheet")
             session.packRequest = nil
-            await startPacking(pack, into: out)
+            await Self.startPacking(pack, into: out, with: session)
             guard await until({ session.packing.activity?.phase == .done }, timeout: .seconds(120)) else {
                 return fail("Packing didn't finish")
             }
@@ -211,7 +211,7 @@ struct MemoryRunSession {
         return true
     }
 
-    private func startPacking(_ source: URL, into destination: URL) async {
+    static func startPacking(_ source: URL, into destination: URL, with session: AppState) async {
         guard let request = try? await PackRequest.gather([source], exclusions: .load()) else { return }
         var options = PackOptions()
         options.setAudience(PackPreferences.audience())

@@ -92,7 +92,7 @@ nonisolated struct WorkFolders: Sendable {
 
     /// Its work is over.
     func remove(_ folder: URL) {
-        if (try? FileManager.default.removeItem(at: folder)) != nil { return forget(folder) }
+        if ExFATNames.remove(folder) { return forget(folder) }
         // It may have another name by now, as what it was for; have been moved, along with the folder it's in; or be
         // on a disk that went away. What can't be removed now is tried again at the next launch.
         let file = file(for: folder)
@@ -153,6 +153,6 @@ nonisolated struct WorkFolders: Sendable {
         // saved can then be all there is of it, so it stays, and is looked at again next time.
         if let saved, note.replaces != false,
            !Self.exists(folder.deletingLastPathComponent().appending(path: saved.archive).path) { return false }
-        return (try? FileManager.default.removeItem(at: folder)) != nil
+        return ExFATNames.remove(folder)
     }
 }

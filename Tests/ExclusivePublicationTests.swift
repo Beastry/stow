@@ -282,6 +282,114 @@ struct ExclusivePublicationTests {
         }
     }
 
+    // MARK: - Disks without an exclusive rename: USB sticks with exFAT or FAT32
+
+    /// `scripts/stress-full-disk.sh` and `scripts/check-release-build.py` do this on such disks.
+    private static let reserving = ExclusivePublication.Options(forceReservation: true)
+
+    @Test func takingTheNameFirstMovesEverythingThereIsAndCanRollBack() throws {
+        try fixture { source, target in
+            let nested = source.appendingPathComponent("nested"), link = nested.appendingPathComponent("link")
+            try FileManager.default.createDirectory(at: nested, withIntermediateDirectories: true)
+            try Data("x".utf8).write(to: nested.appendingPathComponent("file"))
+            try FileManager.default.createSymbolicLink(atPath: link.path, withDestinationPath: "file")
+            #expect(chmod(nested.path, 0o750) == 0)
+            let receipt = try ExclusivePublication.publishSynchronously(source: source, to: target, options: Self.reserving)
+            #expect(!receipt.usedCopyFallback)
+            #expect(!FileManager.default.fileExists(atPath: source.path))
+            #expect(try FileManager.default.destinationOfSymbolicLink(atPath: target.path + "/nested/link") == "file")
+            #expect(try FileManager.default.attributesOfItem(atPath: target.path + "/nested")[.posixPermissions] as? Int == 0o750)
+            try receipt.rollbackSynchronously()
+            #expect(!FileManager.default.fileExists(atPath: target.path))
+            #expect(try String(contentsOf: nested.appendingPathComponent("file"), encoding: .utf8) == "x")
+        }
+    }
+
+    @Test func takingTheNameFirstMovesFilesAndLinks() throws {
+        try fixture { source, target in
+            try Data("x".utf8).write(to: source)
+            _ = try ExclusivePublication.publishSynchronously(source: source, to: target, options: Self.reserving)
+            #expect(try String(contentsOf: target, encoding: .utf8) == "x")
+        }
+        try fixture { source, target in
+            try FileManager.default.createSymbolicLink(atPath: source.path, withDestinationPath: "nowhere")
+            _ = try ExclusivePublication.publishSynchronously(source: source, to: target, options: Self.reserving)
+            #expect(try FileManager.default.destinationOfSymbolicLink(atPath: target.path) == "nowhere")
+        }
+    }
+
+    /// An empty folder is the one thing a rename would replace.
+    @Test(arguments: [true, false], ["empty folder", "folder", "empty file", "file", "link"])
+    func aNameThatIsTakenIsNeverTakenOver(isFolder: Bool, existing: String) throws {
+        let manager = FileManager.default
+        try fixture { source, target in
+            if isFolder { try manager.createDirectory(at: source, withIntermediateDirectories: false) } else { try Data("new".utf8).write(to: source) }
+            switch existing {
+            case "empty folder", "folder":
+                try manager.createDirectory(at: target, withIntermediateDirectories: false)
+                if existing == "folder" { try Data().write(to: target.appendingPathComponent("theirs")) }
+            case "link": try manager.createSymbolicLink(atPath: target.path, withDestinationPath: "nowhere")
+            default: try Data((existing == "file" ? "theirs" : "").utf8).write(to: target)
+            }
+            var before = stat(), after = stat()
+            #expect(lstat(target.path, &before) == 0)
+            let error = #expect(throws: ExclusivePublication.Failure.self) {
+                _ = try ExclusivePublication.publishSynchronously(source: source, to: target, options: Self.reserving)
+            }
+            guard case .collision = error else { Issue.record("\(String(describing: error))"); return }
+            #expect(lstat(target.path, &after) == 0 && before.st_ino == after.st_ino && before.st_size == after.st_size)
+            #expect(manager.fileExists(atPath: source.path))
+        }
+    }
+
+    /// Between taking the name and the rename, another app can still write there.
+    @Test(arguments: [true, false]) func whatAnotherAppPutsUnderTheNameStays(isFolder: Bool) throws {
+        try fixture { source, target in
+            if isFolder {
+                try FileManager.default.createDirectory(at: source, withIntermediateDirectories: false)
+            } else {
+                try Data("new".utf8).write(to: source)
+            }
+            let theirs = isFolder ? target.appendingPathComponent("theirs") : target
+            let options = ExclusivePublication.Options(forceReservation: true, didReserve: { _ in try Data("theirs".utf8).write(to: theirs) })
+            let error = #expect(throws: ExclusivePublication.Failure.self) {
+                _ = try ExclusivePublication.publishSynchronously(source: source, to: target, options: options)
+            }
+            guard case .collision = error else { Issue.record("\(String(describing: error))"); return }
+            #expect(try String(contentsOf: theirs, encoding: .utf8) == "theirs")
+            #expect(FileManager.default.fileExists(atPath: source.path))
+        }
+    }
+
+    @Test(arguments: [true, false]) func aNameThatWasTakenForNothingIsGivenBack(isFolder: Bool) throws {
+        try fixture { source, target in
+            if isFolder {
+                try FileManager.default.createDirectory(at: source, withIntermediateDirectories: false)
+            } else {
+                try Data("new".utf8).write(to: source)
+            }
+            let options = ExclusivePublication.Options(forceReservation: true, didReserve: { _ in throw CancellationError() })
+            #expect(throws: CancellationError.self) {
+                _ = try ExclusivePublication.publishSynchronously(source: source, to: target, options: options)
+            }
+            #expect(!FileManager.default.fileExists(atPath: target.path))
+            #expect(FileManager.default.fileExists(atPath: source.path))
+        }
+    }
+
+    @Test func respellingLeavesOtherDisksAsTheyAre() throws {
+        try fixture { source, _ in
+            let written = source.path + "/U\u{308}ber.md"
+            try FileManager.default.createDirectory(at: source, withIntermediateDirectories: false)
+            #expect(FileManager.default.createFile(atPath: written, contents: Data("x".utf8)))
+            #expect(!ExFATNames.isExFAT(source.path))
+            ExFATNames.respell(in: source)
+            #expect(try String(contentsOfFile: written, encoding: .utf8) == "x")
+            #expect(ExFATNames.remove(source) && !FileManager.default.fileExists(atPath: source.path))
+            #expect(!ExFATNames.remove(source))
+        }
+    }
+
     @Test func explicitHelperPayloadIsNeverFilteredByPrefix() throws {
         try fixture { source, target in
             try FileManager.default.createDirectory(at: source, withIntermediateDirectories: false)
