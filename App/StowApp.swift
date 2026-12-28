@@ -117,8 +117,9 @@ final class AppState {
     /// The open archive's security scope (Open panel URLs need it claimed; dropped URLs don't).
     private var scopedURL: URL?
     private var sourceGrant: SourceReadAccess.Grant?
-    /// Successful opens warn once per source folder for this app session.
-    private var warnedSourceFolders: Set<String> = []
+    /// Successful opens warn once per source folder while Stow runs, whichever window they're in: the first
+    /// session's counts.
+    @ObservationIgnored private var warnedSourceFolders: Set<String> = []
     var sourceReadAccess = SourceReadAccess()
 
     /// Brings back the main window (it may have been closed while Stow kept running).
@@ -262,7 +263,7 @@ final class AppState {
                 // Edits made in other apps that were kept for this archive (#449).
                 browser?.externalEdits.adopt()
                 if let recovered, let error = recovered.persistenceError, let browser,
-                   warnedSourceFolders.insert(recovered.url.standardizedFileURL.path).inserted {
+                   workspace.warnedSourceFolders.insert(recovered.url.standardizedFileURL.path).inserted {
                     browser.sourceAccessNotice = Self.unsavedSourceAccess(error)
                 }
             } catch {

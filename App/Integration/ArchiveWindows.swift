@@ -176,6 +176,7 @@ final class ArchiveWindowController: NSWindowController {
                               backing: .buffered, defer: false)
         window.identifier = NSUserInterfaceItemIdentifier("archive-" + session.sessionID.uuidString)
         window.isReleasedWhenClosed = false
+        window.isRestorable = false
         window.tabbingMode = .disallowed
         window.toolbarStyle = .unified
         // The Browser hides its title bar's background (#242). SwiftUI does that only in a window of
@@ -203,7 +204,10 @@ final class ArchiveWindowController: NSWindowController {
         if let front, let visible = (front.screen ?? NSScreen.main)?.visibleFrame {
             window.setFrame(ArchiveWindowPlacement.frame(after: front.frame, visible: visible), display: false)
         } else {
-            if !window.setFrameUsingName(RootView.frameName) { window.center() }
+            if !window.setFrameUsingName(RootView.frameName), let visible = (window.screen ?? NSScreen.main)?.visibleFrame {
+                // `center()` puts it above the middle, SwiftUI's windows are in it.
+                window.setFrameOrigin(NSPoint(x: visible.midX - window.frame.width / 2, y: visible.midY - window.frame.height / 2))
+            }
             if remembersFrame { window.setFrameAutosaveName(RootView.frameName) }
         }
     }

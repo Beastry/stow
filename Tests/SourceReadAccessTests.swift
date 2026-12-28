@@ -208,6 +208,25 @@ struct SourceReadAccessTests {
         #expect(app.openFailure == nil)
     }
 
+    /// Every archive has a session of its own, which would say it again.
+    @Test func theFolderNoticeCountsForEveryWindow() async throws {
+        let folder = try TemporaryFolder()
+        defer { folder.cleanUp() }
+        let app = AppState()
+        var notices = 0
+        for name in ["first.zip", "second.zip"] {
+            let archive = folder.url.appending(path: name)
+            try ZipFixture(entries: [.file("hello.txt", "usable")]).write(to: archive)
+            let session = AppState(workspaceOwner: app)
+            session.sourceReadAccess = unsavableFolderAccess()
+            app.additionalSessions.append(session)
+            session.open(archive)
+            try await waitUntilFinished(session)
+            if try #require(session.browser).sourceAccessNotice != nil { notices += 1 }
+        }
+        #expect(notices == 1)
+    }
+
     @Test func failedOpenDoesNotConsumeTheFolderNotice() async throws {
         let folder = try TemporaryFolder()
         defer { folder.cleanUp() }

@@ -136,6 +136,8 @@ final class GlanceController: NSObject, NSWindowDelegate {
         didSet {
             UserDefaults.standard.set(isPinned, forKey: SettingsKeys.glancePinned)
             window?.level = isPinned ? .floating : .normal
+            // The welcome's menu has no other Glance to go by.
+            if let menu = app?.workspace.glance, menu !== self, menu.isPinned != isPinned { menu.isPinned = isPinned }
         }
     }
     /// The archive being opened into Glance (from Finder or Quick Look) until it's listed.
