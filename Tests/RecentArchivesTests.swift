@@ -261,9 +261,10 @@ struct RecentArchivesTests {
         try FileManager.default.removeItem(at: gone)
         app.openRecent(try #require(app.recents.visible.first))
         let deadline = ContinuousClock.now + .seconds(10)
-        while app.isOpening, ContinuousClock.now < deadline { try await Task.sleep(for: .milliseconds(10)) }
-        #expect(app.openFailure?.failure.kind == .fileGone)
-        #expect(app.openFailure?.failure.title.contains("gone.zip") == true)
+        let session = try #require(app.additionalSessions.first)
+        while session.isOpening, ContinuousClock.now < deadline { try await Task.sleep(for: .milliseconds(10)) }
+        #expect(session.openFailure?.failure.kind == .fileGone)
+        #expect(session.openFailure?.failure.title.contains("gone.zip") == true)
     }
 
     @Test func aFolderDroppedOnTheWelcomeIsPackedWhateverItsName() throws {
