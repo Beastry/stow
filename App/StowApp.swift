@@ -456,9 +456,7 @@ final class AppState {
     }
 
     /// It comes back when its step fails, too. Nobody was told otherwise, and Stow took itself to be at work.
-    /// The welcome can ask for a password, but has no place for a failure, so the archive takes over from it.
-    /// Not from another archive opened here since, nor from a sheet on the welcome: a click on the Dock icon
-    /// shows it once those have gone.
+    /// Not while its session shows or asks something else: a click on the Dock icon brings it back then.
     private func comeBackWithFailure(_ model: BrowserModel?) {
         guard browser === model ? windowIsGone : browser == nil && !isOpening && packRequests.isEmpty && passwords.question == nil
         else { return }
