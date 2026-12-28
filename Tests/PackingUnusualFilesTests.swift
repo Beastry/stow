@@ -212,6 +212,23 @@ struct PackingUnusualFilesTests {
         #expect(try await ArchiveEngine.shared.list(archive).entries.map(\.path).contains("Project/a.txt"))
     }
 
+    /// An empty `.Trashes` file keeps macOS from making the folder on a USB stick. It was taken for one that can't
+    /// be read, and the folder listed after it was left out along with it.
+    @Test func aFileNamedLikeADisksOwnFolderTakesNoOtherWithIt() throws {
+        let own = [".Trashes", ".Spotlight-V100", ".fseventsd", ".TemporaryItems"]
+        var files: [String: String] = [:]
+        // The disk decides on the order: some of these come before a folder wherever it is.
+        for number in 0..<6 {
+            files["d\(number)/file.txt"] = "\(number)"
+            for name in own { files["d\(number)/\(name)"] = ""; files["d\(number)/e/\(name)"] = "" }
+        }
+        for name in own { files[name] = "" }
+        let place = try Place(files)
+        defer { place.cleanUp() }
+        let inside = try FileManager.default.subpathsOfDirectory(atPath: place.project.path)
+        #expect(PackRequest.collect([place.project]).files.map(\.path).sorted() == (["Project"] + inside.map { "Project/" + $0 }).sorted())
+    }
+
     // MARK: Nothing is left out quietly
 
     /// The engine's own disk takes "a.txt" and "A.txt" for one file, so one replaced the other.

@@ -253,12 +253,14 @@ nonisolated struct PackRequest: Identifiable, Sendable {
             // By its place in the walk: a folder in /tmp or /var is also in /private, and a broken link
             // keeps the longer of the two paths.
             let relative = child.pathComponents.suffix(walker.level).joined(separator: "/")
-            // A disk's own Trash and index, which the system lets nobody read, are nothing to pack.
-            if MacHelperFiles.isVolumeBookkeeping(child.lastPathComponent), !TreeStream.isReadable(child.path, folder: true) {
+            let file = file(at: child, path: name + "/" + relative)
+            // A disk's own Trash and index, which the system lets nobody read, are nothing to pack. A file with
+            // such a name, which keeps macOS from making the folder, is: it's like any other.
+            if file.isFolder, MacHelperFiles.isVolumeBookkeeping(child.lastPathComponent),
+               !TreeStream.isReadable(child.path, folder: true) {
                 walker.skipDescendants()
                 continue
             }
-            let file = file(at: child, path: name + "/" + relative)
             let goesIn = add(file, level: walker.level)
             guard file.isFolder else { continue }
             if goesIn { addLookalikes(in: child, path: file.path, level: walker.level + 1) } else { walker.skipDescendants() }
