@@ -834,6 +834,9 @@ line up; a folder that can open shows Finder's chevron, turned down when open, a
 display budget the last line says “Plus 1,204 more not listed here. Open in Stow to see everything.”
 A lone top folder is open from the start, and so is a lone folder inside it: a zipped folder or a disk image
 would otherwise be a preview of one line. An archive with nothing in it says so, in the window's words.
+Where Stow is the app for the file, macOS puts *Open with Stow* above the preview, so the header has no *Open in
+Stow* then: two buttons that do the same are one too many (user's remark, 2026-12-29). For most archives macOS's
+button says *Uncompress* or *Mount*, and ours stays.
 
 **Editing in another app (#449).** *Edit in Another App ▸* sits under *Open* in a file's menu, laid out as
 Finder's Open With: the usual editor first, the others by name, then *Other…*. The Edit menu has the plain
