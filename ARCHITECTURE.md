@@ -477,7 +477,8 @@ Updates…, and General › Updates in Settings). The feed is the `appcast.xml` 
 `SUPublicEDKey` in `project.yml`) as well as Developer ID–signed and notarized. Stow stays
 sandboxed: Sparkle's downloader service fetches the feed and the update,
 and its installer service replaces the app; a restart into an update waits until extracting,
-packing or opening finishes (`App/Updates`). Debug, ad-hoc, test and `-Stow…` demo runs never
+packing or opening finishes (`App/Updates`). Sparkle takes no check by hand while it checks or
+downloads by itself, so Stow keeps the request and makes it right after (`UpdateCheckRequest`). Debug, ad-hoc, test and `-Stow…` demo runs never
 start Sparkle, so they never contact the update feed or show an update prompt.
 
 The Tray isn't saved across a quit, except one Stow makes to relaunch itself (#437, #440): Install
