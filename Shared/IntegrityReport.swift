@@ -69,6 +69,12 @@ nonisolated extension SevenZip {
         /// The reason 7-Zip gave for the first damaged file.
         private(set) var reason = "Data Error"
 
+        /// "ERROR: Data Error : #0" is about a block of a 7z, by its number: after the files in it came something
+        /// that makes no sense. A wrong password does that to one archive in 256. A file can be called "#0" too.
+        static func mayBeBlock(_ name: some StringProtocol) -> Bool {
+            name.first == "#" && name.count > 1 && name.dropFirst().allSatisfy { $0.isASCII && $0.isNumber }
+        }
+
         init(_ errors: String) {
             for line in errors.split(whereSeparator: \.isNewline) where line.hasPrefix("ERROR: ") {
                 let parts = line.dropFirst("ERROR: ".count).split(separator: " : ", maxSplits: 1)
@@ -204,7 +210,11 @@ nonisolated extension SevenZip {
         do {
             try Self.check(result)
         } catch {
-            let problems = TestProblems(result.errors)
+            var problems = TestProblems(result.errors)
+            if problems.damaged.contains(where: TestProblems.mayBeBlock) {
+                let files = try await paths(in: input, types: types, password: password)
+                problems.damaged.removeAll { TestProblems.mayBeBlock($0) && !files.contains($0) }
+            }
             let isDamage = error.failure == .failed || (error.failure == .wrongPassword && problems.refused.isEmpty)
             if error.failure == .wrongPassword, !problems.refused.isEmpty,
                try await opensSome(password, of: input, types: types, failed: problems.refused.count + problems.unclear.count) {
@@ -220,6 +230,12 @@ nonisolated extension SevenZip {
             damage.damage = names
             throw damage
         }
+    }
+
+    /// What's in the archive; empty when it doesn't list with `password`.
+    private func paths(in input: Prepared, types: [String], password: String?) async throws(EngineError) -> Set<String> {
+        let result = try await read(["l", "-slt", "-sccUTF-8"] + types + [input.path], input: input, password: password)
+        return Set(Self.parseSections(result.output) { $0["Path"] }?.items ?? [])
     }
 
     /// A ZIP can lock each file with its own password: this one fits some of them.
