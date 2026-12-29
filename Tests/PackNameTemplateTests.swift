@@ -171,4 +171,25 @@ struct PackNamingTests {
         field.fill(with: try naming("{name} {date}"))
         #expect(field.text == "Site 2026-12-22", "An emptied field starts over")
     }
+
+    @Test(arguments: [
+        (["Project-01.txt", "Project-02.txt"], "Project"), (["Project 9.txt", "Project 10.txt", "Project 11.txt"], "Project"),
+        (["Report.pdf", "Report.docx"], "Report"), (["Site.tar.gz", "Site.zip"], "Site"), (["Report.pdf", "Report 2.pdf"], "Report"),
+        (["Scan (1).pdf", "Scan (2).pdf"], "Scan"), (["2024-01 Report", "2024-02 Report"], nil), (["照片1.jpg", "照片2.jpg"], "照片"),
+        (["季度报告（一）.docx", "季度报告（二）.docx"], "季度报告"), (["项目计划.docx", "项目预算.docx"], nil), (["Holiday Beach.jpg", "Holiday Boat.jpg"], "Holiday"),
+        (["Report.pdf", "Reporting.pdf"], nil), (["The Cat.txt", "The Dog.txt"], nil), (["a.txt", "b.txt"], nil), (["1.txt", "2.txt"], nil),
+        (["..config-1", "..config-2"], "config"), (["Résumé-1.pdf", "Re\u{301}sume\u{301}-2.pdf"], "Résumé"), (["Alone.txt"], nil), ([], nil),
+        (["Project-01.txt", "Project-02.txt", "Notes.txt"], nil),
+    ] as [([String], String?)])
+    func severalItemsGetTheNameTheyShare(_ names: [String], _ shared: String?) {
+        #expect(PackRequest.sharedName(of: names) == shared)
+    }
+
+    @Test func aSharedNameIsUsedEverywhere() {
+        let several = request(("Project-01.txt", false), ("Project-02.txt", false))
+        #expect(several.suggestedName == "Project" && several.sourceName == "Project")
+        let items = ["Project-01.txt", "Project-02.txt"].map { URL(filePath: "/tmp/\($0)") }
+        #expect(QuickCompress.destination(for: items) { _ in false }.lastPathComponent == "Project.zip")
+        #expect(QuickCompress.destination(for: items) { $0.lastPathComponent == "Project.zip" }.lastPathComponent == "Project 2.zip")
+    }
 }

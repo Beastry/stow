@@ -232,7 +232,8 @@ final class ArchiveDraft: Identifiable {
             var request = PackRequest(files: refreshed, roots: roots.map(\.path),
                                       directory: GatherDestination.suggestion(for: origins, remembered: GatherDestination.remembered()))
             request.origins = origins
-            request.suggestedNameOverride = name
+            // Until it has a name of its own.
+            request.suggestedNameOverride = name == String(localized: "Untitled Archive") ? PackRequest.sharedName(of: request.roots) ?? name : name
             request.initialFormat = format
             request.exclusions = addedWith
             request.leftOut = leftOut

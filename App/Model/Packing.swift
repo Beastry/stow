@@ -63,10 +63,11 @@ nonisolated struct PackRequest: Identifiable, Sendable {
 
     var isSample: Bool { files.allSatisfy { $0.source == nil } }
 
-    /// "Project" for one folder, "Report" for one file, "Archive" for several (as Archive Utility does).
+    /// "Project" for one folder, "Report" for one file. For several what their names share, otherwise "Archive"
+    /// (as Archive Utility does).
     var suggestedName: String {
         if let suggestedNameOverride { return suggestedNameOverride }
-        guard roots.count == 1, let root = roots.first else { return "Archive" }
+        guard roots.count == 1, let root = roots.first else { return Self.sharedName(of: roots) ?? "Archive" }
         let isFolder = files.first { $0.path == root }?.isFolder ?? files.contains { $0.path != root && PathParts.contains($0.path, in: root) }
         let stem = (root as NSString).deletingPathExtension
         return isFolder || stem.isEmpty ? root : stem
@@ -142,6 +143,32 @@ nonisolated struct PackRequest: Identifiable, Sendable {
     func contents(_ rules: PackContents.Rules, overrides: [String: String] = [:]) -> PackContents {
         if overrides.isEmpty, let prepared, prepared.rules == rules { return prepared }
         return PackContents(of: files, leftOut: leftOut, rules: rules, overrides: overrides)
+    }
+
+    /// "Project" for "Project-01.txt" and "Project-02.txt" (#566), nil for names that have no clear start in common:
+    /// either only numbers follow it, or it's at least half of each name. It ends where a word does.
+    static func sharedName(of names: [String]) -> String? {
+        guard names.count > 1, names.count <= 10_000 else { return nil }
+        let stems = names.map { Array(stem(of: $0, isFolder: false)) }
+        var shared = stems[0][...]
+        for stem in stems.dropFirst() {
+            shared = shared[..<zip(shared, stem).prefix { $0 == $1 }.count]
+            if shared.isEmpty { return nil }
+        }
+        // Not within a number or a word: "Project-0", "Holiday B".
+        func isCut(_ kind: (Character) -> Bool) -> Bool {
+            shared.last.map(kind) == true && stems.contains { $0.count > shared.count && kind($0[shared.count]) }
+        }
+        while isCut(\.isNumber) { shared.removeLast() }
+        if isCut(\.isLetter) { while shared.last?.isLetter == true { shared.removeLast() } }
+        let isSeries = stems.allSatisfy { !$0[shared.count...].contains(where: \.isLetter) }
+        func isFiller(_ character: Character) -> Bool { !character.isLetter && !character.isNumber }
+        while shared.last.map(isFiller) == true { shared.removeLast() }
+        while shared.first.map(isFiller) == true { shared.removeFirst() }
+        // Two characters say something in Chinese, hardly in English.
+        guard shared.contains(where: \.isLetter), shared.count >= (shared.allSatisfy(\.isASCII) ? 3 : 2),
+              isSeries || stems.allSatisfy({ shared.count * 2 >= $0.count }) else { return nil }
+        return String(shared)
     }
 
     /// An item's name without its extension, compound ones included. A folder's is all name.

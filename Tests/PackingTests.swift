@@ -949,7 +949,7 @@ struct PackPlanTests {
         #expect(one.suggestedName == "Report")
         let two = PackRequest.collect([a.appending(path: "Report.pdf"), b.appending(path: "Report.pdf")])
         #expect(two.roots == ["Report.pdf", "Report 2.pdf"])
-        #expect(two.suggestedName == "Archive")
+        #expect(two.suggestedName == "Report")
         let folderRequest = PackRequest.collect([a])
         #expect(folderRequest.suggestedName == "a")
         #expect(folderRequest.files.map(\.path) == ["a", "a/Report.pdf"])

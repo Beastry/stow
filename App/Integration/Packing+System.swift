@@ -38,7 +38,7 @@ enum QuickCompress {
             // Leaves room for the extension and a number.
             stem = (base.isEmpty ? name : base).truncated(toBytes: PackNameTemplate.maximumBytes)
         } else {
-            stem = "Archive"
+            stem = PackRequest.sharedName(of: items.map(\.lastPathComponent))?.truncated(toBytes: PackNameTemplate.maximumBytes) ?? "Archive"
         }
         let ext = format.fileExtension
         var attempt = 1
