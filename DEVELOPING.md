@@ -42,6 +42,13 @@ package's checkout (`build/SourcePackages/checkouts/zstd` after a build) to cove
 `TEST_RUNNER_STOW_STRESS_SEED`; for files past 4 GiB, `TEST_RUNNER_STOW_STRESS_BYTES=4594967296`, with
 10 GB free.
 
+`ArchiveTruthTests` makes archives of its own, locked in every way, damaged and cut off, and compares what Stow says
+of each with what was done to it: a wrong password isn't damage, damage isn't a wrong password, and only the files
+that are damaged are named. CI does the same 60 each time; `TEST_RUNNER_STOW_TRUTH_ARCHIVES=3000` does others, at
+random (two to three minutes), and `TEST_RUNNER_STOW_TRUTH_SEED` starts at one that was printed. An archive that Stow
+is wrong about is printed as well, in pieces of Base64: the test's sandbox lets it write nowhere you can read. Add a
+test of its own to `UntrueAnswerTests` for what it finds, so that CI needs no luck to see it again.
+
 Memory (#441): `scripts/measure-memory.sh [Stow.app]` measures a Release build (default
 `build/Build/Products/Release/Stow.app`, from `xcodebuild … -configuration Release`) over one fixed
 session: launch, the Tray with files in it, the Browser in every view and folder, Glance, Extract

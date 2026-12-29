@@ -181,6 +181,8 @@ a Zstd-in-7Z decoder registration, and TAR pax reading fixes for archives made b
     with "a miscellaneous error" and nothing on screen. The button did nothing up to and including 0.1.27. The engine is an
     ordinary sandboxed service, which may. It opens the Stow.app it's in, and only that. The preview sends it
     a bookmark of the file, and says so when Stow couldn't be opened.
+  - *Only where the panel's own button doesn't open Stow.* The extension asks Launch Services for the file's app,
+    which its sandbox allows (`PreviewViewController.isOpenedByStow`). When it can't tell, the button is there.
   - *Such an archive is Stow's to read, not to replace,* because a preview has no more than that to pass on. Finder's
     own open gives both. So saving asks for the folder first (`ArchiveSaver.needsFolder`), and Open Recent
     keeps a read-only bookmark, the only one macOS makes then (`RecentArchives.bookmark`).

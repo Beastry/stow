@@ -35,7 +35,9 @@ final class PreviewViewController: NSViewController, QLPreviewingController {
         case .fallback(let fallback):
             Self.log.info("Fallback for \(url.lastPathComponent, privacy: .public): \(fallback.title, privacy: .public) — \(fallback.message, privacy: .public)")
         }
-        let host = NSHostingView(rootView: ArchivePreview(content: content, openInStow: { await Self.openInStow(url) }))
+        var preview = ArchivePreview(content: content)
+        if !Self.isOpenedByStow(url) { preview.openInStow = { await Self.openInStow(url) } }
+        let host = NSHostingView(rootView: preview)
         host.translatesAutoresizingMaskIntoConstraints = false
         view.addSubview(host)
         NSLayoutConstraint.activate([
@@ -44,6 +46,15 @@ final class PreviewViewController: NSViewController, QLPreviewingController {
             host.topAnchor.constraint(equalTo: view.topAnchor),
             host.bottomAnchor.constraint(equalTo: view.bottomAnchor),
         ])
+    }
+
+    /// Whether Stow is the app for this file already. The panel has its own button for that app, just above the
+    /// preview, and two of them did the same. For most archives it says Uncompress or Mount instead.
+    private static func isOpenedByStow(_ url: URL) -> Bool {
+        guard let opener = NSWorkspace.shared.urlForApplication(toOpen: url) else { return false }
+        let stow = Bundle.main.bundleURL.deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+        return opener.standardizedFileURL == stow.standardizedFileURL
+            || Bundle(url: opener)?.bundleIdentifier.map { $0 == Bundle(url: stow)?.bundleIdentifier } ?? false
     }
 
     /// macOS lets a Quick Look preview open nothing, neither a file nor a link nor an app (`lsopen` in its

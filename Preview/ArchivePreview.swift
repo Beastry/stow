@@ -7,7 +7,7 @@ import UniformTypeIdentifiers
 /// process without the app's tokens, so the values are written out here.
 struct ArchivePreview: View {
     let content: ArchivePreviewContent
-    /// Says whether Stow opened the archive. Nil hides the button (no app to hand over to).
+    /// Says whether Stow opened the archive. Nil hides the button: the panel's own already opens Stow.
     var openInStow: OpenInStow?
     typealias OpenInStow = @MainActor () async -> Bool
 
