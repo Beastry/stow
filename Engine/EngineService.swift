@@ -1,3 +1,4 @@
+import CoreServices
 import Foundation
 import Synchronization
 
@@ -499,6 +500,27 @@ final class EngineService: NSObject, EngineXPCProtocol, Sendable {
     func cancel(operation: String) {
         if let task = running.withLock({ $0[operation] }) { task.cancel() }
         else { discard(operation: operation) }
+    }
+
+    /// `LSOpenFromURLSpec` rather than `NSWorkspace`, which would bring all of AppKit into the engine.
+    func openInStow(_ file: Data, reply: @escaping @Sendable (NSError?) -> Void) {
+        guard let app = EngineContract.app(around: Bundle.main.bundleURL) else {
+            return reply(CocoaError(.fileNoSuchFile) as NSError)
+        }
+        do {
+            // Stow gets into the file because the engine does, so the access has to last until it's opened.
+            let access = try SharedFolder(bookmark: file)
+            let stow = app as CFURL, files = [access.url] as CFArray
+            // The request only points at them.
+            let status = withExtendedLifetime((access, stow, files)) {
+                var request = LSLaunchURLSpec(appURL: .passUnretained(stow), itemURLs: .passUnretained(files),
+                                              passThruParams: nil, launchFlags: .defaults, asyncRefCon: nil)
+                return LSOpenFromURLSpec(&request, nil)
+            }
+            reply(status == noErr ? nil : NSError(domain: NSOSStatusErrorDomain, code: Int(status)))
+        } catch {
+            reply(error as NSError)
+        }
     }
 
     // MARK: -

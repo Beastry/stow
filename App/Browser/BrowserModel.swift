@@ -1068,6 +1068,13 @@ final class BrowserModel {
         }
         let tail = archive.source?.listing?.tailSize ?? 0
         let bytes: Data? = plain.isEmpty ? nil : stored
+        let file = ArchiveSaver.file(at: url)
+        if ArchiveSaver.needsFolder(of: file) {
+            guard await FolderAccess.shared.writableFolder(
+                file.deletingLastPathComponent(),
+                for: .explained(String(localized: "Stow needs access to this folder to save your changes."))
+            ) != nil else { return String(localized: "Couldn’t save the comment. The original archive was kept.") }
+        }
         editSession.beginExternalWrite()
         defer { editSession.endExternalWrite() }
         do {

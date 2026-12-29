@@ -779,11 +779,11 @@ final class EditSession {
             return false
         }
         let file = ArchiveSaver.file(at: url)
-        if ArchiveSaver.needsSiblingStaging(for: file) {
+        if ArchiveSaver.needsFolder(of: file) {
             let parent = file.deletingLastPathComponent()
             guard await FolderAccess.shared.writableFolder(
                 parent,
-                for: .explained(String(localized: "Stow needs to write a temporary file next to the archive to save your changes."))
+                for: .explained(String(localized: "Stow needs access to this folder to save your changes."))
             ) != nil else { return false }
         }
         progress = 0

@@ -153,7 +153,7 @@ final class WorkingCopies {
 
     /// Made while Stow may read the archive, so it can open it again after a relaunch.
     static func bookmark(of url: URL) -> Data? {
-        (try? url.bookmarkData(options: .withSecurityScope)) ?? (try? url.bookmarkData())
+        RecentArchives.bookmark(of: url)
     }
 
     /// The archive, also after it was moved or renamed; nil when it's gone. Only `mounting`, for someone who

@@ -277,6 +277,19 @@ enum ArchiveSaver {
         }
     }
 
+    /// Whether saving over `file` takes access to its folder: to write a file beside it, or because Stow may
+    /// only read the archive itself.
+    nonisolated static func needsFolder(of file: URL) -> Bool { needsSiblingStaging(for: file) || mayOnlyRead(file) }
+
+    /// An archive opened from its Quick Look preview is Stow's to read, not to replace: a preview has no more
+    /// than that to pass on. The sandbox says EPERM. The file's own permissions say EACCES, and like a
+    /// locked file they're nothing that access to the folder is asked for.
+    nonisolated static func mayOnlyRead(_ file: URL) -> Bool {
+        var info = stat()
+        guard stat(file.path, &info) == 0, info.st_flags & UInt32(UF_IMMUTABLE | SF_IMMUTABLE) == 0 else { return false }
+        return access(file.path, W_OK) != 0 && errno == EPERM
+    }
+
     /// Whether `url`'s parent is on a volume where `itemReplacementDirectory` is same-device.
     nonisolated static func needsSiblingStaging(for url: URL) -> Bool {
         let manager = FileManager.default

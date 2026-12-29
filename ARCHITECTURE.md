@@ -176,6 +176,14 @@ a Zstd-in-7Z decoder registration, and TAR pax reading fixes for archives made b
   processes and don't find the services in the app's `Contents/XPCServices`, so `StowEngine.xpc` sits in
   a framework that the app and the extension both load, and the extension sends it the file as a handle,
   exactly like the app does. See [One engine for the app and Quick Look](#one-engine-for-the-app-and-quick-look).
+  - *Open in Stow goes through the engine as well* (`EngineXPCProtocol.openInStow`). A preview may open nothing:
+    its sandbox has no `lsopen`, so `NSWorkspace` and the extension context refuse a file, a link and an app alike,
+    with "a miscellaneous error" and nothing on screen. The button did nothing up to and including 0.1.27. The engine is an
+    ordinary sandboxed service, which may. It opens the Stow.app it's in, and only that. The preview sends it
+    a bookmark of the file, and says so when Stow couldn't be opened.
+  - *Such an archive is Stow's to read, not to replace,* because a preview has no more than that to pass on. Finder's
+    own open gives both. So saving asks for the folder first (`ArchiveSaver.needsFolder`), and Open Recent
+    keeps a read-only bookmark, the only one macOS makes then (`RecentArchives.bookmark`).
 - **Finder menu** (`FinderSync/`): Extract Here, Extract To…, Open in Stow, Compress with Stow…;
   Quick Compress, Verify Archive and Add to Tray can be turned on. Settings › Finder & Permissions
   decides which actions show, and in what order, for files, one archive and several archives (see
@@ -191,6 +199,12 @@ a Zstd-in-7Z decoder registration, and TAR pax reading fixes for archives made b
   (`ApplicationLifecycle.comeForward`). The Finder menu can say it up front: Extract Here opens its
   hand-off without activating Stow, as do Quick Compress and Add to Tray, and Extract To…, Open in
   Stow, Compress… and Verify open theirs with activation (`HandoffAction.bringsStowForward`, #417).
+- **Coming forward**: when Stow is opened again while it runs, the Dock brings all of its windows forward.
+  From anywhere else (Spotlight, Finder, `open`) macOS only brings the key window, and while the Tray is open
+  that's the Tray: Stow was active, and the archive stayed behind the other app. So
+  `applicationShouldHandleReopen` brings Stow's front window forward itself, looking past the panels that
+  float over other apps. Every window, Glance too, comes up through `ApplicationLifecycle.presentWindow` or
+  `bringForward`, which reopen Stow through Launch Services when macOS turns `NSApp.activate()` down.
 - **File types**: Settings › File Types sets Stow as the default per type, remembers the previous
   app and switches back. macOS confirms each change in its own dialog.
 - **Archive windows**: every archive has a session (`AppState`) and an AppKit window

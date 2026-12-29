@@ -314,6 +314,20 @@ struct QuickLookPreviewTests {
         #expect(fallback.reason == .encrypted)
     }
 
+    /// macOS lets a preview open nothing, so the engine opens Stow, the one it's part of.
+    @Test func theEngineFindsTheStowItIsIn() {
+        let stow = URL(filePath: "/Applications/My Apps.app stuff/Stow.app", directoryHint: .isDirectory)
+        let engine = stow.appending(path: EngineContract.bundlePath)
+        #expect(EngineContract.app(around: engine)?.path == stow.path)
+        #expect(EngineContract.app(around: URL(filePath: "/tmp/StowEngine.xpc")) == nil)
+    }
+
+    /// The button says so then. Up to 0.1.27 it did nothing at all, and nobody was told.
+    @Test func anArchiveThatCannotBeOpenedIsAnAnswer() async throws {
+        let gone = FileManager.default.temporaryDirectory.appending(path: "gone-\(UUID().uuidString).zip")
+        await #expect(throws: EngineError.self) { try await ArchiveEngine.shared.openInStow(gone) }
+    }
+
     @Test func realArchiveListsThroughTheEngine() async throws {
         let folder = try TemporaryFolder()
         defer { folder.cleanUp() }
