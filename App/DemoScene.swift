@@ -1289,7 +1289,7 @@ enum DemoScene {
         window.title = String(localized: "Quick Look")
         window.isReleasedWhenClosed = false
         func show(_ content: ArchivePreviewContent) {
-            window.contentView = NSHostingView(rootView: ArchivePreview(content: content, openInStow: {}))
+            window.contentView = NSHostingView(rootView: ArchivePreview(content: content, openInStow: { true }))
             window.center()
             window.makeKeyAndOrderFront(nil)
         }

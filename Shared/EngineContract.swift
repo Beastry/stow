@@ -28,7 +28,18 @@ nonisolated enum EngineContract {
     /// 11: `addDestination`.
     /// 12: one message for each operation: `SentFiles` and `ExtractRequest.destination` for the three above.
     ///     The replies say which way the engine took (`EngineRoute`).
-    static let version = 12
+    /// 13: `openInStow`.
+    static let version = 13
+
+    /// The Stow.app that `bundle`, the engine's or an extension's, is in.
+    static func app(around bundle: URL) -> URL? {
+        var url = bundle.standardizedFileURL
+        while url.pathComponents.count > 1 {
+            if url.pathExtension == "app" { return url }
+            url.deleteLastPathComponent()
+        }
+        return nil
+    }
 
     /// What both sides speak. A list has to say what's in it, or nothing arrives.
     static var interface: NSXPCInterface {
@@ -77,6 +88,10 @@ nonisolated protocol EngineXPCProtocol {
     /// Stops a running listing, extraction or creation; its reply arrives with `EngineFailure.cancelled`. One that
     /// gets here before the request stops nothing, so Stow sends it after the request in any case.
     func cancel(operation: String)
+
+    /// Opens a file in the Stow.app this engine is in. For the Quick Look preview: macOS lets a preview open
+    /// nothing itself, neither a file nor a link nor an app. `file`: a bookmark that carries access to it.
+    func openInStow(_ file: Data, reply: @escaping @Sendable (NSError?) -> Void)
 }
 
 /// Exported by the app on the same connection so the engine can report progress.

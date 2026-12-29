@@ -26,8 +26,8 @@ nonisolated enum ArchiveInput: Sendable {
     }
 }
 
-/// A folder that Stow lets the engine into. The access came with the bookmark, covers nothing beside the
-/// folder, and ends with this object. 7-Zip has it as well when it's started meanwhile.
+/// A folder that Stow lets the engine into, or one file (`openInStow`). The access came with the bookmark,
+/// covers nothing beside it, and ends with this object. 7-Zip has it as well when it's started meanwhile.
 nonisolated final class SharedFolder: Sendable {
     let url: URL
 

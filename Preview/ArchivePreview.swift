@@ -7,8 +7,9 @@ import UniformTypeIdentifiers
 /// process without the app's tokens, so the values are written out here.
 struct ArchivePreview: View {
     let content: ArchivePreviewContent
-    /// Nil hides the button (no app to hand over to).
-    var openInStow: (() -> Void)?
+    /// Says whether Stow opened the archive. Nil hides the button (no app to hand over to).
+    var openInStow: OpenInStow?
+    typealias OpenInStow = @MainActor () async -> Bool
 
     var body: some View {
         Group {
@@ -44,9 +45,9 @@ struct ArchivePreview: View {
 private struct ListedPreview: View {
     @State private var expanded: Set<String>
     let model: ArchivePreviewModel
-    let openInStow: (() -> Void)?
+    let openInStow: ArchivePreview.OpenInStow?
 
-    init(model: ArchivePreviewModel, openInStow: (() -> Void)?) {
+    init(model: ArchivePreviewModel, openInStow: ArchivePreview.OpenInStow?) {
         self.model = model
         self.openInStow = openInStow
         var expanded = model.opened
@@ -119,7 +120,9 @@ private struct PreviewHeader: View {
     let format: ArchiveFormat
     let summary: String
     let isEncrypted: Bool
-    let openInStow: (() -> Void)?
+    let openInStow: ArchivePreview.OpenInStow?
+    @State private var isOpening = false
+    @State private var couldNotOpen = false
 
     var body: some View {
         HStack(alignment: .center, spacing: 12) {
@@ -137,14 +140,23 @@ private struct PreviewHeader: View {
                             .accessibilityLabel("Encrypted")
                     }
                 }
-                Text("\(format.displayName) · \(summary)")
+                // A button that does nothing looks like a click that missed, so it says when it failed.
+                Text(couldNotOpen ? String(localized: "Stow couldn’t be opened. In Finder, choose Open With › Stow.")
+                                  : "\(format.displayName) · \(summary)")
                     .font(.callout)
                     .monospacedDigit()
                     .foregroundStyle(.secondary)
             }
             Spacer(minLength: 8)
             if let openInStow {
-                Button("Open in Stow", action: openInStow)
+                Button("Open in Stow") {
+                    guard !isOpening else { return }
+                    isOpening = true
+                    Task {
+                        couldNotOpen = await !openInStow()
+                        isOpening = false
+                    }
+                }
                     .keyboardShortcut(.defaultAction)
                     .buttonStyle(.borderedProminent)
                     .controlSize(.large)
@@ -301,7 +313,7 @@ private struct TreeRow: View {
 
 private struct FallbackPreview: View {
     let fallback: ArchivePreviewFallback
-    let openInStow: (() -> Void)?
+    let openInStow: ArchivePreview.OpenInStow?
 
     var body: some View {
         VStack(spacing: 0) {

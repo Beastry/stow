@@ -311,6 +311,16 @@
         }
       }
     },
+    "Stow couldn’t be opened. In Finder, choose Open With › Stow.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "无法打开 Stow。请在“访达”中选取“打开方式”›“Stow”。"
+          }
+        }
+      }
+    },
     "Stow still can’t read this file in %@’s storage. In %@, save a copy to Downloads, then open that copy in Stow.": {
       "localizations": {
         "zh-Hans": {
@@ -13361,22 +13371,22 @@
         }
       }
     },
-    "Stow needs to write a temporary file next to the archive to save your changes.": {
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Stow 需要在压缩包旁写入临时文件才能存储更改。"
-          }
-        }
-      }
-    },
     "Stow needs access to this folder to rename the archive.": {
       "localizations": {
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
             "value": "Stow 需要访问此文件夹才能重新命名压缩包。"
+          }
+        }
+      }
+    },
+    "Stow needs access to this folder to save your changes.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Stow 需要访问此文件夹才能存储更改。"
           }
         }
       }

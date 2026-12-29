@@ -61,7 +61,9 @@ final class RecentArchives {
     /// can carry it.
     func add(_ url: URL, at date: Date = .now) {
         let path = Self.key(for: url)
-        let bookmark = (try? url.bookmarkData(options: .withSecurityScope)) ?? (try? url.bookmarkData())
+        let known = entries.first { $0.path == path }
+        // Opened from its preview this time, where Stow may only read it: what it was given before is more.
+        let bookmark = Self.bookmark(of: url, .withSecurityScope) ?? known.flatMap { scopedBookmark(of: $0) } ?? Self.bookmark(of: url)
         entries.removeAll { $0.path == path }
         entries.insert(Entry(path: path, openedAt: date, bookmark: bookmark), at: 0)
         entries = Array(entries.prefix(Self.limit))
@@ -93,7 +95,7 @@ final class RecentArchives {
                 let path = Self.key(for: url)
                 if path != entry.path || isStale {
                     entry.path = path
-                    if let fresh = Self.withScope(url, { try? $0.bookmarkData(options: .withSecurityScope) }) {
+                    if let fresh = Self.withScope(url, { Self.bookmark(of: $0, .withSecurityScope) ?? Self.bookmark(of: $0, Self.readOnly) }) {
                         entry.bookmark = fresh
                     }
                     changed = true
@@ -141,6 +143,27 @@ final class RecentArchives {
     /// One spelling per file: /var and /private/var, `..` and `.` all name the same archive.
     static func key(for url: URL) -> String {
         url.standardizedFileURL.resolvingSymlinksInPath().path
+    }
+
+    /// Remembers a file with the access Stow has to it now. One it may only read, as when it was opened from its
+    /// Quick Look preview, macOS refuses to remember any other way than for reading. Without either, the file
+    /// is still found, but Stow doesn't get into it after a relaunch.
+    static func bookmark(of url: URL) -> Data? {
+        bookmark(of: url, .withSecurityScope) ?? bookmark(of: url, readOnly) ?? bookmark(of: url, [])
+    }
+
+    private static let readOnly: URL.BookmarkCreationOptions = [.withSecurityScope, .securityScopeAllowOnlyReadAccess]
+
+    private static func bookmark(of url: URL, _ options: URL.BookmarkCreationOptions) -> Data? {
+        try? url.bookmarkData(options: options)
+    }
+
+    /// The bookmark `entry` has, when it still leads to its file and carries access to it.
+    private func scopedBookmark(of entry: Entry) -> Data? {
+        guard let bookmark = entry.bookmark,
+              let found = try? resolveBookmark(bookmark, [.withSecurityScope, .withoutUI, .withoutMounting]),
+              Self.key(for: found.url) == entry.path else { return nil }
+        return bookmark
     }
 
     /// Only opening an archive connects its disk again. Merely listing it mustn't: macOS would mount a

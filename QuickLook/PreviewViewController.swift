@@ -35,9 +35,7 @@ final class PreviewViewController: NSViewController, QLPreviewingController {
         case .fallback(let fallback):
             Self.log.info("Fallback for \(url.lastPathComponent, privacy: .public): \(fallback.title, privacy: .public) — \(fallback.message, privacy: .public)")
         }
-        let host = NSHostingView(rootView: ArchivePreview(content: content, openInStow: Self.containingApp.map { app in
-            { Self.open(url, with: app) }
-        }))
+        let host = NSHostingView(rootView: ArchivePreview(content: content, openInStow: { await Self.openInStow(url) }))
         host.translatesAutoresizingMaskIntoConstraints = false
         view.addSubview(host)
         NSLayoutConstraint.activate([
@@ -48,16 +46,16 @@ final class PreviewViewController: NSViewController, QLPreviewingController {
         ])
     }
 
-    /// Stow.app, two levels above this extension (Contents/PlugIns/StowQuickLook.appex).
-    private static var containingApp: URL? {
-        let app = Bundle.main.bundleURL.deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
-        return app.pathExtension == "app" ? app : nil
-    }
-
-    /// Quick Look already let this extension read the file, so Launch Services can pass it on.
-    private static func open(_ url: URL, with app: URL) {
-        NSWorkspace.shared.open([url], withApplicationAt: app, configuration: NSWorkspace.OpenConfiguration()) { _, error in
-            if let error { log.error("Open in Stow failed: \(error.localizedDescription, privacy: .public)") }
+    /// macOS lets a Quick Look preview open nothing, neither a file nor a link nor an app (`lsopen` in its
+    /// sandbox), so the engine does it. It's an ordinary sandboxed service, and gets into the file with what
+    /// this extension passes on.
+    private static func openInStow(_ url: URL) async -> Bool {
+        do {
+            try await ArchiveEngine.shared.openInStow(url)
+            return true
+        } catch {
+            log.error("Open in Stow failed: \(error.message, privacy: .public)")
+            return false
         }
     }
 }

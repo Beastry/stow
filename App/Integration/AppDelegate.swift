@@ -171,16 +171,31 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         sayStillRunning()
     }
 
-    /// Clicking Stow in Finder, Launchpad or the Dock with no window open brings the window back.
+    /// Stow is opened again while it runs, from the Dock, Spotlight or Finder: its window comes back, or
+    /// comes forward.
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows: Bool) -> Bool {
-        // Stow reopened itself to ask something; the question is what comes forward.
+        // Stow reopened itself to show something; that's what comes forward.
         if ApplicationLifecycle.shared.isComingForward { return false }
-        // The progress panel (#419) may be on screen, but it's no window to come back to.
-        guard !hasVisibleWindows || BackgroundProgressPanel.isAlone(among: sender.windows), let app else { return true }
+        guard let app else { return true }
+        if hasVisibleWindows, !Self.showsOnlyPanels(sender.windows) {
+            // The Dock brings all of Stow's windows forward. From anywhere else macOS only brings the key
+            // window, and while the Tray is open that's the Tray: an archive behind another app stayed there.
+            if let window = ApplicationLifecycle.frontWindow(among: sender.orderedWindows) {
+                ApplicationLifecycle.shared.bringForward(window)
+            }
+            return true
+        }
         app.presentMostRecentArchive()
         // We routed the reopen ourselves. Default handling can also present another scene,
         // briefly showing both Welcome and Browser.
         return false
+    }
+
+    /// The progress panel (#419) and the Tray float over other apps. They may be on screen, but they're no
+    /// windows to come back to. The menu-bar icon's own window doesn't count.
+    static func showsOnlyPanels(_ windows: [NSWindow]) -> Bool {
+        let visible = windows.filter { $0.isVisible && [.normal, .floating].contains($0.level) }
+        return !visible.isEmpty && visible.allSatisfy { $0 is BackgroundProgressPanel || $0 is TrayPanel }
     }
 
     /// The keyboard now, and when each kind of input last happened, for Shift on a Finder open (#372).

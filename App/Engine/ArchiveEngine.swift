@@ -534,6 +534,25 @@ final class ArchiveEngine {
         }
     }
 
+    /// Opens `file` in Stow.app, for the Quick Look preview (`EngineXPCProtocol.openInStow`).
+    func openInStow(_ file: URL) async throws(EngineError) {
+        calls += 1
+        defer { calls -= 1 }
+        let bookmark: Data
+        // Quick Look let the preview read the file. The bookmark passes that on.
+        do { bookmark = try SharedFolder.bookmark(for: file) } catch { throw EngineError(.failed, error.localizedDescription) }
+        let connection = XPCConnection(try await verifiedConnection())
+        do {
+            let _: Void = try await Self.call(on: connection) { proxy, once in
+                proxy.openInStow(bookmark) { error in
+                    if let error { once.resume(throwing: error) } else { once.resume(returning: ()) }
+                }
+            }
+        } catch {
+            throw EngineError(error)
+        }
+    }
+
     // MARK: - Connection
 
     /// Lets `StowEngine.xpc` go while Stow is idle (#441): with no connection left, the engine exits

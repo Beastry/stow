@@ -494,6 +494,20 @@ struct EditingTests {
         #expect(try FileIdentity(of: file) != identity)
     }
 
+    /// Only the sandbox's refusal is a reason to ask for the folder. The file's own permissions and a lock say
+    /// no as well, and access to the folder changes neither.
+    @Test func aLockedFileIsNoReasonToAskForItsFolder() throws {
+        let folder = try TemporaryFolder(), file = folder.url.appending(path: "a.zip")
+        defer { chflags(file.path, 0); folder.cleanUp() }
+        try Data("PK".utf8).write(to: file)
+        #expect(!ArchiveSaver.mayOnlyRead(file) && !ArchiveSaver.needsFolder(of: file))
+        #expect(chmod(file.path, 0o444) == 0)
+        #expect(!ArchiveSaver.mayOnlyRead(file))
+        #expect(chflags(file.path, UInt32(UF_IMMUTABLE)) == 0)
+        #expect(!ArchiveSaver.mayOnlyRead(file))
+        #expect(!ArchiveSaver.mayOnlyRead(folder.url.appending(path: "gone.zip")))
+    }
+
     @Test func changedOnDiskRefusesSave() async throws {
         let folder = try TemporaryFolder()
         defer { folder.cleanUp() }

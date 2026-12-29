@@ -54,6 +54,23 @@ struct RecentArchivesTests {
         #expect(restored.entries.map(\.name) == ["ordinary.zip"])
     }
 
+    /// Opened from its Quick Look preview, Stow may only read an archive, and macOS makes no bookmark for more.
+    /// The one from an earlier open is worth more, as long as it still leads there. A file that's gone stands in
+    /// for the refusal.
+    @Test func anEarlierBookmarkOutlivesOneThatCannotBeMade() throws {
+        let scratch = try Scratch(), url = try scratch.file("known.zip")
+        var leads = url
+        let history = RecentArchives(defaults: scratch.defaults, resolving: { _, _ in (leads, false) })
+        history.add(url)
+        let first = try #require(history.entries.first?.bookmark)
+        try FileManager.default.removeItem(at: url)
+        history.add(url)
+        #expect(history.entries.map(\.bookmark) == [first])
+        leads = url.deletingLastPathComponent().appending(path: "other.zip")
+        history.add(url)
+        #expect(history.entries.map(\.bookmark) == [nil])
+    }
+
     @Test func appStateInTheTestHostDoesNotWriteTheUserHistory() throws {
         let before = UserDefaults.standard.data(forKey: RecentArchives.key)
         let app = AppState()
