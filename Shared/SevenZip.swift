@@ -605,13 +605,14 @@ nonisolated struct SevenZip: Sendable {
         for line in result.errors.split(whereSeparator: \.isNewline) {
             guard line.hasPrefix("ERROR: ") else {
                 // An archive that doesn't open has a line with its path.
-                if !line.hasPrefix("/") { words.append(line) }
+                if !PathParts.isAbsolute(line) { words.append(line) }
                 continue
             }
             // "ERROR: Data Error : a.txt", but "ERROR: /…/a.7z : Cannot open encrypted archive. Wrong password?".
             let rest = line.dropFirst("ERROR: ".count)
-            if !rest.hasPrefix("/") { words.append(rest.range(of: " : ").map { rest[..<$0.lowerBound] } ?? rest) }
-            else if let last = rest.range(of: " : ", options: .backwards) { words.append(rest[last.upperBound...]) }
+            // Literal: a name can begin with an accent, which Swift takes for a part of the space before it.
+            if !PathParts.isAbsolute(rest) { words.append(rest.range(of: " : ", options: .literal).map { rest[..<$0.lowerBound] } ?? rest) }
+            else if let last = rest.range(of: " : ", options: [.backwards, .literal]) { words.append(rest[last.upperBound...]) }
         }
         // Of a listing, what's said of the archive. Its files are below the line.
         var isComment = false

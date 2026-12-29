@@ -557,7 +557,7 @@ struct UntrueAnswerTests {
 
     /// What a file is called says nothing about the archive.
     @Test(arguments: [("ERROR: Data Error : Wrong password.txt", EngineFailure.failed), ("ERROR: Data Error : Headers Error", .failed),
-                      ("ERROR: Unsupported Method : Data Error", .failed), ("ERROR: Wrong password : Headers Error", .wrongPassword),
+                      ("ERROR: Unsupported Method : Data Error", .failed), ("ERROR: Data Error : \u{301}Wrong password", .failed), ("ERROR: Wrong password : Headers Error", .wrongPassword),
                       ("ERROR: /tmp/Wrong password.zip\n/tmp/Wrong password.zip\nOpen ERROR: Cannot open the file as [zip] archive", .notAnArchive),
                       ("ERROR: /tmp/a : b.7z : Cannot open encrypted archive. Wrong password?", .wrongPassword),
                       ("ERROR: /tmp/a.7z\nCannot open encrypted archive. Wrong password?", .wrongPassword),
@@ -573,5 +573,7 @@ struct UntrueAnswerTests {
         #expect(SevenZip.ownWords(result) == "--\nType = zip\nERRORS:\nUnexpected end of archive")
         #expect(SevenZip.ownWords(.init(status: 2, output: " 12% 3 - Wrong password.txt\u{8}\u{8}  99% - Is not archive", errors: "")) == "")
         expectEngineFailure(.failed) { try SevenZip.check(result) }
+        let accent = SevenZip.RunResult(status: 2, output: "", errors: "/\u{301}a/Wrong password.zip\nERROR: /\u{301}a/Is not archive.7z : Headers Error\nERROR: Data Error : \u{301}x")
+        #expect(SevenZip.ownWords(accent) == "Headers Error\nData Error")
     }
 }

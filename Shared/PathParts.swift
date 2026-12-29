@@ -23,7 +23,7 @@ nonisolated enum PathParts {
     }
 
     static func hasSlash(_ text: String) -> Bool { text.utf8.contains(slash) }
-    static func isAbsolute(_ path: String) -> Bool { path.utf8.first == slash }
+    static func isAbsolute(_ path: some StringProtocol) -> Bool { path.utf8.first == slash }
 
     static func replacing(_ mark: Unicode.Scalar, in name: String, with other: Unicode.Scalar) -> String {
         var result = String.UnicodeScalarView()
