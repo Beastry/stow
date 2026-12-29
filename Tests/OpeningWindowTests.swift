@@ -96,6 +96,30 @@ struct OpeningWindowTests {
         #expect(presentations == 1)
     }
 
+    /// With the Tray open, it's Stow's key window, and all that macOS brings forward when Stow is opened again
+    /// from Spotlight. The archive behind another app is what someone is after.
+    @Test func openingStowAgainLooksPastItsPanels() throws {
+        let tray = TrayPanel(contentRect: CGRect(x: 0, y: 0, width: 200, height: 200),
+                             styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
+        tray.level = .floating
+        tray.isReleasedWhenClosed = false
+        let windows = (0..<2).map { _ in
+            let window = NSWindow(contentRect: CGRect(x: 0, y: 0, width: 200, height: 200), styleMask: [.titled],
+                                  backing: .buffered, defer: false)
+            window.isReleasedWhenClosed = false
+            return window
+        }
+        defer { ([tray] + windows).forEach { $0.orderOut(nil) } }
+        ([tray] + windows).forEach { $0.orderFrontRegardless() }
+        #expect(ApplicationLifecycle.frontWindow(among: [tray] + windows) === windows[0])
+        #expect(ApplicationLifecycle.frontWindow(among: [tray]) == nil)
+        #expect(!AppDelegate.showsOnlyPanels([tray] + windows) && AppDelegate.showsOnlyPanels([tray]))
+        // One that has closed is still among Stow's windows.
+        windows[0].orderOut(nil)
+        #expect(ApplicationLifecycle.frontWindow(among: [tray] + windows) === windows[1])
+        #expect(!AppDelegate.showsOnlyPanels([]))
+    }
+
     @Test func closingAnObsoleteBrowserCannotCancelTheReplacementLoad() {
         // AppState.open cancels the provisional listing for A, clears browser, then starts B.
         // The nil browser hands over to Welcome; closing A's old window must not cancel B.

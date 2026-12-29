@@ -198,7 +198,7 @@ final class ApplicationLifecycle {
         NSApp.activate()
     }
 
-    /// Set while `comeForward` reopens Stow, so that the reopen doesn't present a window as well.
+    /// Set while Stow reopens itself to come forward, so that the reopen doesn't present a window as well.
     private var comingForwardUntil: ContinuousClock.Instant?
     var isComingForward: Bool { comingForwardUntil.map { ContinuousClock.now < $0 } ?? false }
 
@@ -227,6 +227,23 @@ final class ApplicationLifecycle {
         Self.activateForWindow()
         presenting(identifier)
         open()
+        orderFront { Self.window(for: identifier, in: NSApp.windows) }
+    }
+
+    /// The same for a window that's open already, wherever it is.
+    func bringForward(_ window: NSWindow) {
+        Self.activateForWindow()
+        orderFront { [weak window] in window.flatMap { $0.isVisible || $0.isMiniaturized ? $0 : nil } }
+    }
+
+    /// The window that someone opening Stow again comes back to: the front one, not counting the panels
+    /// that float over other apps.
+    static func frontWindow(among windows: [NSWindow]) -> NSWindow? {
+        windows.first { $0.isVisible && $0.sheetParent == nil && countsAsWorkWindow($0) }
+    }
+
+    /// `find` may have to wait for the window: SwiftUI takes a moment to make one.
+    private func orderFront(_ find: @escaping @MainActor () -> NSWindow?) {
         guard NSClassFromString("XCTestCase") == nil,
               UserDefaults.standard.string(forKey: "StowScene") == nil else { return }
         foregroundTask?.cancel()
@@ -237,7 +254,7 @@ final class ApplicationLifecycle {
             repeat {
                 await Task.yield()
                 guard !Task.isCancelled else { return }
-                if let window = Self.window(for: identifier, in: NSApp.windows) {
+                if let window = find() {
                     if window.isMiniaturized { window.deminiaturize(nil) }
                     Self.foregroundSurface(for: window, modal: NSApp.modalWindow).makeKeyAndOrderFront(nil)
                     NSApp.activate()
@@ -247,10 +264,10 @@ final class ApplicationLifecycle {
                         let configuration = NSWorkspace.OpenConfiguration()
                         configuration.activates = true
                         configuration.createsNewApplicationInstance = false
+                        comingForwardUntil = ContinuousClock.now + .seconds(2)
                         NSWorkspace.shared.openApplication(at: Bundle.main.bundleURL, configuration: configuration) { [weak self] _, _ in
                             Task { @MainActor in
-                                guard self?.foregroundRequest == request,
-                                      let destination = Self.window(for: identifier, in: NSApp.windows) else { return }
+                                guard self?.foregroundRequest == request, let destination = find() else { return }
                                 // The reopen event can choose the main window; restore the actual
                                 // requested destination (notably Settings) after activation completes.
                                 Self.foregroundSurface(for: destination, modal: NSApp.modalWindow).makeKeyAndOrderFront(nil)

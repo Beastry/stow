@@ -275,8 +275,7 @@ final class GlanceController: NSObject, NSWindowDelegate {
         window.animationBehavior = animated ? .documentWindow : .none
         window.layoutIfNeeded()
         window.displayIfNeeded()
-        NSApp.activate()
-        window.makeKeyAndOrderFront(nil)
+        comeToFront(window)
         // The archive is in Glance now, also when another app stays in front and Glance isn't key.
         model?.editingWindow = window
         // Each time it shows, so they stay hidden whatever the window went through since.
@@ -292,8 +291,15 @@ final class GlanceController: NSObject, NSWindowDelegate {
             return show(animated: false)
         }
         if window.isMiniaturized { window.deminiaturize(nil) }
+        comeToFront(window)
+    }
+
+    /// macOS can turn down `NSApp.activate()` while another app is in front, and Glance then stayed behind it.
+    /// `presentWindow` sees to it that Stow comes forward, as for every other window.
+    private func comeToFront(_ window: NSWindow) {
         NSApp.activate()
         window.makeKeyAndOrderFront(nil)
+        ApplicationLifecycle.shared.bringForward(window)
     }
 
     /// Where the other archives' Glance windows stand, for `GlancePlacement.cascaded`.

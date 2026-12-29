@@ -249,12 +249,6 @@ final class BackgroundProgressPanel: NSPanel {
         contentView = container
     }
 
-    /// Whether it's the only one on screen, not counting the menu-bar icon's own window.
-    static func isAlone(among windows: [NSWindow]) -> Bool {
-        let visible = windows.filter { $0.isVisible && [.normal, .floating].contains($0.level) }
-        return !visible.isEmpty && visible.allSatisfy { $0 is BackgroundProgressPanel }
-    }
-
     /// The bottom trailing corner of a screen, clear of the Dock. The margin for the shadow may hang
     /// over the edge; the glass stands `Space.l` off it.
     func place(in visible: CGRect, size: CGSize) {

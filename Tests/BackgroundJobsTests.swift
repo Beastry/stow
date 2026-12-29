@@ -268,7 +268,7 @@ struct BackgroundJobsTests {
         panel.setContentSize(CGSize(width: 376, height: 126))
         #expect(host.frame.size == CGSize(width: 376, height: 126))
         #expect(!ApplicationLifecycle.countsAsWorkWindow(panel))
-        #expect(!BackgroundProgressPanel.isAlone(among: [panel]))
+        #expect(!AppDelegate.showsOnlyPanels([panel]))
         #expect(Prompts.sheetParent(current: [panel, nil], windows: [panel]) == nil)
     }
 
@@ -282,7 +282,7 @@ struct BackgroundJobsTests {
         #expect(await eventually { presenter.rows.map(\.name) == ["a.7z"] })
         let panel = try #require(presenter.panel)
         #expect(panel.isVisible && !panel.isKeyWindow && NSApp.isActive == wasActive)
-        #expect(BackgroundProgressPanel.isAlone(among: [panel]))
+        #expect(AppDelegate.showsOnlyPanels([panel]))
         let height = panel.frame.height
         let second = Task { try await jobs.run(ids[1], name: "b.7z") { _ in try await gates[1].wait() } }
         #expect(await eventually { presenter.rows.count == 2 })
