@@ -1096,6 +1096,10 @@ transition frame by frame, by click and as after a key press, for review.
   was the other candidate: it needs an item to draw on, and Stow has none in the folder until the
   engine is done.
 
+- **Extract Next** (#568), in the context menu of an archive that waits, puts it ahead of the others that wait.
+  What runs already goes on.
+- **A name for several files** (#566): the start they clearly share, “Project” for Project-01 and Project-02,
+  otherwise “Archive”. It's a suggestion in the name field, like the name of a single file.
 - **A batch's own folder** (#326): the panel that asks where several archives go has one
   checkbox under the browser, **Collect them in a new folder**, with a line of secondary text saying
   what it makes. On, a new “Extracted Archives” folder (numbered when the name is taken) is made in

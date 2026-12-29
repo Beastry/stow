@@ -37,6 +37,26 @@ struct BatchSummaryTests {
         #expect(queue.summary.glyph == .stopped)
     }
 
+    @Test func aWaitingArchiveCanComeNext() {
+        let queue = BatchQueue()
+        queue.preview([("done.zip", .done), ("a.zip", .running(0.5)), ("b.zip", .waiting), ("c.zip", .waiting), ("d.zip", .waiting)])
+        func id(_ name: String) -> BatchQueue.Job.ID { queue.jobs.first { $0.name == name }!.id }
+        #expect(!queue.canExtractNext(id("done.zip")) && !queue.canExtractNext(id("a.zip")) && !queue.canExtractNext(id("b.zip")))
+        queue.extractNext(id("c.zip"))
+        #expect(queue.jobs.map(\.name) == ["done.zip", "a.zip", "c.zip", "b.zip", "d.zip"])
+        queue.extractNext(id("d.zip"))
+        #expect(queue.jobs.map(\.name) == ["done.zip", "a.zip", "d.zip", "c.zip", "b.zip"])
+        // One that has started or finished meanwhile stays.
+        queue.extractNext(id("a.zip"))
+        queue.extractNext(id("done.zip"))
+        queue.extractNext(UUID())
+        #expect(queue.jobs.map(\.name) == ["done.zip", "a.zip", "d.zip", "c.zip", "b.zip"])
+        queue.cancel(id("c.zip"))
+        #expect(!queue.canExtractNext(id("c.zip")) && queue.canExtractNext(id("b.zip")))
+        queue.extractNext(id("b.zip"))
+        #expect(queue.jobs.map(\.name) == ["done.zip", "a.zip", "b.zip", "d.zip", "c.zip"])
+    }
+
     @Test func activeAndSuccessfulStatesStayDistinct() {
         let queue = BatchQueue()
         queue.preview([("a.zip", .done), ("b.zip", .running(0.5))])

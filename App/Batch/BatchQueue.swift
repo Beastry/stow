@@ -133,6 +133,20 @@ final class BatchQueue {
         }
     }
 
+    /// Whether something else that waits comes first.
+    func canExtractNext(_ id: Job.ID) -> Bool {
+        guard let first = jobs.first(where: { $0.phase == .waiting }) else { return false }
+        return first.id != id && jobs.contains { $0.id == id && $0.phase == .waiting }
+    }
+
+    /// Ahead of the others that wait (#568). What runs or is finished stays where it is, also when it started
+    /// while the menu was open.
+    func extractNext(_ id: Job.ID) {
+        guard canExtractNext(id), let from = jobs.firstIndex(where: { $0.id == id }),
+              let to = jobs.firstIndex(where: { $0.phase == .waiting }) else { return }
+        jobs.insert(jobs.remove(at: from), at: to)
+    }
+
     func cancelAll() {
         for job in jobs where !job.isFinished { cancel(job.id) }
     }

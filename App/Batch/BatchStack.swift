@@ -301,6 +301,7 @@ private struct BatchRow: View {
         .accessibilityActions {
             switch job.phase {
             case .waiting, .running:
+                if queue.canExtractNext(job.id) { Button("Extract Next") { queue.extractNext(job.id) } }
                 Button("Stop") { queue.cancel(job.id) }
             case .failed(let failure):
                 if let action = failure.action {
@@ -315,6 +316,7 @@ private struct BatchRow: View {
             }
         }
         .contextMenu {
+            if queue.canExtractNext(job.id) { Button("Extract Next") { queue.extractNext(job.id) } }
             if case .failed(let failure) = job.phase {
                 Button("Copy Error Details (\(failure.code.description))") { ErrorReport.Copyable(failure).copy() }
                 ReportProblemButton(failure: failure)
