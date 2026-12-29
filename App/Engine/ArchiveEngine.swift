@@ -30,9 +30,9 @@ final class ArchiveEngine {
         // One part of a split archive is never the whole of it, however intact its files are.
         let isPart = SplitArchive.baseName(archive.lastPathComponent) != nil
         let recovering = recovering && !isPart && source.files.count == 1
-        let sent = Mutex<[[ListedEntry]]>([])
+        let sent = SentEntries()
         progress.registerList(id) { entries in
-            sent.withLock { $0.append(entries) }
+            sent.add(entries)
             onChunk(entries)
         }
         defer { progress.removeList(id) }
@@ -44,10 +44,8 @@ final class ArchiveEngine {
         var listing = try await Self.decode(ArchiveListing.self, from: reply)
         if Task.isCancelled { throw EngineError(.cancelled) }
         if let count = listing.sentAhead {
-            // Messages on one connection arrive in order, so the entries are here before the reply is.
-            listing.entries = await sent.withLock { $0 }.joinedOnce()
+            listing.entries = try await sent.all(count).joinedOnce()
             listing.sentAhead = nil
-            guard listing.entries.count == count else { throw EngineError(.connectionLost) }
         }
         Self.note(listing.route, [clones.problem])
         return listing
@@ -700,6 +698,33 @@ private nonisolated final class ProgressRouter: NSObject, EngineClientXPCProtoco
 
     func operation(_ id: String, didProgress fraction: Double) {
         handlers.withLock { $0[id] }?(fraction)
+    }
+}
+
+/// A listing's entries, which come in messages of their own, ahead of the reply that says how many there are. The
+/// reply can overtake the last of them: on a busy Mac it did for one archive in 1,000, and up to 0.1.27 Stow then said
+/// that its engine had stopped.
+nonisolated final class SentEntries: Sendable {
+    private let arrived = Mutex((chunks: [[ListedEntry]](), count: 0))
+
+    func add(_ entries: [ListedEntry]) {
+        arrived.withLock {
+            $0.chunks.append(entries)
+            $0.count += entries.count
+        }
+    }
+
+    /// All of them. They were sent before the reply was, so they're here in a moment. `patience` is how long nothing
+    /// may come before they count as lost.
+    func all(_ count: Int, patience: Duration = .seconds(20)) async throws(EngineError) -> [[ListedEntry]] {
+        var seen = -1, last = ContinuousClock.now
+        while true {
+            let (chunks, now) = arrived.withLock { ($0.chunks, $0.count) }
+            if now == count { return chunks }
+            if now != seen { (seen, last) = (now, .now) }
+            guard now < count, ContinuousClock.now - last < patience else { throw EngineError(.connectionLost) }
+            do { try await Task.sleep(for: .milliseconds(2)) } catch { throw EngineError(.cancelled) }
+        }
     }
 }
 

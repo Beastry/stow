@@ -66,6 +66,9 @@ nonisolated extension SevenZip {
         var unclear: [String] = []
         /// "ERROR: Wrong password : a.txt". The archive's own password check said no.
         var refused: [String] = []
+        /// "ERROR: Unsupported Method : a.txt". LZMA and PPMd say in front how they're packed, and a wrong password that
+        /// a ZIP's own check lets through, as it does one in 256, makes nonsense of that.
+        var unsupported: [String] = []
         /// The reason 7-Zip gave for the first damaged file.
         private(set) var reason = "Data Error"
 
@@ -83,6 +86,8 @@ nonisolated extension SevenZip {
                 let problem = parts[0].replacingOccurrences(of: " in encrypted file. Wrong password?", with: "")
                 if problem == "Wrong password" {
                     refused.append(name)
+                } else if problem == "Unsupported Method" {
+                    unsupported.append(name)
                 } else if ["Data Error", "CRC Failed", "Unexpected end of data"].contains(problem) {
                     if damaged.isEmpty, unclear.isEmpty { reason = problem }
                     if problem.count == parts[0].count { damaged.append(name) } else { unclear.append(name) }
@@ -93,24 +98,31 @@ nonisolated extension SevenZip {
 
     /// What a listing says about one entry's checksum.
     struct ChecksumEntry: Sendable {
+        var path: String
+        var size: Int64?
         var hasContents: Bool
         var hasChecksum: Bool
         var isEncrypted: Bool
         /// AES in a ZIP: a wrong password is refused before any data is read.
         var refusesWrongPasswords: Bool
+        /// 7-Zip knows the method, and says it doesn't when a wrong password makes nonsense of it (`TestProblems.unsupported`).
+        var canLookUnsupported: Bool
 
         init?(_ fields: [String: String]) {
-            guard !(fields["Path"] ?? "").isEmpty else { return nil }
+            guard let path = fields["Path"], !path.isEmpty else { return nil }
+            self.path = path
+            size = fields["Size"].flatMap { Int64($0) }
             let attributes = fields["Attributes"] ?? ""
             let mode = fields["Mode"] ?? attributes.split(separator: " ").last.map(String.init) ?? ""
             let isFolder = fields["Folder"] == "+" || attributes.hasPrefix("D") || mode.hasPrefix("d")
                 || fields["Type"] == "directory"
             let isLink = !(fields["Symbolic Link"] ?? "").isEmpty || (mode.count == 10 && mode.hasPrefix("l"))
             // Streams such as BZ2 don't say how much is in them.
-            hasContents = !isFolder && !isLink && fields["Size"].flatMap { Int64($0) } != 0
+            hasContents = !isFolder && !isLink && size != 0
             isEncrypted = fields["Encrypted"] == "+"
             let method = fields["Method"] ?? ""
             refusesWrongPasswords = isEncrypted && method.hasPrefix("AES-")
+            canLookUnsupported = isEncrypted && !refusesWrongPasswords && ["LZMA", "PPMd"].contains(where: method.contains)
             // AES in a ZIP leaves the CRC out and authenticates the encrypted bytes instead.
             // RAR5 mixes the password into the checksum of an encrypted file. 7-Zip compares it all the
             // same, but only says that there is one.
@@ -210,11 +222,7 @@ nonisolated extension SevenZip {
         do {
             try Self.check(result)
         } catch {
-            var problems = TestProblems(result.errors)
-            if problems.damaged.contains(where: TestProblems.mayBeBlock) {
-                let files = try await paths(in: input, types: types, password: password)
-                problems.damaged.removeAll { TestProblems.mayBeBlock($0) && !files.contains($0) }
-            }
+            let problems = try await problems(in: result, input: input, types: types, password: password)
             let isDamage = error.failure == .failed || (error.failure == .wrongPassword && problems.refused.isEmpty)
             if error.failure == .wrongPassword, !problems.refused.isEmpty,
                try await opensSome(password, of: input, types: types, failed: problems.refused.count + problems.unclear.count) {
@@ -223,7 +231,7 @@ nonisolated extension SevenZip {
             guard isDamage, let names = DamagedFiles(problems.damaged + problems.unclear) else { throw error }
             // Damage to the archive's structure says more than the files it cut off.
             if error.failure == .failed, Self.structuralErrors.contains(error.message) { throw error }
-            if problems.damaged.isEmpty, !(try await isRight(password, for: input, types: types, failed: problems.unclear.count)) {
+            if problems.damaged.isEmpty, !(try await isRight(password, for: input, types: types, failed: problems.unclear)) {
                 throw EngineError(.wrongPassword)
             }
             var damage = EngineError(.failed, "\(problems.reason) : \(names.names[0])")
@@ -232,10 +240,53 @@ nonisolated extension SevenZip {
         }
     }
 
+    /// What 7-Zip complained of, with what it words like something else put right.
+    private func problems(in result: RunResult, input: Prepared, types: [String] = [], password: String?) async throws(EngineError) -> TestProblems {
+        var problems = TestProblems(result.errors)
+        guard problems.damaged.contains(where: TestProblems.mayBeBlock) || !problems.unsupported.isEmpty else { return problems }
+        let entries = try await entries(in: input, types: types, password: password)
+        // Of a locked file it would have asked "Wrong password?", and an empty one, which no lock is on, can't be damaged.
+        let unlocked = Set(entries.lazy.filter { $0.hasContents && !$0.isEncrypted }.map(\.path))
+        problems.damaged.removeAll { TestProblems.mayBeBlock($0) && !unlocked.contains($0) }
+        let nonsense = Set(entries.lazy.filter(\.canLookUnsupported).map(\.path)).intersection(problems.unsupported)
+        problems.unclear += problems.unsupported.filter(nonsense.contains)
+        problems.unsupported.removeAll(where: nonsense.contains)
+        return problems
+    }
+
+    /// What an extraction that failed with `error` really failed for. 7-Zip says "Wrong password?" for any locked file
+    /// that doesn't decode. It's damage if something shows that the password is right: up to 0.1.27 Stow kept asking
+    /// for the password of a damaged archive, and forgot the saved one. `paths` are what was to be extracted, empty for
+    /// everything.
+    func reason(for error: EngineError, in result: RunResult, input: Prepared, paths: [String], password: String?) async throws(EngineError) -> EngineError {
+        guard error.failure == .wrongPassword || error.failure == .failed else { return error }
+        let problems = try await problems(in: result, input: input, password: password)
+        guard problems.refused.isEmpty, let file = (problems.damaged + problems.unclear).first,
+              error.failure == .wrongPassword || !problems.unclear.isEmpty else { return error }
+        if problems.damaged.isEmpty, !(try await isRight(password, for: input, types: [], failed: problems.unclear, among: paths)) {
+            return EngineError(.wrongPassword)
+        }
+        return EngineError(.failed, "\(problems.reason) : \(file)")
+    }
+
+    /// To get at one file of a solid 7z, 7-Zip reads those before it, and complains of them too. What was asked for is
+    /// all right then: 7-Zip would have named it. Up to 0.1.27 nothing could be taken out of a damaged one.
+    func areOnlyOthersDamaged(in result: RunResult, input: Prepared, paths: [String], password: String?) async throws(EngineError) -> Bool {
+        guard !paths.isEmpty, result.status == 2, Self.stoppingError(in: result.errors) == nil else { return false }
+        let problems = TestProblems(result.errors), named = Set(problems.damaged + problems.unclear)
+        let lines = result.errors.split(whereSeparator: \.isNewline)
+        // Nothing else was wrong.
+        guard !named.isEmpty, problems.refused.isEmpty, lines.count == problems.damaged.count + problems.unclear.count else { return false }
+        // Only a name that's in the archive just like that is surely another file's.
+        let chosen = Set(paths)
+        guard !problems.damaged.contains(where: TestProblems.mayBeBlock), !named.contains(where: { PathParts.contains($0, inAnyOf: chosen) }) else { return false }
+        return named.isSubset(of: try await entries(in: input, types: [], password: password).map(\.path))
+    }
+
     /// What's in the archive; empty when it doesn't list with `password`.
-    private func paths(in input: Prepared, types: [String], password: String?) async throws(EngineError) -> Set<String> {
+    private func entries(in input: Prepared, types: [String], password: String?) async throws(EngineError) -> [ChecksumEntry] {
         let result = try await read(["l", "-slt", "-sccUTF-8"] + types + [input.path], input: input, password: password)
-        return Set(Self.parseSections(result.output) { $0["Path"] }?.items ?? [])
+        return Self.parseSections(result.output, item: ChecksumEntry.init)?.items ?? []
     }
 
     /// A ZIP can lock each file with its own password: this one fits some of them.
@@ -244,17 +295,29 @@ nonisolated extension SevenZip {
         return failed < entries.count
     }
 
-    /// Whether something in the archive proves the password, although files failed with it.
-    private func isRight(_ password: String?, for input: Prepared, types: [String], failed: Int) async throws(EngineError) -> Bool {
+    /// Whether something in the archive proves the password, although files failed with it. `paths` are what was
+    /// asked for, empty for everything.
+    private func isRight(_ password: String?, for input: Prepared, types: [String], failed: [String],
+                         among paths: [String] = []) async throws(EngineError) -> Bool {
         guard let entries = try await lockedEntries(in: input, types: types, password: password) else { return false }
+        let chosen = Set(paths), asked = paths.isEmpty ? entries : entries.filter { PathParts.contains($0.path, inAnyOf: chosen) }
         // Another file opened with it, or a wrong one would have been refused outright.
-        if failed < entries.count || entries.allSatisfy(\.refusesWrongPasswords) { return true }
+        if !asked.isEmpty, failed.count < asked.count || asked.allSatisfy(\.refusesWrongPasswords) { return true }
         // It unlocked the names: without it the archive doesn't even list.
         let locked = try await read(["l", "-slt", "-sccUTF-8"] + types + [input.path], input: input, password: nil)
         do {
             try Self.check(locked)
-            return false
         } catch { return error.failure == .passwordRequired }
+        // One that wasn't asked for may open with it: the first is the quickest to get at in a solid 7z, the smallest elsewhere.
+        let others = paths.isEmpty ? [] : entries.filter { !PathParts.contains($0.path, inAnyOf: chosen) }
+        guard let first = others.first, let smallest = others.min(by: { $0.size ?? .max < $1.size ?? .max }) else { return false }
+        for path in Set([first.path, smallest.path]) {
+            let list = try NameList([path])
+            defer { list.remove() }
+            let test = try await read(["t", "-bso0", "-bsp0", "-sccUTF-8"] + types + NameList.literally + [input.path] + list.including, input: input, password: password)
+            if test.status == 0 { return true }
+        }
+        return false
     }
 
     /// The encrypted files with contents; nil when the archive doesn't list with `password`.

@@ -229,7 +229,15 @@ nonisolated struct SevenZip: Sendable {
         if leavingOut == nil, result.errors.contains(Self.earlyEnd) {
             lacksEnd = Self.lacksOnlyItsEnd(try await read(listing, input: input, password: password), size: input.size)
         }
-        if leavingOut != nil { try Self.check(recovering: result) } else if !isWhole { try Self.check(result, leaving: refused, unwritable, lacksEnd: lacksEnd) }
+        if leavingOut != nil { try Self.check(recovering: result) } else if !isWhole {
+            do {
+                try Self.check(result, leaving: refused, unwritable, lacksEnd: lacksEnd)
+            } catch {
+                guard try await areOnlyOthersDamaged(in: result, input: input, paths: paths, password: password) else {
+                    throw try await reason(for: error, in: result, input: input, paths: paths, password: password)
+                }
+            }
+        }
         Self.removeEmptyFolders(leading: unwritable, in: directory)
         guard !refused.isEmpty, let restoration else {
             return Extracted(refusedLinks: refused, unwritable: unwritable, hasShownNames: hasShownNames, lacksEnd: lacksEnd)
@@ -590,22 +598,50 @@ nonisolated struct SevenZip: Sendable {
         return archive["Type"] == "tar" && archive["Physical Size"] == String(size)
     }
 
+    /// What 7-Zip says, without the names in it, which somebody else chose: a file can be called "Wrong password.txt",
+    /// and so can the archive.
+    static func ownWords(_ result: RunResult) -> String {
+        var words: [Substring] = []
+        for line in result.errors.split(whereSeparator: \.isNewline) {
+            guard line.hasPrefix("ERROR: ") else {
+                // An archive that doesn't open has a line with its path.
+                if !line.hasPrefix("/") { words.append(line) }
+                continue
+            }
+            // "ERROR: Data Error : a.txt", but "ERROR: /…/a.7z : Cannot open encrypted archive. Wrong password?".
+            let rest = line.dropFirst("ERROR: ".count)
+            if !rest.hasPrefix("/") { words.append(rest.range(of: " : ").map { rest[..<$0.lowerBound] } ?? rest) }
+            else if let last = rest.range(of: " : ", options: .backwards) { words.append(rest[last.upperBound...]) }
+        }
+        // Of a listing, what's said of the archive. Its files are below the line.
+        var isComment = false
+        for line in (result.output.range(of: "\n----------\n").map { result.output[..<$0.lowerBound] } ?? result.output[...])
+            .split(whereSeparator: { $0.isNewline || $0 == "\u{8}" }) {
+            if isComment { isComment = line != "}"; continue }
+            if line == "Comment = " { isComment = true; continue }
+            let isProgress = line.drop { $0 == " " }.drop { $0.isASCII && $0.isNumber }.first == "%"
+            if !isProgress, !["Path = ", "Comment = ", "Listing archive: ", "/"].contains(where: line.hasPrefix) { words.append(line) }
+        }
+        return words.joined(separator: "\n")
+    }
+
     static func check(_ result: RunResult) throws(EngineError) {
         guard result.status != 0 else { return }
         if ranOutOfSpace(result.errors) { throw EngineError(.diskFull) }
-        let all = result.output + "\n" + result.errors
         // Before the password: a file cut off by a missing part reads as a wrong one.
-        if let name = missingVolume(in: all) { throw EngineError.missingParts([name]) }
-        // Before damage: a wrong password on encrypted 7z contents reads
-        // "Data Error in encrypted file. Wrong password? : …".
-        if all.contains("Wrong password") { throw EngineError(.wrongPassword) }
-        if all.contains("Missing volume") { throw EngineError(.missingVolume) }
-        if let structural = structuralErrors.first(where: all.contains) {
+        if let name = missingVolume(in: result.output + "\n" + result.errors) { throw EngineError.missingParts([name]) }
+        let said = ownWords(result)
+        // So does one that's cut off with the archive. That is broken whatever the password is.
+        if !said.contains("Cannot open encrypted archive"), let structural = structuralErrors.first(where: said.contains) {
             throw EngineError(.failed, structural)
         }
-        let damaged = result.errors.split(whereSeparator: \.isNewline).filter { line in
-            ["Data Error", "CRC Failed", "Unexpected end of data"].contains(where: line.contains)
-        }.map { $0.split(separator: " : ", maxSplits: 1) }
+        // Before damage: a wrong password on encrypted 7z contents reads
+        // "Data Error in encrypted file. Wrong password? : …".
+        if said.contains("Wrong password") { throw EngineError(.wrongPassword) }
+        if said.contains("Missing volume") { throw EngineError(.missingVolume) }
+        let damaged = result.errors.split(whereSeparator: \.isNewline).map { $0.split(separator: " : ", maxSplits: 1) }.filter { line in
+            ["Data Error", "CRC Failed", "Unexpected end of data"].contains(where: line[0].contains)
+        }
         // A block's number is no name to show people.
         if let file = damaged.first(where: { $0.count == 2 && !TestProblems.mayBeBlock($0[1]) }) {
             throw EngineError(.failed, file.joined(separator: " : "))
@@ -614,12 +650,12 @@ nonisolated struct SevenZip: Sendable {
         }
         // With `-bso0` the prompt itself isn't printed; 7-Zip reads EOF from standard input (the
         // only thing it reads there) and stops with "Break signaled". Cancelling never gets here.
-        if all.contains("Enter password") || all.contains("Can not open encrypted archive")
-            || all.contains("Break signaled") {
+        if said.contains("Enter password") || said.contains("Can not open encrypted archive")
+            || said.contains("Break signaled") {
             throw EngineError(.passwordRequired)
         }
-        if all.contains("Cannot open the file as") || all.contains("Can not open the file as")
-            || all.contains("Is not archive") {
+        if said.contains("Cannot open the file as") || said.contains("Can not open the file as")
+            || said.contains("Is not archive") {
             throw EngineError(.notAnArchive)
         }
         let detail = stoppingError(in: result.errors) ?? result.errors.split(whereSeparator: \.isNewline)
