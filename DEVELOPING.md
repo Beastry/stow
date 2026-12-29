@@ -86,9 +86,13 @@ quitting. It's the step before publishing ([RELEASING.md](RELEASING.md)), and go
 access to files or to windows, on a Release build. It starts a copy that keeps the sandbox (`copy-for-checking.sh`)
 and opens archives with it through Launch Services; `App/Integration/ReleaseRun.swift` does the rest inside
 (`-StowReleaseRun`). `--only closing` runs one part, `--ways small,glance` some of the ways to close,
-`--rounds 30` more closes of each. Windows come and go in front, so leave the Mac alone and unlocked; the run
+`--rounds 30` more closes of each. `--only update --previous <Stow.app>` lets it take an earlier version's place. Windows come and go in front, so leave the Mac alone and unlocked; the run
 stops if the display is asleep. When you add a fast path with a fallback, add a check that it's taken: a
 fallback that works hides that it always runs.
+
+Before a release: `scripts/long-release-test.py <Stow.app>` runs all of the above with other seeds each time, and
+every test three times, in about two hours, and ends with one table ([RELEASING.md](RELEASING.md)). `--quick`
+does a little of everything but the last, in a quarter of an hour, `--only archives,windows` some of it.
 
 CI counts the tests in `Tests/` and fails when one of them didn't run (`scripts/check-tests-ran.py`), so there's
 no number to raise after adding some. It names tests that a change removes, and fails when more than one in
