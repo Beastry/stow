@@ -4,7 +4,7 @@ Where Stow is, what's left to reach — and pass — ArcZip Pro's feature set, a
 tested yet. Feature-by-feature status lives in [PARITY.md](PARITY.md); the design rules every item
 must follow are in [DESIGN.md](DESIGN.md).
 
-*Last updated 2026-12-27, for the 0.1.27 release. Tracking: [#39](https://github.com/Beastry/stow/issues/39); native acceptance: [#38](https://github.com/Beastry/stow/issues/38); next features: [#444](https://github.com/Beastry/stow/issues/444).*
+*Last updated 2026-12-28, for the 0.1.28 release. Tracking: [#39](https://github.com/Beastry/stow/issues/39); native acceptance: [#38](https://github.com/Beastry/stow/issues/38); next features: [#444](https://github.com/Beastry/stow/issues/444).*
 
 ---
 
@@ -39,7 +39,7 @@ Glance, Tray, Settings, onboarding and Simplified Chinese are also built; [PARIT
 distinguishes working features from those still awaiting macOS verification. Open Recent uses real
 bookmark history, and Glance now has optional colourful window controls (off by default).
 
-**Released:** notarized **v0.1.26 (933)** is the latest published release; see
+**Released:** notarized **v0.1.27 (954)** is the latest published release; see
 [GitHub Releases](https://github.com/Beastry/stow/releases) and [RELEASING.md](RELEASING.md). Sparkle
 updates between published releases have been exercised on one Mac since 0.1.17, installed silently and
 with a language restart. That is current-machine evidence, not a clean-Mac acceptance pass.
@@ -56,9 +56,12 @@ checking Actions in the installed 0.1.25 (#535), and a cancelled step shown as a
 Actions acceptance (#161) and the Finder menu's icons (#489) are done: both were checked in signed builds.
 
 **In 0.1.27:** the same window and a session of its own for every archive (#556), questions and failures of
-steps whose window had closed (#544, #550, #552, #555), files left out without a word (#542, #546, #551), and
-one message for each request to the engine (#545). Random window sequences (#547) and a check of finished
-builds (#543) now guard this.
+steps whose window had closed (#544, #550, #552, #555), files left out without a word (#542, #546, #551),
+extracting to and packing on FAT32 and exFAT disks (#559), and one message for each request to the engine
+(#545). Random window sequences (#547) and a check of finished builds (#543) now guard this.
+
+**In 0.1.28:** *Open in Stow* in Quick Look, which had never worked, and the archive coming to the front when
+Stow is opened again (#561). *Check for Updates…* while Stow checks by itself (#560).
 
 **Current remaining work:** the environment and hand-test matrix (#38) and media/video delivery (#69).
 Dedicated VoiceOver acceptance (#93) remains explicitly deferred. The Homebrew tap
