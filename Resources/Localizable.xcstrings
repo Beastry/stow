@@ -6357,6 +6357,16 @@
         }
       }
     },
+    "Extract Next": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "接下来解压缩"
+          }
+        }
+      }
+    },
     "Extract to “%@”": {
       "comment": "Finder menu: extracts into the favorite folder of this name",
       "localizations": {

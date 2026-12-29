@@ -131,6 +131,22 @@ struct ArchiveDraftTests {
         #expect(draft.files.count == 1 && draft.canSave)
     }
 
+    @Test func aDraftWithoutANameGetsTheOneItsFilesShare() async throws {
+        let temp = try TemporaryFolder()
+        defer { temp.cleanUp() }
+        let files = ["Project-01.txt", "Project-02.txt"].map { temp.url.appending(path: $0) }
+        for file in files { try Data("draft".utf8).write(to: file) }
+        let draft = ArchiveDraft()
+        defer { draft.close() }
+        await draft.add(files)
+        draft.prepareSave()
+        #expect(draft.packRequest?.suggestedName == "Project")
+        draft.packRequest = nil
+        draft.name = "Mine"
+        draft.prepareSave()
+        #expect(draft.packRequest?.suggestedName == "Mine")
+    }
+
     @Test func missingSourceFailsAtomicallyAndCannotSilentlyDisappearOnSave() async throws {
         let temp = try TemporaryFolder()
         defer { temp.cleanUp() }
