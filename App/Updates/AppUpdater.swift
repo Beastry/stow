@@ -21,7 +21,9 @@ final class AppUpdater: NSObject {
     @ObservationIgnored private(set) var isRelaunchingIntoUpdate = false
 
     let installGate = UpdateInstallGate()
+    let checkRequest = UpdateCheckRequest()
     @ObservationIgnored private var controller: SPUStandardUpdaterController?
+    @ObservationIgnored private var canCheckObservation: NSKeyValueObservation?
     private static let log = Logger(subsystem: "app.stow.Stow", category: "updates")
 
     /// Called once launching finishes. `isBusy` reports running extraction, packing or opening.
@@ -34,15 +36,22 @@ final class AppUpdater: NSObject {
             reload()
             return
         }
-        controller = SPUStandardUpdaterController(startingUpdater: true, updaterDelegate: self, userDriverDelegate: self)
+        let controller = SPUStandardUpdaterController(startingUpdater: true, updaterDelegate: self, userDriverDelegate: self)
+        self.controller = controller
+        checkRequest.canCheck = { controller.updater.canCheckForUpdates }
+        checkRequest.check = { controller.checkForUpdates(nil) }
+        // Not at once: Sparkle says it while it's still ending the check before.
+        canCheckObservation = controller.updater.observe(\.canCheckForUpdates) { [weak self] _, _ in
+            Task { @MainActor in self?.checkRequest.update() }
+        }
         unavailable = nil
         reload()
     }
 
     /// App menu › Check for Updates…
     func checkForUpdates() {
-        guard let controller, controller.updater.canCheckForUpdates else { return }
-        controller.checkForUpdates(nil)
+        guard isAvailable else { return }
+        checkRequest.ask()
     }
 
     func setAutomaticallyChecks(_ value: Bool) {

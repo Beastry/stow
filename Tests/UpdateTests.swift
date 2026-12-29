@@ -90,6 +90,71 @@ struct UpdateTests {
         #expect(!UpdatePolicy.defaultFlag("SUMissing", info: ["SUMissing": false], fallback: true))
     }
 
+    /// Sparkle as `UpdateCheckRequest` sees it: busy during a check, and free once it's over or its answer is on screen.
+    @MainActor private final class FakeSparkle {
+        let request = UpdateCheckRequest()
+        var isFree = true { didSet { request.update() } }
+        var checksByHand = 0
+
+        init() {
+            request.canCheck = { [unowned self] in isFree }
+            request.check = { [unowned self] in
+                checksByHand += 1
+                isFree = false
+            }
+        }
+    }
+
+    @MainActor @Test func aCheckByHandStartsAtOnceWhenSparkleIsFree() {
+        let sparkle = FakeSparkle()
+        sparkle.request.ask()
+        #expect(sparkle.checksByHand == 1 && !sparkle.request.isWaiting)
+    }
+
+    @MainActor @Test func aCheckByHandDuringStowsOwnIsMadeRightAfter() {
+        let sparkle = FakeSparkle()
+        sparkle.isFree = false
+        sparkle.request.ask()
+        sparkle.request.ask()
+        #expect(sparkle.checksByHand == 0 && sparkle.request.isWaiting)
+
+        sparkle.request.update() // still busy
+        #expect(sparkle.checksByHand == 0 && sparkle.request.isWaiting)
+
+        sparkle.isFree = true
+        #expect(sparkle.checksByHand == 1 && !sparkle.request.isWaiting)
+        sparkle.isFree = true
+        #expect(sparkle.checksByHand == 1)
+    }
+
+    @MainActor @Test func aCheckOnScreenIsNotMadeTwice() {
+        let sparkle = FakeSparkle()
+        sparkle.request.ask()
+        sparkle.request.ask() // "Checking for updates…" is on screen
+        #expect(!sparkle.request.isWaiting)
+        sparkle.isFree = true
+        #expect(sparkle.checksByHand == 1)
+
+        sparkle.isFree = false // the next one of Stow's own
+        sparkle.request.ask()
+        #expect(sparkle.request.isWaiting)
+        sparkle.isFree = true
+        #expect(sparkle.checksByHand == 2)
+    }
+
+    @MainActor @Test func askingWithTheUpdateOnScreenOnlyBringsItForward() {
+        let request = UpdateCheckRequest()
+        var isFree = true, shown = 0
+        request.canCheck = { isFree }
+        request.check = { shown += 1 } // Sparkle stays free while an update is on screen
+        request.ask()
+        #expect(shown == 1)
+
+        isFree = false
+        request.ask()
+        #expect(request.isWaiting) // so that check wasn't taken for one by hand
+    }
+
     @MainActor @Test func installWaitsForRunningTasks() {
         let gate = UpdateInstallGate()
         var busy = false

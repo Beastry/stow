@@ -1308,8 +1308,9 @@ struct StowCommands: Commands {
         let app = self.app.commandSession
         // Sparkle (#35). Read here, in the Commands body, so the item enables once the updater starts.
         CommandGroup(after: .appInfo) {
-            Button("Check for Updates…") { AppUpdater.shared.checkForUpdates() }
-                .disabled(!AppUpdater.shared.isAvailable)
+            let isWaiting = AppUpdater.shared.checkRequest.isWaiting
+            Button(isWaiting ? "Checking for Updates…" : "Check for Updates…") { AppUpdater.shared.checkForUpdates() }
+                .disabled(!AppUpdater.shared.isAvailable || isWaiting)
         }
         CommandGroup(replacing: .newItem) {
             Button("New Archive") { app.passwords.performCommand { app.beginNewArchive() } }
