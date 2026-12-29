@@ -407,6 +407,68 @@ struct VerifyArchiveTests {
         #expect(problems.unclear == ["b.txt"] && problems.refused == ["c.txt"] && problems.reason == "CRC Failed")
     }
 
+    /// "ERROR: Data Error : #0", which is what 7-Zip says after the files of a block. It was taken for a damaged file.
+    @Test func aBlocksNumberIsNoDamagedFile() async throws {
+        let fixture = try VerifyFixture()
+        defer { fixture.cleanUp() }
+        func archive(_ name: String, _ base64: String) throws -> URL {
+            let url = fixture.folder.url.appending(path: name + ".7z")
+            try #require(Data(base64Encoded: base64)).write(to: url)
+            return url
+        }
+        // Read with "stale", this one ends right after its files, as one in 256 does. "swordfish" opens it.
+        let locked = try archive("Locked", """
+        N3q8ryccAARtawE5uQAAAAAAAAAiAAAAAAAAAOsZrw+k/I0MuRrePvlRLCL6Hc/jbXiS5XMrzKvJwia/VmmQgAAAgTMHrg/QDrA8nzkQnJ+m\
+        1TPasi6wf1ocog9+uHG2SGh8bUU67mOz90hI3K2mvXymvODQIRVzjfoTRpH/E1dLeb+JtUpX0uyElDTKPrPGi35tiy9Nxdw3Z0aQMVVjLxQ2\
+        icCHlpNveWEj/SRdq+gyRsrjb0hGTQUJKBjcLZqHX7TOlv60Atz7P3ekTycnz8mMmdKLgAAAABcGIAEJgJkABwsBAAEjAwEBBV0AEAAADIDK\
+        CgEnsPLLAAA=
+        """)
+        await expectEngineFailure(.wrongPassword) { try await ArchiveCheck.run(locked, password: "stale") }
+        #expect(try await ArchiveCheck.run(locked, password: "swordfish").coverage == .all)
+
+        // Really damaged, and "swordfish" is right: it opens the other file.
+        let damaged = try archive("Damaged", """
+        N3q8ryccAATEEDEuugAAAAAAAAAiAAAAAAAAAB778AhKpnrfJczbyEfNSJiQfE1ujIRk84FaJnnKEt4WiqOHIAAAgTMHrg/QDrA8nzkQnJ+m\
+        1TPasi6wyNuAi6hfEAJVj9uRGR6GNitqU3i5mvvf98l9qzmlbVvCYfuLfshhYTfHd3CYjrAbHjHrAXYM0IHxFxzLaa65beTkSJmouXbYzTaS\
+        XsDHIsTCsNa+6H3vrTOzF4pfHm1trDtAIYQNj8JELK9m8jeBllUIUrlb012q6s7noQwKabgAAAAXBiABCYCaAAcLAQABIwMBAQVdABAAAAyA\
+        ygoBLp88VQAA
+        """)
+        let named = await expectEngineFailure(.failed) { try await ArchiveCheck.run(damaged, password: "swordfish") }
+        #expect(named?.damage?.names == ["Docs/secret.txt"] && named?.damage?.count == 1)
+
+        // Its files are all right, and only what follows them isn't.
+        let unnamed = try archive("Unnamed", """
+        N3q8ryccAASJwMIzlgAAAAAAAAAhAAAAAAAAABBrb68BARRhbHNvIHNlY3JldHRvcCBzZWNyZXQAAACBMweuD8+SbmAP6+qcvzY9/nHKUfIB\
+        ttljND19I62fZ+k3h2In+U8ea4QbCpYcKD8ZwgGe85HttYwuHYgAoJjF+vvfISu77JwvdKNalWreChq5Bk0cwP80uGd5Zt8xszfIbDJMqJmP\
+        1plHce7T2fPYhGWAtkRISgAAAAAXBhkBCX0ABwsBAAEjAwEBBV0AEAAADICqCgFvSjiCAAA=
+        """)
+        let error = await expectEngineFailure(.failed) { try await ArchiveCheck.run(unnamed) }
+        #expect(error?.damage == nil)
+        let failure = Failure(try #require(error), .verify, name: "Unnamed.7z")
+        #expect(failure.kind == .damaged && failure.code.description == "VER-120")
+        #expect(!failure.advice.contains("#0") && !failure.brief.contains("#0"))
+    }
+
+    @Test func aDamagedFileCalledLikeABlockIsNamed() async throws {
+        let fixture = try VerifyFixture()
+        defer { fixture.cleanUp() }
+        let url = fixture.folder.url.appending(path: "Numbered.zip")
+        try ZipFixture(entries: [.file("#0", String(decoding: VerifyFixture.marker, as: UTF8.self))]).write(to: url)
+        try fixture.damage(url)
+        let error = await expectEngineFailure(.failed) { try await ArchiveCheck.run(url) }
+        #expect(error?.damage?.names == ["#0"])
+    }
+
+    @Test(arguments: [("ERROR: Data Error : #0", "ERROR: Data Error"),
+                      ("ERROR: Data Error : #0\nERROR: CRC Failed : Docs/a.txt", "ERROR: CRC Failed : Docs/a.txt"),
+                      ("ERROR: CRC Failed : #1 best.txt", "ERROR: CRC Failed : #1 best.txt")])
+    func extractingNamesAFileOrNone(errors: String, message: String) {
+        let error = #expect(throws: EngineError.self) {
+            try SevenZip.check(SevenZip.RunResult(status: 2, output: "", errors: errors))
+        }
+        #expect(error?.failure == .failed && error?.message == message)
+    }
+
     @Test func aDamagedFileNamedLikeAPasswordErrorIsDamage() async throws {
         let fixture = try VerifyFixture()
         defer { fixture.cleanUp() }

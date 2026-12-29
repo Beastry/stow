@@ -603,10 +603,14 @@ nonisolated struct SevenZip: Sendable {
         if let structural = structuralErrors.first(where: all.contains) {
             throw EngineError(.failed, structural)
         }
-        if let damaged = result.errors.split(whereSeparator: \.isNewline).first(where: { line in
+        let damaged = result.errors.split(whereSeparator: \.isNewline).filter { line in
             ["Data Error", "CRC Failed", "Unexpected end of data"].contains(where: line.contains)
-        }) {
-            throw EngineError(.failed, String(damaged))
+        }.map { $0.split(separator: " : ", maxSplits: 1) }
+        // A block's number is no name to show people.
+        if let file = damaged.first(where: { $0.count == 2 && !TestProblems.mayBeBlock($0[1]) }) {
+            throw EngineError(.failed, file.joined(separator: " : "))
+        } else if let block = damaged.first {
+            throw EngineError(.failed, String(block[0]))
         }
         // With `-bso0` the prompt itself isn't printed; 7-Zip reads EOF from standard input (the
         // only thing it reads there) and stops with "Break signaled". Cancelling never gets here.
