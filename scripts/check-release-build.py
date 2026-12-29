@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Checks a finished Stow.app for the faults that only finished builds have had.
 
-    scripts/check-release-build.py <Stow.app> [--only folders,opening,extracting,disks,closing,glance]
+    scripts/check-release-build.py <Stow.app> [--only folders,opening,extracting,disks,closing,glance,forward]
                                    [--rounds 6] [--ways small,button,…] [--out <folder>]
 
 It drives a copy with an identity of its own that keeps Stow's sandbox (`copy-for-checking.sh`), and opens
@@ -20,6 +20,13 @@ settings and everyone's archives are left alone.
                 the main thread is busy. SwiftUI used to abort in about one close out of four (#460).
     glance      New Archive opens in front of the archive. To Glance and back, then quit: nothing hangs, nothing
                 crashes, and no process stays behind.
+    forward     Stow is behind another app, in every state it can be in: its window, Glance, minimized, hidden, with
+                the Tray open, nothing open at all. Opened again as the Dock and Spotlight do, with an archive as
+                Finder does, or from the Tray's menu, the right window is in front of everything. Up to 0.1.27
+                Glance stayed behind.
+    update      Not run unless asked for, with --previous <Stow.app>. What that version had open is still in Open Recent
+                once this one has taken its place, and opens from there. Not Sparkle's own work: only builds
+                signed by the team update themselves.
     group       Not run unless asked for. Stow writes to the App Group it shares with its Finder extension;
                 without it, both use a pasteboard and say nothing, as every release up to 0.1.16 did (#431).
                 Takes a build signed by the team, under its own name. So it's only for a Mac without a Stow,
@@ -34,8 +41,8 @@ the folder the last line names. Exits with 1 when something failed and 2 when it
 import argparse, concurrent.futures, ctypes, glob, itertools, json, os, pathlib, platform, plistlib, re, shutil, signal, stat, subprocess, sys, tempfile, time, unicodedata, zipfile
 
 SCRIPTS = pathlib.Path(__file__).resolve().parent
-PARTS = ["folders", "opening", "extracting", "disks", "closing", "glance"]
-ASKED = ["group"]
+PARTS = ["folders", "opening", "extracting", "disks", "closing", "glance", "forward"]
+ASKED = ["group", "update"]
 BESIDE = {"folders", "opening"}
 WAYS = {  # As `ReleaseRunSession.Closing` has them.
     "small": "A small archive",
@@ -239,8 +246,8 @@ def same_contents(a, b):
 # The check --------------------------------------------------------------------------------------------------
 
 class Check:
-    def __init__(self, app, rounds, wanted, work, out):
-        self.app, self.rounds, self.wanted, self.work, self.out = app, rounds, wanted, work, out
+    def __init__(self, app, previous, rounds, wanted, work, out):
+        self.app, self.previous, self.rounds, self.wanted, self.work, self.out = app, previous, rounds, wanted, work, out
         self.started = time.time()
         self.rows, self.ways, self.kept = [], {}, set()
         # One for each window's closes, which run side by side. The first one does everything else.
@@ -444,6 +451,56 @@ class Check:
         if (reports := self.crash_reports()) and not problems: problems.append(f"macOS wrote {len(reports)} crash reports")
         return problems, f"{sessions} new archives in front, {sessions * 3} times to Glance and back, {sessions} quits, the slowest in {slowest:.1f} s"
 
+    def forward(self):
+        folder = self.folder("forward")
+        archive = folder / "First.zip"
+        zip_of([(f"First/file {n}.txt", b"hello") for n in range(12)], archive)
+        problems, times, last = [], [], ""
+        # The other app is a second Stow, with its welcome window: every Mac has one here, and it's nobody's.
+        other = self.launch([], copy=self.copies["second"])
+        def come_forward(copy, *files): subprocess.run(["open", "-a", copy, *files], check=True)
+        try:
+            for way in ("again", "file", "tray"):
+                stow = self.drive(folder, [archive], [f"forward:{way}"])
+                for line in stow.follow():
+                    word, _, rest = line.partition(" ")
+                    if word == "behind": come_forward(other.copy)
+                    elif word == way != "tray": come_forward(self.copy, *([archive] if way == "file" else []))
+                    elif word == "came": times.append(int(rest.split()[-1]))
+                    elif word == "wrong": problems.append(rest)
+                    elif word == "stuck": problems.append(rest)
+                    elif line == "hung": problems.append(f"it stopped answering (after “{last}”)")
+                    elif line == "gone" and last != "exited" and not last.startswith("stuck"): problems.append(f"it crashed (after “{last}”)")
+                    last = line
+                stow.stop()
+        finally:
+            other.stop()
+        return problems, f"{len(times)} times the right window came to the front, the slowest in {max(times, default=0) / 1000:.1f} s"
+
+    def update(self):
+        if not self.previous: raise Unchecked("there's no earlier version to update from: --previous <Stow.app>")
+        folder, copy = self.folder("update"), self.work / "StowUpdateCheck.app"
+        # The settings stay after a check, so nothing in them may have these names yet.
+        old, new = [folder / f"{name} {int(time.time())}.zip" for name in ("Before", "Also before")], folder / "After.zip"
+        for archive in (*old, new): zip_of([(f"{archive.stem}/file {n}.txt", b"hello") for n in range(12)], archive)
+        problems = []
+        try:
+            for app, files, steps in ((self.previous, old, ["glance:1"]), (self.app, [new], [f"recent:{archive.name}" for archive in old])):
+                shutil.rmtree(copy, ignore_errors=True)
+                if subprocess.run([SCRIPTS / "copy-for-checking.sh", app, copy, f"{IDENTIFIER}.update"]).returncode: raise Unchecked(f"no copy could be made of {app}")
+                stow, last = self.drive(folder, files, steps, copy), ""
+                for line in stow.follow():
+                    if line.startswith("stuck"): problems.append(line.removeprefix("stuck "))
+                    elif line == "hung": problems.append(f"it stopped answering (after “{last}”)")
+                    elif line == "gone" and last != "exited": problems.append(f"it crashed (after “{last}”)")
+                    last = line if not line.startswith("stuck") else "exited"
+                stow.stop()
+                if problems and app == self.previous: raise Unchecked(f"the earlier version didn't get that far: {'; '.join(problems)}")
+        finally:
+            stop(copy)
+            subprocess.run([LSREGISTER, "-u", copy], capture_output=True)
+        return problems, f"what {version(self.previous)} had open opens from Open Recent"
+
     def group(self):
         signature = subprocess.run(["codesign", "-dv", self.app], capture_output=True, text=True).stderr
         if f"TeamIdentifier={TEAM}" not in signature: raise Unchecked("macOS opens the group only to builds signed by the team")
@@ -482,6 +539,11 @@ class Check:
         return "\n".join(lines)
 
 
+def version(app):
+    info = plistlib.loads((app / "Contents/Info.plist").read_bytes())
+    return f"{info['CFBundleShortVersionString']} ({info['CFBundleVersion']})"
+
+
 def needs_a_macos_that_shows_it():
     if tuple(map(int, platform.mac_ver()[0].split(".")[:2])) < SHOWS:
         raise Unchecked(f"this fault is only known to show on macOS {'.'.join(map(str, SHOWS))} and later, and this is {platform.mac_ver()[0]}")
@@ -498,27 +560,28 @@ def main():
     parser.add_argument("--only", default=",".join(PARTS), help="parts, separated by commas")
     parser.add_argument("--rounds", type=int, default=6, help="closes for each way and window")
     parser.add_argument("--ways", default=",".join(WAYS), help="ways to close, separated by commas")
+    parser.add_argument("--previous", type=pathlib.Path, help="the version people update from")
     parser.add_argument("--out", type=pathlib.Path, help="where the logs go")
     options = parser.parse_args()
     app, parts = options.app.resolve(), options.only.split(",")
     if unknown := set(parts) - {*PARTS, *ASKED}: parser.error(f"no such part: {', '.join(unknown)}")
-    if not (app / "Contents/MacOS/Stow").is_file(): parser.error(f"no Stow at {app}")
+    for given in filter(None, (app, options.previous)):
+        if not (given / "Contents/MacOS/Stow").is_file(): parser.error(f"no Stow at {given}")
     if is_locked(): raise Unchecked("The screen is locked, so no window would be drawn. Nothing was checked.")
 
     signal.signal(signal.SIGTERM, lambda *_: sys.exit(1))
     work = pathlib.Path(tempfile.mkdtemp(prefix="stow-release-check.", dir="/private/tmp"))
     out = options.out.resolve() if options.out else work.with_name(work.name.replace("check.", "check-logs."))
     out.mkdir(parents=True, exist_ok=True)
-    check = Check(app, options.rounds, options.ways.split(","), work, out)
+    check = Check(app, options.previous and options.previous.resolve(), options.rounds, options.ways.split(","), work, out)
     awake = subprocess.Popen(["caffeinate", "-du", "-w", str(os.getpid())])
     try:
-        info = plistlib.loads((app / "Contents/Info.plist").read_bytes())
-        print(f"Stow {info['CFBundleShortVersionString']} ({info['CFBundleVersion']}), {app}", flush=True)
+        print(f"Stow {version(app)}, {app}", flush=True)
         if subprocess.run(["codesign", "--verify", "--deep", "--strict", app]).returncode: sys.exit("Its signature is broken.")
         for place, copy in check.copies.items():
             if subprocess.run([SCRIPTS / "copy-for-checking.sh", app, copy, f"{IDENTIFIER}.{place}"]).returncode:
                 raise Unchecked("No copy could be made of it, so nothing was checked.")
-        if {"extracting", "disks", "closing", "glance"} & set(parts) and b"StowReleaseRun" not in (app / "Contents/MacOS/Stow").read_bytes():
+        if set(parts) - {"folders", "opening", "group"} and b"StowReleaseRun" not in (app / "Contents/MacOS/Stow").read_bytes():
             raise Unchecked("This build has no ReleaseRun, so only the parts folders and opening can check it: --only folders,opening")
         # These two mind neither each other nor what's in front.
         with concurrent.futures.ThreadPoolExecutor() as together: list(together.map(check.run, BESIDE & set(parts)))

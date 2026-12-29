@@ -143,14 +143,31 @@ Install from the tap: `brew install --cask Beastry/tap/stow`.
    `HOMEBREW_TAP_TOKEN`), then installs it once on a Mac, which can wait a while for one (#492).
    Drafts never trigger that push.
 
-**Before publishing, check the draft's app.** Mount the DMG and run
+**When to release.** Every one or two weeks, with what has been merged by then. Sooner only for a fault that loses
+files, crashes Stow or keeps archives from opening. Between the draft and publishing, use the draft's app for two or
+three days, as your own Stow: some faults only show in ordinary use.
+
+**Before publishing, run the long test on the draft's app.** Check out the commit the draft was built from, mount the
+DMG and run
+
+```sh
+scripts/long-release-test.py /Volumes/Stow/Stow.app
+```
+
+on an unlocked Mac that's plugged in and left alone, overnight for example; it takes about two hours. CI can't do
+this: it runs each test once, with the same archives every time, on Macs that are often hard to get. This one uses
+new archives and new sequences each time, so it finds what shows once in a thousand. **Publish only when every line
+of its table says `ok`. A failure that nobody can explain holds the release, also when it doesn't come back the
+second time.** Rare faults look just like that: #460 closed most windows without a crash. When it's explained,
+fixed or shown to be the test's own, run that part again (`--only`).
+
+It starts with the check of the finished app, which can be run by itself, in about five minutes:
 
 ```sh
 scripts/check-release-build.py /Volumes/Stow/Stow.app
 ```
 
-on an unlocked Mac that's left alone meanwhile, three to four minutes. Publish only when every line of its table says
-`ok`. It drives a copy that keeps Stow's sandbox and has settings of its own; the installed Stow isn't touched.
+Every line of that table has to say `ok` as well. It drives a copy that keeps Stow's sandbox and has settings of its own; the installed Stow isn't touched.
 Each part is there because a release or a build on its way to one had that fault, and tests didn't show it:
 
 | Part | What it caught, or would have |
@@ -160,10 +177,14 @@ Each part is there because a release or a build on its way to one had that fault
 | `extracting` | The files are the ones that were packed, and written once (#534). |
 | `closing` | Closing a window crashed Stow in up to one close out of four on a busy Mac (#460). |
 | `glance` | Glance and back, and quitting: no hang, no crash, nothing left running. |
+| `disks` | Up to 0.1.26 nothing could be extracted to a FAT32 stick, and no links to an exFAT one (#559). |
+| `forward` | Up to 0.1.27 Glance stayed behind another app when Stow was opened again with the Tray open (#561). Every state Stow can be in, opened again in three ways. |
+| `update` | What the version before had open is still in Open Recent. Only with `--previous`, which the long test gives it. |
 
 A build that fails `folders` may leave a question from macOS on the screen, about “StowFolderCheck”. The answer
 doesn't matter. What the check can't see: the copy isn't signed by the team, so hardened runtime, notarization
-and the App Group are left to `verify-app-bundle.sh` and the first launch on a clean Mac (step 4).
+and the App Group are left to `verify-app-bundle.sh` and the first launch on a clean Mac (step 4). Nor does the copy
+update itself, which only builds signed by the team do: update the installed Stow right after publishing, and look.
 
 GitHub runs what its Macs can show: `opening`, `extracting` and `glance`, in CI on the app it packages and in the
 release workflow on the app it has signed, before there's a draft. The release workflow adds `group`: whether
@@ -179,7 +200,7 @@ If a published release turns out bad, `gh release edit v<previous> --latest` sto
 offering it, and *Homebrew cask* › *Run workflow* with the previous version puts the tap back. Nothing is
 deleted; Macs that have the bad release keep it until the next one, which needs a higher version.
 
-Also measure memory on a Release build of the release commit (#441):
+The long test measures memory too. By itself, on a Release build of the release commit (#441):
 `xcodebuild -project Stow.xcodeproj -scheme Stow -configuration Release -derivedDataPath build build`,
 then `scripts/measure-memory.sh` and `scripts/register-extensions.sh /Applications/Stow.app`.
 Every closed step must stay within its budget (DEVELOPING.md). Note the summary in the release PR,

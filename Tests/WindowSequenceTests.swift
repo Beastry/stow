@@ -370,6 +370,8 @@ private final class Desk {
     /// Windows that closed with a toolbar and without its archive.
     private var keptToolbars = 0
     private var observers: [any NSObjectProtocol] = []
+    private var answers: Timer?
+    private var hadDialog = false
     /// Has the name the Browser's frame is kept under, which only one window can have. Where the test's
     /// window goes is none of an installed Stow's business.
     private let frameHolder = NSWindow(contentRect: .zero, styleMask: [.titled], backing: .buffered, defer: true)
@@ -415,11 +417,17 @@ private final class Desk {
             let window = note.object as? NSWindow
             MainActor.assumeIsolated { self?.willClose(window) }
         })
+        // Quitting asks about changes, and when a Pack sheet is on the archive's window, the question has none to
+        // sit on. It's a dialog then, and nothing goes on until somebody answers: a test would wait for ever.
+        let timer = Timer(timeInterval: 0.3, repeats: true) { [weak self] _ in MainActor.assumeIsolated { self?.answerDialog() } }
+        RunLoop.main.add(timer, forMode: .common)
+        answers = timer
         try await startOver()
     }
 
     func close() async {
         try? await startOver()
+        answers?.invalidate()
         for observer in observers { NotificationCenter.default.removeObserver(observer) }
         for session in app.archiveSessions { session.sourceReadAccess = SourceReadAccess.forWindow { [weak session] in session?.archiveWindow } }
         app.presentationDefaults = before.defaults
@@ -805,6 +813,13 @@ private final class Desk {
         return true
     }
 
+    private func answerDialog() {
+        guard let dialog = NSApp.modalWindow, dialog.isVisible, Self.isPrompt(dialog), Self.key("\u{1b}", 53, in: dialog) else { return }
+        if isLogging { print("WINDOWS   a dialog of its own, cancelled") }
+        hadDialog = true
+        quitting = false
+    }
+
     // MARK: Checking
 
     private func faults(closed: Bool = false) -> [Fault] {
@@ -925,7 +940,8 @@ private final class Desk {
 
     /// The same steps with `a` opened first and opened beside another.
     func compare(_ steps: [Step]) async throws -> Outcome {
-        var outcome = Outcome(), pictures: [String] = []
+        var outcome = Outcome(), pictures: [String] = [], performed: [[Step]] = []
+        hadDialog = false
         for order in [[Item.a, .b], [.b, .a]] {
             try await startOver()
             var one = Outcome()
@@ -940,9 +956,14 @@ private final class Desk {
             }
             pictures.append(picture)
             outcome.performed = Array(one.performed.dropFirst(3))
+            performed.append(outcome.performed)
             outcome.trace += [order[0] == .a ? "opened first" : "opened beside another"] + one.trace.dropFirst(3).map { "  \($0)" } + ["  at the end   [\(state())]", "  \(picture)"]
         }
-        if pictures[0] != pictures[1] {
+        // With a Pack sheet on `a`, the question about its changes goes on the other window if that's in front, and is
+        // a dialog if it isn't. Which one is in front is what differs here.
+        // And 60 ms after a step a sheet is up in one and not yet in the other, so an Esc has nothing to act on.
+        let isRace = performed[0] != performed[1] && steps.contains { $0.pause != .settled }
+        if pictures[0] != pictures[1], !hadDialog, !isRace {
             outcome.faults = [Fault(rule: .sameInEveryWindow, what: "opened first: \(pictures[0]); beside another: \(pictures[1])")]
         }
         return outcome

@@ -8,10 +8,12 @@ import Darwin
 ///     -StowReleaseRun <folder> -StowReleaseRunSteps close:glance:second:3
 ///     -StowReleaseRunArchives First.zip,Second.zip -StowExtractFolder <folder>/Out
 ///
-/// The steps are `close:<how>:<which window>:<times>`, `extract`, `pack:<folder in Out>`, `new-archive` and
-/// `glance:<times>`. `close`
-/// always closes the last archive's window: the first archive's needs one archive, a second one's needs two. The
-/// script opens `Out` with the archives, so that Stow may write there with no more rights than a released one
+/// The steps are `close:<how>:<which window>:<times>`, `extract`, `pack:<folder in Out>`, `new-archive`,
+/// `glance:<times>`, `recent:<archive>`, `forward:again`, `forward:file` and `forward:tray`. `close` always closes
+/// the last archive's window: the first archive's needs one archive, a second one's needs two. `recent` opens what an
+/// earlier run had open. `forward` asks the script for help: at `behind` it brings another app forward, and at
+/// `again` or `file` it opens Stow, or the archive; `tray` is Stow's own doing.
+/// The script opens `Out` with the archives, so that Stow may write there with no more rights than a released one
 /// has, and names them, because Stow can't list `<folder>`. Before and after each step Stow prints a
 /// `release-run` line, and `exited` when it quits in good order: without that one it crashed or was stopped.
 /// Nothing here runs without the argument.
@@ -52,6 +54,16 @@ struct ReleaseRunSession {
     /// Alone, or beside another archive's window.
     enum Place: String { case first, second }
 
+    /// What Stow looks like when it's opened again, behind another app. Later ones use what the ones before left.
+    enum Before: String, CaseIterable {
+        /// As it started, with nothing done to it yet.
+        case start
+        case window, glance, minimized, hidden, windowAndTray = "window-tray", glanceAndTray = "glance-tray"
+        /// No window at all, and then the welcome that came for it.
+        case closed, welcome, closedWithTray = "closed-tray"
+        var hasTray: Bool { [.windowAndTray, .glanceAndTray, .closedWithTray].contains(self) }
+    }
+
     private struct Stuck: Error { let what: String }
 
     let app: AppState
@@ -76,6 +88,10 @@ struct ReleaseRunSession {
                 case "pack": try await pack(words.dropFirst().joined(separator: ":"))
                 case "new-archive": try await newArchive()
                 case "glance": try await glance(times: words.count > 1 ? Int(words[1]) ?? 1 : 1)
+                case "recent": try await openRecent(words.dropFirst().joined(separator: ":"))
+                case "forward":
+                    guard words.count == 2, ["again", "file", "tray"].contains(words[1]), let url = archives.first else { return fail("no such step: \(step)") }
+                    for before in Before.allCases { try await comeForward(from: before, by: words[1], url) }
                 default: return fail("no such step: \(step)")
                 }
             }
@@ -199,6 +215,14 @@ struct ReleaseRunSession {
         report("packed \(name)")
     }
 
+    /// After an update, what the version before knew is still there.
+    private func openRecent(_ name: String) async throws {
+        report("recent \(name)")
+        guard let entry = app.recents.visible.first(where: { $0.name == name }) else { throw Stuck(what: "\(name) isn't in Open Recent any more") }
+        app.openRecent(entry)
+        try await until("\(name) didn't open from Open Recent") { isOpen(entry.url) }
+    }
+
     private func glance(times: Int) async throws {
         let session = app.archiveSessions.first { $0.browser != nil }
         guard let session else { throw Stuck(what: "no archive") }
@@ -213,6 +237,88 @@ struct ReleaseRunSession {
             await settle(.milliseconds(400))
         }
         guard session.browser?.visibleEntries.isEmpty == false else { throw Stuck(what: "the files were gone after Glance") }
+    }
+
+    // MARK: - Opened again
+
+    /// `way`: "again" is Stow itself, as from the Dock or Spotlight, "file" the archive, as from Finder, and "tray"
+    /// Open Stow in the menu of the menu-bar icon. What was there has to be in front then, by what macOS says of all
+    /// windows. A Tray that was opened meanwhile kept Glance behind the other app up to 0.1.27. What's wrong is said,
+    /// and the next one tried.
+    private func comeForward(from before: Before, by way: String, _ url: URL) async throws {
+        let name = "\(before.rawValue) \(way)"
+        app.tray.hide()
+        NSApp.unhideWithoutActivation()
+        if ![.welcome, .closedWithTray].contains(before) {
+            let session = try await open(url)
+            if session.glance.isShown {
+                session.glance.expand(byKeyboard: false)
+                try await until("the full window didn't come back") { session.archiveWindow?.isVisible == true && !session.glance.isShown }
+                await settle(.milliseconds(400))
+            }
+        }
+        let session = app.archiveSession(for: url)
+        switch before {
+        case .glance, .glanceAndTray:
+            session?.glance.collapse(animated: true)
+            try await until("Glance didn't open") { session?.glance.window?.isVisible == true && session?.archiveWindow?.isVisible != true }
+        case .minimized:
+            session?.archiveWindow?.miniaturize(nil)
+            try await until("the window wasn't minimized") { session?.archiveWindow?.isMiniaturized == true }
+        case .closed, .closedWithTray:
+            session?.archiveWindow?.performClose(nil)
+            app.welcomeWindow?.performClose(nil)
+            try await until("the windows didn't close") { !NSApp.windows.contains(where: ApplicationLifecycle.countsAsWorkWindow) }
+        case .welcome where session?.archiveWindow?.isVisible == true:
+            // The one before opened the archive.
+            session?.archiveWindow?.performClose(nil)
+            try await until("the window didn't close") { !NSApp.windows.contains(where: ApplicationLifecycle.countsAsWorkWindow) }
+            // SwiftUI loses a request that comes in the same turn as the close. Nobody is that quick.
+            await settle(.milliseconds(300))
+            app.presentMostRecentArchive()
+            try await until("the welcome didn't come") { app.welcomeWindow?.isVisible == true }
+        default: break
+        }
+        await settle(.milliseconds(500))
+        report("behind \(name)")
+        if before == .hidden { NSApp.hide(nil) }
+        try await until("the other app didn't come forward") { !NSApp.isActive && !Self.isInFront(NSApp.windows) }
+        if before.hasTray {
+            app.tray.show()
+            try await until("the Tray didn't open") { NSApp.windows.contains { $0 is TrayPanel && $0.isVisible } }
+        }
+        await settle(.milliseconds(500))
+
+        report("\(way) \(name)")
+        if way == "tray" { app.presentMostRecentArchive() }
+        let started = ContinuousClock.now
+        func expected() -> NSWindow? {
+            // Closed, Stow has only the welcome to show. An archive that's opened again may come in either window.
+            if way != "file", [.closed, .welcome, .closedWithTray].contains(before) { return app.welcomeWindow }
+            let session = app.archiveSession(for: url)
+            return [session?.archiveWindow, session?.glance.window].compactMap { $0 }.first { $0.isVisible }
+        }
+        func isThere() -> Bool { expected().map { NSApp.isActive && $0.isVisible && Self.isInFront([$0]) } ?? false }
+        do {
+            try await until("nothing came", within: .seconds(8), isThere)
+            let time = Int((ContinuousClock.now - started) / .milliseconds(1))
+            // And it stays: nothing else comes over it, and no second window beside it.
+            await settle(.milliseconds(700))
+            let windows = NSApp.windows.filter { ApplicationLifecycle.countsAsWorkWindow($0) || $0 === expected() }
+            guard isThere() else { return report("wrong \(name): it came forward and went again") }
+            guard Set(windows.map(\.windowNumber)).count == 1 else { return report("wrong \(name): \(windows.count) windows are open") }
+            report("came \(name) \(time)")
+        } catch {
+            let window = expected()
+            report("wrong \(name): \(window == nil ? "its window isn't there" : NSApp.isActive ? "its window is behind another one" : "Stow stayed behind the other app")")
+        }
+    }
+
+    /// Whether one of `windows` is the first of all apps' on the screen, not counting what floats over them.
+    private static func isInFront(_ windows: [NSWindow]) -> Bool {
+        let all = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]] ?? []
+        let front = all.first { $0[kCGWindowLayer as String] as? Int == 0 && $0[kCGWindowAlpha as String] as? Double != 0 }
+        return windows.contains { $0.windowNumber == front?[kCGWindowNumber as String] as? Int }
     }
 
     // MARK: -
