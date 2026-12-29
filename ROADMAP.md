@@ -61,7 +61,8 @@ extracting to and packing on FAT32 and exFAT disks (#559), and one message for e
 (#545). Random window sequences (#547) and a check of finished builds (#543) now guard this.
 
 **In 0.1.28:** *Open in Stow* in Quick Look, which had never worked, and the archive coming to the front when
-Stow is opened again (#561). *Check for Updates…* while Stow checks by itself (#560).
+Stow is opened again (#561). *Check for Updates…* while Stow checks by itself (#560). A wrong password for a 7z
+archive is no longer taken for damage (#563).
 
 **Current remaining work:** the environment and hand-test matrix (#38) and media/video delivery (#69).
 Dedicated VoiceOver acceptance (#93) remains explicitly deferred. The Homebrew tap
