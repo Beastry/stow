@@ -382,8 +382,12 @@ Stow stays sandboxed (user-selected files only) and asks for the narrowest acces
   ad-hoc signed, not notarized, broken or signed with an unknown certificate. Files written into a
   folder you chose aren't quarantined by the sandbox, so — like Archive Utility — Stow carries a
   downloaded archive's quarantine over to what it installs or extracts (through Launch Services'
-  quarantine properties; a raw `setxattr` is refused, and the flag is applied after the final move,
-  which would drop it). Explicit app installs then use Apple’s `fcopyfile` with
+  quarantine properties; a raw `setxattr` is refused). In a folder you chose, macOS drops the flag of
+  the file or app that is renamed, though not of what's inside a renamed folder. So the contents of
+  folders are marked in staging, where nobody sees them, and a file or app that is published by itself
+  right after its own rename (`ExclusivePublication.Options.mark`), before the next one follows. On exFAT
+  and FAT, and in Stow's own container, a rename to another name drops nothing, so tests can't show this:
+  `scripts/check-release-build.py` looks at the marks. Explicit app installs then use Apple’s `fcopyfile` with
   `COPYFILE_RUN_IN_PLACE` to keep quarantine while allowing the app to run from its installed
   folder. Otherwise even an app in /Applications can run from a temporary read-only location,
   preventing self-updates. Only the installed bundle’s quarantine is updated; ordinary extraction

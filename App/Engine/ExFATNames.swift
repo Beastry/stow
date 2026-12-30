@@ -27,9 +27,19 @@ nonisolated enum ExFATNames {
                 utimensat(AT_FDCWD, path, [info.st_atimespec, info.st_mtimespec], 0)
             } else if let written = spelledTogether(PathParts.name(of: path)) {
                 let parent = PathParts.folder(of: path)
-                if rename(parent + "/" + written, path) == 0 { touched.insert(parent) }
+                if rename(parent + "/" + written, to: path, in: parent) { touched.insert(parent) }
             }
         }
+    }
+
+    /// By way of another name: from one spelling to the other, macOS takes off a download's mark when a sandboxed
+    /// app renames the item. Seen in macOS 27.3.
+    private static func rename(_ written: String, to path: String, in parent: String) -> Bool {
+        let between = parent + "/.stow-name-" + UUID().uuidString
+        guard Darwin.rename(written, between) == 0 else { return false }
+        if Darwin.rename(between, path) == 0 { return true }
+        _ = Darwin.rename(between, written)
+        return false
     }
 
     /// `FileManager.removeItem`, for what may hold such names.

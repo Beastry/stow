@@ -110,12 +110,15 @@ enum Extraction {
             restored.files += top.files
             restored.attributes += top.attributes
         }
-        let placing = ExtractionSteps.place()
-        let placement = try await Placement.place(items, in: destination, resolve: options.resolve)
-        placing.end()
+        // Before anyone can see the files, or open an app that Gatekeeper wouldn't check.
         let marking = ExtractionSteps.mark()
-        if let source = archive.source?.url { await Quarantine.propagate(from: source, to: placement.added) }
+        let mark = await Quarantine.mark(of: archive.source?.url)
+        try await mark?.put(inside: items.map(\.0))
         marking.end()
+        let placing = ExtractionSteps.place()
+        let placement = try await Placement.place(items, in: destination, resolve: options.resolve,
+                                                  publicationOptions: .init(mark: mark))
+        placing.end()
         return Result(placed: placement.placed, report: staged.report, placement: placement,
                       restoredMetadata: restored, unplacedEntries: staged.unexplained)
     }
@@ -276,9 +279,10 @@ enum Extraction {
     }
 
     @concurrent
-    static func publishPromise(_ source: URL, to target: URL) async throws(EngineError) {
+    static func publishPromise(_ source: URL, to target: URL, mark: Quarantine.Mark? = nil) async throws(EngineError) {
+        try await mark?.put(inside: [source])
         do {
-            let receipt = try await ExclusivePublication.publish(source: source, to: target)
+            let receipt = try await ExclusivePublication.publish(source: source, to: target, options: .init(mark: mark))
             receipt.commit()
         } catch ExclusivePublication.Failure.system(let operation, _, EPERM)
             where operation == "exclusive rename" || operation == "open destination" {
@@ -286,7 +290,10 @@ enum Extraction {
             // The exact-path copy refuses existing names. A failed copy may leave a partial item.
             do {
                 try Task.checkCancellation()
+                mark?.put(on: source)
                 try FileManager.default.copyItem(at: source, to: target)
+                // Nothing has made sure that this copy kept the marks.
+                await mark?.put(throughout: [target])
             } catch {
                 if (error as? CocoaError)?.code != .fileWriteFileExists, exists(target) {
                     throw PublicationRecovery.retained([target])
