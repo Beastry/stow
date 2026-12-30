@@ -80,7 +80,7 @@ final class ArchiveTransfer {
     }
 
     func copy(to target: BrowserModel, level destination: BrowserModel.Level, folder: String,
-              present: (Prompt, NSWindow?) async -> Prompt.Answer = Prompts.present,
+              present: @escaping (Prompt, NSWindow?) async -> Prompt.Answer = Prompts.present,
               onProgress: @escaping @Sendable (Double) -> Void) async throws {
         guard source !== target, destination.edits.requireEditable() else { throw EngineError(.cancelled) }
         let destinationID = destination.archive.id
@@ -100,6 +100,7 @@ final class ArchiveTransfer {
         defer { if !retained { try? FileManager.default.removeItem(at: parent) } }
         let scoped = archive.source?.url.startAccessingSecurityScopedResource() ?? false
         defer { if scoped { archive.source?.url.stopAccessingSecurityScopedResource() } }
+        let added = level.edits.isEdited ? try await level.edits.itemsForTransfer(present: present) : []
         let (staged, password) = try await source.passwords.retrying(archive.name, for: .extract,
                                                              known: level.password, vaultURL: archive.source?.url) { password in
             try check()
@@ -107,7 +108,7 @@ final class ArchiveTransfer {
             if self.level.edits.isEdited {
                 // Export pending edits without changing the original, its Undo stack or its URL.
                 let copy = parent.appending(path: self.archive.name)
-                let listing = try await self.level.edits.copyForTransfer(to: copy, password: password)
+                let listing = try await self.level.edits.copyForTransfer(to: copy, items: added, password: password)
                 input = Archive(listing: listing, url: copy, name: self.archive.name)
             }
             input.source?.password = password

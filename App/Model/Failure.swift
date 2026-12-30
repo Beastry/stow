@@ -244,7 +244,7 @@ struct Failure: Equatable, Sendable {
         switch (failure, cause) {
         case (.missingVolume, _), (.notAnArchive, _), (.passwordRequired, _), (.wrongPassword, _), (.engineMissing, _),
              (.incompatibleVersion, _), (.connectionLost, _), (.cancelled, _), (.changedOnDisk, _),
-             (.severalPasswords, _), (.fileGone, _), (.fileEmpty, _):
+             (.severalPasswords, _), (.fileGone, _), (.fileEmpty, _), (.inputChanged, _):
             return ErrorCode.reason(for: failure)
         case (_, .damaged(let file)):
             return file == nil && !message.contains("Data Error") && !message.contains("CRC Failed") ? .damagedStructure : .damagedData
@@ -293,6 +293,8 @@ struct Failure: Equatable, Sendable {
                       title: String(localized: "“\(name)” changed during the check"),
                       advice: String(localized: "Another app saved or replaced it, so there’s no result for either version. Try again once it’s finished."),
                       action: .tryAgain)
+        case (.inputChanged, _):
+            self.init(kind: .changedMeanwhile, title: operation.couldNot(name), advice: engine.message, action: .tryAgain)
         case (.changedOnDisk, _) where operation == .open || operation == .extract:
             self.init(kind: .changedMeanwhile, title: operation.couldNot(name),
                       advice: String(localized: "Another app saved or replaced it while Stow was reading it. Try again once it’s finished."),

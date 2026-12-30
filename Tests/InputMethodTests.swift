@@ -195,7 +195,7 @@ struct InputMethodTests {
         editor.setSelectedRange(NSRange(location: editor.string.utf16.count, length: 0))
         editor.setMarkedText("gang", selectedRange: NSRange(location: 4, length: 0), replacementRange: Self.anywhere)
         try await window.settle()
-        draft.prepareSave()
+        await draft.prepareSave()?.value
         #expect(draft.packRequest?.suggestedName == "Harborgang")
     }
 }

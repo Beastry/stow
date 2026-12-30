@@ -4995,16 +4995,6 @@
         }
       }
     },
-    "Couldn’t read “%@”: %@": {
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "无法读取“%1$@”：%2$@"
-          }
-        }
-      }
-    },
     "Couldn’t read “%@”: %@.": {
       "localizations": {
         "zh-Hans": {
@@ -12325,16 +12315,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "“%@”已在磁盘上更改。"
-          }
-        }
-      }
-    },
-    "“%@” changed while it was being packed.": {
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "压缩过程中“%@”发生了更改。"
           }
         }
       }
@@ -20214,6 +20194,166 @@
           "stringUnit": {
             "state": "translated",
             "value": "另一个 App 没有提供全部文件。请先将缺少的文件存储到文件夹，再从那里拖到 Stow。"
+          }
+        }
+      }
+    },
+    "“%@” changed while it was being packed. Nothing was written. Try again to use it as it is now.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "“%@”在压缩过程中发生了更改，因此没有写入任何内容。请重试，以使用它现在的内容。"
+          }
+        }
+      }
+    },
+    "A file changed while it was being packed.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "压缩过程中有文件发生了更改。"
+          }
+        }
+      }
+    },
+    "“%@” changed after you added it.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "“%@”在添加后发生了更改。"
+          }
+        }
+      }
+    },
+    "“%@” and “%@” changed after you added them.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "“%1$@”和“%2$@”在添加后发生了更改。"
+          }
+        }
+      }
+    },
+    "“%@” and %lld other items changed after you added them.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "“%1$@”和另外 %2$lld 个项目在添加后发生了更改。"
+          }
+        }
+      }
+    },
+    "When you added it": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "添加时"
+          }
+        }
+      }
+    },
+    "Now": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "现在"
+          }
+        }
+      }
+    },
+    "Stow can put it in as it is now. If you cancel, nothing is written.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Stow 可以放入它现在的版本。如果取消，则不会写入任何内容。"
+          }
+        }
+      }
+    },
+    "Stow can put them in as they are now. If you cancel, nothing is written.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Stow 可以放入它们现在的版本。如果取消，则不会写入任何内容。"
+          }
+        }
+      }
+    },
+    "Use Current Version": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "使用当前版本"
+          }
+        }
+      }
+    },
+    "Use Current Versions": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "使用当前版本"
+          }
+        }
+      }
+    },
+    "“%@” was moved or deleted, or something else has its name now.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "“%@”已被移动或删除，或者有其他项目占用了它的名称。"
+          }
+        }
+      }
+    },
+    "“%@” and “%@” were moved or deleted, or something else has their names now.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "“%1$@”和“%2$@”已被移动或删除，或者有其他项目占用了它们的名称。"
+          }
+        }
+      }
+    },
+    "“%@” and %lld other items were moved or deleted, or something else has their names now.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "“%1$@”和另外 %2$lld 个项目已被移动或删除，或者有其他项目占用了它们的名称。"
+          }
+        }
+      }
+    },
+    "Put back what you added, or delete it here, then try again.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "请将添加的项目放回原处，或在此处将其删除，然后重试。"
+          }
+        }
+      }
+    },
+    "Put back what you added, or undo adding it, then try again.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "请将添加的项目放回原处，或撤销添加，然后重试。"
           }
         }
       }

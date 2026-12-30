@@ -18,6 +18,13 @@ final class ArchiveDraft: Identifiable {
     private(set) var isImporting = false
     private(set) var isSaving = false
     private(set) var isChoosingSources = false
+    /// From Pack… until its window opens: the files are looked at again (#565).
+    private(set) var isReviewing = false
+    @ObservationIgnored private var reviewTask: Task<Void, Never>?
+    @ObservationIgnored private var isAsking = false
+    /// Files people agreed to take as they've become since they were added. Undo brings back a list that's
+    /// older than that, and mustn't ask about them again.
+    @ObservationIgnored private var accepted: [URL: PackFile] = [:]
     var quitAfterSave = false
     private var importTask: Task<Contents, Error>?
     var problem: String?
@@ -50,7 +57,9 @@ final class ArchiveDraft: Identifiable {
     var isEdited: Bool {
         !files.isEmpty || name != String(localized: "Untitled Archive") || format != initialOptions.format
     }
-    var canSave: Bool { !files.isEmpty && !isImporting && !isChoosingSources && !isSaving && !isClosed && packRequest == nil }
+    var canSave: Bool {
+        !files.isEmpty && !isImporting && !isChoosingSources && !isReviewing && !isSaving && !isClosed && packRequest == nil
+    }
 
     /// Files, and what the rules left out beside them.
     nonisolated private struct Contents: Sendable {
@@ -98,7 +107,8 @@ final class ArchiveDraft: Identifiable {
     /// Return true only when the caller may close; Save presents configuration and keeps the draft.
     func allowDiscardOrSave(quitting: Bool = false) -> Bool {
         if isClosed { return true }
-        guard !isSaving, !isChoosingSources, packRequest == nil else { return false }
+        guard !isSaving, !isChoosingSources, !isAsking, packRequest == nil else { return false }
+        stopReviewing()
         guard isEdited else { return true }
         let alert = NSAlert()
         alert.messageText = String(localized: "Pack this new archive?")
@@ -167,6 +177,7 @@ final class ArchiveDraft: Identifiable {
             let added = Contents(files: files + incoming.files.map(placed),
                                  leftOut: leftOut + incoming.leftOut.map { .init(file: placed($0.file), rule: $0.rule) })
             addedWith = rules
+            for file in incoming.files { file.source.map { accepted[$0] = nil } }
             replaceContents(with: added, action: String(localized: "Add Files"))
             scopes += acquired
             kept = true
@@ -204,42 +215,99 @@ final class ArchiveDraft: Identifiable {
         }
         undoManager.setActionName(action)
         if grouping { undoManager.endUndoGrouping() }
-        files = replacement.files
+        files = current(replacement.files)
         leftOut = replacement.leftOut
         browsing.update(tree: DraftNode.tree(from: files))
         selection.formIntersection(Set(files.map(\.path)))
     }
 
-    /// Refresh sizes and refuse missing sources before presenting options. Never silently omit them.
-    func prepareSave() {
+    /// Opens the Pack window, once every file has been looked at again: one that's gone stops it, and one that
+    /// changed is asked about (#565). Nothing is ever left out or swapped without a word.
+    @discardableResult
+    func prepareSave(present: @escaping InputChanges.Present = Prompts.present) -> Task<Void, Never>? {
         Composition.finish()
-        guard canSave else { return }
-        do {
-            var refreshed: [PackFile] = []
-            for var file in files {
-                guard var url = file.source else { throw CocoaError(.fileReadNoSuchFile) }
-                url.removeAllCachedResourceValues()
-                let values = try url.resourceValues(forKeys: [.isDirectoryKey, .isSymbolicLinkKey, .fileSizeKey])
-                guard file.isLink == (values.isSymbolicLink == true),
-                      file.isFolder == (values.isDirectory == true && values.isSymbolicLink != true) else {
-                    throw CocoaError(.fileReadCorruptFile, userInfo: [NSFilePathErrorKey: url.path])
-                }
-                file.size = Int64(values.fileSize ?? 0)
-                refreshed.append(file)
+        guard canSave else { return nil }
+        isReviewing = true
+        let task = Task {
+            let changed = await review(files, present: present)
+            // Closed meanwhile, or stopped by closing it.
+            guard !Task.isCancelled else { return }
+            isReviewing = false
+            guard changed != nil, canSave else { return quitAfterSave = false }
+            openPackWindow()
+        }
+        reviewTask = task
+        return task
+    }
+
+    private func stopReviewing() {
+        reviewTask?.cancel()
+        reviewTask = nil
+        isReviewing = false
+    }
+
+    private func openPackWindow() {
+        let roots = files.filter { !PathParts.hasSlash($0.path) }
+        let origins = roots.compactMap(\.source)
+        var request = PackRequest(files: files, roots: roots.map(\.path),
+                                  directory: GatherDestination.suggestion(for: origins, remembered: GatherDestination.remembered()))
+        request.origins = origins
+        // Until it has a name of its own.
+        request.suggestedNameOverride = name == String(localized: "Untitled Archive") ? PackRequest.sharedName(of: request.roots) ?? name : name
+        request.initialFormat = format
+        request.exclusions = addedWith
+        request.leftOut = leftOut
+        packRequest = request
+        problem = nil
+    }
+
+    /// `files` for the pack that starts now, or nil when it doesn't. The Pack window can have been open for long.
+    /// What people agree to here goes in as it's found a moment later, or a log would never get in.
+    func reviewed(_ files: [PackFile], present: @escaping InputChanges.Present = Prompts.present) async -> [PackFile]? {
+        guard let changed = await review(files, present: present) else { return nil }
+        guard !changed.isEmpty else { return files }
+        let now = Dictionary(changed.map { ($0.path, $0) }, uniquingKeysWith: { $1 })
+        return files.map { file in
+            guard var file = now[file.path] else { return file }
+            file.revision?.content = nil
+            return file
+        }
+    }
+
+    /// The files that are another version now, once people have agreed to them. Nil when they don't, or when something
+    /// is gone, which `problem` says.
+    private func review(_ files: [PackFile], present: @escaping InputChanges.Present) async -> [PackFile]? {
+        let advice = String(localized: "Put back what you added, or delete it here, then try again.")
+        let outcome = await InputChanges.review(files, advice: advice) { prompt, window in
+            isAsking = true
+            defer { isAsking = false }
+            return await present(prompt, window)
+        }
+        guard !isClosed else { return nil }
+        switch outcome {
+        case .stays: return nil
+        case .lost(let what):
+            problem = what
+            return nil
+        case .goesOn(let changed):
+            for file in changed { file.source.map { accepted[$0] = file } }
+            if !changed.isEmpty {
+                self.files = current(self.files)
+                browsing.update(tree: DraftNode.tree(from: self.files))
             }
-            let roots = refreshed.filter { !PathParts.hasSlash($0.path) }
-            let origins = roots.compactMap(\.source)
-            var request = PackRequest(files: refreshed, roots: roots.map(\.path),
-                                      directory: GatherDestination.suggestion(for: origins, remembered: GatherDestination.remembered()))
-            request.origins = origins
-            // Until it has a name of its own.
-            request.suggestedNameOverride = name == String(localized: "Untitled Archive") ? PackRequest.sharedName(of: request.roots) ?? name : name
-            request.initialFormat = format
-            request.exclusions = addedWith
-            request.leftOut = leftOut
-            packRequest = request
-            problem = nil
-        } catch { problem = error.localizedDescription }
+            return changed
+        }
+    }
+
+    private func current(_ files: [PackFile]) -> [PackFile] {
+        guard !accepted.isEmpty else { return files }
+        return files.map { file in
+            guard let now = file.source.flatMap({ accepted[$0] }) else { return file }
+            var file = file
+            file.size = now.size
+            file.revision = now.revision
+            return file
+        }
     }
 
     /// The next Pack sheet starts from what was chosen in this one. Called when its request ends, and
@@ -263,6 +331,7 @@ final class ArchiveDraft: Identifiable {
         case .success:
             files = []
             leftOut = []
+            accepted = [:]
             browsing.update(tree: [])
             selection = []
             name = String(localized: "Untitled Archive")
@@ -280,6 +349,7 @@ final class ArchiveDraft: Identifiable {
     func close() {
         guard !isSaving else { return }
         isClosed = true
+        stopReviewing()
         choices = nil
         importTask?.cancel()
         generation += 1
@@ -305,11 +375,14 @@ final class ArchiveDraft: Identifiable {
         /// comes first, since it doesn't matter whether Stow could read what isn't going in.
         func append(_ url: URL, path: String, unless rule: (PackFile) -> PackExclusions.Rule? = { _ in nil }) throws -> Bool {
             try Task.checkCancellation()
+            // Before anything else is read, so that a change meanwhile shows.
+            let revision = InputRevision(at: url.path)
             let value = try url.resourceValues(forKeys: keys)
             let link = value.isSymbolicLink == true
             let folder = !link && value.isDirectory == true
             let file = PackFile(path: path, size: Int64(value.fileSize ?? 0), isFolder: folder,
-                                isLink: link, source: url, isAppleDoubleLookalike: AppleDouble.isLookalike(url))
+                                isLink: link, source: url, isAppleDoubleLookalike: AppleDouble.isLookalike(url),
+                                revision: revision)
             if let rule = rule(file) {
                 result.leftOut.append(.init(file: file, rule: rule))
                 return false

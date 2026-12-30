@@ -24,7 +24,7 @@ nonisolated enum StagedNames {
             if attempt > 0 { renamed.append((candidate, path, PathParts.names(in: path).count)) }
             return candidate
         }
-        let placed = items.map { TreeStream.Item(source: $0.source, path: place($0.path)) }
+        let placed = items.map { TreeStream.Item(source: $0.source, path: place($0.path), expected: $0.expected) }
         guard !renamed.isEmpty else { return (items, []) }
         // A folder's pair covers what's in it, and the first that covers an item counts.
         return (placed, renamed.sorted { $0.depth > $1.depth }.flatMap { [$0.from, $0.to] })

@@ -30,6 +30,7 @@ nonisolated struct ErrorCode: Hashable, Sendable, CustomStringConvertible {
         case engineOutdated = 151
         case engineStopped = 152
         case changedOnDisk = 160
+        case inputChanged = 161
         case cancelled = 170
         case limit = 180
         case appRunning = 181
@@ -67,6 +68,7 @@ nonisolated struct ErrorCode: Hashable, Sendable, CustomStringConvertible {
         case .cancelled: .cancelled
         case .failed: .unknown
         case .changedOnDisk: .changedOnDisk
+        case .inputChanged: .inputChanged
         case .diskFull, .workingDiskFull: .diskFull
         case .fileGone: .fileGone
         case .fileEmpty: .fileEmpty

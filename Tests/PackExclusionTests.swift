@@ -416,7 +416,7 @@ struct PackExclusionDraftTests {
         #expect(Set(draft.files.map(\.path)).isSuperset(of: ["One/keep.txt", "Two/node_modules/b.js"]))
         #expect(!draft.files.contains { $0.path.hasPrefix("One/node_modules") })
 
-        draft.prepareSave()
+        await draft.prepareSave()?.value
         let request = try #require(draft.packRequest)
         #expect(request.leftOut.map(\.file.path) == ["One/node_modules"])
         #expect(request.report(options: PackOptions()).leftOut.count == 1)

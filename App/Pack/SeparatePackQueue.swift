@@ -70,6 +70,7 @@ final class SeparatePackQueue {
         guard let index = rows.firstIndex(where: { $0.id == id }), jobs[id] != nil else { return }
         switch rows[index].phase {
         case .cancelled, .failed:
+            if case .failed(let failure) = rows[index].phase, failure.code.reason == .inputChanged { jobs[id]?.takeCurrentFiles() }
             rows[index].phase = .waiting
             run()
         default: break

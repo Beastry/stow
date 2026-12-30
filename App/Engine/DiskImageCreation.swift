@@ -186,6 +186,7 @@ enum DiskImageCreation {
                 guard lstat(source, &info) == 0 else {
                     throw EngineError(.failed, String(localized: "Couldn’t read “\(item.source.lastPathComponent)”: \(String(cString: strerror(errno)))."))
                 }
+                guard item.allows(info) else { throw EngineError.changedInput(item.source.lastPathComponent) }
                 let kind = info.st_mode & S_IFMT
                 // Sockets, devices and pipes hold nothing to pack, as in every other format.
                 guard [S_IFREG, S_IFDIR, S_IFLNK].contains(kind) else { continue }
@@ -200,6 +201,10 @@ enum DiskImageCreation {
                     try manager.createDirectory(at: target, withIntermediateDirectories: true)
                 } else {
                     try manager.copyItem(at: item.source, to: target)
+                    // Written to while it was copied, or replaced just before.
+                    guard lstat(source, &info) == 0, item.allows(info) else {
+                        throw EngineError.changedInput(item.source.lastPathComponent)
+                    }
                 }
             }
             for (item, path) in placed {

@@ -832,7 +832,7 @@ final class BrowserModel {
         return true
     }
 
-    @discardableResult func saveEdits(present: (Prompt, NSWindow?) async -> Prompt.Answer = Prompts.present) async -> Bool {
+    @discardableResult func saveEdits(present: @escaping (Prompt, NSWindow?) async -> Prompt.Answer = Prompts.present) async -> Bool {
         if renamingPath != nil {
             commitRename()
             guard renamingPath == nil else { return false }
@@ -852,7 +852,7 @@ final class BrowserModel {
         let oldFolder = folder, oldSelection = selection, oldHistory = history
         let before = target.edits.url.flatMap(ArchivePasswordIdentity.make)
         guard await writing(target, &answer, { asksAgain in
-            await target.edits.save(password: target.password, asksAgain: asksAgain)
+            await target.edits.save(password: target.password, asksAgain: asksAgain, present: present)
         }) else { return false }
         isProven = true
         if let url = target.edits.url {
@@ -1113,7 +1113,7 @@ final class BrowserModel {
     }
 
     /// Saves pending edits to a new file chosen by the user; the original stays byte-identical.
-    @discardableResult func saveCopyOfArchive(present: (Prompt, NSWindow?) async -> Prompt.Answer = Prompts.present) async -> Bool {
+    @discardableResult func saveCopyOfArchive(present: @escaping (Prompt, NSWindow?) async -> Prompt.Answer = Prompts.present) async -> Bool {
         guard editSession.isEdited, let source = archive.source?.url else { return false }
         if renamingPath != nil {
             commitRename()
@@ -1141,7 +1141,7 @@ final class BrowserModel {
         let oldFolder = folder, oldSelection = selection, oldHistory = history
         guard await writing(target, &answer, { asksAgain in
             // The panel asked before it returned the name of a file that's already there.
-            await target.edits.saveCopy(to: destination, password: target.password, asksAgain: asksAgain, replacing: true)
+            await target.edits.saveCopy(to: destination, password: target.password, asksAgain: asksAgain, replacing: true, present: present)
         }) else { return false }
         isProven = true
         adoptArchiveURL(destination, on: target)
