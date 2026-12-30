@@ -995,6 +995,7 @@ struct StowApp: App {
         Window("Stow", id: "welcome") {
             WelcomeWindow()
                 .releasedWhenClosed("welcome")
+                .background { WelcomeClosing() }
                 .environment(app)
                 .onAppear { delegate.app = app; SettingsAppearance.apply() }
                 .onChange(of: appearance) { SettingsAppearance.apply() }

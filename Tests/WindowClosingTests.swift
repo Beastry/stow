@@ -167,16 +167,26 @@ struct WindowClosingTests {
     }
 
     /// Several archives extracted at once, or one from Finder's menu, ask on the welcome. It closed in the
-    /// same moment.
-    @Test func aQuestionThatComesAsTheWelcomeClosesIsStillAsked() async throws {
+    /// same moment. A welcome that has been closed for a second gives up its content, and is on screen again
+    /// before that is back: closed then, Stow didn't notice, and nobody saw the question (#576).
+    @Test(arguments: [true, false]) func aQuestionThatComesAsTheWelcomeClosesIsStillAsked(hasItsContent: Bool) async throws {
         try await StowWindows.run { stow in
             let app = stow.app
             app.showMainWindow()
             try await stow.until("the welcome") { !stow.open("welcome").isEmpty }
+            try await stow.pass(.milliseconds(300))
+            if !hasItsContent {
+                stow.open("welcome").first?.performClose(nil)
+                try await stow.until("the welcome has given up its content") { ClosedWindows.shared.isReleased("welcome") }
+                try await stow.pass(.milliseconds(300))
+                app.showMainWindow()
+                try #require(!stow.open("welcome").isEmpty)
+            }
             let answer = Task.immediate { await app.batch.passwords.ask(stow.question) }
             let question = try #require(app.passwords.question)
             stow.open("welcome").first?.performClose(nil)
             try #require(stow.open("welcome").isEmpty)
+            #expect(app.mainWindowDismissed)
             try await stow.until("its sheet") { stow.asks(in: app) }
             app.passwords.answer("swordfish", to: question.id)
             #expect(await answer.value == "swordfish")
@@ -668,6 +678,8 @@ private final class StowWindows {
         let store = try #require(UserDefaults(suiteName: suite))
         store.set("lastUsed", forKey: SettingsKeys.archiveWindowMode)
         app.presentationDefaults = store
+        // As in the app. Whether another suite had turned it on decided what these tests saw (#576).
+        ClosedWindows.shared.install()
         observer = NotificationCenter.default.addObserver(forName: NSWindow.willBeginSheetNotification, object: nil, queue: .main) { _ in
             MainActor.assumeIsolated { Self.hide() }
         }
@@ -714,7 +726,20 @@ private final class StowWindows {
     func until(_ comment: Comment, _ condition: () -> Bool) async throws {
         let deadline = ContinuousClock.now + .seconds(10)
         while !condition(), ContinuousClock.now < deadline { try await pass(.milliseconds(10)) }
-        try #require(condition(), comment)
+        let holds = condition()
+        try #require(holds, holds ? comment : "\(comment.rawValue). There is: \(situation)")
+    }
+
+    /// For a failure that only GitHub sees.
+    private var situation: String {
+        let windows = ["welcome", "archive", "glance"].flatMap(open).map { window in
+            "\(window.identifier?.rawValue.prefix(12) ?? "")\(window.attachedSheet == nil ? "" : " under a sheet")"
+        }
+        let sessions = app.archiveSessions.enumerated().map { index, session in
+            "\(index): question \(session.passwords.question != nil), closed \(session.mainWindowDismissed), "
+                + "archive \(session.browser != nil), pack requests \(session.packRequests.count)"
+        }
+        return "windows \(windows), sessions \(sessions), without content \(ClosedWindows.shared.released.sorted())"
     }
 
     /// Closes the archive's window, or Glance, and waits for that.
@@ -811,6 +836,7 @@ private final class StowWindows {
 
     private var isAtTheStart: Bool {
         app.archiveSessions.count == 1 && !app.usesBrowserWindow && !app.glance.isShown && app.packRequests.isEmpty
+            && app.passwords.question == nil
             && !["archive", "glance", "welcome"].contains { !open($0).isEmpty }
     }
 

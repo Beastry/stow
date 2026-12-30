@@ -5,8 +5,6 @@ import UniformTypeIdentifiers
 /// empty space. The Browser is a window of its own (`AppRoot` hands over between them).
 struct WelcomeWindow: View {
     static let size = CGSize(width: 640, height: 600)
-    @Environment(AppState.self) private var app
-    @State private var windowID: ObjectIdentifier?
     @State private var trafficLights = TrafficLights.standard
 
     var body: some View {
@@ -24,8 +22,6 @@ struct WelcomeWindow: View {
             }
             .background {
                 WindowReader { window in
-                    windowID = ObjectIdentifier(window)
-                    app.welcomeWindow = window
                     window.animationBehavior = WindowSwitch.animation
                     // Once AppKit has laid out the title bar.
                     DispatchQueue.main.async {
@@ -33,14 +29,29 @@ struct WelcomeWindow: View {
                     }
                 }
             }
-            // Closing it while an archive is still on its way cancels that, as closing the Browser
-            // does. The hand-over only closes it once the archive is in, and an archive opening into
-            // Glance isn't this window's to cancel.
-            .onReceive(NotificationCenter.default.publisher(for: NSWindow.willCloseNotification)) { notification in
-                guard let closing = notification.object as? NSWindow, ObjectIdentifier(closing) == windowID else { return }
-                app.mainWindowDidClose(.welcome)
-            }
             .modifier(AppRoot(host: .welcome))
+    }
+}
+
+/// Tells Stow which window the welcome is in, and when it closes. Behind the welcome rather than part of it:
+/// a closed one gives up its content (`ClosedWindows`), and is on screen again a moment before that is back.
+/// Closed in that moment, Stow took it to be open still, and a question it had to ask wasn't seen (#576).
+struct WelcomeClosing: View {
+    @Environment(AppState.self) private var app
+    @State private var windowID: ObjectIdentifier?
+
+    var body: some View {
+        WindowReader { window in
+            windowID = ObjectIdentifier(window)
+            app.welcomeWindow = window
+        }
+        // Closing it while an archive is still on its way cancels that, as closing the Browser
+        // does. The hand-over only closes it once the archive is in, and an archive opening into
+        // Glance isn't this window's to cancel.
+        .onReceive(NotificationCenter.default.publisher(for: NSWindow.willCloseNotification)) { notification in
+            guard let closing = notification.object as? NSWindow, ObjectIdentifier(closing) == windowID else { return }
+            app.mainWindowDidClose(.welcome)
+        }
     }
 }
 
