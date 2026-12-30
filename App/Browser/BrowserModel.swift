@@ -2504,12 +2504,12 @@ final class BrowserModel {
                 if showsProgress { Task { @MainActor in self.advance(to: fraction) } }
             }
             defer { await staged.discard() }
-            try await Extraction.publishPromise(staged.url(for: entry), to: target)
+            try await Extraction.publishPromise(staged.url(for: entry), to: target,
+                                                mark: await Quarantine.mark(of: sourceArchive.source?.url))
             let result = staged.result(one: true)
             if archive.id == sourceArchive.id {
                 archive.record(result.findings)
             }
-            if let origin = sourceArchive.source?.url { await Quarantine.propagate(from: origin, to: [target]) }
             guard showsProgress, !Task.isCancelled else { return }
             activity?.placed = [target]
             activity?.title = Self.title(of: result, hasSelection: true)

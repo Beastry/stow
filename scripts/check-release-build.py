@@ -13,7 +13,9 @@ settings and everyone's archives are left alone.
     opening     Opening a large archive doesn't copy it. Stow copies without a word when it can't clone, and
                 the first fix for 0.1.24 did that with every archive.
     extracting  Extract All gives the files that were packed, from ZIP, 7Z and TAR.GZ, and Stow doesn't write
-                them a second time.
+                them a second time. What comes out of a download has its mark, and what doesn't has none: here
+                and in the next two parts. A rename takes the mark off a file or an app, but only in a folder
+                someone chose, so tests can't show it.
     everyday    A file in a folder previewed with Quick Look, the archive closed and opened again, and some of it
                 extracted, from ZIP and 7Z, and a folder of that packed by a preset from Finder's menu that packs at
                 once (#567). Pack… from Finder's menu, cancelled: no window stays, and Finder is in front (#572). An app in a disk image installed where an older one is: Cancel keeps
@@ -68,6 +70,7 @@ TEAM = "YNQ2233752"
 LSREGISTER = "/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister"
 REPORTS = pathlib.Path.home() / "Library/Logs/DiagnosticReports"
 STICKS = ("ExFAT", "MS-DOS FAT32")  # As hdiutil calls them.
+MARK, DOWNLOAD = "com.apple.quarantine", "8D0B2A3C-6F0E-4B57-9C63-582582582582"
 BIG = 200 << 20  # Bytes in the archive that must not be copied.
 SILENCE = 45  # Seconds without a word from Stow, whose own limits are 20, …
 EXTRACTING = 140  # … and 120 for Extract All.
@@ -92,6 +95,9 @@ class Usage(ctypes.Structure):
 
 
 libproc = ctypes.CDLL("/usr/lib/libproc.dylib")
+libc = ctypes.CDLL("/usr/lib/libSystem.dylib")
+libc.getxattr.argtypes = [ctypes.c_char_p, ctypes.c_char_p, ctypes.c_void_p, ctypes.c_size_t, ctypes.c_uint32, ctypes.c_int]
+libc.getxattr.restype = ctypes.c_ssize_t
 
 
 def written(pid):
@@ -237,6 +243,32 @@ def differences(original, extracted, on_a_stick=False):
     return sorted(found)
 
 
+def set_mark(archive, download=None):
+    """Makes it a download, or not one. Without this it has the mark of whoever started this script, if that's an app."""
+    subprocess.run(["xattr", "-d", MARK, archive], capture_output=True)
+    if download: subprocess.run(["xattr", "-w", MARK, f"0083;65e00000;Safari;{download}", archive], check=True)
+
+
+def wrong_marks(item, download=None):
+    """The files and apps in `item` that don't have the download's mark, or that have one without a download."""
+    if item.is_symlink() or item.name.startswith("._"): return []  # On a stick, that's where the marks are.
+    if item.is_dir() and item.suffix != ".app": return [wrong for child in sorted(item.iterdir()) for wrong in wrong_marks(child, download)]
+    value = ctypes.create_string_buffer(1024)
+    length = libc.getxattr(os.fsencode(item), MARK.encode(), value, 1024, 0, 1)  # XATTR_NOFOLLOW
+    mark = value.raw[:length].decode(errors="replace") if length >= 0 else None
+    if (mark or "").rstrip("\0").endswith(f";{download}") if download else mark is None: return []
+    return [f"{item.name} " + (f"has the mark {mark}" if mark else "doesn't have the download's mark")]
+
+
+def make_app(path, version):
+    (path / "Contents/MacOS").mkdir(parents=True)
+    shutil.copy("/usr/bin/true", path / "Contents/MacOS/Tool")
+    with open(path / "Contents/Info.plist", "wb") as info:
+        plistlib.dump({"CFBundleExecutable": "Tool", "CFBundleIdentifier": "app.stow.ReleaseCheck.tool", "CFBundlePackageType": "APPL",
+                       "CFBundleShortVersionString": version}, info)
+    subprocess.run(["codesign", "--force", "--sign", "-", path], check=True, capture_output=True)
+
+
 def same_contents(a, b):
     if a.stat().st_size != b.stat().st_size:
         return False
@@ -333,11 +365,14 @@ class Check:
         (originals / "Big").mkdir()
         (originals / "Big/noise.bin").write_bytes(os.urandom(BIG))
         os.utime(originals / "Big/noise.bin", (1_700_000_000, 1_700_000_000))
+        make_app(originals / "Little.app", "1.0")
         def pack(*command): subprocess.run(command, check=True, cwd=originals, env={**os.environ, "COPYFILE_DISABLE": "1"})
         pack("zip", "-qry", folder / "a.zip", "From ZIP")
         pack("zip", "-qr0", folder / "b.zip", "Big")
         pack("tar", "--format", "7zip", "-cf", folder / "c.7z", "From 7Z")
         pack("tar", "-czf", folder / "d.tar.gz", "From TAR")
+        pack("zip", "-qry", folder / "e.zip", "Little.app")
+        for archive in folder.glob("?.*"): set_mark(archive, DOWNLOAD)
         stow = self.drive(folder, sorted(folder.glob("?.*")), ["extract"])
         problems, extracted, last = [], 0, ""
         for line in stow.follow(measuring=True):
@@ -347,10 +382,11 @@ class Check:
             if line == "gone" and not problems and last != "exited": problems.append(f"it crashed (after “{last}”)")
             last = line
         if not problems:
-            for tree in sorted(originals.iterdir()): problems += differences(tree, folder / "Out" / tree.name)
+            for tree in sorted(originals.iterdir()):
+                problems += differences(tree, folder / "Out" / tree.name) or wrong_marks(folder / "Out" / tree.name, DOWNLOAD)
             if stow.wrote("Stow") > BIG // 10:
                 problems.append(f"Stow wrote {stow.wrote('Stow') >> 20} MB itself: the files were written twice")
-        return problems, (f"{extracted} archives, every file as it was packed; "
+        return problems, (f"{extracted} archives, every file as it was packed, with the download's mark; "
                           f"{BIG >> 20} MB extracted with {stow.wrote('Stow') >> 20} MB written by Stow itself")
 
     def everyday(self):
@@ -359,6 +395,8 @@ class Check:
             make_tree(originals / tree)
             folder = self.folder(f"everyday {name}")
             subprocess.run([*command, folder / name, tree], check=True, cwd=originals, env={**os.environ, "COPYFILE_DISABLE": "1"})
+            download = DOWNLOAD if name == "a.zip" else None
+            set_mark(folder / name, download)
             found, said = self.steps(self.drive(folder, [folder / name], ["everyday", "pack-at-once:Notes", "cancel-pack:Notes"]))
             if not found:
                 note = hashlib.sha256((originals / tree / "Notes/会议记录.txt").read_bytes()).hexdigest()
@@ -369,6 +407,7 @@ class Check:
                     found += differences(originals / tree / "Notes", out / "Notes")
                     found += [f"{file} has other contents" for file, path in (("Read Me.txt", "Read Me.txt"), ("run.sh", "Tools/run.sh"))
                               if not same_contents(originals / tree / path, out / file)]
+                    for item in ("Notes", "Read Me.txt", "run.sh"): found += wrong_marks(out / item, download)
                     again = self.work / f"packed at once {name}"
                     subprocess.run(["ditto", "-xk", out / "Notes Check.zip", again], check=True)
                     found += [f"packed at once: {problem}" for problem in differences(originals / tree / "Notes", again / "Notes")]
@@ -379,13 +418,6 @@ class Check:
     def installing(self):
         """On a disk of its own, so that the old app goes to the Trash there and not to anyone's own."""
         def hdiutil(*command): subprocess.run(["hdiutil", *command], check=True, capture_output=True)
-        def make_app(path, version):
-            (path / "Contents/MacOS").mkdir(parents=True)
-            shutil.copy("/usr/bin/true", path / "Contents/MacOS/Tool")
-            with open(path / "Contents/Info.plist", "wb") as info:
-                plistlib.dump({"CFBundleExecutable": "Tool", "CFBundleIdentifier": "app.stow.ReleaseCheck.tool", "CFBundlePackageType": "APPL",
-                               "CFBundleShortVersionString": version}, info)
-            subprocess.run(["codesign", "--force", "--sign", "-", path], check=True, capture_output=True)
         image, folder, new = self.work / "apps.dmg", self.work / "apps", self.work / "new app"
         folder.mkdir()
         make_app(new / "Tool.app", "2.0")
@@ -439,6 +471,7 @@ class Check:
         pack("zip", "-qry", folder / "a.zip", "Aus ZIP")
         pack("tar", "--format", "7zip", "-cf", folder / "b.7z", "Aus 7Z")
         pack("tar", "-czf", folder / "c.tar.gz", "Aus TAR")
+        for archive in names.values(): set_mark(folder / archive, DOWNLOAD)
         out.mkdir()
         (out / "Nothing to pack.txt").write_text("Stow won't ask to pack an empty folder.")
         stow = self.drive(folder, [folder / name for name in names.values()], ["extract", "pack:Aus ZIP"])
@@ -448,7 +481,7 @@ class Check:
             if line == "gone" and not problems and last != "exited": problems.append(f"it crashed (after “{last}”)")
             last = line
         if problems: return problems
-        for name in names: problems += differences(originals / name, out / name, on_a_stick=True)
+        for name in names: problems += differences(originals / name, out / name, on_a_stick=True) or wrong_marks(out / name, DOWNLOAD)
         there = {path.name for path in out.iterdir() if not path.name.startswith("._")}
         if extra := there - {*names, "Nothing to pack.txt", "Aus ZIP.zip"}: problems.append(f"left behind: {', '.join(sorted(extra))}")
         if "Aus ZIP.zip" not in there: return problems + ["the new archive is missing"]

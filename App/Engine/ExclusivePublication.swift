@@ -49,6 +49,9 @@ nonisolated enum ExclusivePublication {
         var forceCopy = false
         /// Take the name first on a disk that has an exclusive rename.
         var forceReservation = false
+        /// A download's mark for the item itself, if it's a file or a bundle: a rename takes off the one it has. What's
+        /// inside a folder keeps its marks, and has to have them already.
+        var mark: Quarantine.Mark?
         /// Test seam: Stow has taken the name, and nothing has been put there yet.
         var didReserve: (@Sendable (URL) throws -> Void)?
         /// Exercise the native companion protocol on a filesystem without AppleDouble storage.
@@ -248,6 +251,8 @@ nonisolated enum ExclusivePublication {
                 try options.didReserve?(target)
             }
             if code == 0 {
+                // Before its details are read: undoing leaves alone what has changed since.
+                options.mark?.put(on: target)
                 var status = stat()
                 guard fstatat(parent, name, &status, AT_SYMLINK_NOFOLLOW) == 0 else {
                     throw Failure.rollbackIncomplete([target])
@@ -266,6 +271,8 @@ nonisolated enum ExclusivePublication {
         guard supportsCompatibilityCopy(parent) else {
             throw system("unsupported compatibility metadata filesystem", target, ENOTSUP)
         }
+        // A copy brings the mark along, and `verifyExtendedAttributes` makes sure of it.
+        options.mark?.put(on: source)
         var root: Node?
         do {
             try copy(name: source.lastPathComponent, sourceParent: sourceParent, targetName: name,
