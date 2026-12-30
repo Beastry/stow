@@ -73,10 +73,10 @@ struct FinderMenuTests {
         FinderMenu(for: paths, settings: settings)?.items.map(\.command.action)
     }
 
-    /// What every Stow up to 0.1.22 showed.
-    @Test func theStandardMenuIsTheOneFromBefore() {
-        #expect(actions(["/u/a.zip"]) == [.extractHere, .extractTo, .open, .compress])
-        #expect(actions(["/u/a.zip", "/u/b.tar.xz"]) == [.extractHere, .extractTo, .compress])
+    /// Up to 0.1.28 archives had Compress as well (#572).
+    @Test func theStandardMenuIsShort() {
+        #expect(actions(["/u/a.zip"]) == [.extractHere, .extractTo, .open])
+        #expect(actions(["/u/a.zip", "/u/b.tar.xz"]) == [.extractHere, .extractTo])
         #expect(actions(["/u/a.pdf"]) == [.compress])
         #expect(actions(["/u/a.zip", "/u/b.pdf"]) == [.compress])
         #expect(actions([]) == nil)
@@ -88,8 +88,8 @@ struct FinderMenuTests {
     @Test func splitPartsGetTheMenuOfTheirArchive() {
         let movie = ["/u/Movie.7z.001", "/u/Movie.7z.002", "/u/Movie.7z.003"]
         let trip = ["/u/Trip.zip.001", "/u/Trip.zip.002"]
-        let one: [HandoffAction] = [.extractHere, .extractTo, .open, .compress]
-        let several: [HandoffAction] = [.extractHere, .extractTo, .compress]
+        let one: [HandoffAction] = [.extractHere, .extractTo, .open]
+        let several: [HandoffAction] = [.extractHere, .extractTo]
         #expect(actions([movie[0]]) == one)
         #expect(actions(movie) == one)
         #expect(actions(movie.reversed()) == one)
@@ -104,7 +104,7 @@ struct FinderMenuTests {
 
     /// #502. What's inside the files isn't known here, so names decide the menu, not what's opened.
     @Test func linkedPartsGetTheMenuOfTheirArchive() {
-        let one: [HandoffAction] = [.extractHere, .extractTo, .open, .compress]
+        let one: [HandoffAction] = [.extractHere, .extractTo, .open]
         for set in [["/u/Movie.part1.rar", "/u/Movie.part2.rar", "/u/Movie.part3.rar"],
                     ["/u/Movie.rar", "/u/Movie.r00", "/u/Movie.r01"], ["/u/Trip.zip", "/u/Trip.z01", "/u/Trip.z02"]] {
             #expect(actions(set) == one && actions(set.reversed()) == one)
@@ -112,7 +112,7 @@ struct FinderMenuTests {
             #expect(actions(set + ["/u/notes.txt"]) == [.compress])
         }
         #expect(actions(["/u/Trip.z01"]) == one && actions(["/u/Movie.r00"]) == one)
-        #expect(actions(["/u/Trip.zip", "/u/Trip.z01", "/u/Movie.rar"]) == [.extractHere, .extractTo, .compress])
+        #expect(actions(["/u/Trip.zip", "/u/Trip.z01", "/u/Movie.rar"]) == [.extractHere, .extractTo])
     }
 
     @Test func externalDrivesAreOptIn() {
@@ -125,7 +125,7 @@ struct FinderMenuTests {
         var menu = FinderMenuLayout.standard
         menu.set(.compress, isOn: false, for: .files)
         #expect(actions(["/u/a.pdf"], .init(menu: menu)) == nil)
-        #expect(actions(["/u/a.zip"], .init(menu: menu)) == [.extractHere, .extractTo, .open, .compress])
+        #expect(actions(["/u/a.zip"], .init(menu: menu)) == [.extractHere, .extractTo, .open])
     }
 }
 
@@ -151,11 +151,11 @@ struct FinderMenuLayoutTests {
         menu.set(.verify, isOn: true, for: .archive)
         // Verify Archive to the top, as the list hands it over.
         menu.move([3], to: 0, for: .archive)
-        #expect(menu.actions(for: .archive) == [.verify, .extractHere, .extractTo, .open, .compress])
+        #expect(menu.actions(for: .archive) == [.verify, .extractHere, .extractTo, .open])
         menu.move(.verify, by: 1, for: .archive)
-        #expect(menu.actions(for: .archive) == [.extractHere, .verify, .extractTo, .open, .compress])
+        #expect(menu.actions(for: .archive) == [.extractHere, .verify, .extractTo, .open])
         menu.move([0, 1], to: 4, for: .archive)
-        #expect(menu.actions(for: .archive) == [.extractTo, .open, .extractHere, .verify, .compress])
+        #expect(menu.actions(for: .archive) == [.extractTo, .open, .extractHere, .verify])
         #expect(menu.actions(for: .archives) == FinderMenuLayout.standardActions(for: .archives))
         // An action that doesn't fit isn't added.
         menu.set(.extractHere, isOn: true, for: .files)
@@ -183,6 +183,31 @@ struct FinderMenuLayoutTests {
         menu.usesSubmenu = false
         menu.move(.open, by: 1, for: .archive)
         #expect(menu.encoded.isEmpty)
+    }
+
+    /// As 0.1.28 saved it after Verify Archive was turned on. Compress was in the standard menu then (#572).
+    @Test func aMenuPeopleChangedKeepsItsCompress() throws {
+        let saved = #"""
+        {"archive":[{"action":"extractHere","isOn":true},{"action":"extractTo","isOn":true},{"action":"open","isOn":true},{"action":"verify","isOn":true},{"action":"compress","isOn":true},{"action":"quickCompress","isOn":false},{"action":"addToTray","isOn":false}],"archives":[{"action":"extractHere","isOn":true},{"action":"extractTo","isOn":true},{"action":"verify","isOn":false},{"action":"compress","isOn":true},{"action":"quickCompress","isOn":false},{"action":"addToTray","isOn":false}],"files":[{"action":"compress","isOn":true},{"action":"quickCompress","isOn":false},{"action":"addToTray","isOn":false}],"submenu":false,"version":1}
+        """#
+        var menu = try #require(layout(saved))
+        #expect(menu.actions(for: .archive) == [.extractHere, .extractTo, .open, .verify, .compress])
+        #expect(menu.actions(for: .archives) == [.extractHere, .extractTo, .compress])
+        // It isn't the standard menu, so Restore Defaults is there. Turned off by hand, it is.
+        #expect(menu != .standard)
+        menu.set(.verify, isOn: false, for: .archive)
+        menu.set(.compress, isOn: false, for: .archive)
+        menu.set(.compress, isOn: false, for: .archives)
+        #expect(menu == .standard && menu.encoded.isEmpty)
+    }
+
+    /// Finder keeps an extension running after an update. What it gets says which actions there are, one by one.
+    @Test func anOlderExtensionIsToldTheWholeMenu() throws {
+        let data = try JSONEncoder().encode(FinderMenuSettings(menu: FinderMenuLayout.standard.published { _ in true }))
+        let menu = try #require((JSONSerialization.jsonObject(with: data) as? [String: Any])?["menu"] as? [String: Any])
+        let items = try #require(menu["archive"] as? [[String: Any]])
+        #expect(items.filter { $0["isOn"] as? Bool == true }.map { $0["action"] as? String } == ["extractHere", "extractTo", "open"])
+        #expect(items.contains { $0["action"] as? String == "compress" && $0["isOn"] as? Bool == false })
     }
 
     // MARK: What it can't use
@@ -313,13 +338,13 @@ struct FinderMenuLayoutTests {
             menu.add(.folder("F2"), under: .extractTo, for: selection)
         }
         let extract = [HandoffAction.extractHere, .extractTo].map { FinderMenuCommand($0)! }
-        #expect(menu.commands(for: .archive) == extract + [.folder("F1"), .folder("F2")] + [.open, .compress].map { FinderMenuCommand($0)! })
-        #expect(menu.commands(for: .archives) == extract + [.folder("F1"), .folder("F2"), FinderMenuCommand(.compress)!])
+        #expect(menu.commands(for: .archive) == extract + [.folder("F1"), .folder("F2"), FinderMenuCommand(.open)!])
+        #expect(menu.commands(for: .archives) == extract + [.folder("F1"), .folder("F2")])
         #expect(menu.commands(for: .files) == [FinderMenuCommand(.compress)!])
         #expect(!menu.rows(for: .files).contains { $0.action == .extractToFolder })
         // Taking one away leaves the presets and the other folder.
         let after = menu.offering(FinderMenuChoices(presets: presets.presets, folders: [choices.folders[1]]))
-        #expect(after.commands(for: .archives) == extract + [.folder("F2"), FinderMenuCommand(.compress)!])
+        #expect(after.commands(for: .archives) == extract + [.folder("F2")])
         #expect(after.rows(for: .archives).suffix(2).map(\.command) == [.preset("A1"), .preset("B2")])
     }
 
@@ -350,7 +375,7 @@ struct FinderMenuLayoutTests {
         let without = menu.published { $0 != .addToTray }
         #expect(without.usesSubmenu)
         #expect(without.actions(for: .files) == [.compress])
-        #expect(without.actions(for: .archive) == [.extractHere, .extractTo, .open, .compress])
+        #expect(without.actions(for: .archive) == [.extractHere, .extractTo, .open])
         #expect(!without.encoded.contains("later"))
         #expect(menu.published { _ in true }.actions(for: .files) == [.addToTray, .compress])
     }

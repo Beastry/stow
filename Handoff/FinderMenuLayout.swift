@@ -193,12 +193,13 @@ nonisolated struct FinderMenuLayout: Equatable, Sendable {
     /// The others follow them.
     private static let offeredWithChoices: [HandoffAction] = [.extractToFolder, .compressWithPreset]
 
-    /// Stow's menu until someone changes it.
+    /// Stow's menu until someone changes it. Kept short (#572): archives are there to be opened, and packing one
+    /// again is rare, so Compress waits in Settings.
     static func standardActions(for selection: FinderSelection) -> [HandoffAction] {
         switch selection {
         case .files: [.compress]
-        case .archive: [.extractHere, .extractTo, .open, .compress]
-        case .archives: [.extractHere, .extractTo, .compress]
+        case .archive: [.extractHere, .extractTo, .open]
+        case .archives: [.extractHere, .extractTo]
         }
     }
 

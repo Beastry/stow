@@ -186,8 +186,8 @@ a Zstd-in-7Z decoder registration, and TAR pax reading fixes for archives made b
   - *Such an archive is Stow's to read, not to replace,* because a preview has no more than that to pass on. Finder's
     own open gives both. So saving asks for the folder first (`ArchiveSaver.needsFolder`), and Open Recent
     keeps a read-only bookmark, the only one macOS makes then (`RecentArchives.bookmark`).
-- **Finder menu** (`FinderSync/`): Extract Here, Extract To…, Open in Stow, Compress with Stow…;
-  Quick Compress, Verify Archive and Add to Tray can be turned on. Settings › Finder & Permissions
+- **Finder menu** (`FinderSync/`): Extract Here, Extract To… and Open in Stow for archives, Compress with Stow…
+  for everything else; Quick Compress, Verify Archive, Add to Tray, and Compress for archives can be turned on. Settings › Finder & Permissions
   decides which actions show, and in what order, for files, one archive and several archives (see
   [The Finder menu's layout](#the-finder-menus-layout)). External drives are opt-in.
 - **Services**: Stow: Extract Here, Extract To…, Quick Compress, Compress…, and Send to Stow.

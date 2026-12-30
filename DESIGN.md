@@ -532,6 +532,10 @@ footer right under it, no boxes of our own. Plain sidebar symbols, no coloured t
   in their place. Add to Tray is dimmed while the Tray is off and says so. **Group in a Stow
   submenu** follows the list and applies to all three; Restore Defaults is under the footer, dimmed
   until something changed. The list never scrolls inside the page.
+  **The menu starts short** (#572): *Compress with Stow…* for files and folders, *Extract Here*, *Extract To…* and
+  *Open in Stow* for one archive, the first two for several. Packing an archive again is rare, so that is off for
+  archives until it's turned on here. No later action joins the standard menu; it's listed here, off. A submenu isn't
+  the standard, because it adds a step to every extraction.
   Packing presets are rows here too, once there are any: *Compress with “Client Delivery”…* over what it
   packs, in the words Settings › Packing uses. New ones come last and off. In Finder the ellipsis keeps
   its meaning: the Pack window opens with the preset picked, ready to pack. If that preset was deleted
