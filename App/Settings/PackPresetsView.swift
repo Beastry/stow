@@ -112,9 +112,14 @@ struct PackPresetsSection: View {
     }
 
     private func facts(_ preset: PackPreset) -> String {
-        let summary = preset.summary(with: savedPasswords)
-        guard let folder = preset.destination else { return summary }
-        return summary + " · " + String(localized: "Saves in “\(folder.name)”", comment: "What a packing preset does: its archives go to this folder")
+        var facts = [preset.summary(with: savedPasswords)]
+        if let folder = preset.destination {
+            facts.append(String(localized: "Saves in “\(folder.name)”", comment: "What a packing preset does: its archives go to this folder"))
+        }
+        if preset.packsAtOnce {
+            facts.append(String(localized: "Packs at once from Finder", comment: "What a packing preset does: picked in Finder's menu, it doesn't open the Pack window"))
+        }
+        return facts.joined(separator: " · ")
     }
 
     private func caution(_ preset: PackPreset) -> String? {

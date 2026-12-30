@@ -17,8 +17,11 @@ final class SystemActions {
     @ObservationIgnored var reveal: ([URL]) -> Void = { NSWorkspace.shared.activateFileViewerSelecting($0) }
     @ObservationIgnored var explainer: (Failure, ProblemRecord.Place) async -> Failure.Action? = { await Prompts.explain($0, in: $1) }
     @ObservationIgnored var chooseFolder: (String) async -> URL? = { await PackDestination.choose(for: $0, startingAt: nil) }
+    @ObservationIgnored var packQuestions = DirectPack.Questions()
+    /// Opens the folder a preset saves in.
+    @ObservationIgnored var bookmarks = FolderAccess.Bookmarks.live
     /// What runs with no window of Stow's, on the Dock icon and in the panel (#419).
-    private let jobs: BackgroundJobs
+    let jobs: BackgroundJobs
     private(set) var pendingRequests = 0
 
     init(jobs: BackgroundJobs = .shared) {
@@ -43,8 +46,9 @@ final class SystemActions {
             let request = try Handoff().receive(url)
             Self.log.info("Hand-off: \(request.action.rawValue, privacy: .public), \(request.paths.count) items")
             // Finder stays in front for an action that needs no window, so a question it has to ask
-            // (a password, a conflict, folder access, a failure) brings Stow forward itself (#417).
-            Prompts.$comesForward.withValue(!request.action.bringsStowForward) {
+            // (a password, a conflict, folder access, a failure) brings Stow forward itself (#417). With a
+            // preset it can be either, as it was when Finder made the menu.
+            Prompts.$comesForward.withValue(!request.action.bringsStowForward || request.action == .compressWithPreset) {
                 perform(request.action, ref: request.ref, on: request.urls)
             }
         } catch {
@@ -77,10 +81,14 @@ final class SystemActions {
         case .extractToFolder:
             launch { await self.extract(await self.archives(in: urls), toFavorite: ref) }
         case .compress:
-            app?.pack(urls)
+            app?.pack(urls, fromFinder: true)
         case .compressWithPreset:
-            // The Pack window opens with it, so its name, folder and password are seen before anything's written.
-            app?.pack(urls, preset: ref)
+            if let preset = ref.flatMap({ PackPresets.preset($0) }), preset.packsAtOnce {
+                launch { await self.pack(urls, with: preset) }
+            } else {
+                // The Pack window opens with it, so its name, folder and password are seen before anything's written.
+                launch { await self.review(urls, preset: ref) }
+            }
         case .quickCompress:
             launch { await self.quickCompress(urls) }
         case .verify:
@@ -306,7 +314,7 @@ final class SystemActions {
 
     /// Finder hands over paths without access to them, and one selection can span several folders
     /// (search results, unfolded folders in a list). Asks for each folder once; false when one is refused.
-    private func canRead(_ urls: [URL], asking reason: (String) -> String) async -> Bool {
+    func canRead(_ urls: [URL], asking reason: (String) -> String) async -> Bool {
         for url in urls {
             // A link is taken as itself, wherever it leads.
             if (try? url.resourceValues(forKeys: [.isSymbolicLinkKey]).isSymbolicLink) == true { continue }
@@ -317,7 +325,7 @@ final class SystemActions {
 
     // MARK: - Feedback
 
-    private func explain(_ error: EngineError, packing items: [URL], in folder: URL) async -> Failure.Action? {
+    func explain(_ error: EngineError, packing items: [URL], in folder: URL) async -> Failure.Action? {
         guard error.failure != .cancelled else { return nil }
         return await explainer(.packing(error, name: String(localized: "the selection"), destination: folder, sources: items), .finder)
     }

@@ -90,6 +90,8 @@ nonisolated struct ArchivePasswordChange: Sendable {
 /// an in-memory store so CI never needs real Keychain secrets.
 nonisolated protocol ArchivePasswordStoring: Sendable {
     func password(for identity: ArchivePasswordIdentity) -> String?
+    /// The same, for someone who chose this very password: a "no" to macOS's question isn't a failure to read it.
+    func answer(for identity: ArchivePasswordIdentity) -> ArchivePasswordAnswer
     func save(_ password: String, for identity: ArchivePasswordIdentity, displayName: String, reference: String?) throws
     /// Throws `ArchivePasswordMissing` if there's no such entry.
     func change(_ identity: ArchivePasswordIdentity, _ change: ArchivePasswordChange) throws
@@ -99,7 +101,18 @@ nonisolated protocol ArchivePasswordStoring: Sendable {
     func entries() throws -> [ArchivePasswordEntry]
 }
 
+nonisolated enum ArchivePasswordAnswer: Equatable, Sendable {
+    case password(String)
+    /// People turned down macOS's question about the Keychain (#567).
+    case declined
+    case unavailable
+}
+
 nonisolated extension ArchivePasswordStoring {
+    func answer(for identity: ArchivePasswordIdentity) -> ArchivePasswordAnswer {
+        password(for: identity).map { .password($0) } ?? .unavailable
+    }
+
     func save(_ password: String, for identity: ArchivePasswordIdentity, displayName: String) throws {
         try save(password, for: identity, displayName: displayName, reference: nil)
     }
@@ -129,8 +142,13 @@ nonisolated enum ArchivePasswordVault {
 
     /// Only a deliberate Pack action reads the selected entry's secret from Keychain.
     static func passwordForPacking(from entry: ArchivePasswordEntry) -> String? {
-        guard let password = store.password(for: entry.identity), !password.isEmpty else { return nil }
+        guard case .password(let password) = answerForPacking(from: entry) else { return nil }
         return password
+    }
+
+    static func answerForPacking(from entry: ArchivePasswordEntry) -> ArchivePasswordAnswer {
+        let answer = store.answer(for: entry.identity)
+        return answer == .password("") ? .unavailable : answer
     }
 
     /// Archives whose saved password somebody removed since Stow started, by path, as saving edits
@@ -341,13 +359,19 @@ nonisolated struct KeychainArchivePasswordStore: ArchivePasswordStoring {
     var service = "app.stow.Stow.archive-password"
 
     func password(for identity: ArchivePasswordIdentity) -> String? {
+        guard case .password(let password) = answer(for: identity) else { return nil }
+        return password
+    }
+
+    func answer(for identity: ArchivePasswordIdentity) -> ArchivePasswordAnswer {
         var query: [String: Any] = baseQuery(account: identity.account)
         query[kSecReturnData as String] = true
         query[kSecMatchLimit as String] = kSecMatchLimitOne
         var result: CFTypeRef?
         let status = SecItemCopyMatching(query as CFDictionary, &result)
-        guard status == errSecSuccess, let data = result as? Data else { return nil }
-        return String(data: data, encoding: .utf8)
+        if status == errSecUserCanceled || status == errSecAuthFailed { return .declined }
+        guard status == errSecSuccess, let data = result as? Data, let password = String(data: data, encoding: .utf8) else { return .unavailable }
+        return .password(password)
     }
 
     func save(_ password: String, for identity: ArchivePasswordIdentity, displayName: String, reference: String?) throws {

@@ -7,6 +7,8 @@ struct PackPassword: Equatable {
     /// What to say under the field about the saved password that was picked.
     enum Note: Equatable {
         case unreadable
+        /// People turned down macOS's question about the Keychain.
+        case declined
         case removed(archive: String)
         /// The one a preset uses is gone. The preset doesn't know its name.
         case removedFromPreset
@@ -55,9 +57,10 @@ struct PackPassword: Equatable {
 
     /// Reads the entry's password from the Keychain: only for the one someone chose.
     mutating func pick(_ entry: ArchivePasswordEntry, from saved: SavedPasswords) {
-        guard let password = ArchivePasswordVault.passwordForPacking(from: entry) else {
+        let answer = ArchivePasswordVault.answerForPacking(from: entry)
+        guard case .password(let password) = answer else {
             saved.load()
-            if saved.hasLost(entry) { drop(entry) } else { note = .unreadable }
+            if saved.hasLost(entry) { drop(entry) } else { note = answer == .declined ? .declined : .unreadable }
             return
         }
         isRevealed = false

@@ -100,7 +100,7 @@ struct PackSheet: View {
     /// More Options' place in the scrolling middle.
     private static let moreOptionsID = "moreOptions"
 
-    private enum Field: Hashable { case password, confirmation, comment }
+    enum Field: Hashable { case password, confirmation, comment }
 
     var body: some View {
         let report = report
@@ -336,11 +336,7 @@ struct PackSheet: View {
     private func renewFolder(_ renewed: PackPreset.Destination) {
         if let preset, preset.destination?.path == folder?.path {
             self.preset?.destination = renewed
-            _ = try? PackPresets.edit { presets throws(PackPresets.Problem) in
-                guard var saved = presets[preset.id], saved.destination == preset.destination else { return }
-                saved.destination = renewed
-                try presets.save(saved)
-            }
+            if let old = preset.destination { PackPresets.renewFolder(of: preset.id, from: old, to: renewed) }
         }
         folder = renewed
     }
@@ -490,7 +486,6 @@ struct PackSheet: View {
     private func middle(_ report: PackReport) -> some View {
         VStack(alignment: .leading, spacing: Space.xl) {
             if options.usesPassword { passwordField }
-            if options.format == .zip { zipCommentField }
             ReportView(report: report, audience: options.audience,
                        partsNote: separateArchives ? nil : Compatibility.partsNote(for: options, parts: report.parts, archiveName: archiveName),
                        rules: rulesNote(report), preset: presetNote,
@@ -518,99 +513,11 @@ struct PackSheet: View {
     // MARK: Password
 
     /// Only once the second entry has gone wrong — not while it's still a correct beginning.
-    private var showsMismatch: Bool {
-        guard password.needsConfirmation, !password.confirmation.isEmpty, password.confirmation != password.value else { return false }
-        return !password.value.hasPrefix(password.confirmation) || focus != .confirmation
-    }
-
     private var passwordField: some View {
-        VStack(alignment: .leading, spacing: Space.s) {
-            HStack(spacing: Space.s) {
-                Image(systemName: "key.fill").accessibilityHidden(true).foregroundStyle(.secondary)
-                    .frame(width: 18)
-                Group {
-                    if password.isRevealed {
-                        TextField("Password", text: $password.text)
-                            .autocorrectionDisabled()
-                            .font(.body.monospaced()) // l, 1 and I read apart
-                    } else {
-                        SecureField("Password", text: $password.text)
-                    }
-                }
-                .textFieldStyle(.roundedBorder)
-                .controlSize(.large)
-                .focused($focus, equals: .password)
-                .revealsKeyboardFocus(focus == .password)
-                .onSubmit { if password.needsConfirmation { focus = .confirmation } }
-                suggestButton
-            }
-            if password.needsConfirmation {
-                HStack(spacing: Space.s) {
-                    Color.clear.frame(width: 18, height: 1)
-                    SecureField("Re-enter Password", text: $password.confirmation)
-                        .textFieldStyle(.roundedBorder)
-                        .controlSize(.large)
-                        .focused($focus, equals: .confirmation)
-                        .revealsKeyboardFocus(focus == .confirmation)
-                    // Same width as Suggest above, so both fields line up end to end.
-                    suggestButton.hidden().accessibilityHidden(true)
-                }
-                .transition(.opacity)
-            }
-            if showsMismatch {
-                Label {
-                    Text("Passwords don’t match")
-                } icon: {
-                    Image(systemName: "xmark.circle.fill").foregroundStyle(.red)
-                }
-                .font(.callout)
-                .padding(.leading, 18 + Space.s)
-                .transition(.opacity)
-            }
-            // The same option, in the same place, as the sheet that asks for a password to open one.
-            Toggle("Show password", isOn: Binding(get: { password.isRevealed }, set: { setRevealsPassword($0) }))
-                .revealsKeyboardFocus()
-                .padding(.leading, 18 + Space.s)
-            if !savedPasswords.entries.isEmpty {
-                // Dots don't say which one it is, and a preset may have picked it.
-                Menu(password.picked.map { String(localized: "Saved Password: \($0.displayName.shortened(to: 32))") }
-                     ?? String(localized: "Use Saved Password")) {
-                    ForEach(savedPasswords.entries) { entry in
-                        Toggle(savedPasswords.title(of: entry), isOn: Binding(get: { password.picked?.id == entry.id },
-                                                                              set: { _ in useSavedPassword(entry) }))
-                            .help(entry.identity.path)
-                            .accessibilityHint(entry.identity.path)
-                    }
-                }
-                .revealsKeyboardFocus()
-                .padding(.leading, 18 + Space.s)
-            }
-            if let note = password.note {
-                Label {
-                    switch note {
-                    case .unreadable: Text("Couldn’t read that password from Keychain.")
-                    case .removed(let archive): Text("The saved password for “\(archive)” was removed. Enter a password to use instead.")
-                    case .removedFromPreset: Text("The saved password this preset uses was removed. Enter a password to use instead.")
-                    }
-                } icon: {
-                    Image(systemName: "exclamationmark.triangle.fill").symbolRenderingMode(.multicolor)
-                }
-                .font(.callout)
-                .fixedSize(horizontal: false, vertical: true)
-                .padding(.leading, 18 + Space.s)
-            }
-        }
-        .onAppear { savedPasswords.load() }
-        .animation(Motion.byKeyboard ? nil : Motion.resolved(Motion.status, reduceMotion: reduceMotion), value: password.needsConfirmation)
-        .animation(Motion.byKeyboard ? nil : Motion.resolved(Motion.status, reduceMotion: reduceMotion), value: showsMismatch)
-        // Slides down from the sentence that asked for it; goes faster than it came.
-        .transition(AnyTransition.asymmetric(insertion: reduceMotion ? .opacity : .opacity.combined(with: .move(edge: .top)),
-                                removal: .opacity.animation(Motion.byKeyboard ? nil : Motion.resolved(Motion.exit, reduceMotion: reduceMotion))))
-    }
-
-    private func useSavedPassword(_ entry: ArchivePasswordEntry) {
-        password.pick(entry, from: savedPasswords)
-        if password.note != .unreadable { focus = .password }
+        PackPasswordField(password: $password, focus: $focus)
+            // Slides down from the sentence that asked for it; goes faster than it came.
+            .transition(AnyTransition.asymmetric(insertion: reduceMotion ? .opacity : .opacity.combined(with: .move(edge: .top)),
+                                    removal: .opacity.animation(Motion.byKeyboard ? nil : Motion.resolved(Motion.exit, reduceMotion: reduceMotion))))
     }
 
     /// Another window saved or removed a password: one picked here stays right, or is taken out and
@@ -626,30 +533,10 @@ struct PackSheet: View {
         return false
     }
 
-    private var suggestButton: some View {
-        Button("Suggest") {
-            password.suggest(Self.suggestedPassword())
-            focus = .password
-        }
-        .controlSize(.large)
-        .revealsKeyboardFocus()
-    }
-
-    private func setRevealsPassword(_ reveals: Bool) {
-        Composition.finish()
-        password.reveal(reveals)
-        // Swapping the secure field for a plain one would otherwise drop the caret.
-        focus = .password
-    }
-
     /// Shown only for ZIP, including one 7-Zip writes as ZIP64. Other formats have no field.
     private var zipCommentField: some View {
         VStack(alignment: .leading, spacing: Space.xs) {
-            Text("Comment")
-                .font(.callout)
-                .foregroundStyle(.secondary)
-                .accessibilityHidden(true)
-            // No placeholder: the label is right above.
+            // No placeholder: the label is right beside it.
             TextField(text: $archiveComment, prompt: nil, axis: .vertical) { EmptyView() }
                 .lineLimit(1...4)
                 .textFieldStyle(.roundedBorder)
@@ -703,6 +590,9 @@ struct PackSheet: View {
             add(String(localized: "Will verify archive contents"), changed: options.verify != defaults.verify, otherwise: .planned)
         } else if defaults.verify {
             add(String(localized: "Won’t verify archive contents"), changed: true)
+        }
+        if options.format == .zip, !ArchiveComment.plain(archiveComment).isEmpty {
+            usual.append(SummaryItem(text: String(localized: "With a comment", comment: "Pack sheet, More Options closed: the ZIP gets the comment typed there")))
         }
         if options.format == .dmg {
             add(options.diskImageFilesystem.title, changed: options.diskImageFilesystem != defaults.diskImageFilesystem)
@@ -929,6 +819,8 @@ struct PackSheet: View {
                     .revealsKeyboardFocus()
                 caption(String(localized: "Reads back the new archive to check its contents. Takes extra time; does not scan for malware."))
             }
+            // Few archives have one, so it isn't what the window opens on (#572).
+            if options.format == .zip { optionRow("Comment") { zipCommentField } }
 
             if options.format == .dmg {
                 groupDivider
@@ -1300,7 +1192,10 @@ struct PackSheet: View {
                 .liveNumber()
                 .help(String(localized: "An estimate from how well files like these usually compress."))
             Spacer()
-            Button("Cancel", role: .cancel) { dismiss() }
+            Button("Cancel", role: .cancel) {
+                dismiss()
+                if request.opensWindow { app.goBackToFinder() }
+            }
                 .keyboardShortcut(.cancelAction)
                 .controlSize(.large)
             // The ellipsis is the folder panel's: with a preset's folder at hand, nothing is asked.
@@ -1362,7 +1257,7 @@ struct PackSheet: View {
         // removed shows a saved one that's gone.
         switch UserDefaults.standard.string(forKey: "StowPackPasswordReview") {
         case "mismatch": password.text = "harbor-sample"; password.confirmation = "harbor-smaple"
-        case "shown": password.text = "harbor-sample"; setRevealsPassword(true)
+        case "shown": password.text = "harbor-sample"; password.reveal(true)
         case "removed": password.showRemovedForDemo("Harbor Rebrand Handoff.zip")
         default: break
         }
@@ -1448,12 +1343,8 @@ struct PackSheet: View {
             }
             var plan = PackPlan(request: packed, options: options, comment: comment, overrides: overrides,
                                 threads: threads, name: combinedName, naming: naming, destination: destination, access: access)
-            if !separate, !ArchiveCreation.existing(named: combinedName, format: format, in: destination).isEmpty {
-                var free = 2
-                while !ArchiveCreation.existing(named: "\(combinedName) \(free)", format: format, in: destination).isEmpty { free += 1 }
-                guard let choice = await PackDestination.resolveConflict(
-                    fileName: fileName, keepBothName: "\(combinedName) \(free).\(format.fileExtension)", in: destination
-                ) else { return }
+            if !separate {
+                guard let choice = await PackDestination.conflict(named: combinedName, format: format, in: destination) else { return }
                 plan.conflict = choice
             }
             var report: PackReport? = report
@@ -1512,11 +1403,6 @@ struct PackSheet: View {
             renewFolder(renewed)
         }
         return (chosen, nil)
-    }
-
-    static func suggestedPassword() -> String {
-        let alphabet = Array("abcdefghjkmnpqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789")
-        return (0..<4).map { _ in String((0..<4).map { _ in alphabet.randomElement()! }) }.joined(separator: "-")
     }
 }
 

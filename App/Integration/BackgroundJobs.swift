@@ -110,6 +110,8 @@ final class BackgroundJobs {
         cancels[id]?()
     }
 
+    func name(of id: BackgroundJob.ID) -> String { jobs.first { $0.id == id }?.name ?? "" }
+
     func isStopping(_ id: BackgroundJob.ID) -> Bool {
         jobs.first { $0.id == id }?.isStopping ?? false
     }

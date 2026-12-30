@@ -215,6 +215,35 @@ struct PackPresetListTests {
         }
     }
 
+    /// Packing at once (#567) is only in a preset that does, so every other one is written as before.
+    @Test func packingAtOnceIsSavedOnlyWhereItIsOn() throws {
+        let folder = PackPreset.Destination(path: "/tmp/Out", bookmark: Data([1])), locked = options { $0.usesPassword = true }
+        var made = preset("Client", destination: folder), list = PackPresets()
+        let usual = String(decoding: try JSONEncoder().encode(made), as: UTF8.self)
+        #expect(!usual.contains("isDirect") && !made.packsAtOnce && !made.asksNothing)
+        made.packsAtOnce = true
+        #expect(made.asksNothing)
+        try list.save(made)
+        let copy = try list.duplicate(made.id)
+        try list.update(made.id, settings: Settings(locked), destination: folder, passwordReference: nil)
+        let read = PackPresets(encoded: list.encoded)
+        #expect(read == list && read[copy.id]?.asksNothing == true)
+        // It would ask for the password, or for the folder.
+        #expect(read[made.id]?.packsAtOnce == true && read[made.id]?.asksNothing == false)
+        try list.update(made.id, settings: Settings(options()), destination: nil, passwordReference: nil)
+        #expect(list.summaries.map(\.asksNothing) == [false, true])
+        made.packsAtOnce = false
+        #expect(String(decoding: try JSONEncoder().encode(made), as: UTF8.self).contains("isDirect") == false)
+    }
+
+    /// What the Pack window says about every such archive is said where the preset is set up.
+    @Test func cautionsAreAboutThePresetNotItsFiles() {
+        let locked = options(.windows) { $0.usesPassword = true }
+        #expect(Compatibility.cautions(for: locked).count == 1)
+        #expect(Compatibility.cautions(for: options(.windows, .tarXz)).count == 1)
+        #expect(Compatibility.cautions(for: options(.windows)).isEmpty && Compatibility.cautions(for: options { $0.usesPassword = true }).isEmpty)
+    }
+
     /// For #451's Finder menu: names and identities, nothing about files, folders or passwords.
     @Test func otherPartsOfStowSeeOnlyNames() throws {
         try withStore { store in

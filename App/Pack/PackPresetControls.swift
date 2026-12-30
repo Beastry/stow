@@ -290,6 +290,24 @@ struct PackPresetEditor: View {
                     }
                 }
             }
+            // Set up with the rest of Finder's menu, in Settings. The Pack window's New Preset stays short.
+            if editsOptions {
+                Toggle(isOn: $preset.packsAtOnce) {
+                    Text("Pack at once from Finder’s menu")
+                    Text("Without the Pack window. Stow asks only for what’s missing, such as a password.")
+                }
+                if preset.packsAtOnce {
+                    // The Pack window would say it before every archive.
+                    ForEach(Compatibility.cautions(for: options), id: \.title) { note in
+                        Label {
+                            Text(verbatim: note.title)
+                            Text(verbatim: note.detail)
+                        } icon: {
+                            Image(systemName: "exclamationmark.triangle.fill").symbolRenderingMode(.multicolor)
+                        }
+                    }
+                }
+            }
         } footer: {
             VStack(alignment: .leading, spacing: Space.xs) {
                 if case .template(let problem)? = invalid {
@@ -298,7 +316,7 @@ struct PackPresetEditor: View {
                     Text("Example: \(example)")
                 }
                 if template.contains("{") {
-                    Text("The date is today’s on this Mac. With several items in one archive, the item name is “Archive”.")
+                    Text("The date is today’s on this Mac. With several items in one archive, the item name is what their names share, or “Archive”.")
                 }
             }
         }

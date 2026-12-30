@@ -297,6 +297,11 @@ extension Prompts {
     /// Escape picks the `.cancel` choice.
     /// `window`, when given and free, takes the sheet instead of the front window.
     static func present(_ prompt: Prompt, on window: NSWindow? = nil) async -> Prompt.Answer {
+        await show(on: window) { PromptView(prompt: prompt, answer: $0) }
+    }
+
+    /// The same for a card with more to it than choices and a name. It says when it's answered.
+    static func show<Answer: Sendable>(on window: NSWindow? = nil, _ card: (@escaping (Answer) -> Void) -> some View) async -> Answer {
         BackgroundJobs.current?.pause()
         defer { BackgroundJobs.current?.resume() }
         if comesForward { await ApplicationLifecycle.shared.comeForward() }
@@ -305,7 +310,7 @@ extension Prompts {
             let window = PromptWindow()
             var answered = false
             let parent = preferred ?? Self.sheetParent()
-            window.contentViewController = NSHostingController(rootView: PromptView(prompt: prompt) { answer in
+            window.contentViewController = NSHostingController(rootView: card { answer in
                 guard !answered else { return }
                 answered = true
                 if let parent {

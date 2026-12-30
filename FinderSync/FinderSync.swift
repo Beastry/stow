@@ -68,13 +68,18 @@ nonisolated final class FinderSync: FIFinderSync {
             let paths = FinderMenu.paths(for: action, selected: selection.map(FinderMenu.path(of:)))
             let url = try Handoff().send(HandoffRequest(action: action, ref: ref, paths: paths))
             let configuration = NSWorkspace.OpenConfiguration()
-            configuration.activates = action.bringsStowForward
+            configuration.activates = action.bringsStowForward && !asksNothing(action, ref: ref)
             NSWorkspace.shared.open([url], withApplicationAt: Self.containingApp, configuration: configuration) { _, error in
                 if let error { Self.log.error("Couldn’t reach Stow: \(error.localizedDescription, privacy: .public)") }
             }
         } catch {
             Self.log.error("Couldn’t post the request: \(error.localizedDescription, privacy: .public)")
         }
+    }
+
+    /// A preset that packs at once leaves Finder in front, as Quick Compress does (#567). Stow comes forward if it has to ask.
+    private func asksNothing(_ action: HandoffAction, ref: String?) -> Bool {
+        FinderMenuCommand(action, ref: ref).flatMap { settings.menu.choice(for: $0) }?.asksNothing == true
     }
 
     /// Stow.app, three levels above Contents/PlugIns/StowFinderSync.appex.

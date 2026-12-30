@@ -68,7 +68,7 @@ struct FinderMenuPresentationTests {
     @Test(arguments: HandoffAction.allCases) func everyActionCanBeShown(_ action: HandoffAction) {
         #expect(NSImage(systemSymbolName: FinderMenu.symbol(for: action), accessibilityDescription: nil) != nil)
         for selection in FinderSelection.allCases where action.applies(to: selection) {
-            #expect(!FinderMenu.title(for: action, selection: selection, name: "Client").isEmpty)
+            #expect(!FinderMenu.title(for: action, selection: selection, choice: FinderMenuChoice(id: "A1", name: "Client")).isEmpty)
             let one = [FinderMenuChoice(id: "A1", name: "Client")]
             #expect(FinderMenuLayout.standard.offering(FinderMenuChoices(presets: one, folders: one)).rows(for: selection)
                 .contains { $0.command.action == action })

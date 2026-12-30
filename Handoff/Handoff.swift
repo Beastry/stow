@@ -346,8 +346,7 @@ nonisolated struct FinderMenu: Equatable, Sendable {
         guard let selection = FinderSelection(paths: paths) else { return nil }
         self.selection = selection
         items = settings.menu.commands(for: selection).map { command in
-            Item(command: command, title: Self.title(for: command.action, selection: selection,
-                                                     name: settings.menu.choice(for: command)?.name))
+            Item(command: command, title: Self.title(for: command.action, selection: selection, choice: settings.menu.choice(for: command)))
         }
         guard !items.isEmpty else { return nil }
         isSubmenu = settings.menu.usesSubmenu && items.count > 1
@@ -373,15 +372,17 @@ nonisolated struct FinderMenu: Equatable, Sendable {
         PathParts.path(of: path, inside: "/Volumes") != nil
     }
 
-    /// `name` is the preset's or folder's, for an action about one of several.
-    static func title(for action: HandoffAction, selection: FinderSelection, name: String? = nil) -> String {
-        let name = (name ?? "").shortened(to: 32)
+    /// `choice` is the preset or folder, for an action about one of several.
+    static func title(for action: HandoffAction, selection: FinderSelection, choice: FinderMenuChoice? = nil) -> String {
+        let name = (choice?.name ?? "").shortened(to: 32)
         return switch action {
         case .extractHere: String(localized: "Extract Here")
         case .extractTo: String(localized: "Extract To…")
         case .extractToFolder: String(localized: "Extract to “\(name)”", comment: "Finder menu: extracts into the favorite folder of this name")
         case .open: String(localized: "Open in Stow")
         case .compress: String(localized: "Compress with Stow…")
+        case .compressWithPreset where choice?.asksNothing == true:
+            String(localized: "Compress with “\(name)”", comment: "Finder menu: packs at once with the packing preset of this name")
         case .compressWithPreset: String(localized: "Compress with “\(name)”…",
                                          comment: "Finder menu: opens the Pack window with the packing preset of this name")
         case .quickCompress: String(localized: "Quick Compress")

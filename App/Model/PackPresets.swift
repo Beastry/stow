@@ -7,7 +7,7 @@ import Foundation
 /// which saved one that is (#324). Without that, the Pack window asks for it as always.
 nonisolated struct PackPreset: Codable, Hashable, Identifiable, Sendable {
     /// Stays the same however the preset is edited or renamed.
-    var id = UUID().uuidString
+    var id: String
     var name: String
     var settings: Settings
     /// A `PackNameTemplate`'s text. Without one, archives are named as they are without a preset.
@@ -17,6 +17,27 @@ nonisolated struct PackPreset: Codable, Hashable, Identifiable, Sendable {
     /// The `id` of an entry in `ArchivePasswordVault`: no password, no name, and nothing to anyone
     /// without this Mac's Keychain. Without one, or once the entry is gone, a password is asked for.
     var passwordReference: String?
+    /// Picked in Finder's menu, it packs without the Pack window (#567). Absent unless it was turned on; an
+    /// older Stow doesn't know it and opens the window.
+    private var isDirect: Bool?
+    var packsAtOnce: Bool {
+        get { isDirect == true }
+        set { isDirect = newValue ? true : nil }
+    }
+
+    /// It packs at once, and there's nothing it would have to ask for first.
+    var asksNothing: Bool { packsAtOnce && destination != nil && (!settings.asksForPassword || passwordReference != nil) }
+
+    init(id: String = UUID().uuidString, name: String, settings: Settings, nameTemplate: String? = nil,
+         destination: Destination? = nil, passwordReference: String? = nil, packsAtOnce: Bool = false) {
+        self.id = id
+        self.name = name
+        self.settings = settings
+        self.nameTemplate = nameTemplate
+        self.destination = destination
+        self.passwordReference = passwordReference
+        self.packsAtOnce = packsAtOnce
+    }
 
     var template: PackNameTemplate? { nameTemplate.flatMap { try? PackNameTemplate($0) } }
 
@@ -308,10 +329,21 @@ nonisolated extension PackPresets {
 
 nonisolated extension PackPresets {
     /// All that a menu outside the Pack window needs to offer a preset, and all it's given: no
-    /// settings and no folder. `id` is what it asks for again (#451).
-    var summaries: [FinderMenuChoice] { presets.map { FinderMenuChoice(id: $0.id, name: $0.name) } }
+    /// settings and no folder, only whether something will be asked. `id` is what it asks for again (#451).
+    var summaries: [FinderMenuChoice] { presets.map { FinderMenuChoice(id: $0.id, name: $0.name, asksNothing: $0.asksNothing) } }
 
     static func summaries(in store: UserDefaults = .standard) -> [FinderMenuChoice] { load(from: store).summaries }
+
+    /// A preset's folder with a bookmark that works again, or where it is now. That's no change to the preset,
+    /// so nobody is asked, and one that has another folder by now keeps that.
+    static func renewFolder(of id: PackPreset.ID, from old: PackPreset.Destination, to renewed: PackPreset.Destination,
+                            in store: UserDefaults = .standard) {
+        _ = try? edit(in: store) { presets throws(Problem) in
+            guard var saved = presets[id], saved.destination == old else { return }
+            saved.destination = renewed
+            try presets.save(saved)
+        }
+    }
 
     /// The preset as it's saved now; nil once it's deleted.
     static func preset(_ id: PackPreset.ID, in store: UserDefaults = .standard) -> PackPreset? {

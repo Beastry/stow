@@ -38,6 +38,8 @@ nonisolated struct PackRequest: Identifiable, Sendable {
     var initialFormat: PackFormat?
     /// The preset picked before the Pack window opened, in Finder's menu (#451).
     var preset: PackPreset.ID?
+    /// Asked for in Finder while Stow had no window. Cancel takes the window away again (#572).
+    var opensWindow = false
     /// The rules as they were when the items were read (#446). Editing them later changes nothing here.
     var exclusions = PackExclusions()
     /// What those rules left out of `files`, by path.
@@ -1194,6 +1196,13 @@ nonisolated enum Compatibility {
     static func partNames(archiveName: String, format: PackFormat, parts: Int) -> String {
         let first = archiveName + "." + format.fileExtension + ".001"
         return parts > 1 ? first + " – " + String(format: ".%03d", parts) : first
+    }
+
+    /// What's worth knowing about every archive made with these options, whatever goes in it: where they're saved
+    /// to be used without the Pack window (#567).
+    static func cautions(for options: PackOptions) -> [PackReport.Note] {
+        // Any password a ZIP takes: there's none yet to say anything about.
+        notes(for: options, password: "x").filter { $0.tone == .caution }
     }
 
     private static func notes(for options: PackOptions, password: String) -> [PackReport.Note] {

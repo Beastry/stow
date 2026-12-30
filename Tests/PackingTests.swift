@@ -1231,21 +1231,17 @@ struct SeparatePackingTests {
 @MainActor
 @Suite("ZIP entry passwords")
 struct ZIPEntryPasswordTests {
+    /// Fixed public test fixture values, supplied only to the archive-building tool.
+    private func mixedZIP(in folder: URL) throws -> URL {
+        let url = folder.appending(path: "mixed.zip")
+        try LockedZIP.make([("a.txt", "fixture-one"), ("b.txt", "fixture-two"), ("c.txt", "fixture-one")].map { ($0, Data($0.utf8), $1) }, at: url)
+        return url
+    }
+
     @Test func independentlyEncryptedEntriesCanBeSkippedAndReuseAcceptedPasswords() async throws {
         let temp = try TemporaryFolder()
         defer { temp.cleanUp() }
-        let archiveURL = temp.url.appending(path: "mixed.zip")
-        for (name, password) in [("a.txt", "fixture-one"), ("b.txt", "fixture-two"), ("c.txt", "fixture-one")] {
-            try Data(name.utf8).write(to: temp.url.appending(path: name))
-            let zip = Process()
-            zip.executableURL = URL(fileURLWithPath: "/usr/bin/zip")
-            zip.currentDirectoryURL = temp.url
-            // Fixed public test fixture values, supplied only to the archive-building tool.
-            zip.arguments = ["-q", "-P", password, archiveURL.lastPathComponent, name]
-            try zip.run()
-            zip.waitUntilExit()
-            try #require(zip.terminationStatus == 0)
-        }
+        let archiveURL = try mixedZIP(in: temp.url)
         let original = try Data(contentsOf: archiveURL)
         let listing = try await ArchiveEngine.shared.list(archiveURL)
         let archive = Archive(listing: listing, url: archiveURL)
@@ -1295,17 +1291,7 @@ struct ZIPEntryPasswordTests {
     @Test func aNameThatIsThereTwiceIsMissed() async throws {
         let temp = try TemporaryFolder()
         defer { temp.cleanUp() }
-        let archiveURL = temp.url.appending(path: "mixed.zip")
-        for (name, password) in [("a.txt", "fixture-one"), ("b.txt", "fixture-two"), ("c.txt", "fixture-one")] {
-            try Data(name.utf8).write(to: temp.url.appending(path: name))
-            let zip = Process()
-            zip.executableURL = URL(fileURLWithPath: "/usr/bin/zip")
-            zip.currentDirectoryURL = temp.url
-            zip.arguments = ["-q", "-P", password, archiveURL.lastPathComponent, name]
-            try zip.run()
-            zip.waitUntilExit()
-            try #require(zip.terminationStatus == 0)
-        }
+        let archiveURL = try mixedZIP(in: temp.url)
         // Only the headers have the name as it is; the contents are encrypted.
         var bytes = try Data(contentsOf: archiveURL)
         while let range = bytes.range(of: Data("c.txt".utf8)) { bytes.replaceSubrange(range, with: Data("a.txt".utf8)) }

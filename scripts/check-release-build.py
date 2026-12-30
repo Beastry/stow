@@ -15,7 +15,8 @@ settings and everyone's archives are left alone.
     extracting  Extract All gives the files that were packed, from ZIP, 7Z and TAR.GZ, and Stow doesn't write
                 them a second time.
     everyday    A file in a folder previewed with Quick Look, the archive closed and opened again, and some of it
-                extracted, from ZIP and 7Z. An app in a disk image installed where an older one is: Cancel keeps
+                extracted, from ZIP and 7Z, and a folder of that packed by a preset from Finder's menu that packs at
+                once (#567). Pack… from Finder's menu, cancelled: no window stays, and Finder is in front (#572). An app in a disk image installed where an older one is: Cancel keeps
                 the old one, Replace moves it to the Trash, on a disk made for it (#570).
     disks       The same on USB sticks, for which it makes images with exFAT and FAT32, and packing there too.
                 Up to 0.1.26 nothing could be extracted to FAT32, and to exFAT no archive with a link in it.
@@ -358,19 +359,22 @@ class Check:
             make_tree(originals / tree)
             folder = self.folder(f"everyday {name}")
             subprocess.run([*command, folder / name, tree], check=True, cwd=originals, env={**os.environ, "COPYFILE_DISABLE": "1"})
-            found, said = self.steps(self.drive(folder, [folder / name], ["everyday"]))
+            found, said = self.steps(self.drive(folder, [folder / name], ["everyday", "pack-at-once:Notes", "cancel-pack:Notes"]))
             if not found:
                 note = hashlib.sha256((originals / tree / "Notes/会议记录.txt").read_bytes()).hexdigest()
                 if f"previewed {note}" not in said: found.append("the preview shows something else")
                 out, there = folder / "Out", {path.name for path in (folder / "Out").iterdir()}
-                if there != {"Notes", "Read Me.txt", "run.sh", "Nothing to pack.txt"}: found.append(f"extracted: {', '.join(sorted(there))}")
+                if there != {"Notes", "Read Me.txt", "run.sh", "Nothing to pack.txt", "Notes Check.zip"}: found.append(f"extracted: {', '.join(sorted(there))}")
                 else:
                     found += differences(originals / tree / "Notes", out / "Notes")
                     found += [f"{file} has other contents" for file, path in (("Read Me.txt", "Read Me.txt"), ("run.sh", "Tools/run.sh"))
                               if not same_contents(originals / tree / path, out / file)]
+                    again = self.work / f"packed at once {name}"
+                    subprocess.run(["ditto", "-xk", out / "Notes Check.zip", again], check=True)
+                    found += [f"packed at once: {problem}" for problem in differences(originals / tree / "Notes", again / "Notes")]
             problems += [f"{name}: {problem}" for problem in found]
         return problems + [f"installing: {problem}" for problem in self.installing()], \
-            "ZIP and 7Z: previewed, closed, opened again, some of it extracted; an app installed over an older one, and not without a yes"
+            "ZIP and 7Z: previewed, closed, opened again, some of it extracted and packed by a preset, Pack cancelled; an app installed over an older one, and not without a yes"
 
     def installing(self):
         """On a disk of its own, so that the old app goes to the Trash there and not to anyone's own."""

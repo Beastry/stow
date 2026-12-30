@@ -75,6 +75,16 @@ final class OpenActivation {
         guard NSApp.isActive, isActiveForOpen() else { return }
         if let before { putBack(before) }
         before = nil
+        activate(bundleIdentifier)
+    }
+
+    /// Finder is in front again, whoever brought Stow forward and however long ago.
+    func makeFinderActive() {
+        guard NSApp.isActive, NSClassFromString("XCTestCase") == nil else { return }
+        activate("com.apple.finder")
+    }
+
+    private func activate(_ bundleIdentifier: String) {
         guard let app = NSRunningApplication.runningApplications(withBundleIdentifier: bundleIdentifier).first else { return }
         NSApp.yieldActivation(to: app)
         // Hiding may already have taken Stow out of the way.

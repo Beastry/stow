@@ -423,16 +423,7 @@ extension VaultTests {
             try await with { url, prompt in
                 let folder = url.deletingLastPathComponent()
                 let archive = folder.appending(path: "mixed.zip")
-                for (name, password) in [("a.txt", "one"), ("b.txt", "two"), ("c.txt", "one")] {
-                    try Data(name.utf8).write(to: folder.appending(path: name))
-                    let zip = Process()
-                    zip.executableURL = URL(filePath: "/usr/bin/zip")
-                    zip.currentDirectoryURL = folder
-                    zip.arguments = ["-q", "-P", password, archive.lastPathComponent, name]
-                    try zip.run()
-                    zip.waitUntilExit()
-                    try #require(zip.terminationStatus == 0)
-                }
+                try LockedZIP.make([("a.txt", "one"), ("b.txt", "two"), ("c.txt", "one")].map { ($0, Data($0.utf8), $1) }, at: archive)
                 let out = folder.appending(path: "Out", directoryHint: .isDirectory)
                 try FileManager.default.createDirectory(at: out, withIntermediateDirectories: false)
                 let window = HostedWindow(Color.clear.passwordSheet(prompt), size: CGSize(width: 640, height: 480))

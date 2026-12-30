@@ -414,6 +414,23 @@ struct FinderMenuSettingsTests {
         #expect(menu.items.map(\.title) == ["Compress with “Fine”…"])
     }
 
+    /// The ellipsis says that something will be asked (#567). Only a preset that packs at once has none, and older
+    /// settings, which don't say, keep it.
+    @Test func aPresetThatAsksNothingHasNoEllipsis() throws {
+        let presets: [[String: Any]] = [["id": "P1", "name": "Usual"], ["id": "P2", "name": "Direct", "isDirect": true],
+                                        ["id": "P3", "name": "Odd", "isDirect": "yes"]]
+        let items = presets.map { ["action": "compressWithPreset", "isOn": true, "ref": $0["id"]!] as [String: Any] }
+        let data = try JSONSerialization.data(withJSONObject: [
+            "showsOnExternalDrives": false, "menu": ["version": 1, "files": items], "presets": presets,
+        ])
+        let settings = try #require(FinderMenuSettings(data: data))
+        let menu = try #require(FinderMenu(for: ["/u/a.pdf"], settings: settings))
+        #expect(menu.items.map(\.title) == ["Compress with “Usual”…", "Compress with “Direct”", "Compress with “Odd”…"])
+        #expect(menu.items.map { settings.menu.choice(for: $0.command)?.asksNothing } == [false, true, false])
+        let choice = FinderMenuChoice(id: "P2", name: "Direct", asksNothing: true)
+        #expect(try JSONDecoder().decode(FinderMenuChoice.self, from: JSONEncoder().encode(choice)) == choice)
+    }
+
     /// A folder can have a line break in its name, which a menu can't show.
     @Test func aFoldersNameIsMadeFitToShow() throws {
         let choice = FinderMenuChoice(id: "F1", name: "Two\nlines\u{2028}here")
