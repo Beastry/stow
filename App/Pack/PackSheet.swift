@@ -1456,6 +1456,18 @@ struct PackSheet: View {
                 ) else { return }
                 plan.conflict = choice
             }
+            var report: PackReport? = report
+            if let draft {
+                guard let files = await draft.reviewed(plan.request.files) else {
+                    // The draft's window says what's gone.
+                    if draft.problem != nil { dismiss() }
+                    return
+                }
+                if files != plan.request.files {
+                    plan.request.files = files
+                    report = nil
+                }
+            }
             // The saved password can have been replaced or removed while the folder was being chosen.
             guard canUsePassword(for: options) else { return }
             plan.password = password.value

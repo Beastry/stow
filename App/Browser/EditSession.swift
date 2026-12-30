@@ -71,12 +71,17 @@ final class EditSession {
     }
 
     /// Private export for a drag; the live session, source file and Undo history stay unchanged.
-    func copyForTransfer(to destination: URL, password: String?) async throws -> ArchiveListing {
+    /// `items` are from `itemsForTransfer`, once for however many passwords are tried.
+    func copyForTransfer(to destination: URL, items: [TreeStream.Item], password: String?) async throws -> ArchiveListing {
         guard !isSaving, let url else { throw EngineError(.cancelled) }
         try? FileManager.default.removeItem(at: destination)
         return try await ArchiveSaver.saveCopy(from: url, to: destination, operations: operations,
-                                               items: packItems(), password: password,
+                                               items: items, password: password,
                                                encryptNewItems: true, identity: identity) { _ in }
+    }
+    func itemsForTransfer(present: @escaping InputChanges.Present) async throws(EngineError) -> [TreeStream.Item] {
+        guard !isSaving else { throw EngineError(.cancelled) }
+        return try await reviewedItems(present: present).items
     }
     private var sourceFiles: [String: [PackFile]] = [:]
     /// Non-zero while Archive Info is writing a comment, so the file watcher doesn't treat that
@@ -724,7 +729,45 @@ final class EditSession {
         onChange?()
     }
 
-    private func packItems() -> [TreeStream.Item] {
+    /// The files to add, looked at again (#565): one that's gone stops it, and one that changed is asked about.
+    /// What people agree to goes in as it's found a moment later, or a log would never get in.
+    private func reviewedItems(present: @escaping InputChanges.Present) async throws(EngineError)
+        -> (items: [TreeStream.Item], changed: [String: PackFile]) {
+        let files = filesToAdd()
+        let advice = String(localized: "Put back what you added, or undo adding it, then try again.")
+        switch await InputChanges.review(files, advice: advice, present: present) {
+        case .stays: throw EngineError(.cancelled)
+        case .lost(let what): throw EngineError(.failed, what)
+        case .goesOn(let changed):
+            let now = Dictionary(changed.map { ($0.path, $0) }, uniquingKeysWith: { $1 })
+            let items = files.compactMap { file -> TreeStream.Item? in
+                guard let source = file.source else { return nil }
+                var expected = file.revision
+                if now[file.path] != nil { expected?.content = nil }
+                return TreeStream.Item(source: source, path: file.path, expected: expected)
+            }
+            return (items, now)
+        }
+    }
+
+    private func itemsToSave(present: @escaping InputChanges.Present) async -> [TreeStream.Item]? {
+        do {
+            let (items, changed) = try await reviewedItems(present: present)
+            if !changed.isEmpty {
+                for item in sourceFiles.keys { sourceFiles[item] = sourceFiles[item]?.map { changed[$0.path] ?? $0 } }
+                sourceDates.merge(Self.listed(Array(changed.values)).dates) { _, new in new }
+                cachedPending = nil
+                amendments += 1
+                onChange?()
+            }
+            return items
+        } catch {
+            if error.failure != .cancelled { message = error.message }
+            return nil
+        }
+    }
+
+    private func filesToAdd() -> [PackFile] {
         let referenced = Set(operations.flatMap { operation -> [String] in
             switch operation {
             case let .add(_, items): items
@@ -733,9 +776,7 @@ final class EditSession {
             default: []
             }
         })
-        return sourceFiles.filter { referenced.contains($0.key) }.values.flatMap { $0 }.compactMap { file in
-            file.source.map { TreeStream.Item(source: $0, path: file.path) }
-        }
+        return sourceFiles.filter { referenced.contains($0.key) }.values.flatMap { $0 }
     }
 
     private func clearAfterSuccessfulWrite(listing: ArchiveListing, at url: URL) {
@@ -761,7 +802,7 @@ final class EditSession {
     }
 
     /// `asksAgain`: a refused password is left to the caller (`refusedPassword`), without a message.
-    func save(password: String?, asksAgain: Bool = false) async -> Bool {
+    func save(password: String?, asksAgain: Bool = false, present: @escaping InputChanges.Present = Prompts.present) async -> Bool {
         refusedPassword = false
         guard requireEditable(), isEdited, let url else { return false }
         if isGone {
@@ -789,8 +830,9 @@ final class EditSession {
         progress = 0
         isSaving = true
         defer { isSaving = false }
+        guard let items = await itemsToSave(present: present) else { return false }
         do {
-            let listing = try await ArchiveSaver.save(archive: url, operations: operations, items: packItems(),
+            let listing = try await ArchiveSaver.save(archive: url, operations: operations, items: items,
                 password: password, encryptNewItems: true, identity: identity) { [weak self] fraction in
                     Task { @MainActor in self?.progress = fraction }
                 }
@@ -886,7 +928,7 @@ final class EditSession {
     /// Writes the pending edits to a new file; the original is left byte-identical. `replacing`: people
     /// agreed to replace a file that's already there.
     @discardableResult func saveCopy(to destination: URL, password: String?, asksAgain: Bool = false,
-                                     replacing: Bool = false) async -> Bool {
+                                     replacing: Bool = false, present: @escaping InputChanges.Present = Prompts.present) async -> Bool {
         refusedPassword = false
         guard requireEditable(), isEdited, let url else { return false }
         if isGone {
@@ -896,9 +938,10 @@ final class EditSession {
         progress = 0
         isSaving = true
         defer { isSaving = false }
+        guard let items = await itemsToSave(present: present) else { return false }
         do {
             let listing = try await ArchiveSaver.saveCopy(
-                from: url, to: destination, operations: operations, items: packItems(),
+                from: url, to: destination, operations: operations, items: items,
                 password: password, encryptNewItems: true, identity: identity,
                 ignoreIdentity: changedOnDisk, replacing: replacing
             ) { [weak self] fraction in

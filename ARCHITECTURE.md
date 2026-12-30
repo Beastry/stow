@@ -655,6 +655,15 @@ Welcome and File > New Archive (Command-N) open an unsaved archive draft. Add/re
 then Save configures and creates a real archive using the same engine as quick Pack. Tray and
 ordinary-file drops retain the quick Pack path. Closing a changed draft offers Save/Discard/Cancel.
 
+**Files that change after they're added (#565).** `InputRevision` holds what an added file was: its kind,
+number, size and date, from one `lstat`, so nothing is followed or downloaded (100,000 files take 0.2 s).
+`InputChanges.review` compares them off the main actor when a draft is packed or an open archive is saved,
+copied or dragged from, and asks about other versions. The accepted revision travels with each file
+(`TreeStream.Item.expected`) and is checked again before, while and after the file is read; a mismatch stops
+the operation before anything reaches the destination (`inputChanged`, `161`). What was agreed to at the last
+question only has to be of the same kind then, or a log that's always being written to could never be packed.
+Files are opened with `O_NOFOLLOW`, whoever asked for them.
+
 Production Release bundles omit `Resources/Sample`. Debug builds copy those deterministic
 fixtures for tests and `scripts/snapshot.sh`; the source assets and licenses remain in the repository.
 Help > Download Sample Archive (also in Welcome to Stow) is an explicit browser download of the genuine ZIP pinned to revision

@@ -36,6 +36,11 @@ final class PackController {
         var cleanupDirectory: URL?
         var cleanupOnlyOnSuccess = false
         var temporarySource: URL? { cleanupOnlyOnSuccess ? nil : cleanupDirectory }
+
+        /// Try Again after a file changed (#565): people have read that it takes the files as they are now.
+        mutating func takeCurrentFiles() {
+            for index in items.indices { items[index].expected?.content = nil }
+        }
     }
 
     /// Fired on the main actor after an owned cleanup directory is removed (Tray #179).

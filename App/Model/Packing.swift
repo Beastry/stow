@@ -10,6 +10,9 @@ nonisolated struct PackFile: Hashable, Sendable {
     var source: URL?
     /// Named like Finder's "._" files but not one of them (`AppleDouble.isLookalike`).
     var isAppleDoubleLookalike = false
+    /// What it was when it was added to an archive people are still working on (#565). Nil when nobody was
+    /// shown it one by one: the Pack window and Quick Compress take files as they are when they pack them.
+    var revision: InputRevision?
 }
 
 /// What people asked to pack: the items they chose, and everything inside them.
@@ -306,7 +309,10 @@ nonisolated struct PackRequest: Identifiable, Sendable {
     static func collectForEditing(_ url: URL, named name: String) -> [PackFile]? {
         func readableFile(at url: URL, path: String) -> PackFile? {
             guard let values = try? url.resourceValues(forKeys: [.isRegularFileKey]) else { return nil }
-            let entry = file(at: url, path: path)
+            // Before anything else is read, so that a change meanwhile shows.
+            let revision = InputRevision(at: url.path)
+            var entry = file(at: url, path: path)
+            entry.revision = revision
             if entry.isLink {
                 guard (try? FileManager.default.destinationOfSymbolicLink(atPath: url.path)) != nil else { return nil }
             } else if entry.isFolder {
@@ -824,7 +830,7 @@ nonisolated struct PackReport: Equatable, Sendable {
 
     /// What to stream to the engine.
     var items: [TreeStream.Item] {
-        included.compactMap { file in file.source.map { TreeStream.Item(source: $0, path: file.path) } }
+        included.compactMap { file in file.source.map { TreeStream.Item(source: $0, path: file.path, expected: file.revision) } }
     }
 }
 

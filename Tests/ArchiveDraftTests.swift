@@ -21,10 +21,10 @@ struct ArchiveDraftTests {
         #expect(draft.configuration?.options == defaults)
         await draft.add([file])
         draft.format = .sevenZip
-        draft.prepareSave()
+        await draft.prepareSave()?.value
         #expect(draft.packRequest?.initialFormat == .sevenZip)
         draft.packRequest = nil
-        draft.prepareSave()
+        await draft.prepareSave()?.value
         #expect(draft.packRequest?.initialFormat == .sevenZip)
         #expect(draft.configuration?.options.level == .maximum)
     }
@@ -125,7 +125,7 @@ struct ArchiveDraftTests {
         draft.undoManager.redo()
         #expect(draft.files.count == 1)
         #expect(try String(contentsOf: a.appending(path: "same.txt"), encoding: .utf8) == "A")
-        draft.prepareSave()
+        await draft.prepareSave()?.value
         #expect(draft.packRequest?.isSample == false)
         draft.packRequest = nil // Cancelling configuration preserves the draft.
         #expect(draft.files.count == 1 && draft.canSave)
@@ -139,11 +139,11 @@ struct ArchiveDraftTests {
         let draft = ArchiveDraft()
         defer { draft.close() }
         await draft.add(files)
-        draft.prepareSave()
+        await draft.prepareSave()?.value
         #expect(draft.packRequest?.suggestedName == "Project")
         draft.packRequest = nil
         draft.name = "Mine"
-        draft.prepareSave()
+        await draft.prepareSave()?.value
         #expect(draft.packRequest?.suggestedName == "Mine")
     }
 
@@ -158,7 +158,7 @@ struct ArchiveDraftTests {
         await draft.add([temp.url.appending(path: "missing.txt")])
         #expect(draft.files.count == 1 && draft.problem != nil)
         try FileManager.default.removeItem(at: source)
-        draft.prepareSave()
+        await draft.prepareSave()?.value
         #expect(draft.packRequest == nil && draft.problem != nil)
         #expect(draft.files.count == 1)
     }
@@ -211,7 +211,7 @@ struct ArchiveDraftTests {
         await draft.add([source])
         draft.selection = ["input/omit.txt"]
         draft.removeSelection()
-        draft.prepareSave()
+        await draft.prepareSave()?.value
         let request = try #require(draft.packRequest)
         let report = Compatibility.report(for: request.files, options: PackOptions(), password: "", overrides: [:])
         let create = CreateRequest(operationID: UUID().uuidString, archiveName: "Draft", format: .zip,
@@ -368,7 +368,7 @@ struct ArchiveDraftTests {
             try #require(condition(), comment)
         }
         await draft.add([file])
-        draft.prepareSave()
+        await draft.prepareSave()?.value
         try await until("the sheet") { window.attachedSheet != nil }
         let sheet = try #require(window.attachedSheet)
         try await Task.sleep(for: .milliseconds(300))

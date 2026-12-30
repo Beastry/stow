@@ -406,6 +406,8 @@ nonisolated enum EngineFailure: Int, Sendable {
     case fileGone
     /// The archive is a file without a single byte.
     case fileEmpty
+    /// A file to pack isn't what people added, or was written to while it was read (#565).
+    case inputChanged
 }
 
 nonisolated struct EngineError: LocalizedError, Sendable, Equatable {
@@ -461,6 +463,11 @@ nonisolated struct EngineError: LocalizedError, Sendable, Equatable {
         return error
     }
 
+    /// Packing stops at a file that changed, and says which one.
+    static func changedInput(_ name: String) -> EngineError {
+        EngineError(.inputChanged, String(localized: "“\(name)” changed while it was being packed. Nothing was written. Try again to use it as it is now."))
+    }
+
     /// Whether `error`, or one it was made from, says the disk (or the user's share of it) is full.
     /// By code: the words are in the user's language.
     private static func isOutOfSpace(_ error: NSError) -> Bool {
@@ -503,6 +510,7 @@ nonisolated struct EngineError: LocalizedError, Sendable, Equatable {
         case .changedOnDisk: String(localized: "The archive changed on disk. Reload it or save a copy.")
         case .diskFull, .workingDiskFull: String(localized: "There isn’t enough space on the disk. Free up some space, then try again.")
         case .failed: String(localized: "Something went wrong reading the archive.")
+        case .inputChanged: String(localized: "A file changed while it was being packed.")
         }
     }
 }

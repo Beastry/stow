@@ -505,6 +505,23 @@ enum DemoScene {
                 try? await Task.sleep(for: .milliseconds(300))
                 _ = await Prompts.present(BrowserModel.importConflictPrompt(conflicts, in: SampleArchive.make().name))
             }
+        case "input-changed", "input-changed-many":
+            // Added files that are another version by the time they're saved (#565); nothing is saved.
+            app.openArchive(named: SampleArchive.make().name)
+            let changed = FileManager.default.temporaryDirectory.appending(path: "Demo Changed")
+            try? FileManager.default.createDirectory(at: changed, withIntermediateDirectories: true)
+            let names = scene == "input-changed" ? ["Kickoff Notes.txt"] : ["Kickoff Notes.txt", "Invoice October.pdf", "Budget 2027.csv", "Logo.svg"]
+            for (index, name) in names.enumerated() {
+                let url = changed.appending(path: name)
+                FileManager.default.createFile(atPath: url.path, contents: Data(count: 6_200 * (index + 1)))
+                try? FileManager.default.setAttributes([.modificationDate: Date(timeIntervalSinceNow: -86_400 * 2)], ofItemAtPath: url.path)
+            }
+            let added = names.flatMap { PackRequest.collectForEditing(changed.appending(path: $0), named: $0) ?? [] }
+            for (index, name) in names.enumerated() { try? Data(count: 7_900 * (index + 1)).write(to: changed.appending(path: name)) }
+            Task {
+                try? await Task.sleep(for: .milliseconds(300))
+                _ = await InputChanges.review(added, advice: "", present: Prompts.present)
+            }
         case "jar-signed":
             // Saving edits to a JAR with signature metadata (#329); nothing is saved.
             app.openArchive(named: SampleArchive.make().name)

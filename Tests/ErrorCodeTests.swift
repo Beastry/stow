@@ -13,7 +13,7 @@ struct ErrorCodeTests {
             "notAnArchive": 100, "noReadAccess": 101, "missingVolume": 102, "sourceMissing": 103, "unsupportedMethod": 104, "fileGone": 105, "fileEmpty": 106, "passwordRequired": 110, "wrongPassword": 111,
             "damagedData": 120, "damagedStructure": 121, "diskFull": 130, "noWriteAccess": 140, "folderGone": 141,
             "engineMissing": 150, "engineOutdated": 151, "engineStopped": 152,
-            "changedOnDisk": 160, "cancelled": 170, "limit": 180, "appRunning": 181, "unknown": 199,
+            "changedOnDisk": 160, "inputChanged": 161, "cancelled": 170, "limit": 180, "appRunning": 181, "unknown": 199,
         ])
         #expect(ErrorCode.Area.allCases.map(\.rawValue) == ["OPN", "EXT", "INS", "PCK", "CPY", "VER", "GEN"])
         #expect(ErrorCode(.extract, .damagedData).description == "EXT-120")
@@ -25,14 +25,14 @@ struct ErrorCodeTests {
             (.notAnArchive, .notAnArchive), (.passwordRequired, .passwordRequired), (.wrongPassword, .wrongPassword),
             (.missingVolume, .missingVolume), (.cancelled, .cancelled), (.failed, .unknown), (.changedOnDisk, .changedOnDisk),
             (.diskFull, .diskFull), (.workingDiskFull, .diskFull), (.severalPasswords, .passwordRequired),
-            (.fileGone, .fileGone), (.fileEmpty, .fileEmpty),
+            (.fileGone, .fileGone), (.fileEmpty, .fileEmpty), (.inputChanged, .inputChanged),
         ]
         for (failure, reason) in pairs { #expect(ErrorCode.reason(for: failure) == reason) }
         // Engine raw values cross XPC; they're part of the contract too.
         #expect(EngineFailure.incompatibleVersion.rawValue == 1 && EngineFailure.changedOnDisk.rawValue == 9)
         #expect(EngineFailure.diskFull.rawValue == 11 && EngineFailure.workingDiskFull.rawValue == 12)
         #expect(EngineFailure.severalPasswords.rawValue == 13)
-        #expect(EngineFailure.fileGone.rawValue == 14 && EngineFailure.fileEmpty.rawValue == 15)
+        #expect(EngineFailure.fileGone.rawValue == 14 && EngineFailure.fileEmpty.rawValue == 15 && EngineFailure.inputChanged.rawValue == 16)
     }
 
     @Test func failuresCarryStableCodes() {

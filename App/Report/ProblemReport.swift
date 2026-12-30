@@ -114,6 +114,7 @@ extension ErrorCode.Reason {
         case .engineOutdated: "archive engine out of date"
         case .engineStopped: "archive engine stopped"
         case .changedOnDisk: "the archive changed on disk"
+        case .inputChanged: "a file to pack changed"
         case .cancelled: "cancelled"
         case .limit: "one of Stow’s own limits"
         case .appRunning: "the installed app is open"

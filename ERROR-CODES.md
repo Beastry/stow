@@ -46,6 +46,7 @@ Codes are `<area>-<reason>`. Numbers are never reused or renumbered; new reasons
 | `151` | Archive engine out of date | engine (`incompatibleVersion`) |
 | `152` | Archive engine stopped unexpectedly | engine (`connectionLost`) |
 | `160` | Archive changed on disk while being edited or checked | engine (`changedOnDisk`); a check compares the file before and after |
+| `161` | A file to pack isn't the one that was added any more, or was written to while Stow read it; Try Again takes it as it is then (#565) | Stow's look at each added file before, while and after it's read (`inputChanged`) |
 | `170` | Cancelled | engine (`cancelled`); normally not shown |
 | `180` | Stow's own limit (e.g. archives nested more than 8 levels deep) | Stow |
 | `181` | Installed app is running; quit it before replacing it | Stow's application installer |
@@ -79,5 +80,5 @@ Stow keeps the last 50 failures for two weeks in `Problems.json` in its containe
 made after the failure has left the screen; that's about 20 KB. Clear, in the window, deletes them.
 Cancelled tasks aren't kept, nor is anything Quick Look's and Finder's extensions do by themselves.
 
-The engine's `EngineFailure` raw values (1–13) cross the XPC connection unchanged and map into the
+The engine's `EngineFailure` raw values (1–16) cross the XPC connection unchanged and map into the
 reasons above, so engine, extraction and packing failures share one table.

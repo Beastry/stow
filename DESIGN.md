@@ -627,6 +627,14 @@ composition and its separate Save form are superseded.
 - Opening a folder (double-click, or Return in the list) clears the selection, so Details doesn't
   describe the folder you're standing in. Columns keep the selected folder, as Finder does.
 - Problems sit under the path in the Browser's notice position.
+- **Files that changed since they were added (#565).** Pack… looks at every file again before its window
+  opens, and once more when its Pack button is clicked. Saving an open archive does the same with the files
+  added to it. A file that's another version is named in a question card, with its size and date when it was
+  added and now, and *Use Current Version* is the default. Cancel writes nothing and keeps the list, the
+  selection and Undo. An answer counts for that version: Undo doesn't bring the question back, another
+  change does. What's gone, or is something of another kind now, can't be agreed to: a notice names it. Tags
+  and permissions don't count, nor does Finder's `.DS_Store`. New files in a folder that was added aren't
+  noticed: the list shows what goes in. Quick Pack and Quick Compress take files as they are when they pack them.
 
 Preserve file selection, add/remove/undo, source safety, keyboard routing and system
 display/motion preferences.

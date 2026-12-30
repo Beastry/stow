@@ -680,7 +680,7 @@ struct PackPresetJobTests {
         defer { draft.close() }
         await draft.add(["a.txt", "b.txt"].map { temp.url.appending(path: $0) })
         draft.name = "Harbor"
-        draft.prepareSave()
+        await draft.prepareSave()?.value
         let request = try #require(draft.packRequest)
         let made = preset("Client", options(.windows, .sevenZip), template: "{name} {date}",
                           destination: .init(path: "/tmp/Out", bookmark: Data([1])))
@@ -692,7 +692,7 @@ struct PackPresetJobTests {
                                     naming: plan.naming, nameField: field, folder: made.destination)
         draft.name = field.text
         draft.packRequest = nil
-        draft.prepareSave()
+        await draft.prepareSave()?.value
         let kept = try #require(draft.configuration)
         #expect(kept.preset == made && kept.options.format == .sevenZip && kept.folder == made.destination)
         #expect(draft.packRequest?.suggestedName == "Harbor 2026-12-22")

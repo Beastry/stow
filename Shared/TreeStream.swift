@@ -64,6 +64,12 @@ nonisolated enum TreeStream {
     struct Item: Hashable, Sendable {
         var source: URL
         var path: String
+        /// What people were shown, and all that may go in (#565). Nil: the file as it's found.
+        var expected: InputRevision?
+
+        func allows(_ info: stat) -> Bool {
+            expected?.allows(InputRevision(info, name: source.lastPathComponent), at: source.path) ?? true
+        }
     }
 
     /// Writes `items` to `descriptor`, entry by entry, under their archive paths — renamed and
@@ -121,6 +127,7 @@ nonisolated enum TreeStream {
         guard lstat(path, &info) == 0 else {
             throw EngineError(.failed, String(localized: "Couldn’t read “\(name)”: \(String(cString: strerror(errno)))."))
         }
+        guard item.allows(info) else { throw EngineError.changedInput(name) }
         let header = ArchiveHeader()
         let kind = info.st_mode & S_IFMT
         switch kind {
@@ -143,14 +150,19 @@ nonisolated enum TreeStream {
         var file: FileHandle?
         var size: Int64 = 0
         if kind == S_IFREG {
-            do {
-                file = try FileHandle(forReadingFrom: item.source)
-            } catch {
+            // Never through a link that took the file's place just now.
+            let descriptor = open(path, O_RDONLY | O_NOFOLLOW | O_CLOEXEC)
+            guard descriptor >= 0 else {
+                let code = errno
+                if code == ELOOP { throw EngineError.changedInput(name) }
                 guard isReadable(path, folder: false) else { throw EngineError.unreadable(name) }
-                throw EngineError(.failed, String(localized: "Couldn’t read “\(name)”: \(error.localizedDescription)"))
+                throw EngineError(.failed, String(localized: "Couldn’t read “\(name)”: \(String(cString: strerror(code)))."))
             }
+            file = FileHandle(fileDescriptor: descriptor, closeOnDealloc: true)
             var opened = stat()
-            fstat(file!.fileDescriptor, &opened)
+            guard fstat(descriptor, &opened) == 0, opened.st_mode & S_IFMT == S_IFREG, item.allows(opened) else {
+                throw EngineError.changedInput(name)
+            }
             size = Int64(opened.st_size)
             header.append(.blob(key: .init("DAT"), size: UInt64(size)))
         }
@@ -174,12 +186,15 @@ nonisolated enum TreeStream {
                 if isCancelled() { throw EngineError(.cancelled) }
                 let chunk = try file.nextChunk(Int(min(Int64(chunkSize), remaining))) ?? Data()
                 guard !chunk.isEmpty else {
-                    throw EngineError(.failed, String(localized: "“\(name)” changed while it was being packed."))
+                    throw EngineError.changedInput(name)
                 }
                 try chunk.withUnsafeBytes { try encoder.writeBlob(key: .init("DAT"), from: $0) }
                 remaining -= Int64(chunk.count)
                 onBytes(Int64(chunk.count))
             }
+            // Written to while it was read: part of it is from before, part from after.
+            var after = stat()
+            guard fstat(file.fileDescriptor, &after) == 0, item.allows(after) else { throw EngineError.changedInput(name) }
         }
         if let extended {
             try extended.withUnsafeBytes { try encoder.writeBlob(key: .init("XAT"), from: $0) }
