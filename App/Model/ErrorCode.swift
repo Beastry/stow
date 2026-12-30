@@ -96,7 +96,7 @@ extension Failure.Operation {
         switch self {
         case .open: .open
         case .extract: .extract
-        case .install: .install
+        case .install, .installFonts: .install
         case .pack: .pack
         case .copy: .copy
         case .verify: .verify

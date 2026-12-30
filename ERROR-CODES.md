@@ -40,7 +40,7 @@ Codes are `<area>-<reason>`. Numbers are never reused or renumbered; new reasons
 | `120` | Damaged data (a file's data or checksum doesn't match, or its data ends early) | 7-Zip "Data Error", "CRC Failed", "Unexpected end of data" |
 | `121` | Damaged structure (headers, unexpected end of archive) | 7-Zip "Headers Error", "Unexpected end of archive", "Unconfirmed start of archive" |
 | `130` | Not enough space, at the destination or on the startup disk, where the engine works first | engine (`diskFull`, `workingDiskFull`), `ENOSPC`, `EDQUOT`, Cocoa out-of-space, 7-Zip's `errno=28`, or a nearly full destination |
-| `140` | Can't write to the destination | `EACCES`, `EPERM`, `EROFS`, Cocoa no-permission, or a folder Stow can't write to |
+| `140` | Can't write to the destination, or what's to be replaced there can't be moved to the Trash | `EACCES`, `EPERM`, `EROFS`, Cocoa no-permission, a folder Stow can't write to, or an item that stays (`EngineError.immovableItem`) |
 | `141` | The folder to write to was moved, renamed or deleted, or its disk isn't connected | Stow's look at the folder after a failure (`ENOENT`) |
 | `150` | Archive engine missing | engine (`engineMissing`) |
 | `151` | Archive engine out of date | engine (`incompatibleVersion`) |
@@ -49,7 +49,7 @@ Codes are `<area>-<reason>`. Numbers are never reused or renumbered; new reasons
 | `161` | A file to pack isn't the one that was added any more, or was written to while Stow read it; Try Again takes it as it is then (#565) | Stow's look at each added file before, while and after it's read (`inputChanged`) |
 | `170` | Cancelled | engine (`cancelled`); normally not shown |
 | `180` | Stow's own limit (e.g. archives nested more than 8 levels deep) | Stow |
-| `181` | Installed app is running; quit it before replacing it | Stow's application installer |
+| `181` | Installed app is running; quit it before replacing it. Stow can't replace itself | Stow's application installer |
 | `199` | Anything else | the details hold the error's own words |
 
 ## Problem reports

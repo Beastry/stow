@@ -303,6 +303,11 @@ enum PackDestination {
             : String(localized: "Choose where to save “\(fileName)”.")), startingAt: directory)
     }
 
+    /// After "Choose Another Folder" on a step that always writes in the same one (#570).
+    static func chooseOther(for name: String) async -> URL? {
+        await chooseFolder(prompt: String(localized: "Choose"), message: String(localized: "Choose another folder for “\(name)”."), startingAt: nil)
+    }
+
     /// The folder a preset saves in (#448). Choosing it here is what lets Stow remember it.
     static func chooseForPreset(startingAt directory: URL?) async -> URL? {
         await chooseFolder(prompt: String(localized: "Choose"),

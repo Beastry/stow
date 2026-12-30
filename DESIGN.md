@@ -542,6 +542,12 @@ footer right under it, no boxes of our own. Plain sidebar symbols, no coloured t
   everything else in the menu. *Extract to “Projects”* has no ellipsis: it extracts without asking, with
   progress in the panel as Extract Here has. If the folder can't be used, a card says that nothing was
   extracted and offers **Choose Folder…**.
+- **An app that takes another one's place (#570).** Nothing touches the installed app before the answer to
+  *Replace the installed “…”?*. When not everything in the new one came out of the archive, the question is
+  another: *The new “…” is incomplete.*, with **Cancel** as the default beside Keep Both and Replace Anyway. An
+  open app is refused before anything is extracted; Stow itself isn't told to quit and install again, but
+  where its updates are. When the old one can't go to the Trash, the card names it and doesn't blame the
+  archive. **Choose Another Folder** always opens a panel; fonts work in one folder only and don't offer it.
 - **Installing** and **Finder & Permissions** show folder access the same way (#162): a folder
   symbol, the folder's name over its path (home as `~`), **Forget** on the trailing edge, and the
   same footer sentences about subfolders and what Forget does. The first-open-check toggle's footer
