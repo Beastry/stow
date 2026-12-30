@@ -56,7 +56,8 @@ nonisolated enum NextStep: Hashable, Identifiable, Sendable {
     /// What a failure says Stow couldn't do.
     var failureOperation: Failure.Operation {
         switch self {
-        case .installFonts, .moveToApplications, .openInstaller: .install
+        case .installFonts: .installFonts
+        case .moveToApplications, .openInstaller: .install
         case .copyTo: .copy
         case .openInside, .quickLook: .open
         case .pack: .pack

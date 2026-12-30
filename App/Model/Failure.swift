@@ -7,7 +7,9 @@ struct Failure: Equatable, Sendable {
         case notAnArchive, missingParts, damaged, needsPassword, diskFull, noWriteAccess, folderGone, noReadAccess, engine, appRunning,
              sourceMissing, sourceUnreadable, unsupportedMethod, changedMeanwhile, fileGone, fileEmpty,
              /// Everything Stow could see was extracted, but the archive may have held more.
-             mayLackFiles, other
+             mayLackFiles,
+             /// What's to be replaced is locked or someone else's (#570).
+             oldStays, other
     }
 
     /// The one next step a failure offers, besides dismissing it.
@@ -47,12 +49,14 @@ struct Failure: Equatable, Sendable {
     /// What Stow was doing; it picks the words for the catch-all case.
     enum Operation: Sendable {
         case open, extract, install, pack, copy, verify
+        /// Fonts work in one folder only, so there's no other to choose.
+        case installFonts
 
         func couldNot(_ name: String) -> String {
             switch self {
             case .open: String(localized: "Couldn’t open “\(name)”")
             case .extract: String(localized: "Couldn’t extract “\(name)”")
-            case .install: String(localized: "Couldn’t install “\(name)”")
+            case .install, .installFonts: String(localized: "Couldn’t install “\(name)”")
             case .pack: String(localized: "Couldn’t pack “\(name)”")
             case .copy: String(localized: "Couldn’t copy from “\(name)”")
             case .verify: String(localized: "Couldn’t check “\(name)”")
@@ -88,6 +92,7 @@ struct Failure: Equatable, Sendable {
         case .diskFull: String(localized: "Not enough space")
         case .noReadAccess: String(localized: "Can’t read the archive")
         case .noWriteAccess: String(localized: "Can’t save to this folder")
+        case .oldStays: String(localized: "Can’t replace the one that’s there")
         case .folderGone: String(localized: "The folder is gone")
         case .engine: title
         case .appRunning: String(localized: "Quit the app, then install again")
@@ -127,7 +132,7 @@ struct Failure: Equatable, Sendable {
         case .needsPassword: .passwordRequired
         case .diskFull: .diskFull
         case .noReadAccess, .sourceUnreadable: .noReadAccess
-        case .noWriteAccess: .noWriteAccess
+        case .noWriteAccess, .oldStays: .noWriteAccess
         case .folderGone: .folderGone
         case .engine: .engineStopped
         case .appRunning: .appRunning
@@ -200,8 +205,11 @@ struct Failure: Equatable, Sendable {
     init(_ error: any Error, _ operation: Operation, name: String, destination: URL? = nil, needs bytes: Int64 = 0) {
         if let running = error as? Installer.RunningApp {
             self.init(kind: .appRunning, title: operation.couldNot(name),
-                      advice: running.localizedDescription + " " + String(localized: "The installed app wasn’t changed."),
-                      action: .tryAgain, code: ErrorCode(operation.area, .appRunning))
+                      advice: running.isStow
+                          ? String(localized: "Stow can’t replace itself while it’s open.") + " "
+                              + String(localized: "Choose Stow › Check for Updates… to update it, or quit Stow and copy the new one in Finder.")
+                          : running.localizedDescription + " " + String(localized: "The installed app wasn’t changed."),
+                      action: running.isStow ? nil : .tryAgain, code: ErrorCode(operation.area, .appRunning))
             diagnostic = ErrorReport.diagnostic(for: error, message: running.localizedDescription)
             facts = ProblemFacts(error)
             return
@@ -221,6 +229,15 @@ struct Failure: Equatable, Sendable {
             self.init(kind: .sourceUnreadable, title: String(localized: "Stow can’t read “\(item)”"),
                       advice: String(localized: "You don’t have permission to read it, so nothing was written. Change its permissions in Finder, or pack again without it."),
                       action: .tryAgain, code: ErrorCode(operation.area, .noReadAccess))
+            diagnostic = ErrorReport.diagnostic(for: error, message: engine.message)
+            facts = ProblemFacts(error, message: engine.message, fileName: name)
+            return
+        }
+        if let item = engine.immovableItem, destination.map(FolderAccess.canWrite) != false {
+            // The folder takes new files, and nothing is wrong with the archive: it's this one item.
+            self.init(kind: .oldStays, title: String(localized: "Couldn’t replace “\(item)”"),
+                      advice: String(localized: "The one that’s already there can’t be moved to the Trash. It may be locked or belong to someone else, or its disk has no Trash. Remove it in Finder, then try again. Nothing was changed."),
+                      action: .tryAgain, code: ErrorCode(operation.area, .noWriteAccess))
             diagnostic = ErrorReport.diagnostic(for: error, message: engine.message)
             facts = ProblemFacts(error, message: engine.message, fileName: name)
             return
@@ -329,6 +346,10 @@ struct Failure: Equatable, Sendable {
             self.init(kind: .damaged, title: String(localized: "“\(name)” is damaged"),
                       advice: part + " " + String(localized: "Download it again, or ask the sender for a fresh copy."),
                       action: operation == .open || operation == .verify ? .showInFinder : nil)
+        case (_, .diskFull(let volume)) where operation == .installFonts:
+            self.init(kind: .diskFull, title: Self.full(volume),
+                      advice: Self.needed(bytes, at: destination) + String(localized: "Free up some space, then try again. Nothing was left half-written."),
+                      action: .tryAgain)
         case (_, .diskFull(let volume)):
             self.init(kind: .diskFull, title: Self.full(volume),
                       advice: Self.needed(bytes, at: destination) + String(localized: "Free up some space, or choose a folder on another disk. Nothing was left half-written."),
@@ -355,16 +376,18 @@ struct Failure: Equatable, Sendable {
             self.init(kind: .noWriteAccess,
                       title: folder.map { String(localized: "Stow can’t save to “\($0)”") }
                           ?? String(localized: "Stow can’t save there"),
-                      advice: String(localized: "The folder is read-only or belongs to someone else. Choose another folder, such as Downloads."),
-                      action: .chooseFolder)
+                      advice: operation == .installFonts
+                          ? String(localized: "The folder is read-only or belongs to someone else. Check its permissions in Finder, then try again.")
+                          : String(localized: "The folder is read-only or belongs to someone else. Choose another folder, such as Downloads."),
+                      action: operation == .installFonts ? .tryAgain : .chooseFolder)
         case (_, .folderGone(let folder)):
             // Installing has one place to go, and asks for it again.
-            let next = operation == .install
+            let next = [.install, .installFonts].contains(operation)
                 ? String(localized: "It was moved, renamed or deleted, or its disk isn’t connected. Put it back or connect the disk, then try again.")
                 : String(localized: "It was moved, renamed or deleted, or its disk isn’t connected. Choose another folder.")
             self.init(kind: .folderGone, title: String(localized: "“\(folder)” is no longer there"),
                       advice: next + (engine.namesLeftovers ? " " + engine.message : ""),
-                      action: operation == .install ? .tryAgain : .chooseFolder)
+                      action: [.install, .installFonts].contains(operation) ? .tryAgain : .chooseFolder)
         default:
             let detail = engine.message.trimmingCharacters(in: .whitespacesAndNewlines)
             let sentence = detail.isEmpty || detail.hasSuffix(".") ? detail : detail + "."

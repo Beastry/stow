@@ -336,6 +336,16 @@ extension FolderAccess {
         return Grant(url: url, scoped: scoped)
     }
 
+    /// The same for a folder that was just chosen in a panel, for this once.
+    static func use(_ chosen: URL) throws(EngineError) -> Grant {
+        let scoped = chosen.startAccessingSecurityScopedResource()
+        guard canWrite(chosen) else {
+            if scoped { chosen.stopAccessingSecurityScopedResource() }
+            throw EngineError(errno: EACCES)
+        }
+        return Grant(url: chosen, scoped: scoped)
+    }
+
     /// Whether a grant for `folder` is remembered.
     static func isRemembered(_ folder: URL) -> Bool { shared.covers(folder) }
 

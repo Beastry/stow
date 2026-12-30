@@ -338,6 +338,10 @@ final class BrowserModel {
     /// What a failure's Try Again / Choose Another Folder does: the last step run, or what `report`
     /// was given. A preview is no step, and leaves it as it is.
     private var lastRun: (() -> Void)?
+    /// While "Choose Another Folder" starts the step again: it asks where, instead of using its usual folder (#570).
+    private var asksForFolder = false
+    /// The Open panel; tests answer it themselves.
+    var chooseFolder: (String) async -> URL? = { await PackDestination.chooseOther(for: $0) }
     private var typeahead = (text: "", at: Date.distantPast)
 
     private(set) var isListing = false
@@ -2624,15 +2628,27 @@ final class BrowserModel {
         return sibling?.url ?? FolderAccess.applications
     }
 
+    /// Access to the folder a step always uses, or to one chosen now after "Choose Another Folder". Call it before
+    /// the step waits for anything.
+    private func access(to usual: URL, for name: String, purpose: String) -> () async throws(EngineError) -> FolderAccess.Grant {
+        guard asksForFolder else {
+            return { () async throws(EngineError) in try await FolderAccess.request(usual, purpose: purpose) }
+        }
+        let chooseFolder = chooseFolder
+        return { () async throws(EngineError) in
+            guard let chosen = await chooseFolder(name) else { throw EngineError(.cancelled) }
+            return try FolderAccess.use(chosen)
+        }
+    }
+
     private func installApp(_ entry: ArchiveEntry) {
         let archive = archive
         let target = installFolder(for: entry)
         var grant: FolderAccess.Grant?
+        let access = access(to: target, for: Installer.displayName(entry.name),
+                            purpose: String(localized: "To install “\(Installer.displayName(entry.name))”, Stow needs permission to add apps to this folder."))
         perform(.moveToApplications, itemCount: 1, name: Installer.displayName(entry.name), destination: { grant?.url ?? target },
-                needs: entry.size, prepare: { () async throws(EngineError) in
-            grant = try await FolderAccess.request(
-                target, purpose: String(localized: "To install “\(Installer.displayName(entry.name))”, Stow needs permission to add apps to this folder."))
-        }) { [weak self] progress in
+                needs: entry.size, prepare: { () async throws(EngineError) in grant = try await access() }) { [weak self] progress in
             guard let grant else { throw EngineError(.cancelled) }
             defer { grant.release() }
             let outcome = try await Installer.installApp(entry, from: archive, into: grant.url,
@@ -2683,11 +2699,10 @@ final class BrowserModel {
         let archive = archive
         let beside = FolderAccess.override ?? archive.source?.url.deletingLastPathComponent() ?? FolderAccess.home
         var grant: FolderAccess.Grant?
+        let access = access(to: beside, for: entry.name,
+                            purpose: String(localized: "To open “\(entry.name)” in Installer, Stow unpacks it next to the archive for a moment."))
         perform(.openInstaller, itemCount: 1, name: entry.name, destination: { grant?.url ?? beside }, needs: entry.size,
-                prepare: { () async throws(EngineError) in
-            grant = try await FolderAccess.request(
-                beside, purpose: String(localized: "To open “\(entry.name)” in Installer, Stow unpacks it next to the archive for a moment."))
-        }) { progress throws(EngineError) in
+                prepare: { () async throws(EngineError) in grant = try await access() }) { progress throws(EngineError) in
             guard let grant else { throw EngineError(.cancelled) }
             defer { grant.release() }
             _ = try await Installer.openInstaller(entry, from: archive, near: grant.url, onProgress: progress)
@@ -2699,11 +2714,10 @@ final class BrowserModel {
     private func copy(_ entries: [ArchiveEntry], to folder: URL, step: NextStep) {
         let archive = archive
         var grant: FolderAccess.Grant?
+        let access = access(to: FolderAccess.override ?? folder, for: entries.count == 1 ? entries[0].name : archive.name,
+                            purpose: String(localized: "The disk image asks for this to be copied here."))
         perform(step, itemCount: entries.count, destination: { grant?.url ?? folder },
-                needs: entries.reduce(Int64(0)) { $0 + $1.size }, prepare: { () async throws(EngineError) in
-            grant = try await FolderAccess.request(FolderAccess.override ?? folder,
-                                                   purpose: String(localized: "The disk image asks for this to be copied here."))
-        }) { progress throws(EngineError) in
+                needs: entries.reduce(Int64(0)) { $0 + $1.size }, prepare: { () async throws(EngineError) in grant = try await access() }) { progress throws(EngineError) in
             guard let grant else { throw EngineError(.cancelled) }
             defer { grant.release() }
             let options = Extraction.Options.current(resolve: ConflictPolicy().resolver)
@@ -2892,7 +2906,11 @@ final class BrowserModel {
                 await levels.first?.edits.findFile()
                 if activity == nil { again?() }
             }
-        case .tryAgain, .chooseFolder: again?()
+        case .tryAgain: again?()
+        case .chooseFolder:
+            asksForFolder = true
+            defer { asksForFolder = false }
+            again?()
         case .showInFinder:
             if let url = archive.source?.url { NSWorkspace.shared.activateFileViewerSelecting([url]) }
         case .openInStow, .openInFinder: break

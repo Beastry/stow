@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Checks a finished Stow.app for the faults that only finished builds have had.
 
-    scripts/check-release-build.py <Stow.app> [--only folders,opening,extracting,disks,closing,glance,forward]
+    scripts/check-release-build.py <Stow.app> [--only folders,opening,extracting,everyday,disks,closing,glance,forward]
                                    [--rounds 6] [--ways small,button,…] [--out <folder>]
 
 It drives a copy with an identity of its own that keeps Stow's sandbox (`copy-for-checking.sh`), and opens
@@ -14,6 +14,9 @@ settings and everyone's archives are left alone.
                 the first fix for 0.1.24 did that with every archive.
     extracting  Extract All gives the files that were packed, from ZIP, 7Z and TAR.GZ, and Stow doesn't write
                 them a second time.
+    everyday    A file in a folder previewed with Quick Look, the archive closed and opened again, and some of it
+                extracted, from ZIP and 7Z. An app in a disk image installed where an older one is: Cancel keeps
+                the old one, Replace moves it to the Trash, on a disk made for it (#570).
     disks       The same on USB sticks, for which it makes images with exFAT and FAT32, and packing there too.
                 Up to 0.1.26 nothing could be extracted to FAT32, and to exFAT no archive with a link in it.
     closing     Archive windows close in every way there is, the first archive's and a second one's, while
@@ -32,16 +35,16 @@ settings and everyone's archives are left alone.
                 Takes a build signed by the team, under its own name. So it's only for a Mac without a Stow,
                 like the one that makes the release.
 
-`extracting`, `disks`, `closing` and `glance` need a build with `App/Integration/ReleaseRun.swift` in it, `folders` and
+`extracting`, `everyday`, `disks`, `closing` and `glance` need a build with `App/Integration/ReleaseRun.swift` in it, `folders` and
 `closing` macOS 27.3, because 27.0.1 doesn't show their faults. All of it takes about four minutes. Windows
 come and go in front, so leave the Mac alone, unlocked and with its display on. `folders` and `opening` read
 macOS's log, which takes an administrator's account. When something fails, logs and crash reports are kept in
 the folder the last line names. Exits with 1 when something failed and 2 when it couldn't be checked.
 """
-import argparse, concurrent.futures, ctypes, glob, itertools, json, os, pathlib, platform, plistlib, re, shutil, signal, stat, subprocess, sys, tempfile, time, unicodedata, zipfile
+import argparse, concurrent.futures, ctypes, glob, hashlib, itertools, json, os, pathlib, platform, plistlib, re, shutil, signal, stat, subprocess, sys, tempfile, time, unicodedata, zipfile
 
 SCRIPTS = pathlib.Path(__file__).resolve().parent
-PARTS = ["folders", "opening", "extracting", "disks", "closing", "glance", "forward"]
+PARTS = ["folders", "opening", "extracting", "everyday", "disks", "closing", "glance", "forward"]
 ASKED = ["group", "update"]
 BESIDE = {"folders", "opening"}
 WAYS = {  # As `ReleaseRunSession.Closing` has them.
@@ -348,6 +351,64 @@ class Check:
                 problems.append(f"Stow wrote {stow.wrote('Stow') >> 20} MB itself: the files were written twice")
         return problems, (f"{extracted} archives, every file as it was packed; "
                           f"{BIG >> 20} MB extracted with {stow.wrote('Stow') >> 20} MB written by Stow itself")
+
+    def everyday(self):
+        problems, originals = [], self.work / "everyday"
+        for name, tree, command in (("a.zip", "Mit ZIP", ("zip", "-qry")), ("b.7z", "Mit 7Z", ("tar", "--format", "7zip", "-cf"))):
+            make_tree(originals / tree)
+            folder = self.folder(f"everyday {name}")
+            subprocess.run([*command, folder / name, tree], check=True, cwd=originals, env={**os.environ, "COPYFILE_DISABLE": "1"})
+            found, said = self.steps(self.drive(folder, [folder / name], ["everyday"]))
+            if not found:
+                note = hashlib.sha256((originals / tree / "Notes/会议记录.txt").read_bytes()).hexdigest()
+                if f"previewed {note}" not in said: found.append("the preview shows something else")
+                out, there = folder / "Out", {path.name for path in (folder / "Out").iterdir()}
+                if there != {"Notes", "Read Me.txt", "run.sh", "Nothing to pack.txt"}: found.append(f"extracted: {', '.join(sorted(there))}")
+                else:
+                    found += differences(originals / tree / "Notes", out / "Notes")
+                    found += [f"{file} has other contents" for file, path in (("Read Me.txt", "Read Me.txt"), ("run.sh", "Tools/run.sh"))
+                              if not same_contents(originals / tree / path, out / file)]
+            problems += [f"{name}: {problem}" for problem in found]
+        return problems + [f"installing: {problem}" for problem in self.installing()], \
+            "ZIP and 7Z: previewed, closed, opened again, some of it extracted; an app installed over an older one, and not without a yes"
+
+    def installing(self):
+        """On a disk of its own, so that the old app goes to the Trash there and not to anyone's own."""
+        def hdiutil(*command): subprocess.run(["hdiutil", *command], check=True, capture_output=True)
+        def make_app(path, version):
+            (path / "Contents/MacOS").mkdir(parents=True)
+            shutil.copy("/usr/bin/true", path / "Contents/MacOS/Tool")
+            with open(path / "Contents/Info.plist", "wb") as info:
+                plistlib.dump({"CFBundleExecutable": "Tool", "CFBundleIdentifier": "app.stow.ReleaseCheck.tool", "CFBundlePackageType": "APPL",
+                               "CFBundleShortVersionString": version}, info)
+            subprocess.run(["codesign", "--force", "--sign", "-", path], check=True, capture_output=True)
+        image, folder, new = self.work / "apps.dmg", self.work / "apps", self.work / "new app"
+        folder.mkdir()
+        make_app(new / "Tool.app", "2.0")
+        hdiutil("create", "-size", "60m", "-fs", "APFS", "-volname", "APPS", image)
+        hdiutil("attach", "-nobrowse", "-noautoopen", "-mountpoint", folder, image)
+        try:
+            make_app(folder / "Out/Tool.app", "1.0")
+            hdiutil("create", "-srcfolder", new, "-volname", "Tool", "-format", "UDZO", folder / "Tool.dmg")
+            problems, _ = self.steps(self.drive(folder, [folder / "Tool.dmg"], ["install"]))
+            if not problems:
+                problems = differences(new / "Tool.app", folder / "Out/Tool.app")
+                if extra := {path.name for path in (folder / "Out").iterdir()} - {"Tool.app"}: problems.append(f"left behind: {', '.join(sorted(extra))}")
+                if subprocess.run(["codesign", "--verify", "--strict", folder / "Out/Tool.app"], capture_output=True).returncode: problems.append("its signature is broken")
+            return problems
+        finally:
+            subprocess.run(["hdiutil", "detach", "-force", folder], capture_output=True)
+
+    def steps(self, stow):
+        """What went wrong in a run, and everything it said."""
+        problems, said = [], []
+        for line in stow.follow():
+            if line.startswith("stuck"): problems.append(line.removeprefix("stuck "))
+            last = said[-1] if said else ""
+            if line == "hung": problems.append(f"it stopped answering (after “{last}”)")
+            if line == "gone" and not problems and last != "exited": problems.append(f"it crashed (after “{last}”)")
+            said.append(line)
+        return problems, said
 
     def disks(self):
         problems, said = [], []

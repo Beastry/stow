@@ -164,7 +164,7 @@ enum Placement {
                 }
                 return
             }
-            throw EngineError(.failed, String(localized: "Couldn’t move the old “\(target.lastPathComponent)” to the Trash."))
+            throw EngineError.immovable(target.lastPathComponent)
         }
 
         var movedIn: [URL] {

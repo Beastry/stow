@@ -10,7 +10,8 @@ enum Installer {
     /// What the person is asked before going on. `.alternate` is the second button (Skip, Keep Both).
     enum Question {
         case signature(app: String, verdict: CodeSignature.Verdict)
-        case replaceApp(app: String, installed: String?, incoming: String?)
+        /// `lacksItems`: not everything in the new one came out of the archive (#570).
+        case replaceApp(app: String, installed: String?, incoming: String?, lacksItems: Bool = false)
         case replaceFonts([String])
     }
 
@@ -19,8 +20,11 @@ enum Installer {
     /// A known installation refusal, kept separate from archive-engine errors.
     struct RunningApp: LocalizedError, Sendable {
         let name: String
+        /// The Stow that's asked to do it: nobody can quit that and go on in it.
+        var isStow = false
         var errorDescription: String? {
-            String(localized: "“\(name)” is open. Quit it, then install again.")
+            isStow ? String(localized: "Stow can’t replace itself while it’s open.")
+                : String(localized: "“\(name)” is open. Quit it, then install again.")
         }
     }
 
@@ -64,6 +68,12 @@ enum Installer {
         guard archive.source?.recovery == nil else {
             throw EngineError(.failed, String(localized: "The archive is damaged, so “\(entry.name)” may be incomplete. Download it again before installing it."))
         }
+        let target = folder.appending(path: entry.name)
+        func refuseWhileRunning() throws {
+            if isRunning(target) { throw RunningApp(name: displayName(entry.name), isStow: isStow(target)) }
+        }
+        // Before a large app is extracted for nothing.
+        if Extraction.exists(target) { try refuseWhileRunning() }
         let staged = try await Extraction.stage(archive, selection: [entry], near: folder, onProgress: onProgress)
         defer { await staged.discard() }
         let bundle = staged.url(for: entry)
@@ -74,11 +84,11 @@ enum Installer {
             guard await ask(.signature(app: entry.name, verdict: verdict)) == .proceed else { throw EngineError(.cancelled) }
         }
 
-        let target = folder.appending(path: entry.name)
         let replacing = Extraction.exists(target)
         if replacing {
-            if isRunning(target) { throw RunningApp(name: displayName(entry.name)) }
-            let answer = await ask(.replaceApp(app: entry.name, installed: version(of: target), incoming: version(of: bundle)))
+            try refuseWhileRunning()
+            let answer = await ask(.replaceApp(app: entry.name, installed: version(of: target), incoming: version(of: bundle),
+                                               lacksItems: !staged.result().isComplete))
             if answer == .cancel { throw EngineError(.cancelled) }
             if answer == .alternate {
                 // Keep Both: the new copy gets a number, the installed one stays as it is.
@@ -88,9 +98,10 @@ enum Installer {
                                  result: Extraction.Result(placed: placement.placed, report: staged.report, placement: placement))
             }
             // The question can stay open long enough for the app to be opened.
-            if isRunning(target) { throw RunningApp(name: displayName(entry.name)) }
+            try refuseWhileRunning()
         }
-        let placement = try await Placement.place([(bundle, entry.name)], in: folder) { _ in .replace }
+        // One that got there since wasn't asked about.
+        let placement = try await Placement.place([(bundle, entry.name)], in: folder) { _ in replacing ? .replace : .keepBoth }
         guard let app = placement.placed.first else { throw EngineError(.failed, String(localized: "Nothing was installed.")) }
         return finishApp(app, verdict: verdict, replaced: replacing,
                          source: archive.source?.url, removeQuarantine: removeQuarantine,
@@ -118,6 +129,12 @@ enum Installer {
         return NSWorkspace.shared.runningApplications.contains {
             $0.bundleURL?.standardizedFileURL.resolvingSymlinksInPath().path == path
         }
+    }
+
+    /// Whether `app` is the Stow that's running.
+    static func isStow(_ app: URL) -> Bool {
+        func path(_ url: URL) -> String { url.standardizedFileURL.resolvingSymlinksInPath().path }
+        return path(app) == path(Bundle.main.bundleURL)
     }
 
     static func version(of app: URL) -> String? {

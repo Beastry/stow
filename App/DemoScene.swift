@@ -529,11 +529,11 @@ enum DemoScene {
                 try? await Task.sleep(for: .milliseconds(300))
                 _ = await Prompts.present(BrowserModel.signedJARPrompt(saveTitle: String(localized: "Save")))
             }
-        case "signature-warning", "replace-app":
+        case "signature-warning", "replace-app", "replace-incomplete-app":
             app.openDemo(SampleArchive.prototypeBuild())
             app.browser?.selection = ["Harbor Prototype.app"]
-            let question: Installer.Question = scene == "replace-app"
-                ? .replaceApp(app: "Harbor Prototype.app", installed: "1.2", incoming: "1.3")
+            let question: Installer.Question = scene != "signature-warning"
+                ? .replaceApp(app: "Harbor Prototype.app", installed: "1.2", incoming: "1.3", lacksItems: scene == "replace-incomplete-app")
                 : .signature(app: "Harbor Prototype.app", verdict: .notNotarized(signer: "Harbor Studio"))
             Task {
                 try? await Task.sleep(for: .milliseconds(300))

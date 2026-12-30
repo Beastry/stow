@@ -1,5 +1,7 @@
 import AppKit
+import CryptoKit
 import Darwin
+import Quartz
 
 /// Takes a copy of a finished Stow through what has only ever gone wrong in finished builds: windows that
 /// close while Stow is busy, a new archive's window, the way to Glance and back, extracting, quitting.
@@ -8,7 +10,7 @@ import Darwin
 ///     -StowReleaseRun <folder> -StowReleaseRunSteps close:glance:second:3
 ///     -StowReleaseRunArchives First.zip,Second.zip -StowExtractFolder <folder>/Out
 ///
-/// The steps are `close:<how>:<which window>:<times>`, `extract`, `pack:<folder in Out>`, `new-archive`,
+/// The steps are `close:<how>:<which window>:<times>`, `extract`, `everyday`, `install`, `pack:<folder in Out>`, `new-archive`,
 /// `glance:<times>`, `recent:<archive>`, `forward:again`, `forward:file` and `forward:tray`. `close` always closes
 /// the last archive's window: the first archive's needs one archive, a second one's needs two. `recent` opens what an
 /// earlier run had open. `forward` asks the script for help: at `behind` it brings another app forward, and at
@@ -85,6 +87,8 @@ struct ReleaseRunSession {
                     for round in 0..<rounds { try await close(archives, way, place, round) }
                     withExtendedLifetime(busy) {}
                 case "extract": try await extract()
+                case "everyday": for url in archives { try await everyday(url) }
+                case "install": for url in archives { try await install(from: url) }
                 case "pack": try await pack(words.dropFirst().joined(separator: ":"))
                 case "new-archive": try await newArchive()
                 case "glance": try await glance(times: words.count > 1 ? Int(words[1]) ?? 1 : 1)
@@ -199,6 +203,58 @@ struct ReleaseRunSession {
         }
         if let failure { throw Stuck(what: "\(name) wasn't extracted: \(failure.title)") }
         report("extracted \(Int((ContinuousClock.now - started) / .milliseconds(1))) \(name)")
+    }
+
+    /// What people do with an archive (#570): look into a folder, preview a file, close it, open it again and extract
+    /// some of it. It holds one folder with `make_tree`'s files in it.
+    private func everyday(_ url: URL) async throws {
+        guard let first = app.archiveSession(for: url), let model = first.browser,
+              let top = model.archive.children(of: "").first(where: { $0.isFolder }) else { throw Stuck(what: "no folder in the archive") }
+        report("everyday \(url.lastPathComponent)")
+        func entry(_ path: String, in archive: Archive) throws -> ArchiveEntry {
+            guard let entry = archive.entry(at: top.path + "/" + path) else { throw Stuck(what: "no \(path) in \(url.lastPathComponent)") }
+            return entry
+        }
+        let note = try entry("Notes/会议记录.txt", in: model.archive)
+        model.open(try entry("Notes", in: model.archive))
+        try await until("the folder didn't open") { model.folder == top.path + "/Notes" }
+        model.select([note.id])
+        model.run(.quickLook)
+        try await until("the preview didn't open") { QLPreviewPanel.sharedPreviewPanelExists() && QLPreviewPanel.shared().isVisible }
+        await settle(.milliseconds(500))
+        let file = try await model.previewFile(for: note, in: model.archive)
+        report("previewed \(SHA256.hash(data: try Data(contentsOf: file)).map { String(format: "%02x", $0) }.joined())")
+        QLPreviewPanel.shared().orderOut(nil)
+        try await until("the preview didn't close") { !QLPreviewPanel.shared().isVisible }
+        first.archiveWindow?.performClose(nil)
+        try await until("the window didn't close") { !isOpen(url) }
+
+        guard let again = try await open(url).browser else { throw Stuck(what: "it didn't open again") }
+        again.run(.extract, on: try ["Notes", "Read Me.txt", "Tools/run.sh"].map { try entry($0, in: again.archive) })
+        var failure: Failure?
+        try await until("the selection wasn't extracted", within: .seconds(60)) {
+            if case .failed(let reason) = again.activity?.phase { failure = reason }
+            return failure != nil || again.activity?.phase == .done
+        }
+        if let failure { throw Stuck(what: "the selection wasn't extracted: \(failure.title)") }
+        report("extracted-some \(url.lastPathComponent)")
+    }
+
+    /// Its app into `Out`, where an older one is: no is no, and yes replaces it (#570).
+    private func install(from url: URL) async throws {
+        guard let archive = app.archiveSession(for: url)?.browser?.archive, let entry = archive.installable else { throw Stuck(what: "no app to install") }
+        let out = folder.appending(path: "Out", directoryHint: .isDirectory), target = out.appending(path: entry.name)
+        let old = Installer.version(of: target)
+        report("install \(entry.name) over \(old ?? "nothing")")
+        do {
+            _ = try await Installer.installApp(entry, from: archive, into: out, removeQuarantine: false,
+                                               ask: { if case .replaceApp = $0 { .cancel } else { .proceed } }, onProgress: { _ in })
+            throw Stuck(what: "the app was installed without a yes")
+        } catch let error as EngineError where error.failure == .cancelled {}
+        guard let old, Installer.version(of: target) == old else { throw Stuck(what: "the old app went although nobody said yes") }
+        let outcome = try await Installer.installApp(entry, from: archive, into: out, removeQuarantine: false, ask: { _ in .proceed }, onProgress: { _ in })
+        guard outcome.isComplete, outcome.replaced, outcome.app == target else { throw Stuck(what: "the new app isn't in the old one's place") }
+        report("installed \(Installer.version(of: target) ?? "?")")
     }
 
     /// Something in `Out`, packed beside it, as Pack does once a folder is chosen.

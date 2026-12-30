@@ -81,7 +81,7 @@ and by counting, since no time limit fits every Mac.
 
 Finished builds: `scripts/check-release-build.py <Stow.app>` looks for the faults that tests can't show,
 because they need a finished, sandboxed app: a macOS question about an archive in Downloads, archives copied or
-extracted files written twice where Stow has a silent fallback, USB sticks with exFAT and FAT32, crashes when windows close, a hang in Glance or on
+extracted files written twice where Stow has a silent fallback, whole everyday tasks (#570), USB sticks with exFAT and FAT32, crashes when windows close, a hang in Glance or on
 quitting. It's the step before publishing ([RELEASING.md](RELEASING.md)), and good after changes to the engine's
 access to files or to windows, on a Release build. It starts a copy that keeps the sandbox (`copy-for-checking.sh`)
 and opens archives with it through Launch Services; `App/Integration/ReleaseRun.swift` does the rest inside
@@ -113,7 +113,7 @@ scripts/snapshot.sh <scene> [light|dark]   # → snapshots/
 Scenes: `editing`, `readonly`, `welcome`, `grid`, `list`, `fonts`, `search`, `search-open`, `activity`, `pack`, `draft-empty`, `draft`, `draft-save` (the new-archive draft and its Save sheet), `tray`, `tray-saving`, `tray-unavailable`, `tray-unavailable-pack`, `tray-unavailable-one`, `tray-unavailable-live`, `quicklook`
 (`-StowPreview encrypted|slow`), `associations`, `integration` (`-StowRepair YES`; `-StowFinderSelection files|archive|archives` picks the Finder Menu list, `-StowWindowSize 560x1100` shows the whole page), `batch`,
 `verify`, `verify-one`, `verify-tar` (no checksums), `verify-edits`, `verify-results`, `verify-with-batch`, `verify-with-pack` (checking archives; the last over separate packing's results, on the welcome or with `-StowArchive YES` in the Browser; `-StowEdited YES` adds unsaved changes, `-StowGlance YES` shows them in Glance),
-`conflict`, `conflict-folder`, `signature-warning`, `replace-app`, `extract-options`, `install-options`,
+`conflict`, `conflict-folder`, `signature-warning`, `replace-app`, `replace-incomplete-app`, `extract-options`, `install-options`,
 `packing`, `packed`, `packrun`, `pack-queue`, `pack-queue-mixed`, `pack-queue-done` (separate packing's results; `pack` takes `-StowPackSeparate YES`, and `-StowPackComment <text>` fills the ZIP comment, `\n` for a new line, and `-StowPackIgnoreRules YES` turns the exclusion rules off for that archive, `-StowPackPassword YES -StowPackPasswordReview removed` shows a picked saved password that is gone; with presets, `-StowPackPreset <n>` picks one, `-StowPackFinderPreset <id>` starts as if it was picked in Finder's menu, `-StowPackSavePreset YES` opens New Preset and `-StowPackFolderReady YES` shows its folder as available), `import-conflict`, `import-conflict-folder`, `import-conflict-many`, `input-changed`, `input-changed-many`, `jar-signed`, `checkup`, `install-preparing`, `install-done`, `open-unreadable`, Details and archive notices (`details-clean`, `details-planned`,
 `details-more`, `details-notices-open`, `details-folder`, `details-multi`, `details-edited`, `details-app`,
 `details-app-signed`, `details-long`; `-StowNoticesOpen YES` opens the notice card in any scene, `-StowArchiveInfoOpen YES` the title menu's Archive Info popover; `details-*` scenes take `-StowComment <text>` for an archive comment, `\n` for a new line), `source-access`, `source-access-file` (both take `-StowSourcePath <file>` or
