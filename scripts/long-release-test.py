@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""The long test before a release, on a Mac that's left alone for about two hours.
+"""The long test before a release, on a Mac that's left alone for a little over two hours.
 
     scripts/long-release-test.py /Volumes/Stow/Stow.app        the app in the draft's DMG
     scripts/long-release-test.py                               a Release build of this checkout
@@ -13,6 +13,7 @@ time, and finishes with one table. Check out the commit the app was built from f
     build       check-release-build.py in full, with more closes: the finished app, as Finder and people use it, and
                 as an update to the installed Stow, or to --previous.
     memory      measure-memory.sh: every step within its budget.
+    speed       measure-extraction.py: from the click until the files are there, beside the installed Stow or --previous.
     archives    Thousands of new archives, locked, damaged and cut off. What Stow says of each has to be true.
     windows     Random sequences of what happens to windows, and nothing may be left behind.
     damage      Fuzzing, and packing, editing and stopping, many times over.
@@ -29,7 +30,7 @@ import argparse, base64, collections, ctypes, os, pathlib, plistlib, random, re,
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 SCRIPTS = ROOT / "scripts"
-PARTS = ["build", "memory", "archives", "windows", "damage", "tests"]
+PARTS = ["build", "memory", "speed", "archives", "windows", "damage", "tests"]
 REPORTS = pathlib.Path.home() / "Library/Logs/DiagnosticReports"
 # One at a time on a Mac: builds share a folder's lock, and two test hosts would share their windows.
 LOCK = pathlib.Path("/private/tmp/stow-hosted-tests.lock")
@@ -44,6 +45,7 @@ class Amounts:
     def __init__(self, quick):
         self.closes, self.archives, self.sequences = (2, 300, 10) if quick else (20, 10_000, 150)
         self.fuzz_minutes, self.stress, self.rounds = (1, 5, 1) if quick else (9, 300, 3)
+        self.extractions = 2 if quick else 8
 
 
 class LongTest:
@@ -116,11 +118,15 @@ class LongTest:
             self.app = self.derived / "Build/Products/Release/Stow.app"
         return self.app
 
+    def previous(self, app):
+        """The version people have now, unless that's `app` itself."""
+        previous = self.options.previous or pathlib.Path("/Applications/Stow.app")
+        return [previous] if previous.exists() and build_of(previous) != build_of(app) else []
+
     def part_build(self):
         app = self.finished_app()
         needs_a_screen()
-        previous = self.options.previous or pathlib.Path("/Applications/Stow.app")
-        older = ["--previous", previous] if previous.exists() and build_of(previous) != build_of(app) else []
+        older = ["--previous", *previous] if (previous := self.previous(app)) else []
         done = self.script("check-release-build.py", app, *older, "--rounds", self.amounts.closes, "--out", self.out / "build",
                            "--only", "folders,opening,extracting,disks,closing,glance,forward,update")
         rows = re.findall(r"^\| (\w+) \| (ok|FAILED|NOT CHECKED) \| [^|]+ \| (.*) \|$", done.stdout, re.M)
@@ -136,6 +142,16 @@ class LongTest:
         last = (done.stdout + done.stderr).strip().splitlines()[-3:]
         if done.returncode == 2 or "asleep" in done.stderr: raise Unchecked(last[-1])
         return ([] if done.returncode == 0 else ["; ".join(line.strip() for line in last)]), "every step within its budget"
+
+    def part_speed(self):
+        app = self.finished_app()
+        needs_a_screen()
+        done = self.script("measure-extraction.py", app, *(previous := self.previous(app)), "--runs", self.amounts.extractions, "--out", self.out / "speed")
+        if done.returncode not in (0, 1): raise Unchecked((done.stderr or done.stdout).strip().splitlines()[-1])
+        problems = re.findall(r"^FAILED: (.+)$", done.stdout, re.M)
+        problems += [f"slower than before: {archive}, {way}" for archive, way in re.findall(r"^\| ([^|]+) \| ([^|]+) \|.*\*\*slower\*\*", done.stdout, re.M)]
+        if done.returncode and not problems: problems.append((done.stderr or done.stdout).strip().splitlines()[-1])
+        return problems, "as fast as before" if previous else "measured, with no earlier version beside it"
 
     def part_archives(self):
         problems, said = self.hosted("archives", "ArchiveTruthTests", settings={"STOW_TRUTH_ARCHIVES": self.amounts.archives},

@@ -25,6 +25,8 @@ final class ArchiveEngine {
         if Task.isCancelled { throw EngineError(.cancelled) }
         calls += 1
         defer { calls -= 1 }
+        let step = ExtractionSteps.list()
+        defer { step.end() }
         let id = UUID().uuidString
         let source = try await Self.source(of: archive)
         // One part of a split archive is never the whole of it, however intact its files are.

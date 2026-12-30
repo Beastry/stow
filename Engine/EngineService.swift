@@ -157,6 +157,7 @@ final class EngineService: NSObject, EngineXPCProtocol, Sendable {
                         try FileManager.default.createDirectory(at: output, withIntermediateDirectories: false)
                         outputs.withLock { $0[id] = output }
                     }
+                    let unpacking = ExtractionSteps.unpack()
                     let extracted = try await Self.sevenZip().extract(
                         received.input, into: output, paths: request.paths,
                         leavingOut: request.leavingOut, names: request.names ?? [], hasRepeats: request.hasRepeats == true,
@@ -164,7 +165,9 @@ final class EngineService: NSObject, EngineXPCProtocol, Sendable {
                     ) { fraction in
                         client.progress(id, fraction)
                     }
+                    unpacking.end()
                     try Task.checkCancellation()
+                    let checking = ExtractionSteps.engineCheck()
                     PathContainment.renameLineBreaks(in: output)
                     var helpers = request.preservedHelperPaths ?? []
                     if extracted.hasShownNames, !helpers.isEmpty {
@@ -179,6 +182,7 @@ final class EngineService: NSObject, EngineXPCProtocol, Sendable {
                                                macMetadata: metadata, isRecovered: request.leavingOut != nil || extracted.lacksEnd,
                                                lacksEnd: extracted.lacksEnd ? true : nil,
                                                hasShownNames: extracted.hasShownNames, route: received.route)
+                    checking.end()
                     try Task.checkCancellation()
                     reply(try JSONEncoder.engine.encode(report), nil)
                 } catch {
