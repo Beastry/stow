@@ -110,8 +110,12 @@ enum Extraction {
             restored.files += top.files
             restored.attributes += top.attributes
         }
+        let placing = ExtractionSteps.place()
         let placement = try await Placement.place(items, in: destination, resolve: options.resolve)
+        placing.end()
+        let marking = ExtractionSteps.mark()
         if let source = archive.source?.url { await Quarantine.propagate(from: source, to: placement.added) }
+        marking.end()
         return Result(placed: placement.placed, report: staged.report, placement: placement,
                       restoredMetadata: restored, unplacedEntries: staged.unexplained)
     }
@@ -455,6 +459,8 @@ enum Extraction {
     @concurrent
     private static func finish(_ received: ExtractReport, in root: URL, of archive: Archive,
                                chosen: [ArchiveEntry]) async throws(EngineError) -> (ExtractReport, AppleDouble.Restored, [String: Data]) {
+        let checking = ExtractionSteps.check()
+        defer { checking.end() }
         // Names 7-Zip decoded with the wrong code page get the names shown in the browser.
         if received.hasShownNames != true { LegacyNames.repair(archive.source?.renamed ?? [:], in: root) }
         // A disk image's window dressing (background art, volume icon, the Applications alias)

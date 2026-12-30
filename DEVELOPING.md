@@ -79,6 +79,14 @@ and the memory; the script's first lines list the steps. Runs differ with what e
 take each number more than once and keep the best. `HugeArchiveTests` guards the same work by its results
 and by counting, since no time limit fits every Mac.
 
+How long people wait for their files (#571): `scripts/measure-extraction.py <Stow.app> [<earlier Stow.app>]` takes
+the time from the click until every extracted file is there, for five kinds of archives: Finder's Extract Here with
+Stow closed and open, and Extract All in a window. It works with released versions too, says what got slower than in
+the earlier one, and checks every file afterwards. `--only small --ways open --runs 3` is a quick look; all of it
+takes a quarter of an hour. Newer versions mark the steps (`ExtractionSteps`), which Instruments shows as well. The
+numbers so far, and what counts as slower, are in
+[Handoff/archive-performance-baseline.md](Handoff/archive-performance-baseline.md#from-the-click-to-the-files).
+
 Finished builds: `scripts/check-release-build.py <Stow.app>` looks for the faults that tests can't show,
 because they need a finished, sandboxed app: a macOS question about an archive in Downloads, archives copied or
 extracted files written twice where Stow has a silent fallback, whole everyday tasks (#570), USB sticks with exFAT and FAT32, crashes when windows close, a hang in Glance or on
@@ -91,7 +99,7 @@ stops if the display is asleep. When you add a fast path with a fallback, add a 
 fallback that works hides that it always runs.
 
 Before a release: `scripts/long-release-test.py <Stow.app>` runs all of the above with other seeds each time, and
-every test three times, in about two hours, and ends with one table ([RELEASING.md](RELEASING.md)). `--quick`
+every test three times, in a little over two hours, and ends with one table ([RELEASING.md](RELEASING.md)). `--quick`
 does a little of everything but the last, in a quarter of an hour, `--only archives,windows` some of it.
 
 CI counts the tests in `Tests/` and fails when one of them didn't run (`scripts/check-tests-ran.py`), so there's

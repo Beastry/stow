@@ -6,7 +6,8 @@ import Synchronization
 ///
 ///     -StowSpeedRun <folder> -StowSpeedRunSteps open,browse,search -StowExtractFolder <folder>/Out/Extracted
 ///
-/// `<folder>` holds the archive as `Archive.<extension>`, and `Loose/` for packing. For every step it
+/// `<folder>` holds the archive as `Archive.<extension>`, and `Loose/` for packing. `-StowSpeedRunPassword`
+/// answers the archive's question, once and at once: people's time to type isn't Stow's. For every step it
 /// prints `speed-run <step> done=<ms> stall=<ms> peak=<MB> now=<MB>`: until the main thread had
 /// nothing left to do, the longest it kept an event waiting, and Stow's memory at its highest and at
 /// the end. Nothing here runs without the argument.
@@ -75,7 +76,7 @@ struct SpeedRunSession {
 
     func run() async {
         guard let archive = (try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil))?
-            .first(where: { $0.lastPathComponent.hasPrefix("Archive.") }) else { return finish("no archive") }
+            .filter({ $0.lastPathComponent.hasPrefix("Archive.") }).min(by: { $0.path < $1.path }) else { return finish("no archive") }
         await settle(.seconds(3))
         if let started = LaunchTiming.processStart() {
             report("launch", "window=\(Int(Date.now.timeIntervalSince(started) * 1000) - 3_000)")
@@ -90,6 +91,9 @@ struct SpeedRunSession {
                     guard await open(archive) else { return finish("it didn't open") }
                 }
                 guard let model = session.browser else { return finish("no browser") }
+                if let password = LaunchArguments.string("StowSpeedRunPassword") {
+                    model.passwords = PasswordHook { _, isRetry in isRetry ? nil : password }
+                }
                 switch step {
                 case .browse: await browse(model)
                 case .sort: await sort(model)
@@ -233,11 +237,14 @@ struct SpeedRunSession {
     }
 
     private func extract(_ label: String, _ start: () -> Void, until done: @escaping () -> Bool) async {
-        let started = ContinuousClock.now
+        // On the clock of `ExtractionSteps`, so that its steps can be told apart from the last extraction's.
+        session.browser?.dismissActivity() // Or the last one's "done" would count for this one.
+        let started = ContinuousClock.now, clock = clock_gettime_nsec_np(CLOCK_MONOTONIC_RAW)
         watch.begin()
         start()
-        _ = await until(done, timeout: .seconds(900))
-        await quiet(started, label, "finished=\((ContinuousClock.now - started).ms)")
+        let isDone = await until(done, timeout: .seconds(900)), finished = (ContinuousClock.now - started).ms
+        let (files, bytes) = outputSize
+        await quiet(started, label, "\(isDone ? "finished" : "stuck")=\(finished) files=\(files) bytes=\(bytes) clock=\(clock)")
         clearOutput()
     }
 
@@ -367,6 +374,16 @@ struct SpeedRunSession {
 
     private var output: URL { folder.appending(path: "Out/Extracted", directoryHint: .isDirectory) }
     private var outputIsEmpty: Bool { ((try? FileManager.default.contentsOfDirectory(atPath: output.path)) ?? []).isEmpty }
+
+    private var outputSize: (files: Int, bytes: Int) {
+        var files = 0, bytes = 0
+        for case let item as URL in FileManager.default.enumerator(at: output, includingPropertiesForKeys: [.isRegularFileKey, .fileSizeKey]) ?? .init() {
+            guard let values = try? item.resourceValues(forKeys: [.isRegularFileKey, .fileSizeKey]), values.isRegularFile == true else { continue }
+            files += 1
+            bytes += values.fileSize ?? 0
+        }
+        return (files, bytes)
+    }
 
     private func clearOutput() {
         for item in (try? FileManager.default.contentsOfDirectory(at: output, includingPropertiesForKeys: nil)) ?? [] {

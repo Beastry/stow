@@ -154,12 +154,13 @@ DMG and run
 scripts/long-release-test.py /Volumes/Stow/Stow.app
 ```
 
-on an unlocked Mac that's plugged in and left alone, overnight for example; it takes about two hours. CI can't do
+on an unlocked Mac that's plugged in and left alone, overnight for example; it takes a little over two hours. CI can't do
 this: it runs each test once, with the same archives every time, on Macs that are often hard to get. This one uses
 new archives and new sequences each time, so it finds what shows once in a thousand. **Publish only when every line
 of its table says `ok`. A failure that nobody can explain holds the release, also when it doesn't come back the
 second time.** Rare faults look just like that: #460 closed most windows without a crash. When it's explained,
-fixed or shown to be the test's own, run that part again (`--only`).
+fixed or shown to be the test's own, run that part again (`--only`). `speed` compares with the installed Stow, or
+with `--previous`: what got slower without a reason counts as well (#571).
 
 It starts with the check of the finished app, which can be run by itself, in about five minutes:
 
