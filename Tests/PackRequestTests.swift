@@ -36,6 +36,21 @@ struct PackRequestTests {
         return request
     }
 
+    /// The first thing to type in a Pack window is the archive's name. A ZIP's comment had the keyboard, and the
+    /// place right under the sentence (#572).
+    @Test func theNameHasTheKeyboard() async throws {
+        let app = AppState(), draft = ArchiveDraft()
+        defer { draft.close() }
+        var request = PackRequest(files: SampleArchive.packCandidates)
+        request.suggestedNameOverride = "Harbor"
+        let window = TestWindow(PackSheet(request: request, draft: draft).environment(app), size: CGSize(width: 580, height: 700))
+        defer { window.close() }
+        try await window.orderIn()
+        try await window.wait("a field has the keyboard") { window.isEditingText }
+        let editor = try #require(window.editor)
+        #expect(editor.string == "Harbor" && editor.selectedRange().length == 6)
+    }
+
     @Test func anotherRequestWaitsUntilTheSheetHasClosed() async throws {
         let folder = try TemporaryFolder()
         defer { folder.cleanUp() }

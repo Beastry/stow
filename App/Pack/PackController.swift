@@ -37,6 +37,13 @@ final class PackController {
         var cleanupOnlyOnSuccess = false
         var temporarySource: URL? { cleanupOnlyOnSuccess ? nil : cleanupDirectory }
 
+        /// Choose Another Folder after a failure. Replacing was the answer to a file in the first one.
+        mutating func move(to folder: URL) {
+            destination = folder
+            access = nil
+            conflict = .keepBoth
+        }
+
         /// Try Again after a file changed (#565): people have read that it takes the files as they are now.
         mutating func takeCurrentFiles() {
             for index in items.indices { items[index].expected?.content = nil }
@@ -178,8 +185,7 @@ final class PackController {
             Task {
                 guard let folder = await PackDestination.choose(for: activity?.name ?? job.name, startingAt: nil) else { return }
                 var moved = job
-                moved.destination = folder
-                moved.access = nil
+                moved.move(to: folder)
                 start(moved)
             }
         case .showInFinder, .openInStow, .openInFinder:
@@ -337,8 +343,19 @@ enum PackDestination {
         return response == .OK ? panel.url : nil
     }
 
+    /// What to do about an archive that's already called `name` in `folder`; when there's none, `keepBoth`, which
+    /// also numbers one that turns up meanwhile. Nil when people cancel.
+    static func conflict(named name: String, format: PackFormat, in folder: URL) async -> ArchiveCreation.Conflict? {
+        func isTaken(_ name: String) -> Bool { !ArchiveCreation.existing(named: name, format: format, in: folder).isEmpty }
+        guard isTaken(name) else { return .keepBoth }
+        var free = 2
+        while isTaken("\(name) \(free)") { free += 1 }
+        let suffix = "." + format.fileExtension
+        return await resolveConflict(fileName: name + suffix, keepBothName: "\(name) \(free)" + suffix, in: folder)
+    }
+
     /// Nil when people cancel.
-    static func resolveConflict(fileName: String, keepBothName: String, in folder: URL) async -> ArchiveCreation.Conflict? {
+    private static func resolveConflict(fileName: String, keepBothName: String, in folder: URL) async -> ArchiveCreation.Conflict? {
         let prompt = Prompt(symbol: "doc.on.doc.fill",
                             title: String(localized: "“\(fileName)” already exists in “\(FileManager.default.displayName(atPath: folder.path))”."),
                             message: String(localized: "Keep Both names the new one “\(keepBothName)”. Replace moves the old one to the Trash."),

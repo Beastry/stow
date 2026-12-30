@@ -20,8 +20,8 @@ struct FinderMenuPresentationTests {
 
     @Test func finderXPCQueueCanSynchronouslyRequestNativeMenu() async {
         let box = await Task.detached { Self.menuFromCallback() }.value
-        #expect(box.menu.items.map(\.title) == ["Extract Here", "Extract To…", "Open in Stow", "Compress with Stow…"])
-        #expect(box.menu.items.map(\.action) == [.extractHere, .extractTo, .open, .compress].map(Self.selector))
+        #expect(box.menu.items.map(\.title) == ["Extract Here", "Extract To…", "Open in Stow"])
+        #expect(box.menu.items.map(\.action) == [.extractHere, .extractTo, .open].map(Self.selector))
     }
 
     @Test func aSubmenuHoldsTheActionsUnlessThereIsOnlyOne() throws {
@@ -31,7 +31,7 @@ struct FinderMenuPresentationTests {
         let archive = try #require(FinderMenu(for: ["/u/a.zip"], settings: settings))
         let menu = FinderMenuPresentation.makeMenu(archive, selector: Self.selector)
         #expect(menu.items.map(\.title) == ["Stow"])
-        #expect(menu.items.first?.submenu?.items.map(\.title) == ["Extract Here", "Extract To…", "Open in Stow", "Compress with Stow…"])
+        #expect(menu.items.first?.submenu?.items.map(\.title) == ["Extract Here", "Extract To…", "Open in Stow"])
         #expect(menu.items.first?.submenu?.items.first?.action == Self.selector(.extractHere))
 
         let files = try #require(FinderMenu(for: ["/u/a.pdf"], settings: settings))
@@ -45,7 +45,7 @@ struct FinderMenuPresentationTests {
         let content = try #require(FinderMenu(for: ["/u/a.zip"], settings: FinderMenuSettings(menu: layout)))
         let menu = FinderMenuPresentation.makeMenu(content, isDark: isDark, selector: Self.selector)
         let items = menu.items + menu.items.compactMap(\.submenu).flatMap(\.items)
-        #expect(items.count == (usesSubmenu ? 5 : 4))
+        #expect(items.count == (usesSubmenu ? 4 : 3))
         for item in items {
             let data = try #require(item.image?.tiffRepresentation)
             let pictures = NSBitmapImageRep.imageReps(with: data).compactMap { $0 as? NSBitmapImageRep }
@@ -68,7 +68,7 @@ struct FinderMenuPresentationTests {
     @Test(arguments: HandoffAction.allCases) func everyActionCanBeShown(_ action: HandoffAction) {
         #expect(NSImage(systemSymbolName: FinderMenu.symbol(for: action), accessibilityDescription: nil) != nil)
         for selection in FinderSelection.allCases where action.applies(to: selection) {
-            #expect(!FinderMenu.title(for: action, selection: selection, name: "Client").isEmpty)
+            #expect(!FinderMenu.title(for: action, selection: selection, choice: FinderMenuChoice(id: "A1", name: "Client")).isEmpty)
             let one = [FinderMenuChoice(id: "A1", name: "Client")]
             #expect(FinderMenuLayout.standard.offering(FinderMenuChoices(presets: one, folders: one)).rows(for: selection)
                 .contains { $0.command.action == action })

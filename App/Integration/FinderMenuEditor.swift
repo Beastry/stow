@@ -59,7 +59,7 @@ struct FinderMenuEditor: View {
         let rows = menu.rows(for: selection)
         return List(selection: $focused) {
             ForEach(rows) { row in
-                FinderMenuRow(title: FinderMenu.title(for: row.command.action, selection: selection, name: menu.choice(for: row.command)?.name),
+                FinderMenuRow(title: FinderMenu.title(for: row.command.action, selection: selection, choice: menu.choice(for: row.command)),
                               detail: detail(row.command), symbol: FinderMenu.symbol(for: row.command.action),
                               isAvailable: row.command.action != .addToTray || trayIsOn,
                               isOn: Binding(get: { row.isOn }, set: { isOn in

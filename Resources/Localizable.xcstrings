@@ -4723,6 +4723,17 @@
         }
       }
     },
+    "Compress with “%@”": {
+      "comment": "Finder menu: packs at once with the packing preset of this name",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "使用“%@”压缩"
+          }
+        }
+      }
+    },
     "Compress with “%@”…": {
       "comment": "Finder menu: opens the Pack window with the packing preset of this name",
       "localizations": {
@@ -8328,6 +8339,26 @@
         }
       }
     },
+    "Whoever opens the archive needs it. Stow can’t recover it for you.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "打开此压缩包的人需要这个密码。Stow 无法为你找回。"
+          }
+        }
+      }
+    },
+    "Choose a password for “%@”": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "为“%@”设置密码"
+          }
+        }
+      }
+    },
     "Passwords": {
       "localizations": {
         "zh-Hans": {
@@ -9571,6 +9602,37 @@
         }
       }
     },
+    "Without the Pack window. Stow asks only for what’s missing, such as a password.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "不打开打包窗口。Stow 只询问缺少的内容，例如密码。"
+          }
+        }
+      }
+    },
+    "Pack at once from Finder’s menu": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "从访达菜单直接压缩"
+          }
+        }
+      }
+    },
+    "Packs at once from Finder": {
+      "comment": "What a packing preset does: picked in Finder's menu, it doesn't open the Pack window",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "从访达直接压缩"
+          }
+        }
+      }
+    },
     "Start a new list of presets?": {
       "localizations": {
         "zh-Hans": {
@@ -9611,12 +9673,12 @@
         }
       }
     },
-    "The date is today’s on this Mac. With several items in one archive, the item name is “Archive”.": {
+    "The date is today’s on this Mac. With several items in one archive, the item name is what their names share, or “Archive”.": {
       "localizations": {
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "日期为这台 Mac 上的当天日期。将多个项目压缩为一个压缩包时，项目名称为“Archive”。"
+            "value": "日期为这台 Mac 上的当天日期。将多个项目压缩为一个压缩包时，项目名称取它们名称的共同部分，没有则为“Archive”。"
           }
         }
       }
@@ -15301,6 +15363,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "完成后验证包内内容"
+          }
+        }
+      }
+    },
+    "With a comment": {
+      "comment": "Pack sheet, More Options closed: the ZIP gets the comment typed there",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "带注释"
           }
         }
       }

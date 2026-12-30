@@ -10,7 +10,8 @@ import Quartz
 ///     -StowReleaseRun <folder> -StowReleaseRunSteps close:glance:second:3
 ///     -StowReleaseRunArchives First.zip,Second.zip -StowExtractFolder <folder>/Out
 ///
-/// The steps are `close:<how>:<which window>:<times>`, `extract`, `everyday`, `install`, `pack:<folder in Out>`, `new-archive`,
+/// The steps are `close:<how>:<which window>:<times>`, `extract`, `everyday`, `install`, `pack:<folder in Out>`,
+/// `pack-at-once:<folder in Out>`, `cancel-pack:<folder in Out>`, `new-archive`,
 /// `glance:<times>`, `recent:<archive>`, `forward:again`, `forward:file` and `forward:tray`. `close` always closes
 /// the last archive's window: the first archive's needs one archive, a second one's needs two. `recent` opens what an
 /// earlier run had open. `forward` asks the script for help: at `behind` it brings another app forward, and at
@@ -90,6 +91,8 @@ struct ReleaseRunSession {
                 case "everyday": for url in archives { try await everyday(url) }
                 case "install": for url in archives { try await install(from: url) }
                 case "pack": try await pack(words.dropFirst().joined(separator: ":"))
+                case "pack-at-once": try await packAtOnce(words.dropFirst().joined(separator: ":"))
+                case "cancel-pack": try await cancelPack(words.dropFirst().joined(separator: ":"))
                 case "new-archive": try await newArchive()
                 case "glance": try await glance(times: words.count > 1 ? Int(words[1]) ?? 1 : 1)
                 case "recent": try await openRecent(words.dropFirst().joined(separator: ":"))
@@ -269,6 +272,53 @@ struct ReleaseRunSession {
         }
         if let failure { throw Stuck(what: "\(name) wasn't packed: \(failure.title)") }
         report("packed \(name)")
+    }
+
+    /// Something in `Out` packed beside it by a preset picked in Finder's menu (#567): from the request Finder's
+    /// extension posts to the folder's bookmark, with no window and nothing asked.
+    private func packAtOnce(_ name: String) async throws {
+        let out = folder.appending(path: "Out", directoryHint: .isDirectory), system = app.system, defaults = UserDefaults.standard
+        report("pack-at-once \(name)")
+        var presets = PackPresets()
+        let preset = try presets.save(PackPreset(name: "Check", settings: .init(PackOptions()), nameTemplate: "{name} {preset}",
+                                                 destination: .init(remembering: out), packsAtOnce: true))
+        // Over the settings, and only for this.
+        let settings = defaults.volatileDomain(forName: UserDefaults.argumentDomain), reveal = system.reveal, explainer = system.explainer
+        defaults.setVolatileDomain(settings.merging([PackPresets.key: presets.encoded]) { $1 }, forName: UserDefaults.argumentDomain)
+        defer {
+            defaults.setVolatileDomain(settings, forName: UserDefaults.argumentDomain)
+            (system.reveal, system.explainer) = (reveal, explainer)
+        }
+        var made: [URL] = [], failure: Failure?
+        system.reveal = { made = $0 }
+        system.explainer = { problem, _ in failure = problem; return nil }
+        system.receive(try Handoff().send(HandoffRequest(action: .compressWithPreset, ref: preset.id, paths: [out.appending(path: name).path])))
+        try await until("\(name) wasn't packed at once", within: .seconds(60)) { system.pendingRequests == 0 }
+        if let failure { throw Stuck(what: "\(name) wasn't packed at once: \(failure.title)") }
+        guard let archive = made.first else { throw Stuck(what: "\(name) wasn't packed at once: the Pack window or a question came instead") }
+        report("packed-at-once \(archive.lastPathComponent)")
+    }
+
+    /// Compress with Stow… in Finder's menu while Stow has no window, and then Cancel: the window it brought is
+    /// gone again, and Finder is in front (#572).
+    private func cancelPack(_ name: String) async throws {
+        report("cancel-pack \(name)")
+        for session in app.archiveSessions { session.archiveWindow?.performClose(nil) }
+        app.welcomeWindow?.performClose(nil)
+        try await until("the windows didn't close") { !ApplicationLifecycle.hasWorkWindow }
+        await settle(.milliseconds(500))
+        let item = folder.appending(path: "Out", directoryHint: .isDirectory).appending(path: name)
+        app.system.receive(try Handoff().send(HandoffRequest(action: .compress, paths: [item.path])))
+        try await until("the Pack window didn't open") { app.welcomeWindow?.attachedSheet != nil }
+        await settle(.seconds(1))
+        guard let sheet = app.welcomeWindow?.attachedSheet,
+              let escape = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+                                            windowNumber: sheet.windowNumber, context: nil, characters: "\u{1b}",
+                                            charactersIgnoringModifiers: "\u{1b}", isARepeat: false, keyCode: 53),
+              sheet.performKeyEquivalent(with: escape) else { throw Stuck(what: "Esc didn't reach the Pack window") }
+        try await until("Cancel left Stow's window behind") { !ApplicationLifecycle.hasWorkWindow }
+        try await until("Cancel didn't go back to Finder") { NSWorkspace.shared.frontmostApplication?.bundleIdentifier == "com.apple.finder" }
+        report("cancelled-pack \(name)")
     }
 
     /// After an update, what the version before knew is still there.

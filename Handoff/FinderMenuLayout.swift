@@ -76,10 +76,14 @@ nonisolated struct FinderMenuCommand: Hashable, Sendable {
 nonisolated struct FinderMenuChoice: Codable, Hashable, Identifiable, Sendable {
     let id: String
     let name: String
+    /// A preset that packs as soon as it's picked (#567), so Stow stays behind Finder. Absent unless it's true.
+    private let isDirect: Bool?
+    var asksNothing: Bool { isDirect == true }
 
     /// A folder's name may have a line break in it, which a menu can't show.
-    init(id: String, name: String) {
+    init(id: String, name: String, asksNothing: Bool = false) {
         self.id = id
+        isDirect = asksNothing ? true : nil
         self.name = String(String.UnicodeScalarView(name.unicodeScalars.map { Self.isShown($0) ? $0 : " " }))
     }
 
@@ -92,6 +96,7 @@ nonisolated struct FinderMenuChoice: Codable, Hashable, Identifiable, Sendable {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         id = try container.decode(String.self, forKey: .id)
         name = try container.decode(String.self, forKey: .name)
+        isDirect = (try? container.decode(Bool.self, forKey: .isDirect)) == true ? true : nil
         guard (1...FinderMenuCommand.maximumRefBytes).contains(id.utf8.count), (1...Self.maximumNameBytes).contains(name.utf8.count),
               name.unicodeScalars.allSatisfy(Self.isShown) else {
             throw DecodingError.dataCorrupted(.init(codingPath: decoder.codingPath, debugDescription: "Not a name Stow writes"))
@@ -188,12 +193,13 @@ nonisolated struct FinderMenuLayout: Equatable, Sendable {
     /// The others follow them.
     private static let offeredWithChoices: [HandoffAction] = [.extractToFolder, .compressWithPreset]
 
-    /// Stow's menu until someone changes it.
+    /// Stow's menu until someone changes it. Kept short (#572): archives are there to be opened, and packing one
+    /// again is rare, so Compress waits in Settings.
     static func standardActions(for selection: FinderSelection) -> [HandoffAction] {
         switch selection {
         case .files: [.compress]
-        case .archive: [.extractHere, .extractTo, .open, .compress]
-        case .archives: [.extractHere, .extractTo, .compress]
+        case .archive: [.extractHere, .extractTo, .open]
+        case .archives: [.extractHere, .extractTo]
         }
     }
 

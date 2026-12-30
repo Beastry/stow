@@ -154,11 +154,8 @@ struct HelperLookalikeTests {
         let folder = try TemporaryFolder()
         defer { folder.cleanUp() }
         let url = folder.url.appending(path: "Trip.zip")
-        for (name, data, password) in [("a.txt", Data("a".utf8), "one"), ("._mine", Data("my own".utf8), "two"), ("._shut", Data("shut".utf8), "three"),
-                                       ("photo", Data("photo".utf8), "two"), ("._photo", Self.details, "two")] {
-            try data.write(to: folder.url.appending(path: name))
-            try run("/usr/bin/zip", ["-q", "-P", password, url.lastPathComponent, name], in: folder.url)
-        }
+        try LockedZIP.make([("a.txt", Data("a".utf8), "one"), ("._mine", Data("my own".utf8), "two"), ("._shut", Data("shut".utf8), "three"),
+                            ("photo", Data("photo".utf8), "two"), ("._photo", Self.details, "two")], at: url)
         let archive = Archive(listing: try await ArchiveEngine.shared.list(url), url: url), out = try out(in: folder)
         var asked: [String] = []
         let result = try await Extraction.run(archive, selection: nil, to: out, options: .init(), passwords: PasswordHook { name, _ in

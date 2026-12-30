@@ -175,7 +175,7 @@ final class ApplicationLifecycle {
     }
 
     private func residency(of app: AppState) -> (decision: AppLifetime.Decision, canTrim: Bool) {
-        let window = app.archiveSessions.contains { $0.glance.isShown } || NSApp.windows.contains(where: Self.countsAsWorkWindow)
+        let window = app.archiveSessions.contains { $0.glance.isShown } || Self.hasWorkWindow
         let work = app.hasLifetimeWork || PackageHandoff.isWaiting || NSApp.modalWindow != nil
             || NSApp.windows.contains { $0.isVisible && $0.sheetParent != nil }
             || !pendingWindows.isEmpty
@@ -184,6 +184,8 @@ final class ApplicationLifecycle {
                                           isHidden: NSApp.isHidden)
         return (decision, decision == .resident && !app.tray.isShown)
     }
+
+    static var hasWorkWindow: Bool { NSApp.windows.contains(where: countsAsWorkWindow) }
 
     static func countsAsWorkWindow(_ window: NSWindow) -> Bool {
         guard window.isVisible || window.isMiniaturized else { return false }

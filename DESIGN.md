@@ -532,10 +532,15 @@ footer right under it, no boxes of our own. Plain sidebar symbols, no coloured t
   in their place. Add to Tray is dimmed while the Tray is off and says so. **Group in a Stow
   submenu** follows the list and applies to all three; Restore Defaults is under the footer, dimmed
   until something changed. The list never scrolls inside the page.
+  **The menu starts short** (#572): *Compress with Stow…* for files and folders, *Extract Here*, *Extract To…* and
+  *Open in Stow* for one archive, the first two for several. Packing an archive again is rare, so that is off for
+  archives until it's turned on here. No later action joins the standard menu; it's listed here, off. A submenu isn't
+  the standard, because it adds a step to every extraction.
   Packing presets are rows here too, once there are any: *Compress with “Client Delivery”…* over what it
   packs, in the words Settings › Packing uses. New ones come last and off. In Finder the ellipsis keeps
   its meaning: the Pack window opens with the preset picked, ready to pack. If that preset was deleted
-  since, the window says so in red under its preset line and starts without one.
+  since, the window says so in red under its preset line and starts without one. A preset that packs at once
+  (below, under Packing presets) has no ellipsis unless it asks for a folder or a password.
 - **Favorite Folders** is the section under it: each folder's name over its path, as in the other lists of
   folders, with **Remove**, and **Add Folder…** below. A folder added there is on in the menu at once,
   under Extract To…, for one archive and for several; the switch and the order are in the list above, like
@@ -698,6 +703,18 @@ is for.
 - **New Preset** is a sheet, not a popover: choosing its folder opens a panel, which would close one.
 - Something a preset asks for that its format can't do leads the report as a caution, a wanted password
   above all.
+- **Pack at once from Finder's menu** (#567) is a switch in the preset's editor in Settings, under the name and
+  folder it relies on; off for every preset until someone turns it on. New Preset in the Pack window doesn't
+  have it: that sheet stays short. While it's on, what the Pack window would say about every such archive
+  (*File Explorer may not open it*) is under the switch, since that window won't be there to say it. The
+  preset's row in Settings names it with its other facts.
+  Picking such a preset makes the archive behind Finder, with the panel and the result selected as Quick
+  Compress has them. It asks only for what's missing, one card at a time and the password last: a folder, what to
+  do about a name that's taken, a password. **Choose a password for “…”** has the Pack window's own field, with
+  Suggest and the saved ones. Cancel in any of them, or in macOS's Keychain question, ends it with nothing made.
+  When something needs a look, the Pack window opens with the preset picked and says it where it always
+  does: a preset that's gone or asks for what its format can't do, a folder that can't be reached, rules that
+  can't be read or leave nothing, links that would be left out.
 - ArcZip pins presets as favourites and gives them icons; Stow has neither. They can be added to Finder's menu (#451).
 
 **Separate packing's results.** The batch panel's form (`BatchStack`), centred where the pack
@@ -1041,13 +1058,16 @@ transition frame by frame, by click and as after a key press, for review.
   from the purpose, last and marked with the same amber pencil as the open rows, with **Reset These
   Options** straight after them. A planned check has a hollow dotted check ("Will verify archive
   contents"); the filled check and "contents verified" belong to the finished pack only. Inside, hairlines divide a few groups: what comes
-  out (compression, parts, verify), a disk image's layout, what the password covers, what a Mac
+  out (compression, parts, verify, a ZIP's comment), a disk image's layout, what the password covers, what a Mac
   adds, CPU threads: one number field with its reach beside it (“of 8”), a caption on why you'd
   lower it, and that it's a ceiling some formats stay under in its tooltip; a value out of reach is
   corrected by a footer line that names the setting, since More Options may be closed. A purpose's own defaults are checkboxes showing what will happen; one changed
   from the purpose says so under it. While something differs, Reset also closes the open section,
   under its last row, with its reach in words: the purpose's usual choices, for this archive only;
-  compression stays as set and Settings don't change. Nothing to reset, no Reset. Choices a format can't offer say why in plain words instead of only in a
+  compression stays as set and Settings don't change. Nothing to reset, no Reset. A ZIP's **Comment** was
+  under the sentence until #572, with the keyboard in it as the window opened. Few archives have one, so it's
+  among the options now, “With a comment” says so while they're closed, and **Save as** has the keyboard, its
+  name selected. Choices a format can't offer say why in plain words instead of only in a
   tooltip; a choice that can't apply at all (Encrypt file names without a password) isn't shown.
   **Custom…** opens one part-size editor in a popover from whatever was clicked, with the part
   count and part names for these items as people type. When the screen is short, only the middle of the sheet scrolls (its

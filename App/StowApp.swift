@@ -385,8 +385,9 @@ final class AppState {
     /// Shows the Pack sentence for files and folders from anywhere (drops, the Tray, New Archive).
     /// `cleanupTemporaryGroups` are app-owned Tray folders removed only after a successful pack (#179).
     /// `preset`: the one to start with, picked in Finder's menu (#451).
-    func pack(_ urls: [URL], preset: PackPreset.ID? = nil, cleanupTemporaryGroups: [URL] = []) {
+    func pack(_ urls: [URL], preset: PackPreset.ID? = nil, cleanupTemporaryGroups: [URL] = [], fromFinder: Bool = false) {
         guard !urls.isEmpty else { return }
+        let opensWindow = fromFinder && (OpenActivation.shared.isStarting || !ApplicationLifecycle.hasWorkWindow)
         let exclusions = PackExclusions.load()
         pendingCommands += 1
         Task {
@@ -399,11 +400,12 @@ final class AppState {
                 let error = CocoaError(Failure.missingSource(among: urls) == nil ? .fileReadNoPermission : .fileReadNoSuchFile)
                 let failure = Failure.packing(error, name: String(localized: "the selection"), destination: nil, sources: urls)
                 if await system.explainer(failure, .pack) == .tryAgain {
-                    pack(urls, preset: preset, cleanupTemporaryGroups: cleanupTemporaryGroups)
+                    pack(urls, preset: preset, cleanupTemporaryGroups: cleanupTemporaryGroups, fromFinder: fromFinder)
                 }
                 return
             }
             request.preset = preset
+            request.opensWindow = opensWindow
             request = await request.preparing(for: PackPreferences.options(initialFormat: request.initialFormat))
             if owned.count == 1, let folder = owned.first,
                urls.map({ $0.resolvingSymlinksInPath().standardizedFileURL }) == [folder.resolvingSymlinksInPath().standardizedFileURL] {
@@ -773,6 +775,23 @@ final class AppState {
             turns = isUnderSheet ? 0 : turns + 1
             try? await Task.sleep(for: .milliseconds(50))
         }
+    }
+
+    /// Cancel in a Pack sheet that brought Stow's only window with it: there's nothing in that window, and
+    /// people were in Finder (#572). Anything that has come up there since keeps it.
+    func goBackToFinder() {
+        Task {
+            // A window mustn't close under its sheet.
+            await untilNothingIsAsked()
+            guard workspaceOwner == nil, isWelcomeIdle, let window = welcomeWindow, window.isVisible else { return }
+            window.performClose(nil)
+            if !ApplicationLifecycle.hasWorkWindow { OpenActivation.shared.makeFinderActive() }
+        }
+    }
+
+    /// Nothing but what the welcome always shows.
+    private var isWelcomeIdle: Bool {
+        browser == nil && !isOpening && packRequests.isEmpty && passwords.question == nil && packing.activity == nil && work.isIdle
     }
 
     /// The window has gone, and nobody has seen the sheet for this request: another window shows it.

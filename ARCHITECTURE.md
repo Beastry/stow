@@ -186,8 +186,8 @@ a Zstd-in-7Z decoder registration, and TAR pax reading fixes for archives made b
   - *Such an archive is Stow's to read, not to replace,* because a preview has no more than that to pass on. Finder's
     own open gives both. So saving asks for the folder first (`ArchiveSaver.needsFolder`), and Open Recent
     keeps a read-only bookmark, the only one macOS makes then (`RecentArchives.bookmark`).
-- **Finder menu** (`FinderSync/`): Extract Here, Extract To…, Open in Stow, Compress with Stow…;
-  Quick Compress, Verify Archive and Add to Tray can be turned on. Settings › Finder & Permissions
+- **Finder menu** (`FinderSync/`): Extract Here, Extract To… and Open in Stow for archives, Compress with Stow…
+  for everything else; Quick Compress, Verify Archive, Add to Tray, and Compress for archives can be turned on. Settings › Finder & Permissions
   decides which actions show, and in what order, for files, one archive and several archives (see
   [The Finder menu's layout](#the-finder-menus-layout)). External drives are opt-in.
 - **Services**: Stow: Extract Here, Extract To…, Quick Compress, Compress…, and Send to Stow.
@@ -278,7 +278,9 @@ access, since that would hold up Finder's menu.
   pasteboard as before, and leaves out what it can't do now: Add to Tray while the Tray is off.
 - **Presets and folders.** The layout stores identifiers, never names, so a rename needs no edit. What's
   published adds `presets` and `folders`, lists of `{"id":…,"name":…}` for the ones in the menu and no
-  others, and it's published again when one of them changes. A new preset is listed in Settings, off, and
+  others, and it's published again when one of them changes. `"isDirect":true` on a preset says that
+  picking it asks nothing (#567), so its name has no ellipsis and Stow isn't brought forward; an older
+  extension ignores it. A new preset is listed in Settings, off, and
   changes nobody's menu; a new folder is turned on, since people add it for this menu. A deleted one is
   left out at once and dropped from the stored layout at the next edit; while its list can't be read, its
   place is kept. The extension refuses names Stow wouldn't write.
@@ -291,7 +293,8 @@ access, since that would hold up Finder's menu.
   or white, and asks macOS for light or dark again for every menu (#489).
 - **What a preset does.** The Pack window opens with it (`PackRequest.preset`), so the name, the folder and
   a password are seen before anything's written. If it was deleted in the meantime, the window opens
-  without one and says so.
+  without one and says so. One that packs at once skips the window (Packing presets › Packing at once). What
+  the extension was told decides only the item's name: the preset as it's saved now decides what happens.
 - **What a folder does.** `FavoriteFolders` (`App/Model/`) keeps up to 20 folders people chose in an Open
   panel, each as a path to show and a security-scoped bookmark, under a defaults key of its own. The
   extension gets the name only; two folders with the same name are published with the folder they're in.
@@ -736,7 +739,7 @@ the preset it was last set up with.
 
 | | Rule |
 | --- | --- |
-| `{name}` | The item without its extension, compound ones included (`Site.tar.gz` gives `Site`); a folder's whole name. Several items in one archive give "Archive", or the new archive's own name. With One per Item, each archive gets its item's name |
+| `{name}` | The item without its extension, compound ones included (`Site.tar.gz` gives `Site`); a folder's whole name. Several items in one archive give what their names clearly share (#566), otherwise "Archive", or the new archive's own name. With One per Item, each archive gets its item's name |
 | `{date}` | `2026-12-22` in the Mac's time zone and the Gregorian calendar, whatever the language. Read once, when the preset is picked: what the sheet shows is what's written, and all archives of a job share it |
 | `{preset}` | The preset's name |
 | Refused | `/`, `:`, control characters, a leading dot, other braces, a packing extension at the end, more than 120 bytes of text |
@@ -757,6 +760,16 @@ path without its bookmark. Choosing the same folder again repairs the preset.
 **Unsupported combinations.** Stow never saves one, but a later version could change what a format allows.
 `PackPreset.Settings.conflicts` names what a format can't do; the options go through
 `reconcileCapabilities` as always, and the sheet and Settings say what won't happen.
+
+**Packing at once (#567).** `packsAtOnce` is saved as `"isDirect":true`, and not at all when it's off, so other
+presets are written as before and an older Stow opens its window for these too. `DirectPack.reading`
+(`App/Integration/DirectPacking.swift`) goes through what the Pack window does with nothing changed in it:
+the same gathering, rules, report, name and `PackPlan`. `SystemActions.pack(_:with:)` then asks for what's
+missing, or opens the window when `needsReview` or the folder can't be reached. The password is looked up
+last. macOS's own answer counts: a Keychain question that was turned down is `ArchivePasswordAnswer.declined`
+and ends the job, while an entry that's gone or can't be read is asked for. An archive that should have a
+password is never made without one. Nothing about it is in the request, the published menu or the log.
+Choosing another folder after a failure starts with Keep Both: Replace was an answer about the first folder.
 
 **For other parts of Stow.** `PackPresets.summaries()` gives identities and names, nothing else, and
 `PackPresets.preset(_:)` the preset as saved now, or nil once it's deleted. Finder's menu (#451) is built
