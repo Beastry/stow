@@ -31,8 +31,9 @@ nonisolated enum ExtractionSteps {
     static func engineCheck() -> Step { Step("engine-check") }
     /// Stow's own look at it, and putting a Mac's details back.
     static func check() -> Step { Step("check") }
-    /// Into the folder people chose. A question about a name that's taken is part of it.
-    static func place() -> Step { Step("place") }
-    /// What came out of a download gets the download's mark, file by file.
+    /// What came out of a download gets the download's mark, file by file, as far as it's in folders.
     static func mark() -> Step { Step("mark") }
+    /// Into the folder people chose. A question about a name that's taken is part of it, and so is the mark of a file
+    /// or an app that's placed by itself.
+    static func place() -> Step { Step("place") }
 }

@@ -239,8 +239,9 @@ When Stow is closed, starting it adds about 0.4 s, and starting the engine about
 
 **The download mark is the one step that stands out:** 0.11 ms for each file, more than a third of the time for many
 small ones. Gatekeeper needs it, so it stays. It's macOS's own cost: with 2, 4 or 8 threads marking took longer, and
-`fcopyfile` took as long and lost the name of the app that downloaded the archive. The files are in their place while
-they're being marked, so for that second an app among them has no mark yet.
+`fcopyfile` took as long and lost the name of the app that downloaded the archive. In these runs the files
+were in their place while they were being marked, so for that second an app among them had no mark yet. Since then
+they're marked first, which takes as long.
 
 ### What counts as slower
 

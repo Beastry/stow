@@ -233,23 +233,63 @@ nonisolated enum Quarantine {
     /// the sandbox refuses a raw `setxattr` of the flag. Returns whether the app is quarantined.
     @discardableResult
     static func inherit(from archive: URL, to root: URL) -> Bool {
-        if let flag = flag(of: archive) { mark(root, with: flag) }
+        if let mark = Mark(of: archive) { mark.put(on: root) }
         return isQuarantined(root)
     }
 
-    /// The archive's own quarantine, ready to put on something else.
-    private static func flag(of archive: URL) -> URLResourceValues? {
-        guard let properties = try? archive.resourceValues(forKeys: [.quarantinePropertiesKey]).quarantineProperties,
-              !properties.isEmpty else { return nil }
-        var values = URLResourceValues()
-        values.quarantineProperties = properties
-        return values
+    /// A downloaded archive's own mark, ready to put on what comes out of it.
+    struct Mark: Sendable {
+        /// Never changed again, so several threads can read it.
+        nonisolated(unsafe) private let values: URLResourceValues
+        private let didMark = Quarantine.didMark
+
+        /// Nil for an archive that has none.
+        init?(of archive: URL) {
+            guard let properties = try? archive.resourceValues(forKeys: [.quarantinePropertiesKey]).quarantineProperties,
+                  !properties.isEmpty else { return nil }
+            var values = URLResourceValues()
+            values.quarantineProperties = properties
+            self.values = values
+        }
+
+        /// A file or a bundle. Never a folder, and never in place of another mark.
+        func put(on item: URL) {
+            if !Placement.isPlainFolder(item) { set(on: item) }
+        }
+
+        private func set(on item: URL) {
+            defer { didMark?(item) }
+            guard !isQuarantined(item) else { return }
+            var item = item
+            try? item.setResourceValues(values)
+        }
+
+        /// What's inside the folders among `items`, while they're in staging and nobody sees them. In a folder someone
+        /// chose, a rename takes the mark off what is renamed, but not off what's inside it. So a file or a bundle
+        /// that's published by itself gets its mark then (`ExclusivePublication.Options.mark`). Throws when stopped.
+        @concurrent
+        func put(inside items: [URL]) async throws(EngineError) {
+            do {
+                try forEachItem(in: items.filter(Placement.isPlainFolder)) { item in
+                    try Task.checkCancellation()
+                    set(on: item)
+                }
+                try Task.checkCancellation()
+            } catch { throw EngineError(.cancelled) }
+        }
+
+        /// Everything that came out, wherever it is.
+        @concurrent
+        func put(throughout items: [URL]) async { forEachItem(in: items, set) }
     }
 
-    private static func mark(_ item: URL, with flag: URLResourceValues) {
-        guard !isQuarantined(item) else { return }
-        var item = item
-        try? item.setResourceValues(flag)
+    /// Test seam: one more item has a mark, for every `Mark` that's made meanwhile.
+    @TaskLocal static var didMark: (@Sendable (URL) -> Void)?
+
+    @concurrent
+    static func mark(of archive: URL?) async -> Mark? {
+        guard let archive, isQuarantined(archive) else { return nil }
+        return Mark(of: archive)
     }
 
     /// Records deliberate installation without removing quarantine or approving the app for
@@ -275,36 +315,34 @@ nonisolated enum Quarantine {
     }
 
     /// Archive Utility's rule for downloads: everything that came out of a quarantined archive is
-    /// quarantined too — files and bundles, not the folders around them. Only `added` items, never
-    /// files that were already in a merged folder. Visits each of them, so off the main thread.
-    @concurrent
+    /// quarantined too — files and bundles, not the folders around them. For what only Stow can get at
+    /// yet; what's put where people see it is marked on the way there (`Mark`). Off the main thread.
     static func propagate(from archive: URL, to added: [URL]) async {
-        guard isQuarantined(archive), let flag = flag(of: archive) else { return }
-        forEachItem(in: added) { mark($0, with: flag) }
+        await mark(of: archive)?.put(throughout: added)
     }
 
-    /// The files and bundles that `propagate` marks.
-    static func forEachItem(in added: [URL], _ visit: (URL) -> Void) {
+    /// The files and bundles that get a mark.
+    static func forEachItem(in added: [URL], _ visit: (URL) throws -> Void) rethrows {
         let keys: Set<URLResourceKey> = [.isPackageKey, .isRegularFileKey, .isDirectoryKey]
         for item in added {
             guard Placement.isPlainFolder(item) else {
-                visit(item)
+                try visit(item)
                 continue
             }
             guard let walker = FileManager.default.enumerator(at: item, includingPropertiesForKeys: Array(keys)) else { continue }
             // It lists no file whose name starts with "._".
-            AppleDouble.ownFiles(in: item).forEach(visit)
+            try AppleDouble.ownFiles(in: item).forEach(visit)
             // Each turn leaves a URL behind that only goes with the pool: 100,000 of them took 100 MB.
-            while autoreleasepool(invoking: {
+            while try autoreleasepool(invoking: {
                 guard let url = walker.nextObject() as? URL else { return false }
                 let values = try? url.resourceValues(forKeys: keys)
                 if values?.isPackage == true {
-                    visit(url)
+                    try visit(url)
                     walker.skipDescendants()
                 } else if values?.isRegularFile == true {
-                    visit(url)
+                    try visit(url)
                 } else if values?.isDirectory == true {
-                    AppleDouble.ownFiles(in: url).forEach(visit)
+                    try AppleDouble.ownFiles(in: url).forEach(visit)
                 }
                 return true
             }) {}

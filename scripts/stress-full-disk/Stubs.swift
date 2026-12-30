@@ -53,8 +53,14 @@ struct Failure {
     init(kind: Kind, title: String, advice: String, action: Action, code: ErrorCode) {}
 }
 
+/// Archives made here weren't downloaded.
 nonisolated enum Quarantine {
-    static func propagate(from source: URL, to items: [URL]) {}
+    struct Mark: Sendable {
+        func put(on item: URL) {}
+        func put(inside items: [URL]) async throws(EngineError) {}
+        func put(throughout items: [URL]) async {}
+    }
+    static func mark(of archive: URL?) async -> Mark? { nil }
 }
 
 /// The app notes these folders in its container, which a command line tool hasn't got.
