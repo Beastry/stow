@@ -24,7 +24,7 @@ file is compared with what went into the archive. A run that's stuck or wrong co
 
 Versions from 0.1.29 on also mark their steps (`ExtractionSteps`), and a second table tells them apart.
 Needs Vendor/ (scripts/fetch-7zip.sh), about 3 GB of space, and a Mac that's left alone with its display on: about
-ten minutes for two versions. Finder shows the results, as it does for people. The installed Stow isn't touched.
+a quarter of an hour for two versions. Finder shows the results, as it does for people. The installed Stow isn't touched.
 Exits with 1 when something failed or got slower, and with 2 when it couldn't be measured.
 """
 import argparse, collections, ctypes, hashlib, json, os, pathlib, plistlib, random, re, shutil, signal, statistics, subprocess, sys, tempfile, time, zipfile
@@ -33,11 +33,16 @@ ROOT = pathlib.Path(__file__).resolve().parent.parent
 SCRIPTS = ROOT / "scripts"
 WAYS = ["closed", "open", "window"]
 SETTINGS = ["-tray.enabled", "NO", "-tray.menuBarIcon", "NO", "-onboarding.completed", "YES"]
+WAYS_MEASURED = {"closed": "closed", "open": "open", "listing": "window: its files are shown", "window": "window: extracted",
+                 "stop": "window: stopped, nothing left behind"}
 PASSWORD = "harbor 9"
 MARK, DOWNLOADED = "com.apple.quarantine", "0083;65e00000;Safari;8D0B2A3C-6F0E-4B57-9C63-571571571571"
 PATIENCE = 60
-# Slower means: by this share of the earlier version's median, by this many ms, and not just in some of the runs.
-SHARE, MARGIN = 0.25, 60
+# Slower means: by this share of the earlier version's median, by this many ms, and in every run. Chance alone gets
+# there in one comparison out of five, so what looks slower is measured again, and counts when it is again. From how
+# much the same code differs from itself (Handoff/archive-performance-baseline.md): starting an app varies the most.
+LIMITS = {"closed": (0.25, 150)}
+OTHERWISE = (0.15, 50)
 # Signposts are stamped with mach_continuous_time, which is CLOCK_MONOTONIC_RAW in other units.
 STEPS = {"list": "list", "unpack": "7-Zip", "engine-check": "check", "check": "check", "place": "place", "mark": "mark"}
 
@@ -133,6 +138,7 @@ class Version:
         self.label = f"{info['CFBundleShortVersionString']} ({info['CFBundleVersion']})"
         # Earlier ones would wait for somebody to type it.
         self.takes_passwords = b"StowSpeedRunPassword" in (app / "Contents/MacOS/Stow").read_bytes()
+        self.is_new = True
         self.app = work / f"{name}.app"
         subprocess.run([SCRIPTS / "copy-for-measuring.sh", app, self.app, work], check=True)
         subprocess.run(["xattr", "-dr", "com.apple.quarantine", self.app], capture_output=True)
@@ -156,7 +162,7 @@ class Version:
 class Measurement:
     def __init__(self, versions, fixtures, runs, work, out):
         self.versions, self.fixtures, self.runs, self.work, self.out = versions, fixtures, runs, work, out
-        self.rows = []
+        self.rows, self.again = [], {}
         self.watcher = work / "measure-extraction"
         subprocess.run(["swiftc", "-O", SCRIPTS / "measure-extraction.swift", "-o", self.watcher], check=True)
 
@@ -173,6 +179,8 @@ class Measurement:
 
     def extract(self, version, fixture, way, **more):
         archive, asks = fixture.place(self.work / "Finder"), fixture.password is not None
+        if way == "closed" and version.is_new: more["first"] = True
+        version.is_new = False
         done = subprocess.run([self.watcher, version.app, archive, "window" if asks else "files", str(PATIENCE), *SETTINGS], capture_output=True, text=True)
         if done.returncode: raise Unmeasured(f"Stow couldn't be reached: {done.stderr.strip()}")
         seen = json.loads(done.stdout)
@@ -231,32 +239,46 @@ class Measurement:
 
     # What it says -------------------------------------------------------------------------------------------------
 
-    def values(self, version, archive, way, key="done"):
-        return [row[key] for row in self.rows if (row["app"], row["archive"], row["way"]) == (version.app.stem, archive, way) and key in row and "failed" not in row]
+    def values(self, version, archive, way, key="done", first=False, rows=None):
+        """A new copy's first start is another matter, and only counted when it's asked for."""
+        return [row[key] for row in (self.rows if rows is None else rows) if (row["app"], row["archive"], row["way"]) == (version.app.stem, archive, way)
+                and key in row and "failed" not in row and row.get("first", False) == first]
+
+    @staticmethod
+    def key(archive, way): return "window" if archive.password and way in ("closed", "open") else "done"
+
+    def is_slower(self, archive, way, rows=None):
+        if len(self.versions) < 2 or way == "stop": return False
+        now, before = (self.values(version, archive.name, way, self.key(archive, way), rows=rows) for version in self.versions[:2])
+        if not now or not before: return False
+        share, margin = LIMITS.get(way, OTHERWISE)
+        usual = statistics.median(before)
+        return statistics.median(now) > max(usual * (1 + share), usual + margin) and min(now) > usual
+
+    def look_again(self):
+        """Measures what looks slower once more, by itself."""
+        for archive in self.fixtures:
+            for way, lines in (("closed", ["closed"]), ("open", ["open"]), ("window", ["listing", "window"])):
+                if not (suspects := [line for line in lines if self.is_slower(archive, line)]): continue
+                print(f"{archive.name}, {way}: slower than before, so once more", flush=True)
+                known = len(self.rows)
+                getattr(self, way)(archive)
+                for line in suspects: self.again[archive.name, line] = self.is_slower(archive, line, self.rows[known:])
 
     def table(self):
         lines = ["| Archive | Way | " + " | ".join(version.label for version in self.versions) + " | |",
                  "| --- | --- |" + " ---: |" * len(self.versions) + " --- |"]
-        slower = []
         for archive in self.fixtures:
-            for way in ("closed", "open", "listing", "window", "stop"):
-                key = "window" if archive.password and way in ("closed", "open") else "done"
-                # The first start of a copy is another matter, and in its own line below.
-                all_runs = [self.values(version, archive.name, way, key) for version in self.versions]
-                if way == "closed" and archive is self.fixtures[0]: all_runs = [runs[1:] for runs in all_runs]
+            for way in WAYS_MEASURED:
+                all_runs = [self.values(version, archive.name, way, self.key(archive, way)) for version in self.versions]
                 if not any(all_runs): continue
-                verdict = ""
-                if len(all_runs) > 1 and all_runs[0] and all_runs[1] and way != "stop":
-                    now, before = statistics.median(all_runs[0]), statistics.median(all_runs[1])
-                    if now > before * (1 + SHARE) and now > before + MARGIN and min(all_runs[0]) > before:
-                        verdict = "**slower**"
-                        slower.append(f"{archive.name}, {way}")
-                name = {"listing": "window: its files are shown", "window": "window: extracted", "stop": "window: stopped, nothing left behind"}.get(way, way)
-                if key == "window": name += ", until it asks"
+                verdict = {None: "", True: "**slower**", False: "slower at first, not when measured again"}[self.again.get((archive.name, way))]
+                name = WAYS_MEASURED[way] + (", until it asks" if self.key(archive, way) == "window" else "")
                 lines.append(f"| {archive.name} | {name} | " + " | ".join(map(spread, all_runs)) + f" | {verdict} |")
-        first = [self.values(version, self.fixtures[0].name, "closed", "window" if self.fixtures[0].password else "done")[:1] for version in self.versions]
-        if any(first): lines.append(f"| {self.fixtures[0].name} | closed, a new copy's first start | " + " | ".join(map(spread, first)) + " | |")
-        return "\n".join(lines), slower
+        for archive in self.fixtures:
+            first = [self.values(version, archive.name, "closed", self.key(archive, "closed"), first=True) for version in self.versions]
+            if any(first): lines.append(f"| {archive.name} | closed, a new copy's first start | " + " | ".join(map(spread, first)) + " | |")
+        return "\n".join(lines)
 
     def signs(self):
         """How soon Stow shows that it's busy, where it takes long enough for that."""
@@ -274,7 +296,7 @@ class Measurement:
         return "\n".join(lines)
 
     def steps(self, marks):
-        """Where the time goes, from the marks that newer versions leave."""
+        """Where the time goes, from the marks that newer versions leave. The first start is among them."""
         lines = ["| Archive | Way | before the list | list | 7-Zip | check | place | mark | the rest |", "| --- | --- |" + " ---: |" * 7]
         for archive in self.fixtures:
             for way in ("closed", "open", "window"):
@@ -368,15 +390,15 @@ def main():
         for fixture in fixtures:
             for way in WAYS:
                 if way in ways: getattr(measurement, way)(fixture)
-        times, slower = measurement.table()
-        report = f"Milliseconds: median (fastest–slowest, runs)\n\n{times}\n\nUntil the progress shows, where it takes longer than half a second:\n\n{measurement.signs()}\n\nThe most memory Stow, its engine and 7-Zip had together (`open`):\n\n{measurement.peaks()}\n"
+        measurement.look_again()
+        report = f"Milliseconds: median (fastest–slowest, runs)\n\n{measurement.table()}\n\nUntil the progress shows, where it takes longer than half a second:\n\n{measurement.signs()}\n\nThe most memory Stow, its engine and 7-Zip had together (`open`):\n\n{measurement.peaks()}\n"
         if steps := measurement.steps(marks.read()): report += f"\nWhere the time goes in {versions[0].label}, median ms:\n\n{steps}\n"
         failed = [row for row in measurement.rows if "failed" in row]
         for row in failed: report += f"\nFAILED: {row['version']} {row['archive']} {row['way']}: {row['failed']}"
         (out / "report.md").write_text(report)
         print(f"\n{report}\nEvery run: {out}/runs.jsonl")
         needs_a_screen()
-        sys.exit(1 if failed or slower else 0)
+        sys.exit(1 if failed or any(measurement.again.values()) else 0)
     finally:
         awake.kill()
         if marks and marks.process.poll() is None: marks.process.kill()

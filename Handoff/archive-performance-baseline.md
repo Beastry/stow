@@ -184,3 +184,73 @@ measured this way: its rpath points into the build folder, and macOS asks for Do
 before `main`. Large archives are covered by the streaming-listing benchmark
 (`StreamingListingBenchmark`).
 
+## From the click to the files
+
+The measurements above are the engine's. `scripts/measure-extraction.py` (#571) takes the time that people see: from
+Finder's Extract Here, or Extract All in a window, until every extracted file is in its place and carries the
+archive's download mark. It watches from outside, so released versions can be measured like new ones.
+
+```sh
+scripts/measure-extraction.py <Stow.app> <earlier Stow.app>
+```
+
+One run on 2026-12-30: M1 MacBook (16 GB, macOS 27.3, internal APFS SSD, 19 GB free, plugged in), 8 runs of each,
+versions taking turns. *New* is a local Release build of main at 7dc8c9a with the marks for this measurement; 0.1.28
+is the published app. Both are copies signed ad hoc, without extensions. Of 314 measurements none got stuck. After
+each Extract Here, every file was compared byte for byte; in a window the new version reports how many files and
+bytes came out, which 0.1.28 can't. Milliseconds, median (fastest–slowest):
+
+| Archive | Way | New | 0.1.28 (959) |
+| --- | --- | ---: | ---: |
+| 120 documents and photos, 27 MB, ZIP | Stow closed | 669 (464–700) | 536 (501–748) |
+| | Stow open | 172 (162–294) | 185 (166–294) |
+| | in a window | 196 (179–211) | 196 (182–211) |
+| 10,000 small files, 21 MB, ZIP | Stow closed | 3316 (3182–3435) | 3346 (3253–3482) |
+| | Stow open | 2903 (2872–3046) | 2906 (2881–3019) |
+| | in a window | 2883 (2853–2911) | 2901 (2889–3010) |
+| One film, 524 MB, ZIP | Stow closed | 1152 (864–1361) | 1251 (905–1486) |
+| | Stow open | 641 (538–665) | 618 (547–731) |
+| | in a window | 632 (589–736) | 654 (601–788) |
+| The documents, 7Z in three parts | Stow closed | 594 (474–711) | 646 (546–760) |
+| | Stow open | 178 (167–297) | 185 (174–297) |
+| | in a window | 211 (194–216) | 210 (208–215) |
+| The documents, 7Z with a password | closed, until Stow asks | 864 (728–973) | 885 (775–1030) |
+| | open, until Stow asks | 273 (217–335) | 291 (232–358) |
+| | in a window, once it's answered | 253 (246–263) | not measurable |
+
+- A new copy's very first start takes about 0.7 s more (1277 and 1370 ms for the documents), because macOS checks it.
+- Nobody waits long without a sign: the progress shows 0.62 s after the click, or 1.0–1.1 s when Stow has to start.
+  What's done sooner shows none, and Finder selects the result.
+- Stop: the window is free at once. After stopping the 10,000 files, the last of them was gone after 0.5–0.9 s, and
+  the film after less than 0.1 s.
+- The window never kept a click waiting for more than about 0.1 s.
+- Stow, its engine and 7-Zip together had at most 88 MB, whatever the archive's size.
+
+Where the time goes in the new version, Stow open, median ms:
+
+| Archive | until Stow has the request | list | 7-Zip | check | place | download mark | the rest |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Documents, ZIP | 66 | 24 | 55 | 3 | 1 | 13 | 8 |
+| 10,000 small files | 68 | 129 | 1252 | 252 | 74 | 1099 | 24 |
+| Film | 66 | 23 | 500 | 1 | 0 | 0 | 13 |
+| 7Z in parts | 67 | 25 | 60 | 3 | 1 | 13 | 9 |
+
+When Stow is closed, starting it adds about 0.4 s, and starting the engine about 0.1 s.
+
+**The download mark is the one step that stands out:** 0.11 ms for each file, more than a third of the time for many
+small ones. Gatekeeper needs it, so it stays. It's macOS's own cost: with 2, 4 or 8 threads marking took longer, and
+`fcopyfile` took as long and lost the name of the app that downloaded the archive. The files are in their place while
+they're being marked, so for that second an app among them has no mark yet.
+
+### What counts as slower
+
+The runs above, dealt out to the two versions at random 2,000 times, show how much the same code differs from itself. A median
+that's 15 % and 50 ms higher (25 % and 150 ms with Stow closed), with every run slower than the earlier median, came up
+by chance in one comparison out of five. So whatever looks slower is measured a second time by itself, and only counts when
+that says so too. A build slowed down by 0.3 s on purpose was caught with the documents. With the 10,000 files, 0.3 s
+is within the limits; there it takes half a second.
+
+`scripts/long-release-test.py` runs this before each release (`--only speed`) and compares with the installed Stow.
+
+Not measured: external and network disks (#38), Intel Macs, the hand-over by Finder's own menu (the request is the
+same, but the click isn't), signed builds that macOS has checked before, and other apps.
