@@ -20357,6 +20357,116 @@
           }
         }
       }
+    },
+    "Stow can’t replace itself while it’s open.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Stow 打开时无法替换自身。"
+          }
+        }
+      }
+    },
+    "The new “%@” is incomplete.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "新的“%@”不完整。"
+          }
+        }
+      }
+    },
+    "Some items in it weren’t extracted, so it may not open. If you replace the installed one, that moves to the Trash.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "其中有些项目未解压缩，因此它可能无法打开。如果替换已安装的版本，后者会移到废纸篓。"
+          }
+        }
+      }
+    },
+    "Replace Anyway": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "仍要替换"
+          }
+        }
+      }
+    },
+    "Couldn’t replace “%@”": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "无法替换“%@”"
+          }
+        }
+      }
+    },
+    "The one that’s already there can’t be moved to the Trash. It may be locked or belong to someone else, or its disk has no Trash. Remove it in Finder, then try again. Nothing was changed.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已有的项目无法移到废纸篓。它可能已锁定、属于其他人，或所在磁盘没有废纸篓。请在访达中将其移除，然后重试。没有做任何更改。"
+          }
+        }
+      }
+    },
+    "Free up some space, then try again. Nothing was left half-written.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "请腾出一些空间，然后重试。没有留下未写完的内容。"
+          }
+        }
+      }
+    },
+    "The folder is read-only or belongs to someone else. Check its permissions in Finder, then try again.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "该文件夹为只读，或属于其他人。请在访达中检查其权限，然后重试。"
+          }
+        }
+      }
+    },
+    "Can’t replace the one that’s there": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "无法替换已有的项目"
+          }
+        }
+      }
+    },
+    "Choose another folder for “%@”.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "为“%@”选择其他文件夹。"
+          }
+        }
+      }
+    },
+    "Choose Stow › Check for Updates… to update it, or quit Stow and copy the new one in Finder.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "请选择“Stow”›“检查更新…”来更新，或退出 Stow，然后在访达中拷贝新版本。"
+          }
+        }
+      }
     }
   },
   "version": "1.0"

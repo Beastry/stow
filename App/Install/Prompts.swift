@@ -20,7 +20,7 @@ enum Prompts {
             // Cancel is the safe default here; Escape answers it too.
             let answer = await present(prompt)
             return answer.choice == 0 ? .proceed : .cancel
-        case .replaceApp(let app, let installed, let incoming):
+        case .replaceApp(let app, let installed, let incoming, let lacksItems):
             let name = Installer.displayName(app)
             var details: [(String, String)] = []
             if let installed { details.append((String(localized: "Installed"), String(localized: "Version \(installed)"))) }
@@ -32,6 +32,13 @@ enum Prompts {
                 String(localized: "Version \(old) moves to the Trash and version \(new) takes its place.")
             default:
                 String(localized: "The installed one moves to the Trash, so you can put it back.")
+            }
+            if lacksItems {
+                return switch await present(incompleteApp(name, details: details)).choice {
+                case 0: .proceed
+                case 1: .alternate
+                default: .cancel
+                }
             }
             prompt = Prompt(symbol: "square.and.arrow.down.on.square.fill", title: String(localized: "Replace the installed “\(name)”?"),
                             message: message, details: details,
@@ -50,6 +57,15 @@ enum Prompts {
         case 1: .alternate
         default: .cancel
         }
+    }
+
+    /// An app that didn't come out whole would take a working one's place (#570). That one stays unless people say otherwise.
+    static func incompleteApp(_ name: String, details: [(String, String)]) -> Prompt {
+        Prompt(symbol: "exclamationmark.triangle.fill", tint: .yellow, title: String(localized: "The new “\(name)” is incomplete."),
+               message: String(localized: "Some items in it weren’t extracted, so it may not open. If you replace the installed one, that moves to the Trash."),
+               details: details,
+               choices: [.init(title: String(localized: "Replace Anyway")), .init(title: String(localized: "Keep Both")),
+                         .init(title: String(localized: "Cancel"), role: .primary)])
     }
 
     /// Nil means stop (and undo).

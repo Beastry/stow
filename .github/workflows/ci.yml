@@ -232,7 +232,7 @@ jobs:
       - name: Check the finished app
         run: >-
           scripts/check-release-build.py build/package-dry-run/Stow.app
-          --only opening,extracting,disks,glance --out build/release-check
+          --only opening,extracting,everyday,disks,glance --out build/release-check
 
       # #35: the appcast path without Stow's key. A throwaway EdDSA key signs the dry-run DMG with
       # Sparkle's sign_update; CryptoKit checks the signature and the feed must be well-formed.

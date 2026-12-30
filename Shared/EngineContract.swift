@@ -419,6 +419,8 @@ nonisolated struct EngineError: LocalizedError, Sendable, Equatable {
     var damage: DamagedFiles?
     /// The item to pack that Stow may not read, by name.
     private(set) var unreadableItem: String?
+    /// What's already there and was to be replaced, but can't be moved to the Trash (#570), by name.
+    private(set) var immovableItem: String?
     /// The message says where something was left that Stow couldn't put back or clear away.
     var namesLeftovers = false
 
@@ -460,6 +462,13 @@ nonisolated struct EngineError: LocalizedError, Sendable, Equatable {
     static func unreadable(_ name: String) -> EngineError {
         var error = EngineError(.failed, String(localized: "You don’t have permission to read “\(name)”."))
         error.unreadableItem = name
+        return error
+    }
+
+    /// The old item stays, so the new one can't take its place.
+    static func immovable(_ name: String) -> EngineError {
+        var error = EngineError(.failed, String(localized: "Couldn’t move the old “\(name)” to the Trash."))
+        error.immovableItem = name
         return error
     }
 

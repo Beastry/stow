@@ -156,7 +156,7 @@ enum ArchiveCreation {
                     do {
                         try FileManager.default.trashItem(at: old, resultingItemURL: &trashed)
                     } catch {
-                        throw EngineError(.failed, String(localized: "Couldn’t move the old “\(old.lastPathComponent)” to the Trash."))
+                        throw EngineError.immovable(old.lastPathComponent)
                     }
                     guard let trashed else { throw PublicationRecovery.retained([old]) }
                     backups.append((old, trashed as URL))

@@ -416,7 +416,7 @@ private final class Questions {
         { [self] question in
             switch question {
             case .signature(_, let verdict): asked.append("signature \(verdict)")
-            case .replaceApp(_, let old, let new): asked.append("replace \(old ?? "?") → \(new ?? "?")")
+            case .replaceApp(_, let old, let new, _): asked.append("replace \(old ?? "?") → \(new ?? "?")")
             case .replaceFonts(let names): asked.append("fonts \(names.joined(separator: ","))")
             }
             return answer
