@@ -32,12 +32,12 @@ Codes are `<area>-<reason>`. Numbers are never reused or renumbered; new reasons
 | `101` | macOS doesn't let Stow read the file (e.g. kept in another app's storage, like WeChat's); when packing, a file or folder whose permissions keep people out | Stow's read check before opening or packing (`EACCES`, `EPERM`) |
 | `102` | Archive parts are missing or inconsistent. Numbered parts, TARs included: collect all of them and open any one; a gap is named, and a set whose last part is shorter than the others has all of them, so it's `120` or `121` when it can't be read. RAR and `.z01` sets: the message names the missing part (#502) | split-volume discovery or engine recovery (`missingVolume`) |
 | `103` | A file being packed was moved or deleted after it was chosen; packing the same list again can't succeed, so there's no Try Again | Stow's check of the pack's sources after a failure (`ENOENT`) |
-| `104` | Packed with a compression method Stow has no decoder for; that isn't damage | 7-Zip "Unsupported Method" |
+| `104` | Packed with a compression method Stow has no decoder for; that isn't damage | 7-Zip "Unsupported Method", except for a file that a ZIP lists as LZMA or PPMd: Stow reads those, so it's damaged (`120`) or has another password (`111`) |
 | `105` | The archive was moved, renamed or deleted, or its disk isn't connected | Stow's look at the file before opening it (`fileGone`: `ENOENT`, `ENOTDIR`) |
 | `106` | The archive is an empty file, usually an unfinished download or copy | Stow's look at the file before opening it (`fileEmpty`) |
 | `110` | Needs a password, or more than one to be checked | engine (`passwordRequired`, `severalPasswords`) |
 | `111` | Wrong password | engine (`wrongPassword`) |
-| `120` | Damaged data (a file's data or checksum doesn't match, or its data ends early) | 7-Zip "Data Error", "CRC Failed", "Unexpected end of data" |
+| `120` | Damaged data (a file's data or checksum doesn't match, or its data ends early) | 7-Zip "Data Error", "CRC Failed", "Unexpected end of data"; "Unsupported Method" for a file that a ZIP lists as LZMA or PPMd |
 | `121` | Damaged structure (headers, unexpected end of archive) | 7-Zip "Headers Error", "Unexpected end of archive", "Unconfirmed start of archive" |
 | `130` | Not enough space, at the destination or on the startup disk, where the engine works first | engine (`diskFull`, `workingDiskFull`), `ENOSPC`, `EDQUOT`, Cocoa out-of-space, 7-Zip's `errno=28`, or a nearly full destination |
 | `140` | Can't write to the destination, or what's to be replaced there can't be moved to the Trash | `EACCES`, `EPERM`, `EROFS`, Cocoa no-permission, a folder Stow can't write to, or an item that stays (`EngineError.immovableItem`) |

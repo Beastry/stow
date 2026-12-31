@@ -74,6 +74,8 @@ nonisolated extension SevenZip {
         /// 7-Zip leaves the size out when the header didn't have it and no data descriptor turned up.
         /// It prints a checksum of zero then, which isn't one.
         var hasChecksum: Bool
+        /// `SevenZip.canLookUnsupported`.
+        var canLookUnsupported: Bool
         var hasAttributes: Bool
         /// Where the entry's header is: tells entries with one name apart.
         var offset: Int64?
@@ -84,6 +86,7 @@ nonisolated extension SevenZip {
             isFolder = fields["Folder"] == "+" || (fields["Attributes"] ?? "").hasPrefix("D")
             isEncrypted = fields["Encrypted"] == "+"
             hasChecksum = !(fields["Size"] ?? "").isEmpty && !(fields["CRC"] ?? "").isEmpty
+            canLookUnsupported = SevenZip.canLookUnsupported(fields["Method"] ?? "")
             hasAttributes = !(fields["Attributes"] ?? "").trimmingCharacters(in: .whitespaces).isEmpty
             offset = fields["Offset"].flatMap { Int64($0) }
         }
@@ -126,9 +129,9 @@ nonisolated extension SevenZip {
             guard let reasons = reasons[entry.path] else { return entry.isFolder || entry.hasChecksum }
             // Of several files with this name, which one is damaged isn't known. Without the data
             // descriptor that says where a file ends, neither is whether all of it is here.
-            let isUndecided = names[entry.path]?.count != 1 || reasons.isSubset(of: entry.hasChecksum
-                ? ["Unsupported Method"]
-                : ["Unsupported Method", "Unexpected end of data", "There are some data after the end of the payload data"])
+            var open: Set<String> = entry.hasChecksum ? [] : ["Unexpected end of data", "There are some data after the end of the payload data"]
+            if !entry.canLookUnsupported { open.insert("Unsupported Method") }
+            let isUndecided = names[entry.path]?.count != 1 || reasons.isSubset(of: open)
             if !isUndecided { recovery.damaged.append(entry.path) }
             return false
         }

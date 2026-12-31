@@ -245,7 +245,7 @@ private struct Specimen: CustomStringConvertible {
     private static func packedSize(_ data: Data) -> Int { number(data, 12, 8) }
 
     /// Where each file's packed data is in a small ZIP.
-    private static func places(in data: Data) throws -> [(name: String, range: Range<Int>)] {
+    static func places(in data: Data) throws -> [(name: String, range: Range<Int>)] {
         let end = try #require(data.lastRange(of: Data([0x50, 0x4B, 5, 6]))).lowerBound
         var at = number(data, end + 16, 4)
         return try (0..<number(data, end + 10, 2)).map { _ in
@@ -553,6 +553,99 @@ struct UntrueAnswerTests {
         await expectEngineFailure(.wrongPassword) { try await ArchiveEngine.shared.verify(url, password: "no292") }
         await expectEngineFailure(.wrongPassword) { try await extract(url, password: "no292", to: temporary.url) }
         #expect(try await extract(url, password: "right", to: temporary.url).isComplete)
+    }
+
+    /// "a.txt" and "b.txt" as a ZIP. A byte is changed in "a.txt", where LZMA and PPMd say how they're packed.
+    private func damagedStart(_ method: String, lock: String?, names: [String], in folder: URL) async throws -> URL {
+        let tree = folder.appending(path: "Files", directoryHint: .isDirectory), url = folder.appending(path: "\(names.count).zip")
+        try FileManager.default.createDirectory(at: tree, withIntermediateDirectories: true)
+        for name in names { try Data((0..<400).map { "\(name) \($0)\n" }.joined().utf8).write(to: tree.appending(path: name)) }
+        try await Specimen.sevenZip(["a", "-tzip", "-mm=\(method)"] + (lock.map { ["-mem=\($0)", "-pright"] } ?? []) + [url.path] + names, in: tree)
+        var bytes = try Data(contentsOf: url)
+        let start = try #require(try Specimen.places(in: bytes).first { $0.name == "a.txt" }).range.lowerBound
+        bytes[start + ["AES256": 18, "AES128": 10, "ZipCrypto": 12][lock ?? "", default: 0] + (method == "LZMA" ? 2 : 1)] ^= 0x20
+        try bytes.write(to: url)
+        // This is what it's about.
+        let said = try await #require(SevenZip.bundled()).run(["t", url.path], password: lock.map { _ in "right" }).errors
+        try #require(said.contains("ERROR: Unsupported Method : a.txt\n"), "\(said)")
+        return url
+    }
+
+    /// Stow said that they're packed in a way it can't read, and to look for another app.
+    @Test(arguments: ["LZMA", "PPMd"], [nil, "AES256", "AES128", "ZipCrypto"])
+    func aDamagedStartIsNotCalledAnUnsupportedMethod(method: String, lock: String?) async throws {
+        let temporary = try TemporaryFolder()
+        defer { temporary.cleanUp() }
+        let password = lock.map { _ in "right" }
+        let url = try await damagedStart(method, lock: lock, names: ["a.txt", "b.txt"], in: temporary.url)
+        let check = try #require(await expectEngineFailure(.failed) { try await ArchiveEngine.shared.verify(url, password: password) })
+        #expect(check.damage?.names == ["a.txt"] && Failure(check, .verify, name: "2.zip").code.description == "VER-120", "\(check)")
+        for file in [nil, "a.txt"] {
+            let error = try #require(await expectEngineFailure(.failed) { try await extract(url, password: password, only: file, to: temporary.url) })
+            #expect(error.message == "Data Error : a.txt" && Failure(error, .extract, name: "2.zip").code.description == "EXT-120", "\(error)")
+        }
+        #expect(try await extract(url, password: password, only: "b.txt", to: temporary.url).isComplete)
+
+        // On its own nothing else shows that the password is right. Only AES refuses a wrong one.
+        let alone = try await damagedStart(method, lock: lock, names: ["a.txt"], in: temporary.url)
+        let expected = lock == "ZipCrypto" ? EngineFailure.wrongPassword : .failed
+        let single = await expectEngineFailure(expected) { try await ArchiveEngine.shared.verify(alone, password: password) }
+        #expect(single?.damage?.names == (lock == "ZipCrypto" ? nil : ["a.txt"]))
+        await expectEngineFailure(expected) { try await extract(alone, password: password, to: temporary.url) }
+        if lock?.hasPrefix("AES") == true {
+            await expectEngineFailure(.wrongPassword) { try await ArchiveEngine.shared.verify(alone, password: "wrong") }
+            await expectEngineFailure(.wrongPassword) { try await extract(alone, password: "wrong", to: temporary.url) }
+        }
+    }
+
+    /// Method 77 is nobody's. The file is all right for all Stow knows, locked or not.
+    @Test(arguments: [nil, "AES256", "ZipCrypto"]) func anUnknownMethodIsNotCalledDamage(lock: String?) async throws {
+        let temporary = try TemporaryFolder()
+        defer { temporary.cleanUp() }
+        let tree = temporary.url.appending(path: "Files"), url = temporary.url.appending(path: "odd.zip"), password = lock.map { _ in "right" }
+        try FileManager.default.createDirectory(at: tree, withIntermediateDirectories: true)
+        for name in ["a.txt", "b.txt"] { try Data(repeating: 65, count: 900).write(to: tree.appending(path: name)) }
+        try await Specimen.sevenZip(["a", "-tzip", "-mm=LZMA"] + (lock.map { ["-mem=\($0)", "-pright"] } ?? []) + [url.path, "a.txt", "b.txt"], in: tree)
+        var bytes = try Data(contentsOf: url)
+        // Of the first file, in front of it and in the list. With AES the method is in an extra field instead.
+        for (signature, offset) in [([0x50, 0x4B, 3, 4], 8), ([0x50, 0x4B, 1, 2], 10)] as [([UInt8], Int)] {
+            let header = try #require(bytes.range(of: Data(signature))).lowerBound
+            let extra = lock == "AES256" ? try #require(bytes.range(of: Data([0x01, 0x99, 7, 0]), in: header..<bytes.count)).lowerBound + 9 : nil
+            bytes[extra ?? header + offset] = 77
+        }
+        try bytes.write(to: url)
+        let check = try #require(await expectEngineFailure(.failed) { try await ArchiveEngine.shared.verify(url, password: password) })
+        #expect(check.damage == nil && Failure(check, .verify, name: "odd.zip").code.description == "VER-104", "\(check)")
+        for file in [nil, "a.txt"] {
+            let error = try #require(await expectEngineFailure(.failed) { try await extract(url, password: password, only: file, to: temporary.url) })
+            #expect(Failure(error, .extract, name: "odd.zip").code.description == "EXT-104", "\(error)")
+        }
+        #expect(try await extract(url, password: password, only: "b.txt", to: temporary.url).isComplete)
+    }
+
+    /// As 7-Zip lists them. It has no way to read the others, or a file that's all right can look the same.
+    @Test(arguments: [("LZMA", true), ("LZMA:eos", true), ("PPMd", true), ("AES-256 LZMA:eos", true), ("ZipCrypto PPMd", true), ("pkAES-256 LZMA", true),
+                      ("77", false), ("AES-256 77", false), ("Deflate", false), ("zstd", false), ("AES-64 LZMA", false), ("Blowfish LZMA", false),
+                      ("3DES-168 PPMd", false), ("pkAES-256-Cert LZMA", false), ("StrongCrypto:26370 LZMA", false), ("LZMA2:12", false), ("", false)])
+    func onlyMethodsThatSayHowTheyArePackedCanLookUnsupported(method: String, can: Bool) {
+        #expect(SevenZip.canLookUnsupported(method) == can)
+    }
+
+    @Test func unsupportedMethodsAreSortedByWhatIsListed() throws {
+        func entry(_ path: String, _ method: String) throws -> SevenZip.ChecksumEntry {
+            try #require(SevenZip.ChecksumEntry(["Path": path, "Size": "9", "Method": method, "Encrypted": method.contains(" ") ? "+" : "-"]))
+        }
+        let entries = try [entry("plain", "LZMA:eos"), entry("#1", "PPMd"), entry("locked", "AES-256 LZMA:eos"), entry("odd", "77"), entry("odd lock", "Blowfish LZMA"),
+                           entry("twice", "LZMA"), entry("twice", "77")]
+        let said = ["plain", "#1", "locked", "odd", "odd lock", "twice"].map { "ERROR: Unsupported Method : \($0)" }.joined(separator: "\n")
+        var problems = SevenZip.TestProblems(said)
+        problems.correct(by: entries, isZIP: true)
+        #expect(problems.damaged == ["plain", "#1"] && problems.unclear == ["locked"] && problems.isCorrected)
+        #expect(problems.unsupported == ["odd", "odd lock", "twice"] && problems.reason == "Data Error")
+        // A 7z says how files are packed where a checksum covers it.
+        problems = SevenZip.TestProblems(said)
+        problems.correct(by: entries, isZIP: false)
+        #expect(problems.damaged.isEmpty && problems.unclear.isEmpty && problems.unsupported.count == 6 && !problems.isCorrected)
     }
 
     /// What a file is called says nothing about the archive.
