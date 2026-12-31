@@ -177,6 +177,21 @@ struct ZipRecoveryTests {
         #expect(recovery.undecided == ["new.txt"])
     }
 
+    /// LZMA and PPMd start with how they're packed. 7-Zip says "Unsupported Method" when that's what is damaged.
+    @Test(arguments: [("LZMA", 2), ("PPMd", 1)]) func aDamagedStartIsDamage(method: String, offset: Int) async throws {
+        let folder = try TemporaryFolder()
+        defer { folder.cleanUp() }
+        for name in ["a.txt", "b.txt"] { try DamagedZIP.contents["last.txt"]!.write(to: folder.url.appending(path: name)) }
+        let zip = folder.url.appending(path: "start.zip")
+        try SevenZip.check(await sevenZip.run(["a", "-mm=\(method)", zip.path, folder.url.path + "/a.txt", folder.url.path + "/b.txt"], password: nil))
+        let base = try DamagedZIP(Data(contentsOf: zip))
+        try base.flipping(base.entry("a.txt").data + offset, by: 0x20).prefix(base.directory).write(to: zip)
+        try #require(await sevenZip.run(["t", zip.path], password: nil).errors.contains("ERROR: Unsupported Method : a.txt\n"))
+        let listing = try await sevenZip.list(.file(zip), recovering: true), recovery = try #require(listing.recovery)
+        #expect(recovery.damaged == ["a.txt"] && recovery.undecided.isEmpty && recovery.verified == 1)
+        #expect(try await extracted(zip, listing, into: folder) == ["b.txt": DamagedZIP.contents["last.txt"]!])
+    }
+
     @Test func legacyNamesKeepTheirBytes() async throws {
         let folder = try TemporaryFolder()
         defer { folder.cleanUp() }

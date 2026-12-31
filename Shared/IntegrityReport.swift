@@ -66,9 +66,10 @@ nonisolated extension SevenZip {
         var unclear: [String] = []
         /// "ERROR: Wrong password : a.txt". The archive's own password check said no.
         var refused: [String] = []
-        /// "ERROR: Unsupported Method : a.txt". LZMA and PPMd say in front how they're packed, and a wrong password that
-        /// a ZIP's own check lets through, as it does one in 256, makes nonsense of that.
+        /// "ERROR: Unsupported Method : a.txt". It says so of a method it knows, too (`correct`).
         var unsupported: [String] = []
+        /// Some of those were damaged, or locked with another password.
+        private(set) var isCorrected = false
         /// The reason 7-Zip gave for the first damaged file.
         private(set) var reason = "Data Error"
 
@@ -94,6 +95,37 @@ nonisolated extension SevenZip {
                 }
             }
         }
+
+        /// Puts right what 7-Zip words like something else, by what the archive lists.
+        mutating func correct(by entries: [ChecksumEntry], isZIP: Bool) {
+            // Of a locked file it would have asked "Wrong password?", and an empty one, which no lock is on, can't be damaged.
+            let unlocked = Set(entries.lazy.filter { $0.hasContents && !$0.isEncrypted }.map(\.path))
+            damaged.removeAll { Self.mayBeBlock($0) && !unlocked.contains($0) }
+            // In a 7z the properties aren't in the data, and have a checksum. What it doesn't know there, it doesn't know.
+            guard isZIP, !unsupported.isEmpty else { return }
+            // Files can share a name. Then all of them have to be ones it knows.
+            let unknown = Set(entries.lazy.filter { !$0.canLookUnsupported }.map(\.path))
+            let locked = Set(entries.lazy.filter(\.isEncrypted).map(\.path))
+            let known = Set(entries.lazy.filter(\.canLookUnsupported).map(\.path)).subtracting(unknown).intersection(unsupported)
+            damaged += unsupported.filter { known.contains($0) && !locked.contains($0) }
+            unclear += unsupported.filter { known.contains($0) && locked.contains($0) }
+            unsupported.removeAll(where: known.contains)
+            isCorrected = !known.isEmpty
+        }
+    }
+
+    /// Whether 7-Zip knows how a file in a ZIP is packed, and says it doesn't when the first bytes of the data make no
+    /// sense. LZMA and PPMd say there how they're packed. One changed byte is enough for that, or a wrong password that
+    /// the ZIP's own check lets through, as it does one in 256.
+    ///
+    /// `method` is what the listing says, with the lock in front: "LZMA:eos", "AES-256 PPMd". 7-Zip doesn't know every
+    /// lock ("Blowfish LZMA"). Zstandard isn't here: a file that's all right can ask for a dictionary, or for more memory
+    /// than 7-Zip gives it. PPMd has something like that on paper, a third way to start over ("freeze") that 7-Zip leaves
+    /// out and doesn't write. One changed bit looks the same, and that's what it's taken for.
+    static func canLookUnsupported(_ method: String) -> Bool {
+        let words = method.split(separator: " ")
+        guard (1...2).contains(words.count), ["LZMA", "PPMd"].contains(words[words.count - 1].prefix { $0 != ":" }) else { return false }
+        return words.count == 1 || ["ZipCrypto", "AES-128", "AES-192", "AES-256", "pkAES-128", "pkAES-192", "pkAES-256"].contains(words[0])
     }
 
     /// What a listing says about one entry's checksum.
@@ -105,7 +137,7 @@ nonisolated extension SevenZip {
         var isEncrypted: Bool
         /// AES in a ZIP: a wrong password is refused before any data is read.
         var refusesWrongPasswords: Bool
-        /// 7-Zip knows the method, and says it doesn't when a wrong password makes nonsense of it (`TestProblems.unsupported`).
+        /// `SevenZip.canLookUnsupported`, for a file in a ZIP.
         var canLookUnsupported: Bool
 
         init?(_ fields: [String: String]) {
@@ -122,7 +154,7 @@ nonisolated extension SevenZip {
             isEncrypted = fields["Encrypted"] == "+"
             let method = fields["Method"] ?? ""
             refusesWrongPasswords = isEncrypted && method.hasPrefix("AES-")
-            canLookUnsupported = isEncrypted && !refusesWrongPasswords && ["LZMA", "PPMd"].contains(where: method.contains)
+            canLookUnsupported = SevenZip.canLookUnsupported(method)
             // AES in a ZIP leaves the CRC out and authenticates the encrypted bytes instead.
             // RAR5 mixes the password into the checksum of an encrypted file. 7-Zip compares it all the
             // same, but only says that there is one.
@@ -244,13 +276,8 @@ nonisolated extension SevenZip {
     private func problems(in result: RunResult, input: Prepared, types: [String] = [], password: String?) async throws(EngineError) -> TestProblems {
         var problems = TestProblems(result.errors)
         guard problems.damaged.contains(where: TestProblems.mayBeBlock) || !problems.unsupported.isEmpty else { return problems }
-        let entries = try await entries(in: input, types: types, password: password)
-        // Of a locked file it would have asked "Wrong password?", and an empty one, which no lock is on, can't be damaged.
-        let unlocked = Set(entries.lazy.filter { $0.hasContents && !$0.isEncrypted }.map(\.path))
-        problems.damaged.removeAll { TestProblems.mayBeBlock($0) && !unlocked.contains($0) }
-        let nonsense = Set(entries.lazy.filter(\.canLookUnsupported).map(\.path)).intersection(problems.unsupported)
-        problems.unclear += problems.unsupported.filter(nonsense.contains)
-        problems.unsupported.removeAll(where: nonsense.contains)
+        let listing = try await listing(of: input, types: types, password: password)
+        problems.correct(by: listing.entries, isZIP: listing.type == "zip")
         return problems
     }
 
@@ -262,7 +289,8 @@ nonisolated extension SevenZip {
         guard error.failure == .wrongPassword || error.failure == .failed else { return error }
         let problems = try await problems(in: result, input: input, password: password)
         guard problems.refused.isEmpty, let file = (problems.damaged + problems.unclear).first,
-              error.failure == .wrongPassword || !problems.unclear.isEmpty else { return error }
+              error.failure == .wrongPassword || !problems.unclear.isEmpty
+                || problems.isCorrected && !Self.structuralErrors.contains(error.message) else { return error }
         if problems.damaged.isEmpty, !(try await isRight(password, for: input, types: [], failed: problems.unclear, among: paths)) {
             return EngineError(.wrongPassword)
         }
@@ -280,13 +308,14 @@ nonisolated extension SevenZip {
         // Only a name that's in the archive just like that is surely another file's.
         let chosen = Set(paths)
         guard !problems.damaged.contains(where: TestProblems.mayBeBlock), !named.contains(where: { PathParts.contains($0, inAnyOf: chosen) }) else { return false }
-        return named.isSubset(of: try await entries(in: input, types: [], password: password).map(\.path))
+        return named.isSubset(of: try await listing(of: input, types: [], password: password).entries.map(\.path))
     }
 
-    /// What's in the archive; empty when it doesn't list with `password`.
-    private func entries(in input: Prepared, types: [String], password: String?) async throws(EngineError) -> [ChecksumEntry] {
+    /// 7-Zip's name for the format, and what's in the archive; empty when it doesn't list with `password`.
+    private func listing(of input: Prepared, types: [String], password: String?) async throws(EngineError) -> (type: String?, entries: [ChecksumEntry]) {
         let result = try await read(["l", "-slt", "-sccUTF-8"] + types + [input.path], input: input, password: password)
-        return Self.parseSections(result.output, item: ChecksumEntry.init)?.items ?? []
+        guard let sections = Self.parseSections(result.output, item: ChecksumEntry.init) else { return (nil, []) }
+        return (sections.archive["Type"], sections.items)
     }
 
     /// A ZIP can lock each file with its own password: this one fits some of them.
