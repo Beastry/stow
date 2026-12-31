@@ -213,6 +213,10 @@ struct MemoryRunSession {
 
     static func startPacking(_ source: URL, into destination: URL, with session: AppState) async {
         guard let request = try? await PackRequest.gather([source], exclusions: .load()) else { return }
+        startPacking(request, into: destination, with: session)
+    }
+
+    static func startPacking(_ request: PackRequest, into destination: URL, with session: AppState) {
         var options = PackOptions()
         options.setAudience(PackPreferences.audience())
         options.level = PackPreferences.level(for: options.audience)

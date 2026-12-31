@@ -781,9 +781,14 @@ final class AppState {
     /// people were in Finder (#572). Anything that has come up there since keeps it.
     func goBackToFinder() {
         Task {
-            // A window mustn't close under its sheet.
-            await untilNothingIsAsked()
-            guard workspaceOwner == nil, isWelcomeIdle, let window = welcomeWindow, window.isVisible else { return }
+            // A window doesn't close under its sheet, which takes a moment to go. Turns, not seconds, as above;
+            // `isUnderSheet` is about archives.
+            var turns = 0
+            while welcomeWindow?.attachedSheet != nil, turns < 40 {
+                turns += 1
+                try? await Task.sleep(for: .milliseconds(50))
+            }
+            guard workspaceOwner == nil, isWelcomeIdle, let window = welcomeWindow, window.isVisible, window.attachedSheet == nil else { return }
             window.performClose(nil)
             if !ApplicationLifecycle.hasWorkWindow { OpenActivation.shared.makeFinderActive() }
         }
