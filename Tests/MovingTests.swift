@@ -180,6 +180,9 @@ struct DraftMovingTests {
         draft.moveItems(["Docs", "Docs/a.txt", "one.txt"], into: "Other")
         #expect(paths(draft).isSuperset(of: ["Other/Docs/Deep/b.txt", "Other/Docs/a.txt", "Other/one.txt", "Other/a.txt"]) && isWhole(draft))
         #expect(draft.selection == ["Other"], "What's out of sight leaves its folder selected")
+        draft.moveItems(["two.txt"], into: "Other/Docs/Deep")
+        #expect(paths(draft).contains("Other/Docs/Deep/two.txt") && draft.selection == ["Other"], "Or the nearest in sight that holds it")
+        draft.undoManager.undo()
         #expect(draft.undoManager.undoActionName == "Move 2 Items")
         draft.browsing.go(to: "Other/Docs/Deep")
         draft.selection = ["Other/Docs/Deep/b.txt"]
@@ -457,6 +460,20 @@ struct ArchiveMovingTests {
         #expect(session.pending.entries == base.entries && !session.isEdited)
     }
 
+    @Test func whatIsBackWhereItWasHasNotMoved() throws {
+        let temp = try TemporaryFolder()
+        defer { temp.cleanUp() }
+        let added = temp.url.appending(path: "added.txt")
+        try Data("added".utf8).write(to: added)
+        let (session, _) = session()
+        #expect(session.add([added], into: ""))
+        for path in ["two.txt", "added.txt"] {
+            #expect(session.move(try #require(session.movePlan([path], into: "Docs"))) && session.state(for: "Docs/" + path) == "Moved")
+            #expect(session.move(try #require(session.movePlan(["Docs/" + path], into: ""))))
+        }
+        #expect(session.state(for: "two.txt") == nil && session.state(for: "added.txt") == "New")
+    }
+
     @Test func theWindowKeepsItsPlaceAndSelection() throws {
         let browser = browser()
         browser.selection = ["one.txt", "two.txt"]
@@ -473,6 +490,12 @@ struct ArchiveMovingTests {
         browser.selection = ["Numbers"]
         browser.moveItems(["Numbers"], into: "Docs")
         #expect(browser.selection == ["Docs"] && browser.folder == "")
+        browser.makeFolder()
+        browser.commitRename()
+        browser.moveItems(["New Folder"], into: "Docs/Numbers")
+        #expect(browser.selection == ["Docs"] && paths(browser).contains("Docs/Numbers/New Folder"), "Or the nearest in sight that holds it")
+        browser.editingUndoManager.undo()
+        browser.editingUndoManager.undo()
         browser.navigate(to: "Docs/Numbers")
         browser.editingUndoManager.undo()
         #expect(browser.folder == "Numbers", "Where you are goes along")
@@ -692,6 +715,28 @@ struct MovingWindowTests {
         func resetSpringLoading() {}
     }
 
+    /// Behind the scroll view, neither a click nor a right-click there came to anything. Made-up clicks don't reach
+    /// SwiftUI's gestures, so this asks for the menu, which is on the same surface.
+    @Test(arguments: [BrowserModel.ViewMode.grid, .columns], [true, false])
+    func emptySpaceHasItsMenu(mode: BrowserModel.ViewMode, isNew: Bool) async throws {
+        let temp = try TemporaryFolder()
+        defer { temp.cleanUp() }
+        let draft = try await draft(in: temp), app = AppState()
+        defer { draft.close() }
+        draft.browsing.viewMode = mode
+        let url = temp.url.appending(path: "Open.zip")
+        try ZipFixture(entries: [.file("Docs/a.txt", "a"), .file("one.txt", "b")]).write(to: url)
+        let model = BrowserModel(archive: Archive(listing: try await ArchiveEngine.shared.list(url), url: url))
+        defer { model.isClosed = true }
+        model.viewMode = mode
+        let window = isNew ? TestWindow(ArchiveDraftView(draft: draft).environment(app), size: CGSize(width: 1120, height: 700))
+            : TestWindow(BrowserView(model: model).environment(app), size: CGSize(width: 1120, height: 700))
+        defer { window.close() }
+        try await window.wait("the files have the keyboard") { window.isHeld && !window.isEditingText }
+        let titles = window.menu(at: NSPoint(x: 120, y: 220))?.items.map(\.title) ?? []
+        #expect(titles.contains("New Folder") && titles.contains("Add Files…") && !titles.contains("Rename"), "\(titles)")
+    }
+
     @Test func theListsRowsMoveIntoAFolderAndFilesJoinTheOneTheyreDroppedOn() async throws {
         let temp = try TemporaryFolder()
         defer { temp.cleanUp() }
@@ -712,6 +757,8 @@ struct MovingWindowTests {
         let one = try row("one.txt"), rect = table.rect(ofRow: one), item = try #require(table.item(atRow: one))
         #expect(table.canDragRows(with: [one], at: NSPoint(x: rect.midX, y: rect.midY)))
         let writer = try #require(source.outlineView(table, pasteboardWriterForItem: item) as? NSPasteboardItem)
+        #expect(table.draggingSession(NSDraggingSession(), sourceOperationMaskFor: .outsideApplication) == [], "Finder made a file called data of it")
+        #expect(table.draggingSession(NSDraggingSession(), sourceOperationMaskFor: .withinApplication).contains(.move))
         pasteboard.clearContents()
         pasteboard.writeObjects([writer])
         DraftDrag.begin(["one.txt"], of: draft, token: try #require(writer.string(forType: DraftTableDrags.type)))

@@ -337,15 +337,16 @@ struct DraftGrid: View {
                         }
                     }
                     .padding(GridMetrics.inset)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                }
-                .background {
-                    Color.clear.contentShape(.rect)
-                        .onTapGesture {
-                            draft.finishRename()
-                            draft.selection = []
-                        }
-                        .contextMenu { DraftItemMenu(draft: draft, paths: []) }
+                    .frame(maxWidth: .infinity, minHeight: proxy.size.height, alignment: .topLeading)
+                    // Inside what scrolls, as in `ColumnScroll`.
+                    .background {
+                        Color.clear.contentShape(.rect)
+                            .onTapGesture {
+                                draft.finishRename()
+                                draft.selection = []
+                            }
+                            .contextMenu { DraftItemMenu(draft: draft, paths: []) }
+                    }
                 }
                 .onChange(of: browsing.scrollTarget) { _, target in
                     guard let target else { return }
@@ -486,7 +487,7 @@ struct DraftColumns: View {
     private func column(_ parent: String) -> some View {
         let onTheWay = Self.child(of: parent, toward: browsing.folder)
         return ScrollViewReader { scroller in
-            ScrollView {
+            ColumnScroll {
                 LazyVStack(spacing: 0) {
                     ForEach(browsing.children(of: parent)) { node in
                         let selected = draft.selection.contains(node.id)
@@ -502,6 +503,10 @@ struct DraftColumns: View {
                     }
                 }
                 .padding(.vertical, Space.xs)
+            } empty: {
+                Color.clear.contentShape(.rect)
+                    .onTapGesture { leave(for: parent) }
+                    .contextMenu { DraftItemMenu(draft: draft, paths: [], folder: parent) }
             }
             .id(parent)
             // Over a file, the drop goes into this column's folder, and the column says so.
@@ -511,11 +516,6 @@ struct DraftColumns: View {
                 guard let target, browsing.children(of: parent).contains(where: { $0.id == target }) else { return }
                 scroller.scrollTo(target)
                 browsing.scrollTarget = nil
-            }
-            .background {
-                Color.clear.contentShape(.rect)
-                    .onTapGesture { leave(for: parent) }
-                    .contextMenu { DraftItemMenu(draft: draft, paths: [], folder: parent) }
             }
         }
     }

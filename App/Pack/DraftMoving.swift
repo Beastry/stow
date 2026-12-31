@@ -98,6 +98,14 @@ extension View {
         } preview: {
             DraftDragPreview(file: node.file, name: node.name, count: draft.selection.contains(node.id) ? draft.selection.count : 1)
         }
+        .draftDragsStayInside()
+    }
+
+    /// Finder made a file called "data" of an item let go there: what a drag carries counts as a file's contents,
+    /// and has to for SwiftUI to hand it to a folder here.
+    func draftDragsStayInside() -> some View {
+        dragConfiguration(DragConfiguration(operationsWithinApp: .init(allowCopy: true, allowMove: true),
+                                            operationsOutsideApp: .init(allowCopy: false)))
     }
 
     /// Takes the draft's own items, and files from elsewhere, into `folder`.
@@ -304,6 +312,8 @@ final class DraftTableDrags: TableDataSource {
     func outlineView(_ outlineView: NSOutlineView, pasteboardWriterForItem item: Any) -> (any NSPasteboardWriting)? {
         guard let draft, draft.canArrange, draft.renamingPath == nil,
               let node = node(atRow: outlineView.row(forItem: item), in: outlineView) else { return nil }
+        // Nowhere else, as `draftDragsStayInside`, which a table doesn't heed.
+        outlineView.setDraggingSourceOperationMask([], forLocal: false)
         let writer = NSPasteboardItem()
         writer.setString(token, forType: Self.type)
         return writer

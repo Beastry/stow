@@ -351,9 +351,10 @@ final class ArchiveDraft: Identifiable {
 
     private func move(_ plan: MovePlan, replacing: Bool) {
         let (moves, replaced) = plan.moves(replacing: replacing)
-        // What's gone from sight leaves the folder it went into selected.
-        let isShown = !browsing.isSearching && browsing.shows(contentsOf: plan.folder)
-        let change = Change(moves: moves, selected: (selection.isEmpty ? Set(plan.items) : selection, isShown ? Set(moves.map(\.to)) : [plan.folder]),
+        // What's gone from sight leaves the folder it went into selected, or the nearest one in sight that holds it.
+        let isShown = !browsing.isSearching && browsing.shows(contentsOf: plan.folder), selectable = browsing.selectablePaths
+        let holder = sequence(first: plan.folder) { $0.isEmpty ? nil : PathParts.folder(of: $0) }.first(where: selectable.contains)
+        let change = Change(moves: moves, selected: (selection.isEmpty ? Set(plan.items) : selection, isShown ? Set(moves.map(\.to)) : Set([holder].compactMap(\.self))),
                             folder: isShown ? (browsing.folder, plan.folder) : nil, brings: false)
         replaceContents(with: contents(after: moves, replacing: replaced), action: MovePlan.title(for: plan.items), step: Step(change))
     }

@@ -40,6 +40,10 @@ pointer events at real speed, not a hand on a mouse):
 
 Not checked: the macOS 26 path, and VoiceOver (#93).
 
+Since #564 an archive's own items move when they're dropped on another folder of it; "no highlight and slide
+back" above holds for the folder they're in. A new archive's list has the same (`DraftTableDrags`). Both stand on
+`TableDataSource`. DESIGN.md › Grouping and moving has the rules.
+
 ## Independent archive windows — current user decision
 
 The user chose one independent window per archive on 2026-11-06. Follow

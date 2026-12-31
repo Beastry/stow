@@ -2856,6 +2856,26 @@
         }
       }
     },
+    "Removes what’s there now": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "移除那里现有的项目"
+          }
+        }
+      }
+    },
+    "Removes what’s there now, and everything inside a replaced folder": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "移除那里现有的项目，以及被替换文件夹中的全部内容"
+          }
+        }
+      }
+    },
     "New Folder": {
       "localizations": {
         "zh-Hans": {

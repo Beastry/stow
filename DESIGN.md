@@ -615,7 +615,8 @@ changes: the originals of a new archive stay, and an open one is written on Save
   back. Esc keeps "New Folder".
 - One gesture is one change and one Undo, however many items move. Undo and Redo bring back the selection, and
   the window stays with the folder it's in when that folder moves.
-- What moved is selected where it shows; otherwise the folder it went into is.
+- What moved is selected where it shows; otherwise the folder it went into is, or the nearest one in sight that
+  holds it.
 - A name that's taken where it goes asks once for all of them: Cancel, Replace, Keep Both (the default, which
   numbers them). Moved items never replace each other, and Replace isn't offered when it would take away
   what's being moved.

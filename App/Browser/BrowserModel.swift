@@ -848,7 +848,8 @@ final class BrowserModel {
         }, undoSelection: restoringSelection(from: plan.folder))
     }
 
-    /// Selects what a step brought into `folder`: the items where they show, otherwise the folder they went into.
+    /// Selects what a step brought into `folder`: the items where they show, otherwise the folder they went into
+    /// or the nearest one in sight that holds it.
     private func selectArrived(_ paths: Set<String>, in folder: String) {
         if isOnShow(folder: folder) {
             // In columns the one they're in becomes the last.
@@ -856,7 +857,8 @@ final class BrowserModel {
             select(paths.filter { archive.entry(at: $0) != nil }, scroll: true)
         } else {
             // Redone from somewhere else, it leaves what's selected there alone.
-            select(isOnShow(folder) ? [folder] : selection.filter { isOnShow($0) })
+            let shown = isOnShow(folder) ? folder : rowOnShow(over: folder)
+            select(shown.map { [$0] } ?? selection.filter { isOnShow($0) })
         }
     }
 

@@ -1119,7 +1119,8 @@ final class EditSession {
                 if Self.contains(path, in: to) { return String(localized: "Renamed") }
             case let .arrange(arrangement):
                 if arrangement.folder?.path == path { return String(localized: "New") }
-                if wayBack(from: index).target(of: path) != nil { return String(localized: "Moved") }
+                // Back where the saved archive has it, it hasn't moved; it can still be new.
+                if wayBack(from: index).target(of: path) != nil, originalPath(for: path) != path { return String(localized: "Moved") }
             case let .replace(target, _):
                 if path == target { return String(localized: "Replaced") }
             case .delete: break
