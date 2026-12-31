@@ -24,7 +24,7 @@ struct HugeArchiveTests {
         #expect(PackedEntries.entries(in: Data()) == [])
         // Both are written out by hand, so a new field that nobody added there shows here: it has no value yet.
         let listing = ArchiveListing(type: "7z", physicalSize: 7, entries: Self.everyKind, sentAhead: 6, startOffset: 1, tailSize: 2,
-                                     volumes: 3, comment: Data([1]), recovery: ZipRecovery(verified: 4, damaged: ["a"]), lacksEnd: true,
+                                     volumes: 3, comment: Data([1]), recovery: ZipRecovery(verified: 4, damaged: ["a"]), end: .damaged,
                                      route: EngineRoute(readsClones: false, isInPlace: true, reasons: ["no clones"]))
         for one: Any in [listing, Self.everyKind[4]] {
             for field in Mirror(reflecting: one).children { #expect("\(field.value)" != "nil", "\(field.label ?? "")") }
@@ -107,7 +107,7 @@ struct HugeArchiveTests {
         if kind == "tar" {
             // The damage 7-Zip names comes before the entries, so a file can be called that.
             let endless = try await list(many + [.file("Headers Error", "")], hasEnd: false)
-            #expect(endless.lacksEnd == true && endless.entries.count == many.count + 1)
+            #expect(endless.end == .unmarked && endless.entries.count == many.count + 1)
         }
     }
 

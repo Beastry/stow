@@ -20720,6 +20720,126 @@
           }
         }
       }
+    },
+    "This TAR is damaged": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "此 TAR 已损坏"
+          }
+        }
+      }
+    },
+    "More files after the archive’s end": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "压缩包结尾之后还有文件"
+          }
+        }
+      }
+    },
+    "More data after the archive’s end": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "压缩包结尾之后还有数据"
+          }
+        }
+      }
+    },
+    "Stow can’t read past the damage. Files that came after it aren’t listed here.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Stow 无法读取损坏处之后的内容，在那之后的文件没有列在这里。"
+          }
+        }
+      }
+    },
+    "This TAR marks its end after the files listed here, but more follow. That happens when one TAR is added to another, or when it’s damaged.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "此 TAR 的结束标记在这里列出的文件之后，但后面还有文件。将一个 TAR 接在另一个后面，或 TAR 已损坏时，会出现这种情况。"
+          }
+        }
+      }
+    },
+    "Something follows that Stow can’t read: a signature, for example, or a damaged part of the file.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "后面还有 Stow 无法读取的内容，例如签名，或文件中已损坏的部分。"
+          }
+        }
+      }
+    },
+    "The files before the damage were extracted. Files that came after it weren’t. The original archive was kept.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "损坏处之前的文件已解压缩，之后的文件没有。原压缩包已保留。"
+          }
+        }
+      }
+    },
+    "The files before its end were extracted, but more follow. That happens when one TAR is added to another, or when it’s damaged. The original archive was kept.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "结束标记之前的文件已解压缩，但后面还有文件。将一个 TAR 接在另一个后面，或 TAR 已损坏时，会出现这种情况。原压缩包已保留。"
+          }
+        }
+      }
+    },
+    "What came before it was extracted. Something follows that Stow can’t read: a signature, for example, or a damaged part of the file. The original archive was kept.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "在那之前的内容已解压缩。后面还有 Stow 无法读取的内容，例如签名，或文件中已损坏的部分。原压缩包已保留。"
+          }
+        }
+      }
+    },
+    "Stow read this TAR to its end without errors. The files after that weren’t checked.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Stow 已读取此 TAR 直到结束标记且未出错，之后的文件没有验证。"
+          }
+        }
+      }
+    },
+    "Stow read the file to its end without errors. What follows is something it can’t read: a signature, for example, or a damaged part of the file.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Stow 已读取此文件直到结尾且未出错。后面还有它无法读取的内容，例如签名，或文件中已损坏的部分。"
+          }
+        }
+      }
+    },
+    "No damage up to its end, but there’s more after that": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "直到结尾都没有损坏，但后面还有内容"
+          }
+        }
+      }
     }
   },
   "version": "1.0"

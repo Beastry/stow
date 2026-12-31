@@ -11,6 +11,8 @@ It is a modified executable, not the official prebuilt binary, and is not linked
 `tar-pax-headers.patch` changes TAR reading only: pax records may carry binary attribute
 values (as the macOS `tar` writes them), GNU sparse files described in pax headers extract as
 the real file, and sparse members also extract from a tar read from standard input.
+`tar-stream-end.patch` changes TAR reading only: a tar read from standard input reports a damaged
+header or a missing end as one read from a file does, and files after the end are reported.
 `hfs-hard-links.patch` changes HFS+ reading only: every name of a hard-linked file has its
 contents, and a slash in a name reads as a colon.
 

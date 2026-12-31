@@ -2474,8 +2474,8 @@ final class BrowserModel {
 
     /// What the capsule says of an extraction instead of where it went; nil when all of it is there.
     private static func title(of result: Extraction.Result, hasSelection: Bool) -> String? {
-        // Files chosen from a TAR without its end are whole; only the archive may lack some.
-        let hasChosen = hasSelection && result.report.lacksEnd == true && result.hasEverythingAsked
+        // Files chosen from a TAR are whole however it ended; only the archive may lack some.
+        let hasChosen = hasSelection && result.report.end.map { $0 != .moreData } == true && result.hasEverythingAsked
         return result.isComplete || hasChosen ? nil : result.incompleteTitle
     }
 

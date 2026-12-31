@@ -109,9 +109,14 @@ a Zstd-in-7Z decoder registration, and TAR pax reading fixes for archives made b
   and compares size and CRC-32. It stands in `LZ4.read`'s place everywhere, TARs included. Members of up to 1 MB go to
   `7zz` together, up to 16 MB in one temporary ZIP: `tarlz --no-solid` writes one for every file, and 4,000 starts took
   17 seconds each time the archive was read.
-- **TARs that aren't as 7-Zip expects them:** without the empty blocks at the end, every file is listed and then
-  an early end is reported. When the file's size fits (`SevenZip.lacksOnlyItsEnd`), it opens with a caution, read-only,
-  and extracting never counts as complete. Of several files with one name (`tar -r`) the last one is
+- **Archives that end in another way than they should (`ArchiveEnd`):** a TAR without the empty blocks at its end, with
+  a damaged header after some files, or with more files after its end mark opens with a caution, read-only, showing the
+  files up to there. All of them are whole: a file cut off in its contents is damage as before. Extracting never
+  counts as complete, so the original is kept, and Verify Archive says it. Inside gzip, XZ and the like the TAR reaches
+  `7zz` through a pipe, where upstream says nothing of all this; `tar-stream-end.patch` makes it say the same as of a
+  file. A gzip, bzip2 or XZ file with something other than zeros behind it (a signature, or a further stream that's
+  damaged) is treated the same way. A compressed file with a TAR's name but no TAR in it opens as that one file.
+- **TARs that aren't as 7-Zip expects them:** of several files with one name (`tar -r`) the last one is
   shown and extracted (`replacesRepeats`), unless replacing could lose another file. Names that aren't UTF-8
   come as U+EF80–U+EFFF, one for each byte (`addStoredNames`), and are read like those in a ZIP without the flag.
   `tar -C Docs .` on a Mac keeps the top folder's details as `._.`; they go to the folder Stow makes for the contents.

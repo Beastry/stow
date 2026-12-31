@@ -1,6 +1,6 @@
 #!/bin/zsh
 # Builds official pinned 7-Zip + Stow's bounded, decoder-only Zstd-in-7Z registration, its TAR
-# pax fixes (binary attribute values, GNU sparse files in pax headers) and hard links in HFS+ images.
+# fixes (binary attribute values, GNU sparse files in pax headers, how a TAR ended) and hard links in HFS+ images.
 # The separate LGPL executable, license and complete corresponding source ship in the XPC.
 set -euo pipefail
 cd "${0:a:h}/.."
@@ -26,8 +26,9 @@ tar -xJf "$work/$archive" -C "$work/source"
 chmod -R u+w "$work/source"
 # The official release uses CRLF. Normalize only the patched files before applying.
 for file in C/7zVersion.h C/ZstdDec.h C/ZstdDec.c CPP/7zip/Compress/ZstdDecoder.h CPP/7zip/Compress/ZstdDecoder.cpp \
-            CPP/7zip/Archive/Tar/TarIn.cpp CPP/7zip/Archive/Tar/TarItem.h CPP/7zip/Archive/Tar/TarHandler.cpp \
-            CPP/7zip/Archive/Tar/TarUpdate.cpp CPP/7zip/Archive/HfsHandler.cpp; do
+            CPP/7zip/Archive/Tar/TarIn.cpp CPP/7zip/Archive/Tar/TarIn.h CPP/7zip/Archive/Tar/TarItem.h \
+            CPP/7zip/Archive/Tar/TarHandler.cpp CPP/7zip/Archive/Tar/TarUpdate.cpp CPP/7zip/Archive/HfsHandler.cpp \
+            CPP/7zip/UI/Common/ArchiveExtractCallback.cpp CPP/7zip/UI/Console/List.cpp; do
   perl -pi -e 's/\r$//' "$work/source/$file"
 done
 for patch in $patches; do
@@ -55,6 +56,11 @@ Stow modification, 2026-12-24 (hfs-hard-links.patch), HFS+ reading only:
   them, instead of being an empty file that extracts without an error;
 - a slash in a name reads as a colon, as from APFS and as macOS itself shows it to programs,
   instead of an underscore.
+Stow modification, 2026-12-31 (tar-stream-end.patch), TAR reading only:
+- a TAR read from standard input reports a damaged header or a missing end after its last file, as
+  one read from a file does before the first, with the same exit code; upstream says nothing;
+- files that follow the end of a TAR are reported as an error, not listed or extracted;
+- standard input is read to its end, so the program writing to it can finish checking what it writes.
 Offline rebuild on macOS with Xcode command line tools: zsh ./build-stow-7zip.sh
 This builds both slices and writes ./7zz. It requires no network or Stow repository.
 The included patch documents all source edits. Archive excludes generated objects only.

@@ -30,7 +30,8 @@ nonisolated enum EngineContract {
     ///     The replies say which way the engine took (`EngineRoute`).
     /// 13: `openInStow`.
     /// 14: `EditOperation.arrange`.
-    static let version = 14
+    /// 15: `ArchiveEnd` in place of `lacksEnd`: without it, an archive with files missing would count as complete.
+    static let version = 15
 
     /// The Stow.app that `bundle`, the engine's or an extension's, is in.
     static func app(around bundle: URL) -> URL? {
@@ -160,6 +161,20 @@ nonisolated struct ListedEntry: Hashable, Sendable {
     var isSizeUnknown: Bool? = nil
 }
 
+/// How an archive ended, when there may have been more in it than Stow can read. What came before is whole, but
+/// extracting it never counts as complete, so the original is kept.
+nonisolated enum ArchiveEnd: String, Codable, Sendable {
+    /// A TAR without the empty blocks that mark its end. Some tools leave them out, and one that was cut off has none.
+    case unmarked
+    /// A TAR with something in it that should be the next file, and isn't.
+    case damaged
+    /// A TAR with more files after its end mark, as when one is added to another with `cat`.
+    case moreFiles
+    /// A compressed file with something behind it that's more than padding: a signature, or the rest of a file that was
+    /// written in pieces (`pbzip2`, `bgzip`), with a damaged start.
+    case moreData
+}
+
 nonisolated struct ArchiveListing: Sendable {
     var version = EngineContract.version
     /// 7-Zip's format name: "zip", "7z", "Rar5", "gzip", …
@@ -179,8 +194,8 @@ nonisolated struct ArchiveListing: Sendable {
     var comment: Data? = nil
     /// Set when the ZIP's list of files is damaged: `entries` are then only the files that were proven.
     var recovery: ZipRecovery? = nil
-    /// Every file in the TAR is whole, but the empty blocks that end one are missing (`SevenZip.lacksOnlyItsEnd`).
-    var lacksEnd: Bool? = nil
+    /// Every file listed is whole, but there may be more.
+    var end: ArchiveEnd? = nil
     /// Set by the engine.
     var route: EngineRoute? = nil
 }
@@ -188,7 +203,7 @@ nonisolated struct ArchiveListing: Sendable {
 /// Written out only for the entries, which travel packed.
 nonisolated extension ArchiveListing: Codable {
     private enum CodingKeys: CodingKey {
-        case version, type, physicalSize, entries, sentAhead, startOffset, tailSize, volumes, comment, recovery, lacksEnd, route
+        case version, type, physicalSize, entries, sentAhead, startOffset, tailSize, volumes, comment, recovery, end, route
     }
 
     init(from decoder: any Decoder) throws {
@@ -203,7 +218,7 @@ nonisolated extension ArchiveListing: Codable {
                   volumes: try values.decodeIfPresent(Int.self, forKey: .volumes),
                   comment: try values.decodeIfPresent(Data.self, forKey: .comment),
                   recovery: try values.decodeIfPresent(ZipRecovery.self, forKey: .recovery),
-                  lacksEnd: try values.decodeIfPresent(Bool.self, forKey: .lacksEnd),
+                  end: try values.decodeIfPresent(ArchiveEnd.self, forKey: .end),
                   route: try values.decodeIfPresent(EngineRoute.self, forKey: .route))
     }
 
@@ -219,7 +234,7 @@ nonisolated extension ArchiveListing: Codable {
         try values.encodeIfPresent(volumes, forKey: .volumes)
         try values.encodeIfPresent(comment, forKey: .comment)
         try values.encodeIfPresent(recovery, forKey: .recovery)
-        try values.encodeIfPresent(lacksEnd, forKey: .lacksEnd)
+        try values.encodeIfPresent(end, forKey: .end)
         try values.encodeIfPresent(route, forKey: .route)
     }
 }
@@ -268,11 +283,11 @@ nonisolated struct ExtractReport: Codable, Sendable {
     var macMetadata: [String: [String: Data]] = [:]
     /// What a `testOnly` request compared; nil for an extraction.
     var integrity: IntegrityReport?
-    /// These files came out of a damaged ZIP or a TAR without its end, which may have held more: never a
+    /// These files came out of a damaged ZIP or an archive with an `end`, which may have held more: never a
     /// complete extraction.
     var isRecovered: Bool? = nil
-    /// `isRecovered` because of a TAR without its end, whose files are all whole.
-    var lacksEnd: Bool? = nil
+    /// `isRecovered` because of how the archive ended. These files are all whole.
+    var end: ArchiveEnd? = nil
     /// The files already have the names in `ExtractRequest.names`; otherwise they have 7-Zip's.
     var hasShownNames: Bool? = nil
     /// Set by the engine.
