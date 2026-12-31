@@ -291,8 +291,10 @@ struct SplitArchiveEngineTests {
         let whole = output.appending(path: try #require(report.files.first))
         let intact = try Data(contentsOf: whole)
         var bytes = intact
-        // GZIP's own checksum is what tells its damage from a missing end when the sizes don't.
-        bytes[isEven && format == .tarGz ? bytes.count - 6 : bytes.count / 2] ^= 0xff
+        // GZIP's own checksum is what tells its damage from a missing end when the sizes don't. So is BZIP2's, at the
+        // start: with one byte changed in the middle, 7-Zip reads past the end in 1 archive of 500.
+        let place = format == .tarBz2 ? 10 : isEven && format == .tarGz ? bytes.count - 6 : bytes.count / 2
+        bytes[place] ^= 0xff
         try bytes.write(to: whole)
         // Even parts could be followed by another one; a short last one couldn't.
         let size = isEven ? bytes.count / 3 : 5_000
