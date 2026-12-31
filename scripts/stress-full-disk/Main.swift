@@ -40,6 +40,10 @@ enum Main {
         }
         try fill(tree, bytes: 230_000)
         try fill(extra, bytes: 50_000)
+        // A copy never takes links.
+        let plain = try folder("plain")
+        try fill(plain, bytes: 50_000)
+        try FileManager.default.removeItem(at: plain.appending(path: "shortcut"))
         let wanted = try hashes(tree), all = items(in: tree)
         func request(_ format: PackFormat, password: String? = nil, _ change: (inout CreateRequest) -> Void = { _ in }) -> CreateRequest {
             var request = CreateRequest(operationID: UUID().uuidString, archiveName: "a", format: format, level: .fastest,
@@ -105,6 +109,17 @@ enum Main {
             ("list .z01 set", nil, { _ = try await ArchiveEngine.shared.list(linked) }),
             ("verify .z01 set", nil, { try await ArchiveEngine.shared.verify(linked) }),
             ("verify ZIP", nil, { try await ArchiveEngine.shared.verify(zip) }),
+            // Where Stow gets no folder of its own on that disk, it copies there from another one.
+            ("copy a folder from the other disk", nil, {
+                let copied = place.appending(path: "copied")
+                do {
+                    let receipt = try ExclusivePublication.publishSynchronously(source: plain, to: copied)
+                    guard receipt.usedCopyFallback else { throw Problem(text: "it wasn't copied") }
+                    receipt.commit()
+                } catch let failure as ExclusivePublication.Failure { throw PublicationRecovery.engineError(failure) }
+                try? FileManager.default.removeItem(at: ballast)
+                guard try hashes(copied) == hashes(plain) else { throw Problem(text: "other files than were copied") }
+            }),
             ("add to ZIP", zip, editing(zip, password: nil, [.add(destinationFolder: "", items: ["extra"])], sent)),
             ("change a ZIP's comment", zip, {
                 let copy = place.appending(path: zip.lastPathComponent)
@@ -124,6 +139,7 @@ enum Main {
         for (name, edited, run) in operations {
             // Some need only one of the two disks, and TAR.ZST needs the encoder.
             if !isOnly, isWorking ? name.hasPrefix("change") : name.hasPrefix("list") || name.hasPrefix("verify") { continue }
+            if isWorking || isOnly, name.hasPrefix("copy") { continue }
             if name.contains("ZST"), !Zstd.isAvailable { continue }
             var kilobytes: Int64 = 0, worked = 0, full = 0, shown = 0
             func report(_ problem: String) {

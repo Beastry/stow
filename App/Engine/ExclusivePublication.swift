@@ -524,9 +524,13 @@ nonisolated enum ExclusivePublication {
                 try options.didCopyChunk?(count)
             }
         }
-        var linked = stat()
-        guard fstatat(destinationParent, targetName, &linked, AT_SYMLINK_NOFOLLOW) == 0,
-              node.fingerprint.owns(linked) else { throw Failure.rollbackIncomplete([target]) }
+        // The open file is the one Stow made, whatever number it has by now: on exFAT and FAT a file gets another
+        // one with its first bytes. On disks of 1 GB and less that shows here already. Seen in macOS 27.3.
+        var written = stat(), linked = stat()
+        guard fstat(output, &written) == 0,
+              fstatat(destinationParent, targetName, &linked, AT_SYMLINK_NOFOLLOW) == 0,
+              Fingerprint(written).owns(linked) else { throw Failure.rollbackIncomplete([target]) }
+        node.fingerprint = Fingerprint(written)
         if let companion {
             var value = stat()
             let result = fstatat(destinationParent, companion.name, &value, AT_SYMLINK_NOFOLLOW)

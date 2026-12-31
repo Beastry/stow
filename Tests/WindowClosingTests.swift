@@ -522,6 +522,26 @@ struct WindowClosingTests {
         }
     }
 
+    /// Refused while files from Finder were still being looked at: the archive opened last came forward instead of
+    /// the one used last, and the Pack sheet came up there. The long release test found it once in 300 sequences.
+    @Test func aRefusedQuitKeepsTheArchiveUsedLast() async throws {
+        try await StowWindows.run { stow in
+            let app = stow.app
+            let (first, window) = try await stow.show("First.zip", in: .first)
+            let (second, _) = try await stow.show("Second.zip", in: .another)
+            first.presentArchive()
+            app.pack([try stow.archive("Loose.zip")])
+            #expect(app.isBusy)
+            app.presentWhatRuns()
+            #expect(app.mostRecentArchiveSession === first)
+            try await stow.until("the Pack sheet") { first.packRequest != nil || second.packRequest != nil }
+            #expect(first.packRequest != nil && second.packRequest == nil)
+            try await stow.until("it's up") { window.attachedSheet != nil }
+            first.packRequest = nil
+            try await stow.until("it has closed") { window.attachedSheet == nil }
+        }
+    }
+
     /// Both ask on the welcome then, and the second question answered the first with nothing.
     @Test func aQuestionWaitsForTheOneTheWelcomeAsks() async throws {
         try await StowWindows.run { stow in

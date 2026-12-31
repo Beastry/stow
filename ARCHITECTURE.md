@@ -123,7 +123,10 @@ a Zstd-in-7Z decoder registration, and TAR pax reading fixes for archives made b
     something in it, and an empty file is looked at again right before. Up to 0.1.26 everything was copied a second time
     instead. That lost against links, refused FAT altogether, and took ten times as long with many small
     files. The copy is still there for an item from another disk, and where a folder can't be replaced at all;
-    its partial output is visible while it's written.
+    its partial output is visible while it's written. Up to 0.1.28 it failed on exFAT and FAT disks of 1 GB and
+    less (seen on disk images in macOS 27.3; from 2 GB on, and on a real 512 GB one, it worked). A file gets another
+    number (inode) there with its first bytes. On small disks that shows at once, and Stow took the file for somebody
+    else's. What's under the name is now compared with the file Stow has open.
   - *Accented names on exFAT* (`ExFATNames`). macOS lists them in one spelling and deletes them only under the one
     they were written with, so a folder with "Über uns.md" from an archive in it could be renamed but not deleted,
     and Stow's staging stayed behind. Everything gets the name it's listed under before it's put in place.

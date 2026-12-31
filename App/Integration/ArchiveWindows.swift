@@ -107,7 +107,8 @@ extension AppState {
     }
 
     func presentArchive() {
-        workspace.lastArchiveSessionID = sessionID
+        // The welcome has no archive. Asked to come up while one is open, it brings forward the one used last.
+        if workspaceOwner != nil || usesBrowserWindow || glance.isShown { workspace.lastArchiveSessionID = sessionID }
         if glance.isShown {
             glance.bringForward()
         } else if browser != nil, !browserWindowIsOpen,
