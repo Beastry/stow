@@ -4,7 +4,7 @@ Where Stow is, what's left to reach — and pass — ArcZip Pro's feature set, a
 tested yet. Feature-by-feature status lives in [PARITY.md](PARITY.md); the design rules every item
 must follow are in [DESIGN.md](DESIGN.md).
 
-*Last updated 2026-12-28, for the 0.1.28 release. Tracking: [#39](https://github.com/Beastry/stow/issues/39); native acceptance: [#38](https://github.com/Beastry/stow/issues/38); next features: [#444](https://github.com/Beastry/stow/issues/444).*
+*Last updated 2026-12-30, for the 0.1.29 release. Tracking: [#39](https://github.com/Beastry/stow/issues/39); native acceptance: [#38](https://github.com/Beastry/stow/issues/38); next features: [#444](https://github.com/Beastry/stow/issues/444).*
 
 ---
 
@@ -39,7 +39,7 @@ Glance, Tray, Settings, onboarding and Simplified Chinese are also built; [PARIT
 distinguishes working features from those still awaiting macOS verification. Open Recent uses real
 bookmark history, and Glance now has optional colourful window controls (off by default).
 
-**Released:** notarized **v0.1.27 (954)** is the latest published release; see
+**Released:** notarized **v0.1.28 (959)** is the latest published release; see
 [GitHub Releases](https://github.com/Beastry/stow/releases) and [RELEASING.md](RELEASING.md). Sparkle
 updates between published releases have been exercised on one Mac since 0.1.17, installed silently and
 with a language restart. That is current-machine evidence, not a clean-Mac acceptance pass.
@@ -64,6 +64,13 @@ extracting to and packing on FAT32 and exFAT disks (#559), and one message for e
 Stow is opened again (#561). *Check for Updates…* while Stow checks by itself (#560). A wrong password for a 7z
 archive is no longer taken for damage (#563), nor damage for a wrong password, and whole files come out of a damaged
 7z (#573).
+
+**In 0.1.29:** grouping and moving items in new and open archives (#564), presets that pack at once from Finder's
+menu (#567), a shorter standard menu for archives and Cancel that goes back to Finder (#572), a question before a file
+is packed that changed after it was added (#565), a name several files share (#566) and *Extract Next* (#568). An app
+that isn't whole no longer replaces one that works (#579), extracted files have the download's mark before anyone sees
+them (#581), and damaged LZMA and PPMd files in ZIPs are called damaged (#584). A long test on a Mac now comes before
+every release (#575), with extraction times (#571) and everyday tasks (#570) in it.
 
 **Current remaining work:** the environment and hand-test matrix (#38) and media/video delivery (#69).
 Dedicated VoiceOver acceptance (#93) remains explicitly deferred. The Homebrew tap
