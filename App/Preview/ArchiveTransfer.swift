@@ -30,6 +30,9 @@ final class ArchiveTransfer {
     let archive: Archive
     let entries: [ArchiveEntry]
     let identity: FileIdentity?
+    /// Asked for every step of a drag over the archive the entries are from.
+    private lazy var paths = Set(entries.map(\.path))
+    private lazy var folders = Set(entries.map(\.parent))
 
     init(source: BrowserModel, entries: [ArchiveEntry]) {
         self.source = source
@@ -63,6 +66,12 @@ final class ArchiveTransfer {
               let token = activeToken, let transfer = pending[token],
               transfer.source === source, transfer.sourceIsCurrent else { return nil }
         return transfer.entries
+    }
+
+    /// Whether the drag in progress would take items of `source` to another folder of it (#564).
+    static func wouldMove(in source: BrowserModel, to folder: String) -> Bool {
+        guard activeEntries(from: source) != nil, let transfer = activeToken.flatMap({ pending[$0] }) else { return false }
+        return MovePlan.wouldMove(transfer.paths, from: transfer.folders, into: folder)
     }
 
     static func finish(_ token: String?) {

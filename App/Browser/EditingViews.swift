@@ -46,6 +46,8 @@ struct RenameField: NSViewRepresentable {
     @Binding var text: String
     let commit: () -> Void
     let cancel: () -> Void
+    /// The keyboard went elsewhere, for those who don't watch the clicks around the field.
+    var left: () -> Void = {}
 
     /// The click being handled landed in a name's field: it places the cursor there, and isn't a
     /// click on the files.
@@ -85,7 +87,11 @@ struct RenameField: NSViewRepresentable {
         init(_ parent: RenameField) { self.parent = parent; taken = parent.text }
         func controlTextDidChange(_ notification: Notification) { take(notification) }
         /// A word that was still being composed isn't a change until here.
-        func controlTextDidEndEditing(_ notification: Notification) { take(notification) }
+        func controlTextDidEndEditing(_ notification: Notification) {
+            take(notification)
+            // Not while the view that takes the field away is being updated.
+            DispatchQueue.main.async { [parent] in parent.left() }
+        }
         private func take(_ notification: Notification) {
             guard let text = (notification.object as? NSTextField)?.stringValue, text != taken else { return }
             taken = text
@@ -414,9 +420,10 @@ extension EditSession {
     }
 }
 
-private struct ArchiveDrop: ViewModifier {
+private struct ArchiveDrop<Edge: Shape>: ViewModifier {
     let model: BrowserModel
     let folder: String
+    let edge: Edge
     /// The files surface: also lit while the list's table takes a drop into the folder on show.
     let isSurface: Bool
     @State private var targeted = false
@@ -426,7 +433,7 @@ private struct ArchiveDrop: ViewModifier {
                     delegate: ArchiveDropDelegate(model: model, folder: folder, targeted: $targeted))
             .overlay {
                 if targeted || (isSurface && model.listDropTargetsFolder) {
-                    RoundedRectangle(cornerRadius: 8).stroke(.tint, lineWidth: 2).allowsHitTesting(false)
+                    edge.stroke(.tint, lineWidth: 2).allowsHitTesting(false)
                 }
             }
     }
@@ -437,10 +444,10 @@ private struct ArchiveDropDelegate: DropDelegate {
     let folder: String
     @Binding var targeted: Bool
 
-    /// No highlight for a drop that would do nothing (this archive's own items).
+    /// No highlight for a drop that would do nothing (this archive's own items where they are already).
     func validateDrop(info: DropInfo) -> Bool {
         DragActivity.touch()
-        return model.acceptsDrop()
+        return model.acceptsDrop(into: folder)
     }
     func dropEntered(info: DropInfo) { targeted = true }
     func dropExited(info: DropInfo) {
@@ -449,7 +456,7 @@ private struct ArchiveDropDelegate: DropDelegate {
     }
     func dropUpdated(info: DropInfo) -> DropProposal? {
         DragActivity.touch()
-        return DropProposal(operation: .copy)
+        return DropProposal(operation: model.isDraggingOwnItems ? .move : .copy)
     }
 
     func performDrop(info: DropInfo) -> Bool {
@@ -490,16 +497,22 @@ private struct ArchiveDropDelegate: DropDelegate {
 }
 
 extension BrowserModel {
-    /// Whether the drag in progress would add anything here. This archive's own items dragged
-    /// back in would not, nor would the archive itself, so they get no highlight and slide back.
-    func acceptsDrop() -> Bool {
+    /// The drag in progress comes from this archive: it moves its items, and copies nothing.
+    var isDraggingOwnItems: Bool { ArchiveTransfer.activeSource === self }
+
+    /// Whether the drag in progress would do anything in `folder`. This archive's own items move to another folder
+    /// of it (#564); the folder they're in, and one that's among them, get no highlight and they slide back. So does
+    /// the archive itself.
+    func acceptsDrop(into folder: String) -> Bool {
         if let archive = SavedArchiveDrag.current?.offer.url, archive == levels.first?.archive.source?.url { return false }
-        return ArchiveTransfer.activeSource.map { $0 !== self } ?? true
+        guard isDraggingOwnItems else { return true }
+        return editSession.format != nil && !isListing && !editSession.isSaving && !resolvingImport
+            && ArchiveTransfer.wouldMove(in: self, to: folder)
     }
 
-    /// Whether an AppKit drag would add anything here (see `acceptsDrop()`).
-    func acceptsDrop(from pasteboard: NSPasteboard) -> Bool {
-        guard acceptsDrop() else { return false }
+    /// Whether an AppKit drag would do anything there (see `acceptsDrop(into:)`).
+    func acceptsDrop(from pasteboard: NSPasteboard, into folder: String) -> Bool {
+        guard acceptsDrop(into: folder) else { return false }
         if ArchiveTransfer.activeSource != nil { return true }
         // A private token outside the current native gesture is stale or foreign.
         guard pasteboard.availableType(from: [NSPasteboard.PasteboardType(ArchiveTransfer.typeIdentifier)]) == nil else { return false }
@@ -543,13 +556,14 @@ extension View {
     }
 
     /// Drops into `folder`. Disabled, the view isn't a target of its own and the one around it takes the drop.
-    @ViewBuilder func archiveDrop(model: BrowserModel, folder: String, isEnabled: Bool = true) -> some View {
-        if isEnabled { modifier(ArchiveDrop(model: model, folder: folder, isSurface: false)) } else { self }
+    @ViewBuilder func archiveDrop(model: BrowserModel, folder: String, isEnabled: Bool = true,
+                                  edge: some Shape = RoundedRectangle(cornerRadius: 8)) -> some View {
+        if isEnabled { modifier(ArchiveDrop(model: model, folder: folder, edge: edge, isSurface: false)) } else { self }
     }
 
     /// The whole files surface: drops into the folder on show, including through the list's table.
     func archiveSurfaceDrop(model: BrowserModel) -> some View {
-        modifier(ArchiveDrop(model: model, folder: model.folder, isSurface: true))
+        modifier(ArchiveDrop(model: model, folder: model.folder, edge: RoundedRectangle(cornerRadius: 8), isSurface: true))
     }
 }
 

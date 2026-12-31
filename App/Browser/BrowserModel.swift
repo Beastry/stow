@@ -303,7 +303,13 @@ final class BrowserModel {
     }
 
     func receiveTransfer(_ transfer: ArchiveTransfer, into folder: String, level destination: Level) {
-        guard transfer.source !== self, transfer.sourceIsCurrent, !isClosed,
+        if transfer.source === self {
+            guard transfer.sourceIsCurrent, level === destination else { return }
+            dragOut.forgetSelection()
+            moveItems(transfer.entries.map(\.path), into: folder)
+            return
+        }
+        guard transfer.sourceIsCurrent, !isClosed,
               level === destination, destination.edits.requireEditable(), !isTransferring else { return }
         if case .running = activity?.phase { return }
         activityTask?.cancel()
@@ -493,8 +499,12 @@ final class BrowserModel {
     }
 
     var editSession: EditSession { level.edits }
-    var renamingPath: String?
+    var renamingPath: String? { didSet { if renamingPath != folderBeingNamed { folderBeingNamed = nil } } }
     var renameText = ""
+    /// The folder just made, until it has its name: that's one step with making it (#564).
+    @ObservationIgnored private var folderBeingNamed: String?
+    /// What the Move To window is open for.
+    var moveRequest: MoveRequest?
     weak var editingWindow: NSWindow? {
         didSet { updateRepresentedURL() }
     }
@@ -533,21 +543,24 @@ final class BrowserModel {
                 && !target.edits.isSaving && !target.edits.changedOnDisk
             previousAmendments = target.edits.amendments
             let common = zip(previousOperations, nextOperations).prefix { pair in pair.0 == pair.1 }.count
-            let reversedRenames = previousOperations.dropFirst(common).reversed().compactMap { operation -> EditOperation? in
-                if case let .rename(from, to) = operation { return .rename(from: to, to: from) }
-                return nil
+            let moves: [EditOperation]
+            if target.edits.isSaving {
+                moves = []
+            } else if case let (.arrange(old)?, .arrange(new)?) = (previousOperations.last, nextOperations.last),
+                      let before = old.folder, let now = new.folder, before.source == now.source, before.path != now.path {
+                // The folder that was just made got its name, and what's in it stays there.
+                moves = [.rename(from: before.path, to: now.path)]
+            } else {
+                moves = previousOperations.dropFirst(common).reversed().compactMap(\.movingBack) + Array(nextOperations.dropFirst(common))
             }
-            let moves = target.edits.isSaving ? [] : reversedRenames + Array(nextOperations.dropFirst(common))
             previousOperations = nextOperations
             if isRoot { self.externalEdits.entriesMoved(moves) }
+            let mapped = EditSession.mapping(through: moves)
             if self.level === target {
-                self.folder = EditSession.map(path: self.folder, through: moves)
-                self.selection = Set(self.selection.map { EditSession.map(path: $0, through: moves) })
+                self.folder = mapped(self.folder)
+                self.selection = Set(self.selection.map(mapped))
             }
-            if !moves.isEmpty, !target.expanded.isEmpty {
-                target.expanded = Set(target.expanded.map { EditSession.map(path: $0, through: moves) })
-            }
-            func mapped(_ path: String) -> String { EditSession.map(path: path, through: moves) }
+            if !moves.isEmpty, !target.expanded.isEmpty { target.expanded = Set(target.expanded.map(mapped)) }
             let chains = self.history.map(\.levels) + [self.levels]
             var updatedChildren: Set<UUID> = []
             for chain in chains {
@@ -773,15 +786,108 @@ final class BrowserModel {
         guard !isListing else { return }
         guard let path = renamingPath else { return }
         RenameField.finishComposing()
-        let parent = ArchiveEntry.parent(of: path)
-        let newPath = parent.isEmpty ? renameText : parent + "/" + renameText
-        editSession.rename(path, to: renameText)
+        let newPath = MovePlan.path(of: renameText, in: ArchiveEntry.parent(of: path))
+        if folderBeingNamed == path { editSession.nameMadeFolder(path, to: renameText) } else { editSession.rename(path, to: renameText) }
         guard editSession.message == nil else { return }
         renamingPath = nil
         selection = [newPath]
         // Arrow keys go on from here under its new name; from the old one they started over at the top.
         anchor = newPath
         cursor = newPath
+    }
+
+    // MARK: - Moving and grouping (#564)
+
+    /// Makes a folder in the one on show, or around `entries` where they are, and has it named in place.
+    func makeFolder(in place: String? = nil, holding entries: [ArchiveEntry] = []) {
+        guard !isListing, !resolvingImport, finishRename(), editSession.requireEditable() else { return }
+        let paths = entries.map(\.path).filter { archive.entry(at: $0) != nil }
+        guard entries.isEmpty || !paths.isEmpty else { return }
+        let parent = paths.isEmpty ? place ?? folder : MovePlan.commonFolder(of: MovePlan.outermost(paths))
+        let target = level
+        guard let path = editSession.makeFolder(in: parent, holding: paths, select: { [weak self, weak target] made in
+            guard let self, let target, self.level === target else { return }
+            self.selectArrived([made], in: ArchiveEntry.parent(of: made))
+        }, undoSelection: restoringSelection(from: parent)) else { return }
+        // A search shows matches from everywhere, and the new folder may not be one.
+        if !isOnShow(path) { navigate(to: parent, selecting: [path]) }
+        folderBeingNamed = path
+        renamingPath = path
+        renameText = PathParts.name(of: path)
+    }
+
+    /// Moves items to another folder of this archive, once it's settled what happens to names that are taken there.
+    @discardableResult
+    func moveItems(_ paths: [String], into folder: String,
+                   present: @escaping (Prompt, NSWindow?) async -> Prompt.Answer = Prompts.present) -> Task<Void, Never>? {
+        guard !isClosed, !isListing, !resolvingImport, finishRename(), let plan = editSession.movePlan(paths, into: folder) else { return nil }
+        guard !plan.clashes.isEmpty else {
+            stageMove(plan, replacing: false)
+            return nil
+        }
+        let target = level, archiveID = target.archive.id, operations = target.edits.operations
+        resolvingImport = true
+        return Task {
+            let prompt = Prompt.moveConflict(plan, in: folder.isEmpty ? target.archive.name : PathParts.name(of: folder),
+                                             replacesFolder: target.edits.replacesFolder(plan),
+                                             undoNote: String(localized: "You can undo either one. Nothing changes on disk until you save."))
+            let answer = await present(prompt, editingWindow)
+            resolvingImport = false
+            // The plan holds for the archive as it was when the question came up.
+            guard !isClosed, level === target, target.archive.id == archiveID, target.edits.operations == operations,
+                  let replacing = prompt.replaces(answer) else { return }
+            stageMove(plan, replacing: replacing)
+        }
+    }
+
+    private func stageMove(_ plan: MovePlan, replacing: Bool) {
+        let target = level
+        target.edits.move(plan, replacing: replacing, select: { [weak self, weak target] paths in
+            guard let self, let target, self.level === target else { return }
+            self.selectArrived(paths, in: plan.folder)
+        }, undoSelection: restoringSelection(from: plan.folder))
+    }
+
+    /// Selects what a step brought into `folder`: the items where they show, otherwise the folder they went into.
+    private func selectArrived(_ paths: Set<String>, in folder: String) {
+        if isOnShow(folder: folder) {
+            // In columns the one they're in becomes the last.
+            if shownAs == .columns, self.folder != folder { self.folder = folder }
+            select(paths.filter { archive.entry(at: $0) != nil }, scroll: true)
+        } else {
+            // Redone from somewhere else, it leaves what's selected there alone.
+            select(isOnShow(folder) ? [folder] : selection.filter { isOnShow($0) })
+        }
+    }
+
+    /// What a step's Undo selects again, unless people have gone elsewhere since. In columns the step itself may
+    /// have gone to where it put things, `arrival`.
+    private func restoringSelection(from arrival: String) -> () -> Void {
+        let selection = selection, folder = folder
+        return { [weak self, weak target = level] in
+            guard let self, let target, self.level === target,
+                  self.folder == folder || self.shownAs == .columns && self.folder == arrival else { return }
+            if self.folder != folder { self.folder = folder }
+            self.select(selection.filter { target.archive.entry(at: $0) != nil })
+        }
+    }
+
+    /// Whether the items of `folder` show: columns have the folders on the way as well.
+    private func isOnShow(folder: String) -> Bool {
+        shownAs == .columns && !isSearching ? folder.isEmpty || PathParts.contains(self.folder, in: folder) : !isSearching && showsContents(of: folder)
+    }
+
+    private func isOnShow(_ path: String) -> Bool { positions[path] != nil || isOnShow(folder: ArchiveEntry.parent(of: path)) }
+
+    /// Opens the Move To window for items of this archive: any folder in it, from the keyboard.
+    func chooseMove(_ entries: [ArchiveEntry]) {
+        guard !isListing, !resolvingImport, finishRename(), editSession.requireEditable() else { return }
+        let paths = MovePlan.outermost(entries.map(\.path).filter { archive.entry(at: $0) != nil })
+        guard !paths.isEmpty else { return }
+        if let reason = editSession.refusal(for: paths) { editSession.message = reason; return }
+        moveRequest = MoveRequest(items: paths, archiveName: archive.name, folders: archive.index.folders.lazy.filter { !$0.isHelper }.map(\.path)) { [weak self] folder in
+            self?.moveItems(paths, into: folder)
+        }
     }
 
     func chooseReplacement(_ entry: ArchiveEntry) {

@@ -107,6 +107,7 @@ private struct Column: View {
                     .onTapGesture {
                         if model.clickEmptySpace(inColumn: parent) { onTap() }
                     }
+                    .contextMenu { FolderMenu(model: model, folder: parent) }
             }
             // A column that opens on something selected starts there.
             .onTarget(\.scrollTarget, of: model) { target in
@@ -257,6 +258,8 @@ struct Breadcrumbs: View {
         }
         .buttonStyle(PathButtonStyle())
         .help(help(segment))
+        // The way out for items that are dragged: any folder they're in, up to the top (#564).
+        .archiveDrop(model: model, folder: segment.folder, isEnabled: segment.levelCount == model.levels.count, edge: .capsule)
         // Where you are keeps its place; it's the one that may truncate.
         .layoutPriority(isLast ? 0 : 1)
     }

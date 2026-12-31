@@ -44,6 +44,54 @@ nonisolated enum EditOperation: Codable, Hashable, Sendable {
     case replace(path: String, item: String)
     case delete(paths: [String])
     case rename(from: String, to: String)
+    case arrange(Arrangement)
+
+    /// Entries that go to other places in the archive at once, for one step to undo (#564).
+    struct Arrangement: Codable, Hashable, Sendable {
+        struct Move: Codable, Hashable, Sendable {
+            var from: String
+            var to: String
+        }
+
+        struct Folder: Codable, Hashable, Sendable {
+            var path: String
+            /// The empty folder on disk it's added from.
+            var source: String
+        }
+
+        /// A new one, there before anything moves: often into it.
+        var folder: Folder?
+        /// None of these is inside another.
+        var moves: [Move] = []
+        /// What makes way for them, with everything in it.
+        var replacing: [String] = []
+    }
+}
+
+/// Where paths are after some of them, each with everything in it, went elsewhere at once.
+nonisolated struct PathMoves: Sendable {
+    private let targets: [String: String]
+
+    /// No path here is inside another.
+    init(_ moves: some Sequence<(from: String, to: String)>) {
+        targets = Dictionary(moves.map { ($0.from, $0.to) }, uniquingKeysWith: { first, _ in first })
+    }
+
+    init(_ moves: [EditOperation.Arrangement.Move]) { self.init(moves.map { (from: $0.from, to: $0.to) }) }
+
+    /// Nil when it stayed. As quick with many moves as with one.
+    func target(of path: String) -> String? {
+        if targets.isEmpty { return nil }
+        if let target = targets[path] { return target }
+        var folder = PathParts.folder(of: path)
+        while !folder.isEmpty {
+            if let target = targets[folder] { return target + (PathParts.rest(of: path, after: folder) ?? "") }
+            folder = PathParts.folder(of: folder)
+        }
+        return nil
+    }
+
+    func callAsFunction(_ path: String) -> String { target(of: path) ?? path }
 }
 
 nonisolated struct EditRequest: Codable, Sendable {
@@ -241,6 +289,48 @@ nonisolated enum EditPlan {
                 tree.insert(Node(entry: entry, item: source.path))
             }
         }
+        /// Takes an entry, and everything in it, to another path.
+        func relocate(_ from: String, to: String) throws(EngineError) {
+            try validate(from)
+            try validate(newName: to)
+            guard tree.nodes[from] != nil else { throw refuse(String(localized: "An edit refers to an entry that no longer exists.")) }
+            guard !inside(to, from), tree.nodes[to] == nil, parentIsSafe(to) else {
+                throw refuse(String(localized: "A rename target already exists or is inside its source."))
+            }
+            guard !tree.all(at: from).contains(where: { $0.entry.rawPath != nil }) else {
+                throw refuse(String(localized: "This name uses an unknown text encoding, so Stow can’t rename or delete it safely."))
+            }
+            func move(_ from: String, to: String) {
+                let moved = tree.all(at: from)
+                tree.remove(from)
+                for var node in moved {
+                    node.entry.path = to + (PathParts.rest(of: node.entry.path, after: from) ?? "")
+                    tree.insert(node, order: node.order)
+                }
+            }
+            let details = companions(of: from)
+            // Details nothing has any more, under the name this one gets.
+            for path in companions(of: to) { tree.remove(path) }
+            move(from, to: to)
+            for (old, new) in zip(Self.companions(of: from), Self.companions(of: to)) where details.contains(old) {
+                // The longest names leave no room for the "._" of the details.
+                if PathParts.name(of: new).utf16.count > PathParts.longestName { tree.remove(old) } else { move(old, to: new) }
+            }
+        }
+        /// An empty folder with an entry of its own, so that it's there with nothing in it.
+        func make(_ folder: EditOperation.Arrangement.Folder) throws(EngineError) {
+            try validate(newName: folder.path)
+            try validate(folder.source)
+            guard !PathParts.hasSlash(folder.source) else {
+                throw refuse(String(localized: "Added items must have top-level staging names."))
+            }
+            var entry = staged[folder.source]?.first { $0.path == folder.source } ?? ListedEntry(path: "", isFolder: true, size: 0)
+            guard tree.nodes[folder.path] == nil, parentIsSafe(folder.path), entry.isFolder, !entry.isSymlink else {
+                throw refuse(String(localized: "An edit would overwrite an existing path or write inside a file."))
+            }
+            entry.path = folder.path
+            tree.insert(Node(entry: entry, item: folder.source))
+        }
         for op in ops {
             switch op {
             case let .add(folder, items):
@@ -274,31 +364,11 @@ nonisolated enum EditPlan {
             case let .delete(paths):
                 try remove(paths)
             case let .rename(from, to):
-                try validate(from)
-                try validate(newName: to)
-                guard tree.nodes[from] != nil else { throw refuse(String(localized: "An edit refers to an entry that no longer exists.")) }
-                guard !inside(to, from), tree.nodes[to] == nil, parentIsSafe(to) else {
-                    throw refuse(String(localized: "A rename target already exists or is inside its source."))
-                }
-                guard !tree.all(at: from).contains(where: { $0.entry.rawPath != nil }) else {
-                    throw refuse(String(localized: "This name uses an unknown text encoding, so Stow can’t rename or delete it safely."))
-                }
-                func move(_ from: String, to: String) {
-                    let moved = tree.all(at: from)
-                    tree.remove(from)
-                    for var node in moved {
-                        node.entry.path = to + (PathParts.rest(of: node.entry.path, after: from) ?? "")
-                        tree.insert(node, order: node.order)
-                    }
-                }
-                let details = companions(of: from)
-                // Details nothing has any more, under the name this one gets.
-                for path in companions(of: to) { tree.remove(path) }
-                move(from, to: to)
-                for (old, new) in zip(Self.companions(of: from), Self.companions(of: to)) where details.contains(old) {
-                    // The longest names leave no room for the "._" of the details.
-                    if PathParts.name(of: new).utf16.count > PathParts.longestName { tree.remove(old) } else { move(old, to: new) }
-                }
+                try relocate(from, to: to)
+            case let .arrange(arrangement):
+                try remove(arrangement.replacing)
+                if let folder = arrangement.folder { try make(folder) }
+                for move in arrangement.moves { try relocate(move.from, to: move.to) }
             }
         }
     }

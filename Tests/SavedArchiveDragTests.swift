@@ -126,12 +126,12 @@ struct SavedArchiveDragTests {
     /// The archive isn't added to itself; any other archive takes it like a file from Finder.
     @Test func itsOwnWindowTakesNoDrop() throws {
         let file = try TemporaryArchive(), other = try TemporaryArchive(name: "Other.zip")
-        #expect(file.model.acceptsDrop())
+        #expect(file.model.acceptsDrop(into: ""))
         let drag = try #require(file.model.savedArchiveDrag())
         drag.started()
         defer { drag.finished() }
-        #expect(!file.model.acceptsDrop())
-        #expect(other.model.acceptsDrop())
+        #expect(!file.model.acceptsDrop(into: ""))
+        #expect(other.model.acceptsDrop(into: ""))
     }
 
     // MARK: The badge

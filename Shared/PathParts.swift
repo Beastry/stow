@@ -40,6 +40,14 @@ nonisolated enum PathParts {
         return isFolder || ending.isEmpty || stem.isEmpty ? "\(name) \(attempt)" : "\(stem) \(attempt).\(ending)"
     }
 
+    /// Whether `name` is what `numbered` makes of `original`.
+    static func isNumbered(_ name: String, from original: String, isFolder: Bool) -> Bool {
+        let ending = isFolder ? "" : (original as NSString).pathExtension
+        let stem = ending.isEmpty ? name : (name as NSString).deletingPathExtension
+        guard let number = stem.split(separator: " ").last.flatMap({ Int($0) }), number > 1 else { return false }
+        return numbered(original, number, isFolder: isFolder) == name
+    }
+
     /// Where `path` is inside `root`, seen from there; nil for `root` itself and for a path elsewhere.
     static func path(of path: String, inside root: String) -> String? {
         guard let rest = rest(of: path, after: root), rest.utf8.count > 1 else { return nil }

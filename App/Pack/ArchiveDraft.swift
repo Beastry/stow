@@ -14,7 +14,8 @@ final class ArchiveDraft: Identifiable {
     private(set) var leftOut: [PackRequest.LeftOut] = []
     private let rules: () -> PackExclusions
     private var addedWith = PackExclusions()
-    var selection: Set<String> = []
+    /// Selecting something else ends a rename, as a click beside the name does.
+    var selection: Set<String> = [] { didSet { if let renamingPath, !selection.contains(renamingPath) { finishRename() } } }
     private(set) var isImporting = false
     private(set) var isSaving = false
     private(set) var isChoosingSources = false
@@ -40,6 +41,23 @@ final class ArchiveDraft: Identifiable {
     private var generation = 0
     private var isClosed = false
     private var scopes: [URL] = []
+    /// The item whose name is being edited, and what's in its field.
+    private(set) var renamingPath: String?
+    var renameText = ""
+    /// The folder just made, until it has its name: that's one step with making it (#564).
+    @ObservationIgnored private var folderBeingNamed: (path: String, step: Step)?
+    @ObservationIgnored private var refusedName: String?
+    /// Behind the folders people made here (`MadeFolder`).
+    @ObservationIgnored private var madeFolders: [URL] = []
+    /// What the Move To window is open for.
+    var moveRequest: MoveRequest?
+    /// What an add just brought in, or Undo put back.
+    private(set) var arrival: Arrival?
+
+    struct Arrival: Equatable {
+        let id = UUID()
+        let paths: Set<String>
+    }
 
     struct Configuration {
         var options: PackOptions
@@ -67,6 +85,30 @@ final class ArchiveDraft: Identifiable {
         var leftOut: [PackRequest.LeftOut] = []
     }
 
+    typealias Move = MovePlan.Move
+
+    /// What a step does besides changing the contents. Undo does it the other way round.
+    private struct Change {
+        /// Items that are only elsewhere now: where the window looks and what's selected goes along.
+        var moves: [Move] = []
+        /// What's selected before and after, and the folder on show in columns.
+        var selected: (before: Set<String>, after: Set<String>)?
+        var folder: (before: String, after: String)?
+        /// New items are shown arriving.
+        var brings = true
+
+        var reversed: Change {
+            Change(moves: moves.map { Move(from: $0.to, to: $0.from) }, selected: selected.map { ($0.after, $0.before) },
+                   folder: folder.map { ($0.after, $0.before) }, brings: brings)
+        }
+    }
+
+    /// One in the Undo history. A folder's name comes after the step that made it, and changes that.
+    private final class Step {
+        var change: Change
+        init(_ change: Change) { self.change = change }
+    }
+
     init(options: PackOptions = PackPreferences.options(), rules: @escaping () -> PackExclusions = { .load() }) {
         initialOptions = options
         self.rules = rules
@@ -79,24 +121,27 @@ final class ArchiveDraft: Identifiable {
         }
     }
 
+    /// Asks for files and adds them to the folder on show.
     func chooseSources() {
         guard !isImporting, !isChoosingSources, !isSaving, !isClosed else { return }
         isChoosingSources = true
+        let destination = browsing.folder
         Task {
             let urls = await PackDestination.chooseSources(forAdding: true)
             isChoosingSources = false
-            await add(urls)
+            await add(urls, into: destination)
         }
     }
 
     @discardableResult
-    func receivePromises(_ providers: [NSItemProvider], into folder: URL = OtherAppFiles.receivedFolder) -> Task<Void, Never>? {
+    func receivePromises(_ providers: [NSItemProvider], addingTo destination: String = "",
+                         into folder: URL = OtherAppFiles.receivedFolder) -> Task<Void, Never>? {
         guard !isImporting, !isChoosingSources, !isSaving, !isClosed else { return nil }
         isChoosingSources = true
         return Task {
             let received = await OtherAppFiles.receive(providers, into: folder)
             isChoosingSources = false
-            await add(received.urls)
+            await add(received.urls, into: destination)
             // After `add`, which clears the last message. One of its own says that nothing was added.
             if let failure = received.failure, !isClosed, received.urls.isEmpty || problem == nil {
                 problem = failure.title + "\n" + failure.advice
@@ -134,8 +179,9 @@ final class ArchiveDraft: Identifiable {
     }
 
     /// A failed or cancelled import is atomic; previous draft rows stay intact.
-    func add(_ urls: [URL]) async {
+    func add(_ urls: [URL], into folder: String = "") async {
         guard !isImporting, !isSaving, !isClosed else { return }
+        finishRename()
         let existing = Set(files.compactMap(\.source).map(\.standardizedFileURL))
         var seen = existing
         let urls = urls.filter { seen.insert($0.standardizedFileURL).inserted }
@@ -156,7 +202,9 @@ final class ArchiveDraft: Identifiable {
             let incoming = try await task.value
             try Task.checkCancellation()
             guard token == generation, !isClosed else { return }
-            var taken = Set(files.compactMap { PathParts.first(of: $0.path).map { PathParts.diskKey(String($0)) } })
+            // Nothing here changes while files are read, but what was asked for may not have been a folder.
+            let folder = browsing.nodes[folder]?.file.isFolder == true ? folder : ""
+            var taken = Set(names(in: folder).keys)
             var mapped: [String: String] = [:]
             func placed(_ file: PackFile) -> PackFile {
                 guard let root = PathParts.first(of: file.path).map(String.init),
@@ -171,7 +219,7 @@ final class ArchiveDraft: Identifiable {
                     mapped[root] = candidate
                 }
                 var file = file
-                file.path = mapped[root]! + rest
+                file.path = MovePlan.path(of: mapped[root]! + rest, in: folder)
                 return file
             }
             let added = Contents(files: files + incoming.files.map(placed),
@@ -190,6 +238,7 @@ final class ArchiveDraft: Identifiable {
 
     func removeSelection() {
         guard !isImporting, !isSaving else { return }
+        finishRename()
         let removed = selection
         guard !removed.isEmpty else { return }
         func stays(_ file: PackFile) -> Bool {
@@ -206,19 +255,212 @@ final class ArchiveDraft: Identifiable {
         selection = browsing.selectablePaths.contains(node.id) ? [node.id] : []
     }
 
-    private func replaceContents(with replacement: Contents, action: String) {
+    private func replaceContents(with replacement: Contents, action: String, step: Step = Step(Change()), isReversed: Bool = false) {
         let previous = Contents(files: files, leftOut: leftOut)
         let grouping = !undoManager.isUndoing && !undoManager.isRedoing
         if grouping { undoManager.beginUndoGrouping() }
         undoManager.registerUndo(withTarget: self) { draft in
-            MainActor.assumeIsolated { draft.replaceContents(with: previous, action: action) }
+            MainActor.assumeIsolated { draft.replaceContents(with: previous, action: action, step: step, isReversed: !isReversed) }
         }
         undoManager.setActionName(action)
         if grouping { undoManager.endUndoGrouping() }
-        files = current(replacement.files)
-        leftOut = replacement.leftOut
-        browsing.update(tree: DraftNode.tree(from: files))
-        selection.formIntersection(Set(files.map(\.path)))
+        show(replacement, after: isReversed ? step.change.reversed : step.change)
+    }
+
+    private func show(_ contents: Contents, after change: Change) {
+        let before = change.brings ? Set(files.map(\.path)) : []
+        let ways = PathMoves(change.moves), chosen = Set(selection.map { ways($0) })
+        files = current(contents.files)
+        leftOut = contents.leftOut
+        browsing.follow(ways, to: DraftNode.tree(from: files))
+        if browsing.viewMode == .columns, !browsing.isSearching, let folder = change.folder, browsing.folder == folder.before {
+            browsing.go(to: folder.after)
+        }
+        let selectable = browsing.selectablePaths
+        let wanted = change.selected.map { $0.after.intersection(selectable) } ?? []
+        // Somewhere else by now: what's selected there stays.
+        selection = wanted.isEmpty ? chosen.intersection(selectable) : wanted
+        guard change.brings else { return }
+        let new = MovePlan.outermost(files.lazy.map(\.path).filter { !before.contains($0) })
+        if !new.isEmpty { arrival = Arrival(paths: Set(new)) }
+    }
+
+    // MARK: - Folders, names and moving (#564)
+
+    /// Nothing else is going on, so items can change places. Only paths do: the originals are never touched.
+    var canArrange: Bool { !isImporting && !isChoosingSources && !isSaving && !isClosed && !isAsking && packRequest == nil }
+
+    var canAdd: Bool { !isImporting && !isChoosingSources && !isSaving && !isClosed }
+
+    /// A name being edited has the keys to itself.
+    var takesFileKeys: Bool { !isImporting && !isSaving && renamingPath == nil }
+
+    /// Makes a folder in the one on show, or around `paths` where they are, and has it named in place.
+    func makeFolder(holding paths: Set<String> = []) {
+        guard canArrange else { return }
+        finishRename()
+        let items = MovePlan.outermost(inOrder(paths))
+        guard paths.isEmpty || !items.isEmpty else { return }
+        let parent = items.isEmpty ? browsing.folder : MovePlan.commonFolder(of: items)
+        let source: URL
+        do { source = try MadeFolder.make() } catch { return problem = error.localizedDescription }
+        madeFolders.append(source)
+        let name = MovePlan.newFolderName(among: Set(names(in: parent).keys)), path = MovePlan.path(of: name, in: parent)
+        // Items from several folders can share a name; in an empty folder nothing else is in their way.
+        let moves = MovePlan(items, into: path, among: [:], isPlainFolder: isPlainFolder).moves(replacing: false).moves
+        var folder = PackFile(path: path, size: 0, isFolder: true, source: source)
+        folder.isMade = true
+        if browsing.isSearching || !browsing.shows(contentsOf: parent) {
+            browsing.query = ""
+            browsing.go(to: parent)
+        }
+        let step = Step(Change(moves: moves, selected: (selection.isEmpty ? Set(items) : selection, [path]),
+                               folder: (browsing.folder, parent), brings: false))
+        replaceContents(with: contents(after: moves, making: folder),
+                        action: items.isEmpty ? String(localized: "New Folder") : String(localized: "New Folder with Selection"), step: step)
+        folderBeingNamed = (path, step)
+        renameText = name
+        renamingPath = path
+        browsing.scrollTarget = path
+    }
+
+    /// Moves items to another folder here, once it's settled what happens to names that are taken there.
+    @discardableResult
+    func moveItems(_ paths: Set<String>, into folder: String,
+                   present: @escaping InputChanges.Present = Prompts.present) -> Task<Void, Never>? {
+        guard canArrange, folder.isEmpty || browsing.nodes[folder]?.file.isFolder == true else { return nil }
+        finishRename()
+        let plan = MovePlan(inOrder(paths), into: folder, among: names(in: folder), isPlainFolder: isPlainFolder)
+        if let reason = plan.intoItselfMessage { problem = reason; return nil }
+        guard plan.isPossible else { return nil }
+        guard !plan.clashes.isEmpty else {
+            move(plan, replacing: false)
+            return nil
+        }
+        isAsking = true
+        return Task {
+            let replacesFolder = plan.clashes.contains { $0.existing.contains { browsing.nodes[$0]?.file.isFolder == true } }
+            let prompt = Prompt.moveConflict(plan, in: folder.isEmpty ? fileName : PathParts.name(of: folder), replacesFolder: replacesFolder,
+                                             undoNote: String(localized: "You can undo either one. The originals stay where they are."))
+            let answer = await present(prompt, nil)
+            isAsking = false
+            guard canArrange, let replacing = prompt.replaces(answer) else { return }
+            move(plan, replacing: replacing)
+        }
+    }
+
+    private func move(_ plan: MovePlan, replacing: Bool) {
+        let (moves, replaced) = plan.moves(replacing: replacing)
+        // What's gone from sight leaves the folder it went into selected.
+        let isShown = !browsing.isSearching && browsing.shows(contentsOf: plan.folder)
+        let change = Change(moves: moves, selected: (selection.isEmpty ? Set(plan.items) : selection, isShown ? Set(moves.map(\.to)) : [plan.folder]),
+                            folder: isShown ? (browsing.folder, plan.folder) : nil, brings: false)
+        replaceContents(with: contents(after: moves, replacing: replaced), action: MovePlan.title(for: plan.items), step: Step(change))
+    }
+
+    /// Whether moving `paths` into `folder` would do anything, for a drag that's over it.
+    func wouldMove(_ paths: Set<String>, into folder: String) -> Bool {
+        canArrange && MovePlan.wouldMove(paths, from: Set(paths.map(PathParts.folder(of:))), into: folder)
+    }
+
+    /// Opens the Move To window: any folder here, from the keyboard.
+    func chooseMove(_ paths: Set<String>) {
+        guard canArrange else { return }
+        finishRename()
+        let items = MovePlan.outermost(inOrder(paths))
+        guard !items.isEmpty else { return }
+        moveRequest = MoveRequest(items: items, archiveName: fileName, folders: files.lazy.filter(\.isFolder).map(\.path)) { [weak self] folder in
+            self?.moveItems(Set(items), into: folder)
+        }
+    }
+
+    func beginRename(_ path: String) {
+        guard canArrange, browsing.nodes[path] != nil else { return }
+        finishRename()
+        selection = [path]
+        renameText = PathParts.name(of: path)
+        renamingPath = path
+    }
+
+    func cancelRename() {
+        renamingPath = nil
+        folderBeingNamed = nil
+        forgetRefusal()
+    }
+
+    /// What was typed takes hold. A name that can't be used keeps its field, and the window says why.
+    func commitRename() {
+        guard let path = renamingPath else { return }
+        RenameField.finishComposing()
+        let name = renameText, target = MovePlan.path(of: name, in: PathParts.folder(of: path))
+        // The item's own name doesn't stand in the way of writing it with other capitals.
+        let isTaken = names(in: PathParts.folder(of: path))[PathParts.diskKey(name)]?.contains { $0 != path } == true
+        if let reason = MovePlan.problem(with: name) ?? (isTaken ? String(localized: "That name is already taken.") : nil) {
+            refusedName = reason
+            problem = reason
+            return
+        }
+        let made = folderBeingNamed.flatMap { $0.path == path ? $0.step : nil }
+        cancelRename()
+        guard target != path, browsing.nodes[path] != nil else { return }
+        let moves = [Move(from: path, to: target)]
+        let renamed = contents(after: moves, keepingOrder: true)
+        guard let made else {
+            return replaceContents(with: renamed, action: String(localized: "Rename"), step: Step(Change(moves: moves, brings: false)))
+        }
+        // As if it had been made with that name: Undo takes both back at once.
+        let way = PathMoves(moves)
+        made.change.moves = made.change.moves.map { Move(from: $0.from, to: way($0.to)) }
+        made.change.selected?.after = [target]
+        show(renamed, after: Change(moves: moves, brings: false))
+    }
+
+    /// The same before something else has the keyboard. A name that can't be used is given up, and the window says why.
+    func finishRename() {
+        guard renamingPath != nil else { return }
+        commitRename()
+        guard renamingPath != nil else { return }
+        renamingPath = nil
+        folderBeingNamed = nil
+    }
+
+    private func forgetRefusal() {
+        if refusedName != nil, problem == refusedName { problem = nil }
+        refusedName = nil
+    }
+
+    /// The items after some went elsewhere, others made way and a folder was made. A folder still comes before
+    /// what's in it, and the top of the archive keeps its order: what comes there goes to its end, and a new folder
+    /// takes the place of the first item it's for.
+    private func contents(after moves: [Move], replacing: [String] = [], making folder: PackFile? = nil, keepingOrder: Bool = false) -> Contents {
+        let ways = PathMoves(moves), replaced = Set(replacing)
+        var staying: [PackFile] = [], moved: [PackFile] = [], place: Int?
+        for var file in files where !PathParts.contains(file.path, inAnyOf: replaced) {
+            guard let target = ways.target(of: file.path) else { staying.append(file); continue }
+            file.path = target
+            if keepingOrder { staying.append(file); continue }
+            if place == nil { place = staying.count }
+            moved.append(file)
+        }
+        if let folder { staying.insert(contentsOf: [folder] + moved, at: place ?? staying.count) } else { staying += moved }
+        return Contents(files: staying, leftOut: leftOut.compactMap { item in
+            guard !PathParts.contains(item.file.path, inAnyOf: replaced) else { return nil }
+            var item = item
+            item.file.path = ways(item.file.path)
+            return item
+        })
+    }
+
+    /// What's in a folder, by the name a Mac's disk would go by.
+    private func names(in folder: String) -> [String: Set<String>] {
+        Dictionary(browsing.children(of: folder).map { (PathParts.diskKey($0.name), [$0.id]) }, uniquingKeysWith: { $0.union($1) })
+    }
+
+    /// As the draft lists them.
+    private func inOrder(_ paths: Set<String>) -> [String] { files.lazy.map(\.path).filter(paths.contains) }
+
+    private func isPlainFolder(_ path: String) -> Bool {
+        browsing.nodes[path]?.file.isFolder == true && !ArchiveEntry.isPackageName(PathParts.name(of: path))
     }
 
     /// Opens the Pack window, once every file has been looked at again: one that's gone stops it, and one that
@@ -226,6 +468,7 @@ final class ArchiveDraft: Identifiable {
     @discardableResult
     func prepareSave(present: @escaping InputChanges.Present = Prompts.present) -> Task<Void, Never>? {
         Composition.finish()
+        finishRename()
         guard canSave else { return nil }
         isReviewing = true
         let task = Task {
@@ -247,11 +490,21 @@ final class ArchiveDraft: Identifiable {
     }
 
     private func openPackWindow() {
+        MadeFolder.restore(madeFolders)
         let roots = files.filter { !PathParts.hasSlash($0.path) }
-        let origins = roots.compactMap(\.source)
+        // A folder made here is in no place of its own: what's in it says where the archive may go.
+        let made = Set(files.lazy.filter(\.isMade).map(\.path))
+        let origins = files.lazy.filter { !$0.isMade && ($0.path.utf8.contains(PathParts.slash) ? made.contains(PathParts.folder(of: $0.path)) : true) }
+            .compactMap(\.source)
         var request = PackRequest(files: files, roots: roots.map(\.path),
-                                  directory: GatherDestination.suggestion(for: origins, remembered: GatherDestination.remembered()))
-        request.origins = origins
+                                  directory: GatherDestination.suggestion(for: Array(origins), remembered: GatherDestination.remembered()))
+        request.origins = Array(origins)
+        // One that got a number here goes back to its own name in an archive of its own; one that was renamed doesn't.
+        request.originalNames = Dictionary(uniqueKeysWithValues: roots.compactMap { root in
+            guard let name = root.source?.lastPathComponent, !root.isMade,
+                  PathParts.isNumbered(root.path, from: name, isFolder: isPlainFolder(root.path)) else { return nil }
+            return (root.path, name)
+        })
         // Until it has a name of its own.
         request.suggestedNameOverride = name == String(localized: "Untitled Archive") ? PackRequest.sharedName(of: request.roots) ?? name : name
         request.initialFormat = format
@@ -264,6 +517,7 @@ final class ArchiveDraft: Identifiable {
     /// `files` for the pack that starts now, or nil when it doesn't. The Pack window can have been open for long.
     /// What people agree to here goes in as it's found a moment later, or a log would never get in.
     func reviewed(_ files: [PackFile], present: @escaping InputChanges.Present = Prompts.present) async -> [PackFile]? {
+        MadeFolder.restore(madeFolders)
         guard let changed = await review(files, present: present) else { return nil }
         guard !changed.isEmpty else { return files }
         let now = Dictionary(changed.map { ($0.path, $0) }, uniquingKeysWith: { $1 })
@@ -332,6 +586,7 @@ final class ArchiveDraft: Identifiable {
             files = []
             leftOut = []
             accepted = [:]
+            removeMadeFolders()
             browsing.update(tree: [])
             selection = []
             name = String(localized: "Untitled Archive")
@@ -356,10 +611,19 @@ final class ArchiveDraft: Identifiable {
         isImporting = false
         scopes.forEach { $0.stopAccessingSecurityScopedResource() }
         scopes = []
+        removeMadeFolders()
         undoManager.removeAllActions()
     }
 
-    isolated deinit { scopes.forEach { $0.stopAccessingSecurityScopedResource() } }
+    private func removeMadeFolders() {
+        MadeFolder.remove(madeFolders)
+        madeFolders = []
+    }
+
+    isolated deinit {
+        scopes.forEach { $0.stopAccessingSecurityScopedResource() }
+        MadeFolder.remove(madeFolders)
+    }
 
     @concurrent
     private static func scan(_ urls: [URL], leavingOut rules: PackExclusions) async throws -> Contents {

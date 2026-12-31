@@ -30,7 +30,22 @@ final class DraftBrowsing {
     var canGoForward: Bool { !forward.isEmpty }
     var canGoUp: Bool { !folder.isEmpty }
 
-    func update(tree: [DraftNode]) {
+    /// Whether the items of `folder` show: columns have the folders on the way as well.
+    func shows(contentsOf folder: String) -> Bool {
+        folder == self.folder || viewMode == .columns && (folder.isEmpty || PathParts.contains(self.folder, in: folder))
+    }
+
+    /// The same places after items moved, under the paths they have now (#564).
+    func follow(_ moves: PathMoves, to tree: [DraftNode]) {
+        back = back.map { moves($0) }
+        forward = forward.map { moves($0) }
+        cursor = cursor.map { moves($0) }
+        anchor = anchor.map { moves($0) }
+        let place = moves(folder)
+        update(tree: tree, showing: place)
+    }
+
+    func update(tree: [DraftNode], showing place: String? = nil) {
         roots = tree
         var index: [String: DraftNode] = [:]
         func walk(_ nodes: [DraftNode]) {
@@ -41,6 +56,7 @@ final class DraftBrowsing {
         }
         walk(tree)
         nodes = index
+        if let place, place != folder { folder = place }
         // A removed folder (or Undo of its add) takes you to the nearest one still planned.
         while !folder.isEmpty, index[folder]?.file.isFolder != true { folder = ArchiveEntry.parent(of: folder) }
         back.removeAll { !$0.isEmpty && index[$0]?.file.isFolder != true }
@@ -188,8 +204,8 @@ final class DraftBrowsing {
 /// The Browser's navigation capsule for a draft: Back, Forward and Up beside where you are, the
 /// archive-to-be first, in the same glass and sizes (#242).
 struct DraftNavigation: View {
-    let browsing: DraftBrowsing
-    let archiveName: String
+    let draft: ArchiveDraft
+    private var browsing: DraftBrowsing { draft.browsing }
 
     var body: some View {
         HStack(spacing: Space.s) {
@@ -241,7 +257,7 @@ struct DraftNavigation: View {
 
     private func route(_ segments: [(title: String, path: String)], skipping hidden: Int) -> some View {
         HStack(spacing: 2) {
-            segment(archiveName, path: "", isArchive: true, isLast: segments.isEmpty)
+            segment(draft.fileName, path: "", isArchive: true, isLast: segments.isEmpty)
             if hidden > 0 {
                 separator
                 Text(verbatim: "…").font(.callout).foregroundStyle(.secondary).accessibilityHidden(true)
@@ -281,6 +297,8 @@ struct DraftNavigation: View {
         }
         .buttonStyle(PathButtonStyle())
         .help(isArchive ? String(localized: "Go to the top of “\(title)”") : String(localized: "Go to “\(title)”"))
+        // The way out for items that are dragged: any folder they're in, up to the top (#564).
+        .draftDrop(draft, folder: path, edge: .capsule)
     }
 }
 
@@ -304,7 +322,7 @@ struct DraftGrid: View {
                                              count: metrics.columns),
                               alignment: .leading, spacing: GridMetrics.spacing) {
                         ForEach(items) { node in
-                            DraftTile(node: node, isSelected: draft.selection.contains(node.id),
+                            DraftTile(draft: draft, node: node, isSelected: draft.selection.contains(node.id),
                                       hasArrived: arrived.contains(node.id),
                                       location: browsing.isSearching ? ArchiveEntry.parent(of: node.id) : nil)
                                 .frame(width: metrics.tileWidth, height: GridMetrics.tileHeight, alignment: .top)
@@ -314,16 +332,25 @@ struct DraftGrid: View {
                                 }
                                 .simultaneousGesture(TapGesture().onEnded { select(node) })
                                 .contextMenu { DraftItemMenu(draft: draft, paths: menuPaths(for: node)) }
+                                .draftDrag(draft, node: node)
+                                .draftDrop(draft, folder: node.id, isEnabled: node.file.isFolder)
                         }
                     }
                     .padding(GridMetrics.inset)
                     .frame(maxWidth: .infinity, alignment: .leading)
                 }
                 .background {
-                    Color.clear.contentShape(.rect).onTapGesture { draft.selection = [] }
+                    Color.clear.contentShape(.rect)
+                        .onTapGesture {
+                            draft.finishRename()
+                            draft.selection = []
+                        }
+                        .contextMenu { DraftItemMenu(draft: draft, paths: []) }
                 }
                 .onChange(of: browsing.scrollTarget) { _, target in
-                    if let target { scroller.scrollTo(target) }
+                    guard let target else { return }
+                    scroller.scrollTo(target)
+                    browsing.scrollTarget = nil
                 }
             }
             .onAppear { browsing.gridColumns = metrics.columns }
@@ -333,7 +360,7 @@ struct DraftGrid: View {
 
     private func select(_ node: DraftNode) {
         // A double-click may have opened its folder before the simultaneous single-click fires.
-        guard browsing.visible.contains(where: { $0.id == node.id }) else { return }
+        guard browsing.visible.contains(where: { $0.id == node.id }), !RenameField.isUnderPointer else { return }
         if NSEvent.modifierFlags.contains(.command) {
             if draft.selection.contains(node.id) { draft.selection.remove(node.id) } else { draft.selection.insert(node.id) }
         } else {
@@ -348,6 +375,7 @@ struct DraftGrid: View {
 
 private struct DraftTile: View {
     @Environment(\.colorSchemeContrast) private var contrast
+    let draft: ArchiveDraft
     let node: DraftNode
     let isSelected: Bool
     let hasArrived: Bool
@@ -369,14 +397,18 @@ private struct DraftTile: View {
                 }
                 .accessibilityHidden(true)
             VStack(spacing: 2) {
-                Text(verbatim: node.name)
-                    .font(.callout)
-                    .lineLimit(2)
-                    .multilineTextAlignment(.center)
-                    .padding(.horizontal, 6)
-                    .padding(.vertical, 1)
-                    .foregroundStyle(isSelected ? AnyShapeStyle(.selectionText) : AnyShapeStyle(.primary))
-                    .background(isSelected ? AnyShapeStyle(.selectionFill) : AnyShapeStyle(.clear), in: .rect(cornerRadius: 5))
+                if isRenaming {
+                    DraftNameField(draft: draft, path: node.id)
+                } else {
+                    Text(verbatim: node.name)
+                        .font(.callout)
+                        .lineLimit(2)
+                        .multilineTextAlignment(.center)
+                        .padding(.horizontal, 6)
+                        .padding(.vertical, 1)
+                        .foregroundStyle(isSelected ? AnyShapeStyle(.selectionText) : AnyShapeStyle(.primary))
+                        .background(isSelected ? AnyShapeStyle(.selectionFill) : AnyShapeStyle(.clear), in: .rect(cornerRadius: 5))
+                }
                 Text(verbatim: location.map { $0.isEmpty ? "—" : $0 } ?? node.bytes.bytes)
                     .font(.caption)
                     .monospacedDigit()
@@ -386,11 +418,13 @@ private struct DraftTile: View {
             }
         }
         .contentShape(.rect)
-        .accessibilityElement(children: .ignore)
+        .accessibilityElement(children: isRenaming ? .contain : .ignore)
         .accessibilityLabel(Text(verbatim: node.name))
         .accessibilityValue(Text(verbatim: node.bytes.bytes))
         .accessibilityAddTraits(isSelected ? [.isButton, .isSelected] : .isButton)
     }
+
+    private var isRenaming: Bool { draft.renamingPath == node.id }
 }
 
 /// A picture or a page as Quick Look draws it, in Finder's icon mode; a folder or anything
@@ -456,33 +490,46 @@ struct DraftColumns: View {
                 LazyVStack(spacing: 0) {
                     ForEach(browsing.children(of: parent)) { node in
                         let selected = draft.selection.contains(node.id)
-                        DraftColumnRow(node: node, isSelected: selected, isOnTheWay: !selected && node.id == onTheWay,
+                        DraftColumnRow(draft: draft, node: node, isSelected: selected, isOnTheWay: !selected && node.id == onTheWay,
                                        hasArrived: arrived.contains(node.id))
                             .id(node.id)
                             .onTapGesture { select(node) }
                             .contextMenu {
                                 DraftItemMenu(draft: draft, paths: draft.selection.contains(node.id) ? draft.selection : [node.id])
                             }
+                            .draftDrag(draft, node: node)
+                            .draftDrop(draft, folder: node.id, isEnabled: node.file.isFolder)
                     }
                 }
                 .padding(.vertical, Space.xs)
             }
             .id(parent)
-            .onChange(of: browsing.scrollTarget) { _, target in
+            // Over a file, the drop goes into this column's folder, and the column says so.
+            .draftDrop(draft, folder: parent)
+            // A column that opens on something new starts there.
+            .onChange(of: browsing.scrollTarget, initial: true) { _, target in
                 guard let target, browsing.children(of: parent).contains(where: { $0.id == target }) else { return }
                 scroller.scrollTo(target)
+                browsing.scrollTarget = nil
             }
             .background {
-                Color.clear.contentShape(.rect).onTapGesture {
-                    browsing.go(to: parent)
-                    draft.selection = []
-                }
+                Color.clear.contentShape(.rect)
+                    .onTapGesture { leave(for: parent) }
+                    .contextMenu { DraftItemMenu(draft: draft, paths: [], folder: parent) }
             }
         }
     }
 
+    /// Empty space in a column: a rename is finished, nothing's selected, and this column is the last one.
+    private func leave(for parent: String) {
+        draft.finishRename()
+        browsing.go(to: parent)
+        draft.selection = []
+    }
+
     /// A folder opens as the next column; a file stays in its folder's column.
     private func select(_ node: DraftNode) {
+        guard !RenameField.isUnderPointer else { return }
         draft.selection = [node.id]
         browsing.go(to: node.file.isFolder ? node.id : ArchiveEntry.parent(of: node.id))
     }
@@ -496,6 +543,7 @@ struct DraftColumns: View {
 
 private struct DraftColumnRow: View {
     @Environment(\.colorSchemeContrast) private var contrast
+    let draft: ArchiveDraft
     let node: DraftNode
     let isSelected: Bool
     let isOnTheWay: Bool
@@ -507,9 +555,7 @@ private struct DraftColumnRow: View {
             DraftIcon(file: node.file)
                 .frame(width: 16, height: 16)
                 .accessibilityHidden(true)
-            Text(verbatim: node.name)
-                .lineLimit(1)
-                .truncationMode(.middle)
+            DraftName(draft: draft, node: node)
             Spacer(minLength: 0)
             if node.file.isFolder {
                 Image(systemName: "chevron.right")
@@ -530,7 +576,7 @@ private struct DraftColumnRow: View {
         }
         .padding(.horizontal, 6)
         .contentShape(.rect)
-        .accessibilityElement(children: .ignore)
+        .accessibilityElement(children: draft.renamingPath == node.id ? .contain : .ignore)
         .accessibilityLabel(Text(verbatim: node.name))
         .accessibilityAddTraits(isSelected ? [.isButton, .isSelected] : .isButton)
     }
@@ -538,13 +584,36 @@ private struct DraftColumnRow: View {
 
 // MARK: - Item menu
 
-/// What the planned items' context menu offers in every view: take them out, or find the originals.
+/// What the planned items' context menu offers in every view: put them in order, take them out, or find
+/// the originals. On empty space it's a new folder there.
 struct DraftItemMenu: View {
     let draft: ArchiveDraft
     let paths: Set<String>
+    /// The column the empty space is in.
+    var folder: String?
 
     var body: some View {
-        if !paths.isEmpty {
+        if paths.isEmpty {
+            Button("New Folder") {
+                if let folder { draft.browsing.go(to: folder) }
+                draft.selection = []
+                draft.makeFolder()
+            }
+            .disabled(!draft.canArrange)
+            Button("Add Files…") {
+                if let folder { draft.browsing.go(to: folder) }
+                draft.chooseSources()
+            }
+            .disabled(!draft.canAdd)
+        } else {
+            Group {
+                Button("New Folder with Selection") { draft.makeFolder(holding: paths) }
+                Button("Move To…") { draft.chooseMove(paths) }
+                Button("Rename") { if let path = paths.first { draft.beginRename(path) } }
+                    .disabled(paths.count != 1)
+            }
+            .disabled(!draft.canArrange)
+            Divider()
             Button {
                 draft.selection = paths
                 draft.removeSelection()
@@ -555,11 +624,16 @@ struct DraftItemMenu: View {
             .disabled(draft.isImporting || draft.isSaving)
             Divider()
             Button("Show in Finder") {
-                let urls = draft.files.filter { paths.contains($0.path) }.compactMap(\.source)
-                NSWorkspace.shared.activateFileViewerSelecting(urls)
+                NSWorkspace.shared.activateFileViewerSelecting(originals.compactMap(\.source))
             }
+            .disabled(originals.isEmpty)
         }
     }
+}
+
+private extension DraftItemMenu {
+    /// A folder made here has none.
+    var originals: [PackFile] { paths.compactMap { draft.browsing.nodes[$0]?.file }.filter { !$0.isMade } }
 }
 
 extension View {
@@ -568,7 +642,7 @@ extension View {
     func draftKeys(_ draft: ArchiveDraft, handlesArrows: Bool = true) -> some View {
         self
             .onKeyPress(keys: [.upArrow, .downArrow, .leftArrow, .rightArrow]) { [weak draft] press in
-                guard let draft, handlesArrows, !draft.isImporting, !draft.isSaving,
+                guard let draft, handlesArrows, draft.takesFileKeys,
                       press.modifiers.isDisjoint(with: [.command, .option, .control]) else { return .ignored }
                 let direction: BrowserModel.Direction = switch press.key {
                 case .upArrow: .up
@@ -581,25 +655,24 @@ extension View {
                 return .handled
             }
             .onKeyPress(characters: .alphanumerics.union(.punctuationCharacters), phases: .down) { [weak draft] press in
-                guard let draft, handlesArrows, !draft.isImporting, !draft.isSaving,
+                guard let draft, handlesArrows, draft.takesFileKeys,
                       press.modifiers.isDisjoint(with: [.command, .option, .control]) else { return .ignored }
                 if let match = draft.browsing.typeSelect(press.characters, selection: draft.selection) { draft.selection = match }
                 return .handled
             }
             .onKeyPress(.return) { [weak draft] in
-                guard let draft, !draft.isImporting, !draft.isSaving, draft.selection.count == 1,
+                guard let draft, draft.takesFileKeys, draft.selection.count == 1,
                       let path = draft.selection.first, let node = draft.browsing.nodes[path] else { return .ignored }
                 draft.open(node)
                 return .handled
             }
             .onKeyPress(characters: CharacterSet(charactersIn: "a"), phases: .down) { [weak draft] press in
-                guard let draft, handlesArrows, press.modifiers == .command,
-                      !draft.isImporting, !draft.isSaving else { return .ignored }
+                guard let draft, handlesArrows, press.modifiers == .command, draft.takesFileKeys else { return .ignored }
                 draft.selection = Set(draft.browsing.visible.map(\.id))
                 return .handled
             }
             .onKeyPress(keys: [.delete], phases: .down) { [weak draft] press in
-                guard let draft, !draft.isImporting, !draft.isSaving, !draft.selection.isEmpty,
+                guard let draft, draft.takesFileKeys, !draft.selection.isEmpty,
                       press.modifiers.isDisjoint(with: [.command, .option, .control]) else { return .ignored }
                 draft.removeSelection()
                 return .handled
