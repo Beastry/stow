@@ -120,7 +120,8 @@ struct EditPlanTests {
     @Test func payloadsRoundTripAndFailureValuesStayStable() throws {
         let operations: [EditOperation] = [.add(destinationFolder: "folder", items: ["new"]),
                                             .replace(path: "a", item: "replacement"),
-                                            .delete(paths: ["folder/b"]), .rename(from: "a", to: "c")]
+                                            .delete(paths: ["folder/b"]), .rename(from: "a", to: "c"),
+                                            .arrange(.init(folder: .init(path: "New", source: "made"), moves: [.init(from: "c", to: "New/c")], replacing: ["old"]))]
         let request = EditRequest(operationID: "edit", format: .zip, operations: operations, password: "pw")
         let decoded = try JSONDecoder.engine.decode(EditRequest.self, from: JSONEncoder.engine.encode(request))
         #expect(decoded.version == EngineContract.version)
@@ -157,6 +158,16 @@ struct EditPlanTests {
             [.replace(path: "folder", item: "new")],
             [.replace(path: "missing", item: "new")],
             [.replace(path: "a", item: "../new")],
+            [.arrange(.init(moves: [.init(from: "folder", to: "folder/child")]))],
+            [.arrange(.init(moves: [.init(from: "a", to: "folder")]))],
+            [.arrange(.init(moves: [.init(from: "a", to: "../a")]))],
+            [.arrange(.init(moves: [.init(from: "missing", to: "folder/missing")]))],
+            [.arrange(.init(moves: [.init(from: "a", to: "folder/a")], replacing: ["missing"]))],
+            [.arrange(.init(moves: [.init(from: "a", to: "b/a"), .init(from: "folder", to: "b/a/folder")]))],
+            [.arrange(.init(folder: .init(path: "a", source: "made")))],
+            [.arrange(.init(folder: .init(path: "a/new", source: "made")))],
+            [.arrange(.init(folder: .init(path: "../new", source: "made")))],
+            [.arrange(.init(folder: .init(path: "new", source: "nested/made")))],
         ]
         for operations in invalid {
             #expect(throws: (any Error).self) { try EditPlan.steps(for: operations, listing: listing, format: .zip) }
@@ -169,7 +180,8 @@ struct EditPlanTests {
         #expect(throws: (any Error).self) { try EditPlan.steps(for: [], listing: duplicate, format: .zip) }
         var legacy = listing
         legacy.entries[2].rawPath = Data([0xFF])
-        for op in [EditOperation.delete(paths: ["folder"]), .rename(from: "folder", to: "new"), .replace(path: "folder/b", item: "new")] {
+        for op in [EditOperation.delete(paths: ["folder"]), .rename(from: "folder", to: "new"), .replace(path: "folder/b", item: "new"),
+                   .arrange(.init(folder: .init(path: "new", source: "made"), moves: [.init(from: "folder", to: "new/folder")]))] {
             #expect(throws: (any Error).self) { try EditPlan.steps(for: [op], listing: legacy, format: .zip) }
         }
         var symlink = listing

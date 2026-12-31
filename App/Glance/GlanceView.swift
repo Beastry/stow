@@ -141,6 +141,7 @@ struct GlanceView: View {
             glance.expand()
             app.extractAndRepack(model)
         }
+        .moveSheet($model.moveRequest, isActive: glance.isShown)
         .background {
             WindowReader { window in
                 editingDelegate.attach(window, model: model, isShown: glance.isShown)
@@ -550,6 +551,8 @@ private struct GlanceList: View {
             .contextMenu(forSelectionType: ArchiveEntry.ID.self) { ids in
                 if let id = ids.first, let entry = model.listed(id) {
                     EntryMenu(model: model, entry: entry)
+                } else if ids.isEmpty {
+                    FolderMenu(model: model)
                 }
             } primaryAction: { ids in
                 if ids.count == 1, let id = ids.first, let entry = model.listed(id) {

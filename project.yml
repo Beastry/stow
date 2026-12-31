@@ -146,6 +146,8 @@ targets:
           # registering the native target. Raw pasteboard data alone does not declare this type.
           - UTTypeIdentifier: app.stow.archive-selection
             UTTypeConformsTo: [public.data]
+          - UTTypeIdentifier: app.stow.draft-selection
+            UTTypeConformsTo: [public.data]
         UTImportedTypeDeclarations:
           # macOS itself doesn't declare RAR (or the types below, up to split-archive; see
           # Tests/SystemTypesTests.swift); without this the type only resolves when some other

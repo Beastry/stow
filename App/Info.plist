@@ -206,6 +206,14 @@
 			<key>UTTypeIdentifier</key>
 			<string>app.stow.archive-selection</string>
 		</dict>
+		<dict>
+			<key>UTTypeConformsTo</key>
+			<array>
+				<string>public.data</string>
+			</array>
+			<key>UTTypeIdentifier</key>
+			<string>app.stow.draft-selection</string>
+		</dict>
 	</array>
 	<key>UTImportedTypeDeclarations</key>
 	<array>

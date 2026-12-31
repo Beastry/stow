@@ -13,6 +13,8 @@ nonisolated struct PackFile: Hashable, Sendable {
     /// What it was when it was added to an archive people are still working on (#565). Nil when nobody was
     /// shown it one by one: the Pack window and Quick Compress take files as they are when they pack them.
     var revision: InputRevision?
+    /// A folder made in the new archive (#564): `source` is an empty one of Stow's own, not anybody's original.
+    var isMade = false
 }
 
 /// What people asked to pack: the items they chose, and everything inside them.
@@ -28,6 +30,8 @@ nonisolated struct PackRequest: Identifiable, Sendable {
     var directory: URL?
     /// The chosen items on disk, so a Save Here choice for a mix can be remembered.
     var origins: [URL] = []
+    /// What a root is called on disk, for one that got a number because another has its name.
+    var originalNames: [String: String] = [:]
     var suggestedNameOverride: String?
     var cleanupDirectory: URL?
     /// When true, `cleanupDirectory` is removed only after a successful pack (Tray temporary
@@ -89,8 +93,8 @@ nonisolated struct PackRequest: Identifiable, Sendable {
     /// These are the ideal stems. The Pack sheet uses `separateNames(audience:format:)` so a known
     /// folder can show the uniquified name publication will actually write.
     func separateNames(audience: Audience, naming: PackNaming = .plain) -> [String] {
-        roots.enumerated().map { index, root in
-            let sourceName = origins.indices.contains(index) ? origins[index].lastPathComponent : root
+        roots.map { root in
+            let sourceName = originalNames[root] ?? root
             let folder = files.first { $0.path == root }?.isFolder == true
             return Self.separateName(sourceName, isFolder: folder, audience: audience, naming: naming)
         }
@@ -118,9 +122,9 @@ nonisolated struct PackRequest: Identifiable, Sendable {
         func root(of path: String) -> String { PathParts.first(of: path).map(String.init) ?? "" }
         let grouped = Dictionary(grouping: files) { root(of: $0.path) }
         let groupedLeftOut = Dictionary(grouping: leftOut) { root(of: $0.file.path) }
-        return roots.enumerated().map { index, root in
+        return roots.map { root in
             let group = grouped[root] ?? []
-            let sourceName = origins.indices.contains(index) ? origins[index].lastPathComponent : root
+            let sourceName = originalNames[root] ?? root
             let folder = group.first { $0.path == root }?.isFolder == true
             let name = Self.separateName(sourceName, isFolder: folder, audience: options.audience, naming: naming)
             // Gathering numbers repeated names so the combined report can tell them apart.
@@ -243,6 +247,7 @@ nonisolated struct PackRequest: Identifiable, Sendable {
                 name = PathParts.numbered(url.lastPathComponent, attempt, isFolder: Placement.isPlainFolder(url))
             }
             request.roots.append(name)
+            if attempt > 1 { request.originalNames[name] = url.lastPathComponent }
             let root = file(at: url, path: name)
             request.files.append(root)
             guard root.isFolder else { continue }

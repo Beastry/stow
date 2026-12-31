@@ -201,6 +201,18 @@ final class TestWindow {
         try await settle()
     }
 
+    /// What a right-click there offers. `point` is in window coordinates.
+    func menu(at point: NSPoint) -> NSMenu? {
+        guard let event = NSEvent.mouseEvent(with: .rightMouseDown, location: point, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+                                             windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1) else { return nil }
+        var view = root.hitTest(point)
+        while let current = view {
+            if let menu = current.menu(for: event) { return menu }
+            view = current.superview
+        }
+        return nil
+    }
+
     /// One update of the views and their layout, without waiting for anything else.
     func draw() async {
         await Task.yield()

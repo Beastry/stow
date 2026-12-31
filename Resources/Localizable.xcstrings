@@ -2696,6 +2696,186 @@
         }
       }
     },
+    "Choose a folder in “%@”.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "在“%@”中选择一个文件夹。"
+          }
+        }
+      }
+    },
+    "It’s in this folder now": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "目前就在这个文件夹中"
+          }
+        }
+      }
+    },
+    "Move": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "移动"
+          }
+        }
+      }
+    },
+    "Move %lld Items": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "移动 %lld 个项目"
+          }
+        }
+      }
+    },
+    "Move To…": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "移到…"
+          }
+        }
+      }
+    },
+    "Move “%@”": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "移动“%@”"
+          }
+        }
+      }
+    },
+    "Moved": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已移动"
+          }
+        }
+      }
+    },
+    "Moves it as %@": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "移动后命名为 %@"
+          }
+        }
+      }
+    },
+    "Moves them as %@": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "移动后命名为 %@"
+          }
+        }
+      }
+    },
+    "Moves them as %@ and %lld more": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "移动后命名为 %1$@ 及另外 %2$lld 个"
+          }
+        }
+      }
+    },
+    "New Folder with Selection": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "用所选项目新建文件夹"
+          }
+        }
+      }
+    },
+    "No folder with that name": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "没有该名称的文件夹"
+          }
+        }
+      }
+    },
+    "Search folders": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "搜索文件夹"
+          }
+        }
+      }
+    },
+    "Some items you’re moving have the same name.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "要移动的项目中有重名项。"
+          }
+        }
+      }
+    },
+    "You can undo either one. The originals stay where they are.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "两种操作都可以撤销。原始文件会留在原处。"
+          }
+        }
+      }
+    },
+    "“%@” can’t go into itself.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "不能将“%@”移到它自身中。"
+          }
+        }
+      }
+    },
+    "Removes what’s there now": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "移除那里现有的项目"
+          }
+        }
+      }
+    },
+    "Removes what’s there now, and everything inside a replaced folder": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "移除那里现有的项目，以及被替换文件夹中的全部内容"
+          }
+        }
+      }
+    },
     "New Folder": {
       "localizations": {
         "zh-Hans": {

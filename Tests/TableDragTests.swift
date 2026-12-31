@@ -110,13 +110,13 @@ struct TableDragTests {
         let promise = source.dragOut.promise(for: entry, token: token)
         #expect(pasteboard.writeObjects([promise]))
         ArchiveTransfer.began(token: token, on: pasteboard)
-        #expect(!source.acceptsDrop())
-        #expect(!source.acceptsDrop(from: pasteboard))
-        #expect(other.acceptsDrop())
-        #expect(other.acceptsDrop(from: pasteboard))
+        #expect(!source.acceptsDrop(into: ""))
+        #expect(!source.acceptsDrop(from: pasteboard, into: ""))
+        #expect(other.acceptsDrop(into: ""))
+        #expect(other.acceptsDrop(from: pasteboard, into: ""))
         ArchiveTransfer.finish(token)
         // Once the gesture is over its token is stale: nobody takes it.
-        #expect(!other.acceptsDrop(from: pasteboard))
+        #expect(!other.acceptsDrop(from: pasteboard, into: ""))
     }
 
     @Test func droppedFilesGoIntoTheFolderAsOneUndoStep() throws {
@@ -129,7 +129,7 @@ struct TableDragTests {
         let pasteboard = NSPasteboard.withUniqueName()
         defer { pasteboard.releaseGlobally() }
         #expect(pasteboard.writeObjects(files as [NSURL]))
-        #expect(browser.acceptsDrop(from: pasteboard))
+        #expect(browser.acceptsDrop(from: pasteboard, into: ""))
         #expect(browser.acceptDrop(from: pasteboard, into: "Folder"))
         #expect(browser.archive.entry(at: "Folder/one.txt") != nil)
         #expect(browser.archive.entry(at: "Folder/two.txt") != nil)

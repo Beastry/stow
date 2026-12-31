@@ -147,7 +147,7 @@ private struct DraftItemDetail: View {
                 + (facts.modified.map { [PropertyRow(String(localized: "Modified"), $0.formatted(date: .abbreviated, time: .shortened))] } ?? [])
                 + [PropertyRow(String(localized: "Location in archive"),
                                DraftDetails.location(of: file, archiveName: draft.fileName), layout: .stacked)]
-                + (file.source.map { [PropertyRow(String(localized: "Original location"),
+                + (file.source.flatMap { file.isMade ? nil : $0 }.map { [PropertyRow(String(localized: "Original location"),
                                                   SavedItemRow<EmptyView>.displayPath($0.deletingLastPathComponent()),
                                                   layout: .stacked)] } ?? [])
             )
