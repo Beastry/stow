@@ -23,6 +23,8 @@ struct ArchiveDraftView: View {
     @State private var arrived: Set<String> = []
     @State private var isTargeted = false
     @State private var isPromiseTargeted = false
+    /// The list's own table takes a drop into the folder on show.
+    @State private var isTableTargeted = false
     /// The list takes the keyboard when it appears, as the Browser's files do.
     @FocusState private var listFocused: Bool
     /// Search in the title bar, as the Browser keeps it (`BrowserView`).
@@ -43,10 +45,10 @@ struct ArchiveDraftView: View {
     }
 
     private var contrastStyle: ContrastStyle { .resolve(contrast) }
-    private var highlighted: Bool { isTargeted || isPromiseTargeted }
+    private var highlighted: Bool { isTargeted || isPromiseTargeted || isTableTargeted }
     private var isEmpty: Bool { draft.files.isEmpty }
     private var isBusy: Bool { draft.isImporting || draft.isSaving }
-    private var canAdd: Bool { !draft.isImporting && !draft.isChoosingSources && !draft.isSaving }
+    private var canAdd: Bool { draft.canAdd }
 
     var body: some View {
         files
@@ -55,7 +57,7 @@ struct ArchiveDraftView: View {
             .frame(minWidth: BrowserView.minFilesWidth)
             .safeAreaInset(edge: .top, spacing: 0) {
                 VStack(alignment: .leading, spacing: 0) {
-                    DraftNavigation(browsing: browsing, archiveName: draft.fileName)
+                    DraftNavigation(draft: draft)
                         .disabled(isEmpty)
                     banner
                 }
@@ -74,7 +76,7 @@ struct ArchiveDraftView: View {
             // list's table takes its own (see `list`).
             .dropDestination(for: URL.self) { urls, _ in
                 guard canAdd else { return false }
-                Task { await draft.add(urls) }
+                add(urls)
                 return true
             } isTargeted: { isTargeted = $0 }
             // Details is part of the window, as in the Browser: no toggle, no close button.
@@ -94,7 +96,7 @@ struct ArchiveDraftView: View {
             // Drags that only promise a file (Mail, Photos, chat apps) land anywhere in the window.
             .onDrop(of: OtherAppFiles.promisedTypes, isTargeted: $isPromiseTargeted) { providers in
                 guard canAdd else { return false }
-                draft.receivePromises(providers)
+                draft.receivePromises(providers, addingTo: browsing.folder)
                 return true
             }
             .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { windowWidth = $0 }
@@ -105,6 +107,12 @@ struct ArchiveDraftView: View {
             // Weak, as the Browser's: a closed window's title bar can keep its key handlers (#441).
             .onKeyPress(.escape) { [weak draft] in
                 guard let draft else { return .ignored }
+                if draft.renamingPath != nil {
+                    // An input method's word is what Esc is for then.
+                    if RenameField.isComposing { return .ignored }
+                    draft.cancelRename()
+                    return .handled
+                }
                 if draft.browsing.isSearching {
                     draft.browsing.query = ""
                     return .handled
@@ -116,8 +124,9 @@ struct ArchiveDraftView: View {
             .onChange(of: draft.files, initial: true) { old, new in
                 tree = browsing.roots
                 DraftFacts.invalidate(for: old + new)
-                noteArrivals(old: old, new: new)
             }
+            .onChange(of: draft.arrival) { _, arrival in if let arrival { show(arrival) } }
+            .moveSheet($draft.moveRequest)
             .background {
                 WindowReader { window in
                     // State restoration is off (as for the Browser): the draft's window keeps the
@@ -371,7 +380,7 @@ struct ArchiveDraftView: View {
             Table(of: DraftNode.self, selection: $draft.selection) {
                 TableColumn(String(localized: "Name")) { node in
                     VStack(alignment: .leading, spacing: 0) {
-                        DraftNameCell(node: node, hasArrived: arrived.contains(node.id), contrastStyle: contrastStyle)
+                        DraftNameCell(draft: draft, node: node, hasArrived: arrived.contains(node.id), contrastStyle: contrastStyle)
                         if browsing.isSearching {
                             Text(verbatim: DraftDetails.location(of: node.file, archiveName: draft.fileName))
                                 .font(.caption)
@@ -408,14 +417,10 @@ struct ArchiveDraftView: View {
                 }
                 .width(min: ContentList.modifiedWidth, ideal: max(110, ContentList.modifiedWidth), max: 140)
             } rows: {
-                // The table is its own AppKit view, so the window's drop target never sees drags over
-                // it; files dropped on the list come through the table itself (checked with a real
-                // drag from Finder). They join the top of the archive wherever they land.
-                ForEach(browsing.visible) { TableRow($0) }
-                    .dropDestination(for: URL.self) { _, urls in
-                        guard canAdd else { return }
-                        Task { await draft.add(urls) }
-                    }
+                // The table is its own AppKit view, so the window's drop target never sees drags over it:
+                // `DraftTableDrags` stands in for it. Its rows drag only with a provider here, as the
+                // Browser's do.
+                ForEach(browsing.visible) { node in TableRow(node).itemProvider { NSItemProvider() } }
             }
             .alternatingRowBackgrounds(.disabled)
             .contextMenu(forSelectionType: String.self) { paths in
@@ -431,6 +436,7 @@ struct ArchiveDraftView: View {
             // The files hold the keyboard, not the name or Search, when the window opens (#215).
             .filesTakeKeyboard($listFocused, isSearchFocused: $isSearchFocused)
             .draftKeys(draft, handlesArrows: false)
+            .background { DraftTable(draft: draft, isTargeted: $isTableTargeted, target: browsing.scrollTarget) }
             // What an add brought in may be below the fold: bring the last of it into view.
             .onChange(of: arrived) { _, arrived in
                 guard let last = browsing.visible.last(where: { arrived.contains($0.id) }) else { return }
@@ -471,16 +477,19 @@ struct ArchiveDraftView: View {
         .padding(.bottom, FloatingGlass.edgeInset)
     }
 
-    /// New top-level rows, from an add or from Undo putting a removal back. The ring comes at once
-    /// and fades after 1.2 s (DESIGN.md › Motion, as the Tray's rows do).
-    private func noteArrivals(old: [PackFile], new: [PackFile]) {
-        let before = Set(old.lazy.filter { !PathParts.hasSlash($0.path) }.map(\.path))
-        let added = Set(new.lazy.filter { !PathParts.hasSlash($0.path) }.map(\.path)).subtracting(before)
-        guard !added.isEmpty else { return }
-        // Adds land at the top of the archive: go there so they're seen arriving.
-        if !browsing.folder.isEmpty || browsing.isSearching {
+    /// Files join the folder on show.
+    private func add(_ urls: [URL]) {
+        Task { await draft.add(urls, into: browsing.folder) }
+    }
+
+    /// New rows, from an add or from Undo putting a removal back. The ring comes at once and fades after
+    /// 1.2 s (DESIGN.md › Motion, as the Tray's rows do).
+    private func show(_ arrival: ArchiveDraft.Arrival) {
+        let added = arrival.paths, folder = MovePlan.commonFolder(of: Array(added))
+        // Go where they landed, so they're seen arriving.
+        if browsing.isSearching || !browsing.shows(contentsOf: folder) {
             browsing.query = ""
-            browsing.go(to: "")
+            browsing.go(to: folder)
         }
         arrived = added
         Task {
@@ -571,6 +580,7 @@ private struct DraftTitle: View {
 
 /// A planned item's name: the real file's Finder icon, its name, and a link's arrow.
 private struct DraftNameCell: View {
+    let draft: ArchiveDraft
     let node: DraftNode
     let hasArrived: Bool
     let contrastStyle: ContrastStyle
@@ -580,9 +590,7 @@ private struct DraftNameCell: View {
             DraftIcon(file: node.file)
                 .frame(width: 18, height: 18)
                 .accessibilityHidden(true)
-            Text(verbatim: node.name)
-                .lineLimit(1)
-                .truncationMode(.middle)
+            DraftName(draft: draft, node: node)
             if node.file.isLink {
                 Image(systemName: "arrow.turn.up.right")
                     .font(.caption)
@@ -603,7 +611,7 @@ private struct DraftNameCell: View {
         }
         .padding(.horizontal, -3)
         .contentShape(.rect)
-        .accessibilityElement(children: .combine)
+        .accessibilityElement(children: draft.renamingPath == node.id ? .contain : .combine)
     }
 }
 

@@ -184,6 +184,9 @@ final class DragOutController: NSObject, NSFilePromiseProviderDelegate, NSDraggi
         onBegin?(dragging)
     }
 
+    /// The items went elsewhere in the archive, and what's selected now is right (#564).
+    func forgetSelection() { selectionSnapshot = nil }
+
     private func restoreSelection(token: UUID?) {
         guard let snapshot = selectionSnapshot, snapshot.token == token, let model,
               model.level.id == snapshot.level, model.folder == snapshot.folder,
@@ -237,7 +240,8 @@ final class DragOutController: NSObject, NSFilePromiseProviderDelegate, NSDraggi
 
     nonisolated func draggingSession(_ session: NSDraggingSession,
                                      sourceOperationMaskFor context: NSDraggingContext) -> NSDragOperation {
-        .copy
+        // Within the archive they come from they move; anywhere else is a copy.
+        context == .withinApplication ? [.copy, .move] : .copy
     }
 
     // MARK: - NSFilePromiseProviderDelegate
@@ -290,6 +294,64 @@ private struct EventBox: @unchecked Sendable {
 
 // MARK: - Tables
 
+/// Stands in front of SwiftUI's data source for a table and forwards everything it doesn't answer.
+class TableDataSource: NSObject, NSOutlineViewDataSource {
+    /// SwiftUI's coordinator. Held strongly so forwarding never reaches a freed object; given
+    /// back when the table leaves its window.
+    nonisolated(unsafe) private let original: NSObject
+    private(set) weak var table: NSOutlineView?
+
+    init(original: NSObject, table: NSOutlineView) {
+        self.original = original
+        self.table = table
+    }
+
+    nonisolated(unsafe) private static var key: UInt8 = 0
+
+    /// `make` when the table has none of these yet.
+    static func install<Source: TableDataSource>(on table: NSTableView, accepting types: [NSPasteboard.PasteboardType],
+                                                 make: (NSObject, NSOutlineView) -> Source) -> Source? {
+        guard let outline = table as? NSOutlineView else { return nil }
+        if let current = outline.dataSource as? Source { return current }
+        guard let original = outline.dataSource as? NSObject else { return nil }
+        let source = make(original, outline)
+        objc_setAssociatedObject(outline, &key, source, .OBJC_ASSOCIATION_RETAIN_NONATOMIC)
+        outline.dataSource = source
+        // Items move within what they come from; anywhere else is a copy.
+        outline.setDraggingSourceOperationMask([.copy, .move], forLocal: true)
+        outline.setDraggingSourceOperationMask(.copy, forLocal: false)
+        outline.registerForDraggedTypes(types)
+        outline.draggingDestinationFeedbackStyle = .regular
+        return source
+    }
+
+    /// Hands SwiftUI's data source back, so nothing outlives the table.
+    static func uninstall(from table: NSTableView) {
+        guard let outline = table as? NSOutlineView, let source = outline.dataSource as? TableDataSource else { return }
+        outline.dataSource = source.original as? NSOutlineViewDataSource
+        outline.unregisterDraggedTypes()
+        objc_setAssociatedObject(outline, &key, nil, .OBJC_ASSOCIATION_RETAIN_NONATOMIC)
+    }
+
+    // The runtime asks these from wherever it dispatches; both only read the immutable `original`.
+    nonisolated override func responds(to selector: Selector!) -> Bool {
+        super.responds(to: selector) || original.responds(to: selector)
+    }
+
+    nonisolated override func forwardingTarget(for selector: Selector!) -> Any? {
+        return original.responds(to: selector) ? original : nil
+    }
+
+    /// Whether a drag is still held over the table. It says nothing when one leaves or is cancelled.
+    var dragIsOverTable: Bool {
+        guard NSEvent.pressedMouseButtons & 1 != 0, let table, let window = table.window else { return false }
+        let pointer = NSEvent.mouseLocation
+        guard NSWindow.windowNumber(at: pointer, belowWindowWithWindowNumber: 0) == window.windowNumber else { return false }
+        let local = table.convert(window.convertPoint(fromScreen: pointer), from: nil)
+        return table.visibleRect.contains(local)
+    }
+}
+
 /// SwiftUI's `Table` is an `NSOutlineView`. Its own gestures decide, as a press moves, whether
 /// the rows are being dragged or the selection extended, and they drag only when the data
 /// source hands over a pasteboard writer, which SwiftUI's doesn't. Watching the mouse beside
@@ -300,58 +362,16 @@ private struct EventBox: @unchecked Sendable {
 /// selected row the whole selection goes, from any other row just that row; the table draws the
 /// drag, slides it back when it's refused, and shows where a drop will land — a folder's row,
 /// or the whole list for the folder on show.
-final class ArchiveTableDragSource: NSObject, NSOutlineViewDataSource {
+final class ArchiveTableDragSource: TableDataSource {
     weak var model: BrowserModel?
-    /// SwiftUI's coordinator. Held strongly so forwarding never reaches a freed object; given
-    /// back when the table leaves its window.
-    nonisolated(unsafe) private let original: NSObject
-    private weak var table: NSOutlineView?
     /// One per gesture: the promises carry it before the session says it has begun.
     private var token = UUID().uuidString
 
-    private init(original: NSObject, model: BrowserModel, table: NSOutlineView) {
-        self.original = original
-        self.model = model
-        self.table = table
-    }
-
-    nonisolated(unsafe) private static var key: UInt8 = 0
-
     /// Puts the drag source in front of the table's data source, or points it at a new model.
     static func install(on table: NSTableView, model: BrowserModel) {
-        guard let outline = table as? NSOutlineView else { return }
-        if let current = outline.dataSource as? ArchiveTableDragSource {
-            current.model = model
-            return
-        }
-        guard let original = outline.dataSource as? NSObject else { return }
-        let source = ArchiveTableDragSource(original: original, model: model, table: outline)
-        objc_setAssociatedObject(outline, &key, source, .OBJC_ASSOCIATION_RETAIN_NONATOMIC)
-        outline.dataSource = source
-        outline.setDraggingSourceOperationMask(.copy, forLocal: true)
-        outline.setDraggingSourceOperationMask(.copy, forLocal: false)
-        outline.registerForDraggedTypes([.fileURL, NSPasteboard.PasteboardType(ArchiveTransfer.typeIdentifier)])
-        outline.draggingDestinationFeedbackStyle = .regular
-    }
-
-    /// Hands SwiftUI's data source back, so nothing outlives the table.
-    static func uninstall(from table: NSTableView) {
-        guard let outline = table as? NSOutlineView,
-              let source = outline.dataSource as? ArchiveTableDragSource else { return }
-        outline.dataSource = source.original as? NSOutlineViewDataSource
-        outline.unregisterDraggedTypes()
-        objc_setAssociatedObject(outline, &key, nil, .OBJC_ASSOCIATION_RETAIN_NONATOMIC)
-    }
-
-    // MARK: Forwarding
-
-    // The runtime asks these from wherever it dispatches; both only read the immutable `original`.
-    nonisolated override func responds(to selector: Selector!) -> Bool {
-        super.responds(to: selector) || original.responds(to: selector)
-    }
-
-    nonisolated override func forwardingTarget(for selector: Selector!) -> Any? {
-        return original.responds(to: selector) ? original : nil
+        install(on: table, accepting: [.fileURL, NSPasteboard.PasteboardType(ArchiveTransfer.typeIdentifier)]) {
+            ArchiveTableDragSource(original: $0, table: $1)
+        }?.model = model
     }
 
     // MARK: Rows
@@ -425,17 +445,20 @@ final class ArchiveTableDragSource: NSObject, NSOutlineViewDataSource {
     func outlineView(_ outlineView: NSOutlineView, validateDrop info: any NSDraggingInfo,
                      proposedItem item: Any?, proposedChildIndex index: Int) -> NSDragOperation {
         DragActivity.touch()
-        guard let model, model.acceptsDrop(from: info.draggingPasteboard) else {
-            showSurfaceEdge(false)
-            return []
-        }
+        guard let model else { return [] }
         // Anywhere on a folder's row is into that folder, with the system's row highlight, as
         // in Finder; on a file inside a folder that's open in place, it's into that folder, whose
         // row lights up. Anywhere else is the folder on show: the files surface draws the same
         // rounded accent edge it shows over the path and floating controls, rather than the
         // table's square outline, which ran under the path capsule in a rounded window.
         let point = outlineView.convert(info.draggingLocation, from: nil)
-        if let row = folderRow(at: outlineView.row(at: point), in: outlineView, model: model) {
+        let row = folderRow(at: outlineView.row(at: point), in: outlineView, model: model)
+        let folder = row.map { model.visibleEntries[$0].path } ?? model.folder
+        guard model.acceptsDrop(from: info.draggingPasteboard, into: folder) else {
+            showSurfaceEdge(false)
+            return []
+        }
+        if let row {
             outlineView.draggingDestinationFeedbackStyle = .regular
             outlineView.setDropItem(outlineView.item(atRow: row), dropChildIndex: NSOutlineViewDropOnItemIndex)
             showSurfaceEdge(false)
@@ -444,7 +467,7 @@ final class ArchiveTableDragSource: NSObject, NSOutlineViewDataSource {
             outlineView.setDropItem(nil, dropChildIndex: NSOutlineViewDropOnItemIndex)
             showSurfaceEdge(true)
         }
-        return .copy
+        return model.isDraggingOwnItems ? .move : .copy
     }
 
     /// The folder a drop on `row` goes into, as `validateDrop` and `acceptDrop` settle it.
@@ -462,9 +485,8 @@ final class ArchiveTableDragSource: NSObject, NSOutlineViewDataSource {
 
     private var edgeWatch: Task<Void, Never>?
 
-    /// Lights the files surface's drop edge for the folder on show. A table tells its data source
-    /// nothing when a drag leaves or is cancelled, and asks again only when the pointer moves, so
-    /// while the edge is lit this checks that the drag is still held over this table.
+    /// Lights the files surface's drop edge for the folder on show. The table asks again only when the
+    /// pointer moves, so while the edge is lit this checks that the drag is still held over it.
     private func showSurfaceEdge(_ isOn: Bool) {
         edgeWatch?.cancel()
         edgeWatch = nil
@@ -477,14 +499,6 @@ final class ArchiveTableDragSource: NSObject, NSOutlineViewDataSource {
                 if !self.dragIsOverTable { self.showSurfaceEdge(false); return }
             }
         }
-    }
-
-    private var dragIsOverTable: Bool {
-        guard NSEvent.pressedMouseButtons & 1 != 0, let table, let window = table.window else { return false }
-        let pointer = NSEvent.mouseLocation
-        guard NSWindow.windowNumber(at: pointer, belowWindowWithWindowNumber: 0) == window.windowNumber else { return false }
-        let local = table.convert(window.convertPoint(fromScreen: pointer), from: nil)
-        return table.visibleRect.contains(local)
     }
 
     func outlineView(_ outlineView: NSOutlineView, acceptDrop info: any NSDraggingInfo,

@@ -18,8 +18,10 @@ settings and everyone's archives are left alone.
                 someone chose, so tests can't show it.
     everyday    A file in a folder previewed with Quick Look, the archive closed and opened again, and some of it
                 extracted, from ZIP and 7Z, and a folder of that packed by a preset from Finder's menu that packs at
-                once (#567). Pack… from Finder's menu, cancelled: no window stays, and Finder is in front (#572). An app in a disk image installed where an older one is: Cancel keeps
-                the old one, Replace moves it to the Trash, on a disk made for it (#570).
+                once (#567). Files put into a new folder of an archive, which is saved, and a new archive with folders
+                of its own (#564). Pack… from Finder's menu, cancelled: no window stays, and Finder is in front (#572).
+                An app in a disk image installed where an older one is: Cancel keeps the old one, Replace moves it to
+                the Trash, on a disk made for it (#570).
     disks       The same on USB sticks, for which it makes images with exFAT and FAT32, and packing there too.
                 Up to 0.1.26 nothing could be extracted to FAT32, and to exFAT no archive with a link in it.
     closing     Archive windows close in every way there is, the first archive's and a second one's, while
@@ -397,12 +399,14 @@ class Check:
             subprocess.run([*command, folder / name, tree], check=True, cwd=originals, env={**os.environ, "COPYFILE_DISABLE": "1"})
             download = DOWNLOAD if name == "a.zip" else None
             set_mark(folder / name, download)
-            found, said = self.steps(self.drive(folder, [folder / name], ["everyday", "pack-at-once:Notes", "cancel-pack:Notes"]))
+            grouped = "Grouped " + name
+            shutil.copy2(folder / name, folder / "Out" / grouped)
+            found, said = self.steps(self.drive(folder, [folder / name], ["everyday", f"group:{grouped}", "pack-at-once:Notes", "cancel-pack:Notes"]))
             if not found:
                 note = hashlib.sha256((originals / tree / "Notes/会议记录.txt").read_bytes()).hexdigest()
                 if f"previewed {note}" not in said: found.append("the preview shows something else")
                 out, there = folder / "Out", {path.name for path in (folder / "Out").iterdir()}
-                if there != {"Notes", "Read Me.txt", "run.sh", "Nothing to pack.txt", "Notes Check.zip"}: found.append(f"extracted: {', '.join(sorted(there))}")
+                if there != {"Notes", "Read Me.txt", "run.sh", "Nothing to pack.txt", "Notes Check.zip", grouped, "Grouped.zip"}: found.append(f"extracted: {', '.join(sorted(there))}")
                 else:
                     found += differences(originals / tree / "Notes", out / "Notes")
                     found += [f"{file} has other contents" for file, path in (("Read Me.txt", "Read Me.txt"), ("run.sh", "Tools/run.sh"))
@@ -411,9 +415,31 @@ class Check:
                     again = self.work / f"packed at once {name}"
                     subprocess.run(["ditto", "-xk", out / "Notes Check.zip", again], check=True)
                     found += [f"packed at once: {problem}" for problem in differences(originals / tree / "Notes", again / "Notes")]
+                    found += self.grouped(originals / tree, out / grouped, out / "Grouped.zip")
             problems += [f"{name}: {problem}" for problem in found]
         return problems + [f"installing: {problem}" for problem in self.installing()], \
-            "ZIP and 7Z: previewed, closed, opened again, some of it extracted and packed by a preset, Pack cancelled; an app installed over an older one, and not without a yes"
+            "ZIP and 7Z: previewed, closed, opened again, some of it extracted and packed by a preset, files grouped in it and in a new archive, Pack cancelled; an app installed over an older one, and not without a yes"
+
+    def grouped(self, original, edited, new):
+        """The same files, two of them in another folder now, and nothing else."""
+        problems = []
+        for archive, others in ((edited, True), (new, False)):
+            place = self.work / f"from {archive.parent.parent.name}" / archive.name
+            wanted, found = place / "wanted" / original.name, place / "found"
+            found.mkdir(parents=True)
+            if others:
+                shutil.copytree(original, wanted, symlinks=True)
+                (wanted / "Together").mkdir()
+                for name in ("Tools", "Read Me.txt"): (wanted / name).rename(wanted / "Together" / name)
+            else:
+                (wanted / "Empty").mkdir(parents=True)
+                shutil.copytree(original / "Notes", wanted / "Together/Notes")
+                shutil.copy2(original / "Read Me.txt", wanted / "Together")
+            run = subprocess.run(["ditto", "-xk", archive, found] if archive.suffix == ".zip" else ["tar", "-xf", archive, "-C", found],
+                                 capture_output=True, text=True)
+            if run.returncode: problems.append(f"{archive.name} can't be extracted: {run.stderr.strip()}")
+            else: problems += [f"{archive.name}: {problem}" for problem in differences(wanted, found / original.name if others else found)]
+        return problems
 
     def installing(self):
         """On a disk of its own, so that the old app goes to the Trash there and not to anyone's own."""

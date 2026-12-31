@@ -155,6 +155,7 @@ struct ContentGrid: View {
             .onTapGesture {
                 if model.clickEmptySpace() { isFocused = true }
             }
+            .contextMenu { FolderMenu(model: model) }
             .gesture(
                 DragGesture(minimumDistance: 3, coordinateSpace: .named("grid"))
                     .onChanged { drag in
@@ -407,6 +408,8 @@ struct ContentList: View {
             .contextMenu(forSelectionType: ArchiveEntry.ID.self) { ids in
                 if let id = ids.first, let entry = model.listed(id) {
                     EntryMenu(model: model, entry: entry)
+                } else if ids.isEmpty {
+                    FolderMenu(model: model)
                 }
             } primaryAction: { ids in
                 if ids.count == 1, let id = ids.first, let entry = model.listed(id) {
@@ -774,36 +777,56 @@ struct TableClickSelection: NSViewRepresentable {
             } ?? nearbyTable()
         }
 
-        /// The table this view sits behind: the nearest one in the views around it (it lives
-        /// inside its own scroll view, beside this one).
-        private func nearbyTable() -> NSTableView? {
-            var view: NSView? = superview
-            while let current = view {
-                if let table = current as? NSTableView { return table }
-                for sibling in current.subviews where sibling !== self {
-                    if let table = tables(in: sibling).first { return table }
-                }
-                view = current.superview
-            }
-            return nil
-        }
+    }
+}
 
-        private func tables(in root: NSView?) -> [NSTableView] {
-            guard let root else { return [] }
-            var found: [NSTableView] = []
-            func walk(_ view: NSView) {
-                if let table = view as? NSTableView { found.append(table) }
-                view.subviews.forEach(walk)
+extension NSView {
+    /// The table this view sits behind: the nearest one in the views around it (it lives
+    /// inside its own scroll view, beside this one).
+    func nearbyTable() -> NSTableView? {
+        var view: NSView? = superview
+        while let current = view {
+            if let table = current as? NSTableView { return table }
+            for sibling in current.subviews where sibling !== self {
+                if let table = tables(in: sibling).first { return table }
             }
-            walk(root)
-            return found
+            view = current.superview
         }
+        return nil
+    }
+
+    fileprivate func tables(in root: NSView?) -> [NSTableView] {
+        guard let root else { return [] }
+        var found: [NSTableView] = []
+        func walk(_ view: NSView) {
+            if let table = view as? NSTableView { found.append(table) }
+            view.subviews.forEach(walk)
+        }
+        walk(root)
+        return found
     }
 }
 
 /// Events never leave the main thread here; the box only gets them through `assumeIsolated`.
 private struct TableEventBox: @unchecked Sendable {
     let event: NSEvent
+}
+
+/// The menu of the empty space in a folder that can be changed; there's none in an archive that can only be read.
+struct FolderMenu: View {
+    let model: BrowserModel
+    /// The folder of a column, which needn't be the last one.
+    var folder: String?
+
+    var body: some View {
+        if model.editSession.format != nil {
+            Group {
+                Button("New Folder") { model.makeFolder(in: folder) }
+                Button("Add Files…") { model.chooseAddFiles(into: folder) }
+            }
+            .disabled(model.editSession.isSaving)
+        }
+    }
 }
 
 /// A file's menu. On one of several selected files it works on all of them, as in Finder; what only
@@ -835,6 +858,16 @@ struct EntryMenu: View {
         Button("Add Files…") { model.chooseAddFiles(into: isOne && model.depth(of: entry) > 0 ? entry.parent : nil) }
             .disabled(model.editSession.format == nil || model.editSession.isSaving)
             .help(model.editSession.format == nil ? model.editSession.readOnlyReason : String(localized: "Add Files…"))
+        // The menu bar says why there are none in an archive that can only be read.
+        if model.editSession.format != nil {
+            let refusal = model.editSession.refusal(for: entries.map(\.path))
+            Group {
+                Button("New Folder with Selection") { model.makeFolder(holding: entries) }
+                Button("Move To…") { model.chooseMove(entries) }
+            }
+            .disabled(model.editSession.isSaving || refusal != nil)
+            .help(refusal ?? "")
+        }
         Button("Rename") { model.beginRename(entry) }
             .disabled(!isOne || model.editSession.format == nil || model.editSession.isSaving || model.editSession.refusal(for: [entry.path]) != nil)
             .help(model.editSession.refusal(for: [entry.path]) ?? (model.editSession.format == nil ? model.editSession.readOnlyReason : String(localized: "Rename")))

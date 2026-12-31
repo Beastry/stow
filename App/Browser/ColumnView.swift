@@ -61,6 +61,23 @@ struct ContentColumns: View {
     }
 }
 
+/// A column's rows, and what the space they leave does. It's inside what scrolls, which is why that is at least
+/// as tall as the column: behind it, the scroll view would keep every click.
+struct ColumnScroll<Rows: View, Empty: View>: View {
+    @ViewBuilder let rows: Rows
+    @ViewBuilder let empty: Empty
+    @State private var height: CGFloat = 0
+
+    var body: some View {
+        ScrollView {
+            rows
+                .frame(maxWidth: .infinity, minHeight: height, alignment: .top)
+                .background { empty }
+        }
+        .onGeometryChange(for: CGFloat.self, of: \.size.height) { height = $0 }
+    }
+}
+
 private struct Column: View {
     let model: BrowserModel
     let parent: String
@@ -72,7 +89,7 @@ private struct Column: View {
         // The folder this column leads to (shown in grey) and whether this column has the keyboard.
         let onTheWay = Self.child(of: parent, toward: model.folder)
         ScrollViewReader { rows in
-            ScrollView {
+            ColumnScroll {
                 LazyVStack(spacing: 0) {
                     ForEach(entries) { entry in
                         let selected = model.selection.contains(entry.id)
@@ -97,17 +114,16 @@ private struct Column: View {
                 }
                 .padding(.vertical, Space.xs)
                 .scrolls(with: scroller, area: parent)
-            }
-            .archiveDrop(model: model, folder: parent)
-            .background {
-                // Empty space in a column: a rename is finished, or nothing's selected and this
-                // column is the last one.
+            } empty: {
+                // A click here finishes a rename, or nothing's selected and this column is the last one.
                 Color.clear
                     .contentShape(.rect)
                     .onTapGesture {
                         if model.clickEmptySpace(inColumn: parent) { onTap() }
                     }
+                    .contextMenu { FolderMenu(model: model, folder: parent) }
             }
+            .archiveDrop(model: model, folder: parent)
             // A column that opens on something selected starts there.
             .onTarget(\.scrollTarget, of: model) { target in
                 guard ArchiveEntry.parent(of: target) == parent, entries.contains(where: { $0.id == target }) else { return false }
@@ -257,6 +273,8 @@ struct Breadcrumbs: View {
         }
         .buttonStyle(PathButtonStyle())
         .help(help(segment))
+        // The way out for items that are dragged: any folder they're in, up to the top (#564).
+        .archiveDrop(model: model, folder: segment.folder, isEnabled: segment.levelCount == model.levels.count, edge: .capsule)
         // Where you are keeps its place; it's the one that may truncate.
         .layoutPriority(isLast ? 0 : 1)
     }

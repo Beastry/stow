@@ -155,6 +155,7 @@ struct BrowserView: View {
             .onChange(of: model.selection) { model.quickLook.selectionChanged() }
             .sheet(isPresented: $model.isChoosingEncoding) { EncodingSheet(model: model) }
             .editingNotice(model, isActive: !app.glance.isShown) { app.extractAndRepack(model) }
+            .moveSheet(Bindable(model).moveRequest, isActive: !app.glance.isShown)
             .background {
                 WindowReader { window in
                     window.isExcludedFromWindowsMenu = false

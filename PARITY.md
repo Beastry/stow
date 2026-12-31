@@ -147,6 +147,7 @@ Progress and result appear in an Actions-style capsule (Stop, Show in Finder).
 | ArcZip | Stow | Notes |
 | --- | --- | --- |
 | Add, delete, replace, rename items; save; undo/redo | ✅ native ZIP edits/Save/Undo/Redo | Four single-step edits, text undo isolation, full/Glance switching, failed-save retry and exact bytes/CRC/empty folders; #149 completes the #124 repair. Wider editable-format acceptance remains scoped separately |
+| Group and move entries in a new or open archive, with Undo (1.3.1) | 🧪 New Folder, New Folder with Selection, Move To… and drags (#564; native acceptance pending) | ➕ drags to a column or up the path, a folder chooser from the keyboard, and Replace or Keep Both for names that are taken. No Cut and Paste |
 | Edit a file in another app and get its saves back | ✅ with TextEdit (#449) | ZIP and 7Z, encrypted included. A save becomes one undoable change; conflicts ask; copies survive closing and a crash. Checked natively with TextEdit, including a crash and a quit; editors that save packages are covered by tests only |
 | Original untouched until save; rollback on failure | ✅ native staged ZIP preservation and Save | Fault injection remains automated; native staged/external-change/cancel paths preserved original hashes |
 | Detect archive changed on disk → reload or save a copy | ✅ native watcher / Reload / Save a Copy | New-path sandbox failure fixed and natively verified in #141; source hash and saved contents checked. ➕ Without unsaved changes the window reads it again by itself (✅ in tests · 🧪 installed app) |

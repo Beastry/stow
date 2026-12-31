@@ -10,8 +10,8 @@ import Quartz
 ///     -StowReleaseRun <folder> -StowReleaseRunSteps close:glance:second:3
 ///     -StowReleaseRunArchives First.zip,Second.zip -StowExtractFolder <folder>/Out
 ///
-/// The steps are `close:<how>:<which window>:<times>`, `extract`, `everyday`, `install`, `pack:<folder in Out>`,
-/// `pack-at-once:<folder in Out>`, `cancel-pack:<folder in Out>`, `new-archive`,
+/// The steps are `close:<how>:<which window>:<times>`, `extract`, `everyday`, `group:<archive in Out>`, `install`,
+/// `pack:<folder in Out>`, `pack-at-once:<folder in Out>`, `cancel-pack:<folder in Out>`, `new-archive`,
 /// `glance:<times>`, `recent:<archive>`, `forward:again`, `forward:file` and `forward:tray`. `close` always closes
 /// the last archive's window: the first archive's needs one archive, a second one's needs two. `recent` opens what an
 /// earlier run had open. `forward` asks the script for help: at `behind` it brings another app forward, and at
@@ -89,6 +89,7 @@ struct ReleaseRunSession {
                     withExtendedLifetime(busy) {}
                 case "extract": try await extract()
                 case "everyday": for url in archives { try await everyday(url) }
+                case "group": try await group(words.dropFirst().joined(separator: ":"))
                 case "install": for url in archives { try await install(from: url) }
                 case "pack": try await pack(words.dropFirst().joined(separator: ":"))
                 case "pack-at-once": try await packAtOnce(words.dropFirst().joined(separator: ":"))
@@ -243,6 +244,55 @@ struct ReleaseRunSession {
         report("extracted-some \(url.lastPathComponent)")
     }
 
+    /// Files put into a new folder of an archive in `Out`, which is saved, and a new archive packed beside it from what
+    /// `everyday` left there, with a folder around it and an empty one (#564).
+    private func group(_ name: String) async throws {
+        let out = folder.appending(path: "Out", directoryHint: .isDirectory)
+        report("group \(name)")
+        guard let model = try await open(out.appending(path: name)).browser,
+              let top = model.archive.children(of: "").first(where: { $0.isFolder }) else { throw Stuck(what: "no folder in \(name)") }
+        model.open(top)
+        try await until("the folder didn't open") { model.folder == top.path }
+        // Not "Notes": `zip` doesn't say how it writes the names in there, and Stow leaves such items where they are.
+        model.makeFolder(holding: ["Tools", "Read Me.txt"].compactMap { model.archive.entry(at: top.path + "/" + $0) })
+        model.renameText = "Together"
+        model.commitRename()
+        guard model.selection == [top.path + "/Together"], await model.saveEdits(present: { prompt, _ in
+            fail("a question came up while saving: \(prompt.title)")
+            return .init(choice: 0, suppress: false)
+        }) else { throw Stuck(what: "\(name) wasn't saved: \(model.editSession.message ?? "no reason given")") }
+        report("grouped \(name)")
+
+        app.beginNewArchive()
+        guard let draft = app.archiveDraft else { throw Stuck(what: "no new archive") }
+        draft.name = "Grouped"
+        let chosen = ["Notes", "Read Me.txt"]
+        await draft.add(chosen.map { out.appending(path: $0) })
+        draft.makeFolder(holding: Set(chosen))
+        draft.renameText = "Together"
+        draft.commitRename()
+        draft.makeFolder()
+        draft.renameText = "Empty"
+        draft.commitRename()
+        await draft.prepareSave()?.value
+        guard let request = draft.packRequest else { throw Stuck(what: "the new archive didn't get to the Pack window: \(draft.problem ?? "no reason given")") }
+        MemoryRunSession.startPacking(request, into: out, with: app)
+        var failure: Failure?
+        try await until("the new archive wasn't packed", within: .seconds(60)) {
+            if case .failed(let reason) = app.packing.activity?.phase { failure = reason }
+            return failure != nil || app.packing.activity?.phase == .done
+        }
+        if let failure { throw Stuck(what: "the new archive wasn't packed: \(failure.title)") }
+        // Its Pack window would have shown that; here it would stay in Stow's window as a result to look at.
+        app.packing.dismiss()
+        let window = ApplicationLifecycle.window(for: "creation", in: NSApp.windows)
+        draft.packRequest = nil
+        try await until("the Pack window didn't close") { window?.attachedSheet == nil }
+        app.discardArchiveDraft()
+        try await until("the new archive's window didn't close") { window?.isVisible != true }
+        report("packed-group Grouped")
+    }
+
     /// Its app into `Out`, where an older one is: no is no, and yes replaces it (#570).
     private func install(from url: URL) async throws {
         guard let archive = app.archiveSession(for: url)?.browser?.archive, let entry = archive.installable else { throw Stuck(what: "no app to install") }
@@ -305,7 +355,7 @@ struct ReleaseRunSession {
         report("cancel-pack \(name)")
         for session in app.archiveSessions { session.archiveWindow?.performClose(nil) }
         app.welcomeWindow?.performClose(nil)
-        try await until("the windows didn't close") { !ApplicationLifecycle.hasWorkWindow }
+        try await until("windows didn't close: \(Self.workWindows)") { !ApplicationLifecycle.hasWorkWindow }
         await settle(.milliseconds(500))
         let item = folder.appending(path: "Out", directoryHint: .isDirectory).appending(path: name)
         app.system.receive(try Handoff().send(HandoffRequest(action: .compress, paths: [item.path])))
@@ -316,7 +366,7 @@ struct ReleaseRunSession {
                                             windowNumber: sheet.windowNumber, context: nil, characters: "\u{1b}",
                                             charactersIgnoringModifiers: "\u{1b}", isARepeat: false, keyCode: 53),
               sheet.performKeyEquivalent(with: escape) else { throw Stuck(what: "Esc didn't reach the Pack window") }
-        try await until("Cancel left Stow's window behind") { !ApplicationLifecycle.hasWorkWindow }
+        try await until("Cancel left Stow's window behind: \(Self.workWindows)") { !ApplicationLifecycle.hasWorkWindow }
         try await until("Cancel didn't go back to Finder") { NSWorkspace.shared.frontmostApplication?.bundleIdentifier == "com.apple.finder" }
         report("cancelled-pack \(name)")
     }
@@ -421,6 +471,10 @@ struct ReleaseRunSession {
     }
 
     /// Whether one of `windows` is the first of all apps' on the screen, not counting what floats over them.
+    private static var workWindows: String {
+        NSApp.windows.filter(ApplicationLifecycle.countsAsWorkWindow).map { $0.identifier?.rawValue ?? $0.title }.joined(separator: ", ")
+    }
+
     private static func isInFront(_ windows: [NSWindow]) -> Bool {
         let all = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]] ?? []
         let front = all.first { $0[kCGWindowLayer as String] as? Int == 0 && $0[kCGWindowAlpha as String] as? Double != 0 }

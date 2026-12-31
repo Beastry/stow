@@ -29,7 +29,8 @@ nonisolated enum EngineContract {
     /// 12: one message for each operation: `SentFiles` and `ExtractRequest.destination` for the three above.
     ///     The replies say which way the engine took (`EngineRoute`).
     /// 13: `openInStow`.
-    static let version = 13
+    /// 14: `EditOperation.arrange`.
+    static let version = 14
 
     /// The Stow.app that `bundle`, the engine's or an extension's, is in.
     static func app(around bundle: URL) -> URL? {

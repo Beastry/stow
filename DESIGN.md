@@ -334,8 +334,8 @@ the Size, Kind and Modified cells; several rows travel as a list under the point
 line, and the system adds the count (the default pile printed the names over each other). Columns
 are rows too and travel the same way; the icon grid's tiles travel as Finder's icon view's, a pile
 of their pictures with the count (ArcZip Mini shows the same pile, without names, for every view).
-Where a drop would do nothing (an archive's own items over itself) nothing lights up and the items
-slide back to their rows. Over another archive's list, a folder's row takes the drop into that
+Where a drop would do nothing (an archive's own items over the folder they're in) nothing lights up and the
+items slide back to their rows; over another folder of theirs they move (› Grouping and moving). Over another archive's list, a folder's row takes the drop into that
 folder with the system's row highlight; anywhere else the files surface draws the accent edge it
 shows over the path and floating controls, meaning the folder on show. (The table's own outline
 for that was square inside the rounded window and ran under the path capsule, so it is turned off.) The icon grid and columns follow the same rule with the accent edge: a folder
@@ -599,6 +599,34 @@ footer right under it, no boxes of our own. Plain sidebar symbols, no coloured t
 - In Simplified Chinese the page is **访达与权限**, macOS's own name for Finder, like every other
   Finder string on that page and in Welcome.
 
+## Grouping and moving (#564)
+
+The same in a new archive and in one that's open and can be changed. Only where things are in the archive
+changes: the originals of a new archive stay, and an open one is written on Save.
+
+| What | Where |
+|---|---|
+| **New Folder** (⇧⌘N) | Edit menu, and the menu of empty space. In the folder on show |
+| **New Folder with Selection** (⌃⌘N) | Edit menu, and an item's menu. In the deepest folder that holds all of the selection |
+| **Move To…** (⇧⌘M) | Edit menu, and an item's menu. A small window with the archive's folders as a tree: type to find one, arrows and Return to choose |
+| A drag | Onto a folder's row or tile, a column, or a folder in the path, which is the way up and out |
+
+- The new folder is named in place at once, as in Finder. Its name belongs to making it, so one Undo takes both
+  back. Esc keeps "New Folder".
+- One gesture is one change and one Undo, however many items move. Undo and Redo bring back the selection, and
+  the window stays with the folder it's in when that folder moves.
+- What moved is selected where it shows; otherwise the folder it went into is, or the nearest one in sight that
+  holds it.
+- A name that's taken where it goes asks once for all of them: Cancel, Replace, Keep Both (the default, which
+  numbers them). Moved items never replace each other, and Replace isn't offered when it would take away
+  what's being moved.
+- A selected folder brings what's in it, also when some of that is selected too. Nothing goes into itself.
+- A drag within an archive moves. To Finder, another app or another archive it stays a copy; a new archive's
+  items, whose originals are in Finder already, only move within it.
+- The commands stay in the Edit menu for an archive that can only be read, where they say why; its items' menus
+  leave them out and its own items light up nothing.
+- There's no Cut and Paste for this: the clipboard would then hold paths that mean nothing outside the archive.
+
 ## New archive draft (#293, revised 2026-11-05)
 
 The current contract is [Pack creation direction](Handoff/pack-creation-direction-2026-11-05.md).
@@ -627,14 +655,15 @@ composition and its separate Save form are superseded.
 | Bottom-trailing: Actions / activity | Packing's progress capsule |
 | Details: Archive Info / File Info / Selection Info | The same panel and headings. Archive Info: badge, *Files to pack*, *Total file size — Before compression*, *Archive file size — Known after packing*. File Info: thumbnail, kind, size before compression, date, *Location in archive*, *Original location*. Nothing claims a packed size or a password before Pack makes them |
 
-- Adds land at the top of the archive (the draft has no "add into this folder" yet), so an add
-  goes back to the top, where the new rows ring in the accent for 1.2 s.
+- Adds join the folder on show, or the one they're dropped on. The window goes to where they landed, and
+  the new rows ring in the accent for 1.2 s; so do rows that Undo brings back.
+- **Folders, names and moving (#564)** work as in an open archive (› Grouping and moving).
 - Empty: the Browser's empty-content layout inside a dashed edge with Details' radius and inset;
   the path capsule, Search and Delete show but are disabled.
 - A drop anywhere on the files column (path and floating glass included) draws an accent edge with
   a light tint at the same inset; promised files (Mail, Photos) land anywhere in the window. The
-  list's table is its own AppKit view, so it takes drops through its rows' drop destination and
-  shows the system's drop line rather than the accent edge (checked with real drags from Finder).
+  list's table is its own AppKit view, so it takes drops itself (`DraftTableDrags`), as the Browser's does:
+  a folder's row lights up for that folder, and anywhere else the same accent edge.
 - Opening a folder (double-click, or Return in the list) clears the selection, so Details doesn't
   describe the folder you're standing in. Columns keep the selected folder, as Finder does.
 - Problems sit under the path in the Browser's notice position.

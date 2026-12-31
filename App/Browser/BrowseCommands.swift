@@ -101,6 +101,28 @@ struct BrowseCommands: Commands {
                 .keyboardShortcut("a", modifiers: [.command, .shift])
                 .disabled(draft.map { $0.isImporting || $0.isSaving } ?? (browser == nil || browser?.editSession.isSaving == true))
                 .help(browser?.editSession.format == nil ? browser?.editSession.readOnlyReason ?? "" : String(localized: "Add Files…"))
+            // As Finder has them (#564). A folder is made in the one on show, or around the selection where it is.
+            Button("New Folder") {
+                if let draft { draft.makeFolder() } else { app.passwords.performCommand { browser?.makeFolder() } }
+            }
+                .disabled(app.passwords.question != nil)
+                .keyboardShortcut("n", modifiers: [.command, .shift])
+                .disabled(draft.map { !$0.canArrange } ?? (browser == nil || browser?.editSession.isSaving == true))
+                .help(browser?.editSession.format == nil ? browser?.editSession.readOnlyReason ?? "" : String(localized: "New Folder"))
+            Button("New Folder with Selection") {
+                if let draft { draft.makeFolder(holding: draft.selection) }
+                else { app.passwords.performCommand { if let browser { browser.makeFolder(holding: browser.selectedEntries) } } }
+            }
+                .disabled(app.passwords.question != nil)
+                .keyboardShortcut("n", modifiers: [.command, .control])
+                .disabled(draft.map { !$0.canArrange || $0.selection.isEmpty } ?? (browser?.selection.isEmpty != false || browser?.editSession.isSaving == true))
+            Button("Move To…") {
+                if let draft { draft.chooseMove(draft.selection) }
+                else { app.passwords.performCommand { if let browser { browser.chooseMove(browser.selectedEntries) } } }
+            }
+                .disabled(app.passwords.question != nil)
+                .keyboardShortcut("m", modifiers: [.command, .shift])
+                .disabled(draft.map { !$0.canArrange || $0.selection.isEmpty } ?? (browser?.selection.isEmpty != false || browser?.editSession.isSaving == true))
             // Only from the archive's own window (full or Glance): pressed in the Tray or Settings,
             // ⌘⌫ must not stage deleting whatever is selected in an archive behind it.
             Button("Delete") {
@@ -118,9 +140,12 @@ struct BrowseCommands: Commands {
                                                             archiveOwnsFocus: archiveOwnsFocus) != true))
                 .help(browser?.editSession.refusal(for: Array(browser?.selection ?? [])) ?? (browser?.editSession.format == nil ? browser?.editSession.readOnlyReason ?? "" : String(localized: "Delete")))
             // Return already opens the selected item in all three browser modes.
-            Button("Rename") { app.passwords.performCommand { if let browser, let entry = browser.selectedEntries.first { browser.beginRename(entry) } } }
+            Button("Rename") {
+                if let draft { if let path = draft.selection.first { draft.beginRename(path) } }
+                else { app.passwords.performCommand { if let browser, let entry = browser.selectedEntries.first { browser.beginRename(entry) } } }
+            }
                 .disabled(app.passwords.question != nil)
-                .disabled(browser?.selection.count != 1 || browser?.editSession.isSaving == true)
+                .disabled(draft.map { !$0.canArrange || $0.selection.count != 1 } ?? (browser?.selection.count != 1 || browser?.editSession.isSaving == true))
             Button("Replace…") { app.passwords.performCommand { if let browser, let entry = browser.selectedEntries.first { browser.chooseReplacement(entry) } } }
                 .disabled(app.passwords.question != nil)
                 .disabled(browser?.selection.count != 1 || browser?.selectedEntries.first?.isFolder != false || browser?.editSession.isSaving == true)

@@ -656,6 +656,24 @@ whether the app is running. Editing a file in a signed JAR gives the same warnin
 - **Extract and repack** says in the Pack window what didn't come out of the old archive, and keeps the unpacked files while Try Again is offered, and removes them when the
   failure is dismissed or something else is packed.
 
+## Grouping and moving in an archive
+
+`EditOperation.arrange` (#564) is one edit for all of it: a new folder, what moves, and what makes way, carried out
+in that order. The new folder comes first since things often move into it. `MovePlan` works out where the items
+go from paths alone (`PathParts`), for new archives and open ones: the outermost of the selection, names that are
+taken, and what can't go into itself. The engine checks each move again, as it does a rename.
+
+- **A made folder** is a real empty one of Stow's own on disk (`MadeFolder`), so it gets its entry, date and
+  permissions the way an added folder does. It's put back before a save if macOS cleared it, and doesn't count as an
+  original: the Pack window's suggested place, Details and Show in Finder leave it out.
+- **Its name** changes the step that made it (`EditSession.nameMadeFolder`, `ArchiveDraft.commitRename`) while that's the
+  last one; later it's a rename of its own.
+- **Where things went** is asked by every row, so each step answers from a dictionary of its moves (`PathMoves`) by
+  the path and the folders above it, not by going through the moves.
+- **macOS's details** (`__MACOSX/._name`) go along with their file.
+- A folder that only the files in it spoke for is gone once the last of them has left, as after deleting them.
+- **7-Zip** renames all entries in one pass (`EditPlan.steps`), so names can be swapped and nothing is packed again.
+
 ## New archives and the sample
 
 Welcome and File > New Archive (Command-N) open an unsaved archive draft. Add/remove sources,

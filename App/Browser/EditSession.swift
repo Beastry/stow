@@ -12,7 +12,9 @@ final class EditSession {
     }
     private(set) var base: ArchiveListing
     private(set) var identity: FileIdentity?
-    private(set) var operations: [EditOperation] = []
+    private(set) var operations: [EditOperation] = [] { didSet { returns = [:] } }
+    /// The way back from each step that arranged entries, by its place among the operations: every row asks.
+    @ObservationIgnored private var returns: [Int: PathMoves] = [:]
     private(set) var staged: [String: URL] = [:]
     private(set) var url: URL?
     private(set) var name: String
@@ -62,12 +64,16 @@ final class EditSession {
     @ObservationIgnored private var filed: ArchivePasswordIdentity?
     private var scoped: [URL] = []
     private var transferDirectories: [URL] = []
+    /// Behind the folders made in the archive (`MadeFolder`), by their staged names.
+    private var madeFolders: [String: URL] = [:]
 
     func retainTransferDirectory(_ url: URL) { transferDirectories.append(url) }
 
     private func removeTransferDirectories() {
         for url in transferDirectories { try? FileManager.default.removeItem(at: url) }
         transferDirectories = []
+        MadeFolder.remove(madeFolders.values)
+        madeFolders = [:]
     }
 
     /// Private export for a drag; the live session, source file and Undo history stay unchanged.
@@ -685,20 +691,129 @@ final class EditSession {
     }
 
     func rename(_ path: String, to newName: String) {
-        guard requireEditable() else { return }
-        if let reason = refusal(for: [path]) { message = reason; return }
-        guard !newName.isEmpty, !PathParts.hasSlash(newName), newName != ".", newName != ".." else {
-            message = String(localized: "Enter a name without a slash."); return
-        }
-        let parent = ArchiveEntry.parent(of: path)
-        let target = parent.isEmpty ? newName : parent + "/" + newName
-        guard target != path else { return }
+        guard requireEditable(), let target = target(renaming: path, to: newName), target != path else { return }
+        accept(.rename(from: path, to: target), action: String(localized: "Rename"))
+    }
+
+    /// Where the item is under its new name, or nil with a word to the window when it can't have that.
+    private func target(renaming path: String, to newName: String) -> String? {
+        if let reason = refusal(for: [path]) ?? MovePlan.problem(with: newName) { message = reason; return nil }
+        let target = MovePlan.path(of: newName, in: ArchiveEntry.parent(of: path))
+        guard target != path else { return path }
         // The item's own name doesn't stand in the way of writing it with other capitals.
         let key = Self.nameKey(target)
         guard !pending.entries.contains(where: { $0.path != path && Self.nameKey($0.path) == key }) else {
-            message = String(localized: "That name is already taken."); return
+            message = String(localized: "That name is already taken."); return nil
         }
-        accept(.rename(from: path, to: target), action: String(localized: "Rename"))
+        return target
+    }
+
+    // MARK: - Moving and grouping (#564)
+
+    /// Where `paths` would go in `folder`, or nil with a word to the window when they can't.
+    func movePlan(_ paths: [String], into folder: String) -> MovePlan? {
+        guard requireEditable(), !paths.isEmpty else { return nil }
+        let paths = withoutCompanions(paths)
+        if let reason = refusal(for: paths) ?? refusal(into: folder) { message = reason; return nil }
+        let folders = allFolders
+        let plan = MovePlan(paths, into: folder, among: importRoots(in: folder)) {
+            folders.contains($0) && !ArchiveEntry.isPackageName(PathParts.name(of: $0))
+        }
+        if let reason = plan.intoItselfMessage { message = reason; return nil }
+        return plan.isPossible ? plan : nil
+    }
+
+    /// Whether replacing takes a folder away, with everything in it.
+    func replacesFolder(_ plan: MovePlan) -> Bool {
+        let taken = Set(plan.clashes.flatMap(\.existing))
+        return pending.entries.contains { PathParts.isInside($0.path, anyOf: taken) || ($0.isFolder && taken.contains($0.path)) }
+    }
+
+    /// One step, whatever there is to move.
+    @discardableResult
+    func move(_ plan: MovePlan, replacing: Bool = false, select: ((Set<String>) -> Void)? = nil,
+              undoSelection: (() -> Void)? = nil) -> Bool {
+        guard requireEditable(), plan.isPossible, !replacing || plan.canReplace else { return false }
+        let (moves, replaced) = plan.moves(replacing: replacing)
+        let paths = Set(moves.map(\.to))
+        return commit(.arrange(.init(moves: moves, replacing: replaced)), sources: [:], action: MovePlan.title(for: plan.items),
+                      select: { select?(paths) }, undoSelection: undoSelection)
+    }
+
+    /// Makes an empty folder in `folder`, and takes `paths` into it: one step. Returns where it is.
+    func makeFolder(in folder: String, holding paths: [String] = [], select: ((String) -> Void)? = nil,
+                    undoSelection: (() -> Void)? = nil) -> String? {
+        guard requireEditable() else { return nil }
+        let items = withoutCompanions(paths)
+        if let reason = refusal(for: items) ?? refusal(into: folder) { message = reason; return nil }
+        let path = MovePlan.path(of: MovePlan.newFolderName(among: Set(importRoots(in: folder).keys)), in: folder)
+        // Items from several folders can share a name; in an empty folder nothing else is in their way.
+        let folders = allFolders
+        let moves = MovePlan(items, into: path, among: [:]) {
+            folders.contains($0) && !ArchiveEntry.isPackageName(PathParts.name(of: $0))
+        }.moves(replacing: false).moves
+        let item = UUID().uuidString
+        do {
+            let source = try MadeFolder.make()
+            madeFolders[item] = source
+            // Without a revision: nobody can have changed it, and it's put back when it's gone.
+            let files = [PackFile(path: item, size: 0, isFolder: true, source: source)]
+            guard commit(.arrange(.init(folder: .init(path: path, source: item), moves: moves)),
+                         sources: [item: StagedSource(url: source, files: files, scoped: false)],
+                         action: items.isEmpty ? String(localized: "New Folder") : String(localized: "New Folder with Selection"),
+                         select: { [weak self] in if let made = self?.madeFolder { select?(made) } }, undoSelection: undoSelection) else { return nil }
+        } catch {
+            message = error.localizedDescription
+            return nil
+        }
+        return path
+    }
+
+    /// The folder the last step made.
+    var madeFolder: String? { if case let .arrange(last)? = operations.last { last.folder?.path } else { nil } }
+
+    /// Gives the folder made a moment ago its name. That belongs to making it: Undo takes both back at once.
+    func nameMadeFolder(_ path: String, to newName: String) {
+        guard case var .arrange(last)? = operations.last, last.folder?.path == path else { return rename(path, to: newName) }
+        guard requireEditable(), let target = target(renaming: path, to: newName), target != path else { return }
+        last.folder?.path = target
+        last.moves = last.moves.map { .init(from: $0.from, to: target + (PathParts.rest(of: $0.to, after: path) ?? "")) }
+        do {
+            let next = Array(operations.dropLast()) + [.arrange(last)]
+            let listing = try EditPlan.listing(after: next, of: base, sources: sourceEntries)
+            cachedPending = listing
+            operations = next
+            onChange?()
+        } catch { message = EngineError(error).message }
+    }
+
+    /// The outermost of them, without the Finder details of others there: those go along anyway.
+    private func withoutCompanions(_ paths: [String]) -> [String] {
+        let companions = Set(paths.flatMap(EditPlan.companions))
+        return MovePlan.outermost(paths.filter { !companions.contains($0) })
+    }
+
+    /// Why nothing can go into `folder`; nil for the top of the archive and for a folder in it.
+    private func refusal(into folder: String) -> String? {
+        if folder.isEmpty { return nil }
+        // Its name in the archive isn't the one Stow shows: what went there would be in another folder.
+        if !folder.utf8.allSatisfy({ $0 < 0x80 }),
+           rawPaths.contains(where: { Self.contains(displayedPaths[$0] ?? $0, in: folder) }) { return Self.rawPathReason }
+        let isFolder = pending.entries.contains {
+            $0.path == folder ? $0.isFolder && !$0.isSymlink : Self.contains($0.path, in: folder)
+        }
+        return isFolder ? nil : String(localized: "An edit refers to an entry that no longer exists.")
+    }
+
+    /// Every folder, also those the archive has no entry for, only files in them.
+    private var allFolders: Set<String> {
+        var folders = Set<String>()
+        for entry in pending.entries {
+            if entry.isFolder { folders.insert(entry.path) }
+            var folder = PathParts.folder(of: entry.path)
+            while !folder.isEmpty, folders.insert(folder).inserted { folder = PathParts.folder(of: folder) }
+        }
+        return folders
     }
 
     func replace(_ path: String, with url: URL) {
@@ -773,9 +888,11 @@ final class EditSession {
             case let .add(_, items): items
             case let .importItems(_, items, _): items.map(\.source)
             case let .replace(_, item): [item]
+            case let .arrange(arrangement): [arrangement.folder?.source].compactMap(\.self)
             default: []
             }
         })
+        MadeFolder.restore(madeFolders.filter { referenced.contains($0.key) }.values)
         return sourceFiles.filter { referenced.contains($0.key) }.values.flatMap { $0 }
     }
 
@@ -985,35 +1102,53 @@ final class EditSession {
         }
     }
 
+    /// What the last step that had to do with an entry did to it. An entry's path before that step doesn't matter.
     func state(for path: String) -> String? {
-        var state: String?
-        for (index, operation) in operations.enumerated() {
-            let tail = Array(operations.dropFirst(index + 1))
+        for (index, operation) in operations.enumerated().reversed() {
             switch operation {
             case let .add(folder, items):
-                if items.contains(where: { Self.contains(path, in: Self.map(path: folder.isEmpty ? $0 : folder + "/" + $0, through: tail)) }) { state = String(localized: "New") }
+                if items.contains(where: { Self.contains(path, in: MovePlan.path(of: $0, in: folder)) }) { return String(localized: "New") }
             case let .importItems(folder, items, replacing):
                 for item in items {
-                    let root = folder.isEmpty ? item.name : folder + "/" + item.name
-                    guard Self.contains(path, in: Self.map(path: root, through: tail)) else { continue }
+                    let root = MovePlan.path(of: item.name, in: folder)
+                    guard Self.contains(path, in: root) else { continue }
                     let replaced = replacing.contains { Self.nameKey($0) == Self.nameKey(root) }
-                    state = replaced ? String(localized: "Replaced") : String(localized: "New")
+                    return replaced ? String(localized: "Replaced") : String(localized: "New")
                 }
             case let .rename(_, to):
-                if Self.contains(path, in: Self.map(path: to, through: tail)) { state = String(localized: "Renamed") }
+                if Self.contains(path, in: to) { return String(localized: "Renamed") }
+            case let .arrange(arrangement):
+                if arrangement.folder?.path == path { return String(localized: "New") }
+                // Back where the saved archive has it, it hasn't moved; it can still be new.
+                if wayBack(from: index).target(of: path) != nil, originalPath(for: path) != path { return String(localized: "Moved") }
             case let .replace(target, _):
-                if path == Self.map(path: target, through: tail) { state = String(localized: "Replaced") }
-            default: break
+                if path == target { return String(localized: "Replaced") }
+            case .delete: break
             }
         }
-        return state
+        return nil
+    }
+
+    /// Where entries were before the arrangement at `index`, their Finder details with them.
+    private func wayBack(from index: Int) -> PathMoves {
+        if let known = returns[index] { return known }
+        guard case let .arrange(arrangement) = operations[index] else { return PathMoves([]) }
+        let way = PathMoves(arrangement.moves.flatMap { move in
+            zip([move.to] + EditPlan.companions(of: move.to), [move.from] + EditPlan.companions(of: move.from)).map { (from: $0, to: $1) }
+        })
+        returns[index] = way
+        return way
     }
 
     func source(for path: String) -> URL? {
         var current = path
-        for operation in operations.reversed() {
+        for (index, operation) in operations.enumerated().reversed() {
             switch operation {
             case let .rename(from, to): if let rest = PathParts.rest(of: current, after: to) { current = from + rest }
+            case let .arrange(arrangement):
+                if let folder = arrangement.folder, current == folder.path { return staged[folder.source] }
+                if let before = wayBack(from: index).target(of: current) { current = before }
+                else if arrangement.replacing.contains(where: { Self.contains(current, in: $0) }) { return nil }
             case let .replace(target, item): if current == target { return staged[item] }
             case let .importItems(folder, items, replacing):
                 for item in items {
@@ -1032,27 +1167,37 @@ final class EditSession {
                         return PathParts.path(of: current, inside: root).map { source.appending(path: $0) } ?? source
                     }
                 }
-            default: break
             }
         }
         return nil
     }
 
     func originalPath(for path: String) -> String {
-        operations.reversed().reduce(path) { path, operation in
-            guard case let .rename(from, to) = operation else { return path }
-            // The item, or its Finder details, which went along.
-            let moved = zip([to] + EditPlan.companions(of: to), [from] + EditPlan.companions(of: from))
-            return moved.lazy.compactMap { now, before in PathParts.rest(of: path, after: now).map { before + $0 } }.first ?? path
+        operations.enumerated().reversed().reduce(path) { path, step in
+            switch step.element {
+            case let .rename(from, to):
+                // The item, or its Finder details, which went along.
+                let moved = zip([to] + EditPlan.companions(of: to), [from] + EditPlan.companions(of: from))
+                return moved.lazy.compactMap { now, before in PathParts.rest(of: path, after: now).map { before + $0 } }.first ?? path
+            case .arrange: return wayBack(from: step.offset)(path)
+            default: return path
+            }
         }
     }
 
     nonisolated static func contains(_ path: String, in root: String) -> Bool { PathParts.contains(path, in: root) }
-    nonisolated static func map(path: String, through operations: [EditOperation]) -> String {
-        operations.reduce(path) { path, operation in
-            if case let .rename(from, to) = operation, let rest = PathParts.rest(of: path, after: from) { return to + rest }
-            return path
+    nonisolated static func map(path: String, through operations: [EditOperation]) -> String { mapping(through: operations)(path) }
+
+    /// Where paths are after `operations`: made once, for however many there are.
+    nonisolated static func mapping(through operations: [EditOperation]) -> (String) -> String {
+        let steps = operations.compactMap { operation -> PathMoves? in
+            switch operation {
+            case let .rename(from, to): PathMoves([(from: from, to: to)])
+            case let .arrange(arrangement): PathMoves(arrangement.moves)
+            default: nil
+            }
         }
+        return { path in steps.reduce(path) { $1($0) } }
     }
     nonisolated static func nearestExistingParent(_ path: String, in listing: ArchiveListing) -> String {
         var result = path
@@ -1068,6 +1213,17 @@ final class EditSession {
     }
 }
 
+extension EditOperation {
+    /// Takes what this moved back to where it was; nil when nothing moved.
+    nonisolated var movingBack: EditOperation? {
+        switch self {
+        case let .rename(from, to): .rename(from: to, to: from)
+        case let .arrange(arrangement): .arrange(.init(moves: arrangement.moves.map { .init(from: $0.to, to: $0.from) }))
+        default: nil
+        }
+    }
+}
+
 private extension EditOperation {
     /// Whether it changes what's at `path`, or where that is.
     func concerns(_ path: String) -> Bool {
@@ -1079,6 +1235,9 @@ private extension EditOperation {
         case let .replace(target, _): touches(target)
         case let .delete(paths): paths.contains(where: touches)
         case let .rename(from, to): touches(from) || touches(to)
+        case let .arrange(arrangement):
+            arrangement.folder.map { touches($0.path) } == true || arrangement.replacing.contains(where: touches)
+                || arrangement.moves.contains { touches($0.from) || touches($0.to) }
         }
     }
 }
