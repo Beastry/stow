@@ -51,7 +51,10 @@ static void dragOut(NSDictionary<NSString *, NSArray *> *places, int tries) {
         [promise.delegate filePromiseProvider:promise writePromiseToURL:[NSURL fileURLWithPath:place[0]] completionHandler:^(NSError *error) {
             say(error ? [NSString stringWithFormat:@"stuck %@ wasn't dropped: %@", name, error.localizedDescription] : [@"dropped " stringByAppendingString:name]);
             dispatch_async(dispatch_get_main_queue(), ^{
-                if (--left == 0) { say(@"exited"); exit(0); }
+                if (--left > 0) return;
+                say(@"exited");
+                // The check still reads how much this process has written.
+                dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 300 * NSEC_PER_MSEC), dispatch_get_main_queue(), ^{ exit(0); });
             });
         }];
     }

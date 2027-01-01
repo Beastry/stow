@@ -78,6 +78,7 @@ LSREGISTER = "/System/Library/Frameworks/CoreServices.framework/Frameworks/Launc
 REPORTS = pathlib.Path.home() / "Library/Logs/DiagnosticReports"
 STICKS = ("ExFAT", "MS-DOS FAT32")  # As hdiutil calls them.
 MARK, DOWNLOAD = "com.apple.quarantine", "8D0B2A3C-6F0E-4B57-9C63-582582582582"
+LARGE = 60  # MB dragged out at once, to see that it is moved.
 MANY = 30_000  # Files in the archive that's dragged from while it's being read.
 BIG = 200 << 20  # Bytes in the archive that must not be copied.
 SILENCE = 45  # Seconds without a word from Stow, whose own limits are 20, …
@@ -580,6 +581,13 @@ class Check:
             if missing: problems.append(f"dragged early: {missing} files and folders of {MANY} files are missing")
             elif found: problems.append(f"dragged early: {found[0]}, and {len(found) - 1} more")
             drag("here", [into(self.work, "dropped"), into(self.work, "dropped too")])
+            # Stow writes it once, where it gets ready. Here it's moved from there, and that it isn't would go unnoticed.
+            large = self.work / "large to drag"
+            (large / "Large").mkdir(parents=True)
+            (large / "Large/file.bin").write_bytes(os.urandom(1 << 20) * LARGE)
+            subprocess.run(["zip", "-qr0", self.work / "Large.zip", "Large"], check=True, cwd=large)
+            set_mark(self.work / "Large.zip", DOWNLOAD)
+            problems += [f"a large one: {problem}" for problem in self.one_drag(copy, library, self.work / "Large.zip", DOWNLOAD, large, into(self.work, "dropped large"), False, most=LARGE * 3 // 2)]
             # Also right on the stick: then the folder Stow prepares things in is inside the one they're dropped into.
             for format in STICKS:
                 with self.stick(format, "dragging") as (name, folder): drag(name, [folder, into(folder, "In here")], on_a_stick=True)
@@ -588,7 +596,7 @@ class Check:
             subprocess.run([LSREGISTER, "-u", copy], capture_output=True)
         return problems, "here and to exFAT and FAT32: files, folders, scripts and apps as they were packed, with the right mark, and they can be opened; a folder dragged while the archive is being read is complete"
 
-    def one_drag(self, copy, library, archive, download, originals, place, on_a_stick):
+    def one_drag(self, copy, library, archive, download, originals, place, on_a_stick, most=None):
         before, names = set(os.listdir(place)), [item.name for item in originals.iterdir()]
         def ticket(name):
             given = libc.sandbox_extension_issue_file(b"com.apple.app-sandbox.read-write", os.fsencode((place / name).resolve()), 0)
@@ -597,11 +605,15 @@ class Check:
         stow = self.launch([archive], ["-browse.defaultView", "list"], copy=copy,
                            environment=[f"DYLD_INSERT_LIBRARIES={copy}/Contents/Frameworks/{library.name}", "STOW_DRAG_OUT=" + "\n".join(map(ticket, names))])
         problems, last = [], ""
-        for line in stow.follow():
+        for line in stow.follow(measuring=most is not None):
             if line.startswith("stuck"): problems.append(line.removeprefix("stuck "))
             if line == "hung": problems.append(f"it stopped answering (after “{last}”)")
             if line == "gone" and not problems and last != "exited": problems.append(f"it crashed (after “{last}”)")
             last = line
+        if most is not None:
+            amount = stow.wrote("Stow") >> 20
+            if amount > most: problems.append(f"Stow wrote {amount} MB, so it wasn't moved")
+            if amount < most // 3: problems.append(f"only {amount} MB were seen being written, so this says nothing")
         if problems: return problems
         for name in names:
             original, dropped = originals / name, place / name

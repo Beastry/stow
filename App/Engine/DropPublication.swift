@@ -9,8 +9,8 @@ import Foundation
 ///
 /// - *A move*, on APFS and HFS+. It takes the mark off what is moved, but not off what's inside a folder. So a folder
 ///   is made anew, and its files are moved there one by one. Nothing is written twice.
-/// - *Writing the file anew*, on every disk, with its details by hand. That's for exFAT and FAT, where a moved file
-///   keeps the mark, and a move can't promise to replace nothing anyway.
+/// - *Writing the file anew*, on every disk, with its details by hand. That's for all others. On exFAT and FAT a moved
+///   file keeps the mark. Not every macOS refuses an exclusive move there (27.0.1 seems to do it on FAT), so it goes by the disk.
 ///
 /// Tests can't show the mark going: everything in Stow's container has it. `scripts/check-release-build.py` does
 /// (`dragging`).
@@ -26,6 +26,7 @@ nonisolated struct DropPublication {
     }
 
     private let options: Options
+    private let canMove: Bool
     /// Only a name written as macOS lists it can be deleted there (`ExFATNames`).
     private let isExFAT: Bool
     /// What is there by now, with what it was like when Stow was done with it.
@@ -35,7 +36,10 @@ nonisolated struct DropPublication {
     static func publish(_ source: URL, to target: URL, options: Options = .init()) async throws {
         let worker = Task.detached {
             let folder = target.deletingLastPathComponent().path
-            var publication = DropPublication(options: options, isExFAT: ExFATNames.isExFAT(folder))
+            var disk = statfs()
+            let kind = statfs(folder, &disk) == 0 ? ExclusivePublication.type(of: disk) : ""
+            var publication = DropPublication(options: options, canMove: options.moves && ["apfs", "hfs"].contains(kind),
+                                              isExFAT: kind == "exfat")
             do { try publication.bring(source.path, to: folder, as: target.lastPathComponent, mark: options.mark) } catch {
                 guard publication.takeBack() else { throw Failure.rollbackIncomplete([target]) }
                 throw error
@@ -53,10 +57,10 @@ nonisolated struct DropPublication {
         switch kind {
         case S_IFDIR: try bringFolder(source, info, to: target, mark: mark)
         case S_IFREG, S_IFLNK:
-            if options.moves, renamex_np(source, target, UInt32(RENAME_EXCL)) == 0 {
+            if canMove, renamex_np(source, target, UInt32(RENAME_EXCL)) == 0 {
                 try add(target)
                 if kind == S_IFREG { mark?.put(on: URL(filePath: target)) }
-            } else if options.moves, errno == EEXIST {
+            } else if canMove, errno == EEXIST {
                 throw Failure.collision
             } else if kind == S_IFLNK {
                 try writeLink(source, info, to: target)

@@ -385,8 +385,8 @@ Stow stays sandboxed (user-selected files only) and asks for the narrowest acces
   access to can't be staged there, so it's staged in the system's replacement folder, where every file gets that
   mark. Up to 0.1.28, Stow then copied it over, and macOS's copying functions bring the mark along, whatever they're
   told to copy: dragged apps and scripts couldn't be opened. `DropPublication` moves each file by itself, which takes
-  the mark off on APFS and HFS+ (not from what's inside a folder that's moved as a whole), and writes it anew on exFAT
-  and FAT, where a move keeps it. Each
+  the mark off on APFS and HFS+ (not from what's inside a folder that's moved as a whole), and writes it anew on
+  other disks; on exFAT and FAT, a move keeps it. Each
   file gets the download's mark as it arrives. Measured in macOS 27.3;
   `scripts/check-release-build.py --only dragging` shows it with a finished app.
   A large archive is on show while it's still being read, so a drop waits for the whole listing first
