@@ -185,6 +185,50 @@ struct DragOutTests {
         #expect(try Data(contentsOf: archiveURL) == original)
     }
 
+    /// A big archive shows its first files while the rest is still being read. A folder dragged out then used to
+    /// arrive with those files only, and nobody was told.
+    @Test func aFolderDroppedWhileTheArchiveIsBeingReadArrivesWhole() async throws {
+        let temp = try TemporaryFolder()
+        defer { temp.cleanUp() }
+        let zip = temp.url.appending(path: "Big.zip"), target = temp.url.appending(path: "Dropped")
+        try ZipFixture(entries: (0..<4).map { .file("Folder/\($0).txt", "payload") }).write(to: zip)
+        let whole = try await ArchiveEngine.shared.list(zip)
+        var first = whole
+        first.entries.removeLast(2)
+        let model = BrowserModel(archive: Archive(listing: first, url: zip), isListing: true)
+        let promise = model.dragOut.promise(for: try #require(model.archive.entry(at: "Folder")), token: nil)
+        let drop = Task { try await Self.keep(promise, of: model, at: target) }
+        try await Task.sleep(for: .milliseconds(200))
+        #expect(!FileManager.default.fileExists(atPath: target.path))
+        model.applyListing(Archive(listing: whole, url: zip), complete: true)
+        try await drop.value
+        #expect(TemporaryFolder.contents(of: target) == ["0.txt", "1.txt", "2.txt", "3.txt"])
+    }
+
+    @Test func nothingArrivesWhenTheArchiveIsNeverReadToItsEnd() async throws {
+        let temp = try TemporaryFolder()
+        defer { temp.cleanUp() }
+        let zip = temp.url.appending(path: "Big.zip"), target = temp.url.appending(path: "Dropped")
+        try ZipFixture(entries: [.file("Folder/0.txt", "payload")]).write(to: zip)
+        let app = AppState()
+        let model = BrowserModel(archive: Archive(listing: try await ArchiveEngine.shared.list(zip), url: zip), isListing: true)
+        app.browser = model
+        let promise = model.dragOut.promise(for: try #require(model.archive.entry(at: "Folder")), token: nil)
+        let drop = Task { try await Self.keep(promise, of: model, at: target) }
+        try await Task.sleep(for: .milliseconds(100))
+        app.cancelOpening()
+        await #expect(throws: EngineError.self) { try await drop.value }
+        #expect(!FileManager.default.fileExists(atPath: target.path))
+    }
+
+    private static func keep(_ promise: ArchiveDragPromise, of model: BrowserModel, at target: URL) async throws {
+        try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, any Error>) in
+            model.dragOut.filePromiseProvider(promise, writePromiseTo: target) { error in
+                if let error { continuation.resume(throwing: error) } else { continuation.resume() }
+            }
+        }
+    }
+
     @Test func filePromiseUsesReceiverNameAndPreservesExistingDestination() async throws {
         let temp = try TemporaryFolder()
         defer { temp.cleanUp() }

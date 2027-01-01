@@ -32,6 +32,8 @@ final class AppState {
         didSet {
             browser?.isInGlance = glance.isShown
             guard oldValue !== browser else { return }
+            // It won't be read to its end any more, so nothing waits for that (`DragOutController`).
+            if oldValue?.isListing == true { oldValue?.cancelTransfers() }
             oldValue?.externalEdits.close()
             browser?.externalEdits.reopen()
         }

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Checks a finished Stow.app for the faults that only finished builds have had.
 
-    scripts/check-release-build.py <Stow.app> [--only folders,opening,extracting,everyday,disks,closing,glance,forward]
+    scripts/check-release-build.py <Stow.app> [--only folders,opening,extracting,everyday,disks,dragging,closing,glance,forward]
                                    [--rounds 6] [--ways small,button,…] [--out <folder>]
 
 It drives a copy with an identity of its own that keeps Stow's sandbox (`copy-for-checking.sh`), and opens
@@ -24,6 +24,11 @@ settings and everyone's archives are left alone.
                 the Trash, on a disk made for it (#570).
     disks       The same on USB sticks, for which it makes images with exFAT and FAT32, and packing there too.
                 Up to 0.1.26 nothing could be extracted to FAT32, and to exFAT no archive with a link in it.
+    dragging    What's dragged out of an archive's list to a folder Stow has no access to, here and to such sticks: it
+                arrives as it was packed, with a download's mark or none, and scripts and apps can be opened. Up to
+                0.1.28 macOS refused them, because they kept its mark for what a sandboxed app makes; and a folder
+                dragged out while Stow was still reading the archive came with part of its files. Nothing moves
+                the pointer: `drag-out.m` does what AppKit does when a drag begins and ends.
     closing     Archive windows close in every way there is, the first archive's and a second one's, while
                 the main thread is busy. SwiftUI used to abort in about one close out of four (#460).
     glance      New Archive opens in front of the archive. To Glance and back, then quit: nothing hangs, nothing
@@ -46,10 +51,10 @@ come and go in front, so leave the Mac alone, unlocked and with its display on. 
 macOS's log, which takes an administrator's account. When something fails, logs and crash reports are kept in
 the folder the last line names. Exits with 1 when something failed and 2 when it couldn't be checked.
 """
-import argparse, concurrent.futures, ctypes, glob, hashlib, itertools, json, os, pathlib, platform, plistlib, re, shutil, signal, stat, subprocess, sys, tempfile, time, unicodedata, zipfile
+import argparse, concurrent.futures, contextlib, ctypes, glob, hashlib, itertools, json, os, pathlib, platform, plistlib, re, shutil, signal, stat, subprocess, sys, tempfile, time, unicodedata, zipfile
 
 SCRIPTS = pathlib.Path(__file__).resolve().parent
-PARTS = ["folders", "opening", "extracting", "everyday", "disks", "closing", "glance", "forward"]
+PARTS = ["folders", "opening", "extracting", "everyday", "disks", "dragging", "closing", "glance", "forward"]
 ASKED = ["group", "update"]
 BESIDE = {"folders", "opening"}
 WAYS = {  # As `ReleaseRunSession.Closing` has them.
@@ -73,6 +78,8 @@ LSREGISTER = "/System/Library/Frameworks/CoreServices.framework/Frameworks/Launc
 REPORTS = pathlib.Path.home() / "Library/Logs/DiagnosticReports"
 STICKS = ("ExFAT", "MS-DOS FAT32")  # As hdiutil calls them.
 MARK, DOWNLOAD = "com.apple.quarantine", "8D0B2A3C-6F0E-4B57-9C63-582582582582"
+LARGE = 60  # MB dragged out at once, to see that it is moved.
+MANY = 30_000  # Files in the archive that's dragged from while it's being read.
 BIG = 200 << 20  # Bytes in the archive that must not be copied.
 SILENCE = 45  # Seconds without a word from Stow, whose own limits are 20, …
 EXTRACTING = 140  # … and 120 for Extract All.
@@ -100,6 +107,8 @@ libproc = ctypes.CDLL("/usr/lib/libproc.dylib")
 libc = ctypes.CDLL("/usr/lib/libSystem.dylib")
 libc.getxattr.argtypes = [ctypes.c_char_p, ctypes.c_char_p, ctypes.c_void_p, ctypes.c_size_t, ctypes.c_uint32, ctypes.c_int]
 libc.getxattr.restype = ctypes.c_ssize_t
+libc.sandbox_extension_issue_file.argtypes = [ctypes.c_char_p, ctypes.c_char_p, ctypes.c_uint32]
+libc.sandbox_extension_issue_file.restype = ctypes.c_char_p
 
 
 def written(pid):
@@ -128,12 +137,13 @@ def stop(copy):
 
 
 class Stow:
-    def __init__(self, copy, files, log, arguments=()):
+    def __init__(self, copy, files, log, arguments=(), environment=()):
         self.copy, self.log, self.read = copy, log, 0
         self.writes = {}  # What each process has written, by its name and number.
         log.touch()
         self.earlier = set(processes(copy))  # One that was just stopped can take a moment to go.
-        subprocess.run(["open", "-n", "-a", copy, *files, "--stdout", log, "--stderr", log, "--args",
+        subprocess.run(["open", "-n", "-a", copy, *files, "--stdout", log, "--stderr", log,
+                        *(word for value in environment for word in ("--env", value)), "--args",
                         "-ApplePersistenceIgnoreState", "YES", "-onboarding.completed", "<true/>",
                         # Without the Tray, Stow quits once its last window has closed.
                         "-tray.enabled", "<true/>", "-tray.menuBarIcon", "<false/>",
@@ -251,14 +261,23 @@ def set_mark(archive, download=None):
     if download: subprocess.run(["xattr", "-w", MARK, f"0083;65e00000;Safari;{download}", archive], check=True)
 
 
+def mark_of(item):
+    value = ctypes.create_string_buffer(1024)
+    length = libc.getxattr(os.fsencode(item), MARK.encode(), value, 1024, 0, 1)  # XATTR_NOFOLLOW
+    return value.raw[:length].decode(errors="replace").rstrip("\0") if length >= 0 else None
+
+
+def is_held_back(item):
+    """macOS opens no app and runs no script that a sandboxed app made without leave: the mark's 4 says so."""
+    return not item.name.startswith("._") and bool(int((mark_of(item) or "0").split(";")[0], 16) & 4)
+
+
 def wrong_marks(item, download=None):
     """The files and apps in `item` that don't have the download's mark, or that have one without a download."""
     if item.is_symlink() or item.name.startswith("._"): return []  # On a stick, that's where the marks are.
     if item.is_dir() and item.suffix != ".app": return [wrong for child in sorted(item.iterdir()) for wrong in wrong_marks(child, download)]
-    value = ctypes.create_string_buffer(1024)
-    length = libc.getxattr(os.fsencode(item), MARK.encode(), value, 1024, 0, 1)  # XATTR_NOFOLLOW
-    mark = value.raw[:length].decode(errors="replace") if length >= 0 else None
-    if (mark or "").rstrip("\0").endswith(f";{download}") if download else mark is None: return []
+    mark = mark_of(item)
+    if (mark or "").endswith(f";{download}") if download else mark is None: return []
     return [f"{item.name} " + (f"has the mark {mark}" if mark else "doesn't have the download's mark")]
 
 
@@ -293,8 +312,8 @@ class Check:
         self.copy = self.copies["first"]
         self.launches = itertools.count(1)
 
-    def launch(self, files, arguments=(), copy=None):
-        return Stow(copy or self.copy, files, self.out / f"stow-{next(self.launches):03d}.log", arguments)
+    def launch(self, files, arguments=(), copy=None, environment=()):
+        return Stow(copy or self.copy, files, self.out / f"stow-{next(self.launches):03d}.log", arguments, environment)
 
     def drive(self, folder, files, steps, copy=None):
         return self.launch([folder / "Out", *files], ["-StowReleaseRun", folder, "-StowReleaseRunSteps", ",".join(steps),
@@ -473,20 +492,21 @@ class Check:
         return problems, said
 
     def disks(self):
-        problems, said = [], []
-        for number, format in enumerate(STICKS):
-            image, folder = self.work / f"stick{number}.dmg", self.work / f"stick{number}"
-            folder.mkdir()
-            def hdiutil(*command): subprocess.run(["hdiutil", *command], check=True, capture_output=True)
-            hdiutil("create", "-size", "100m", "-fs", format, "-volname", "STICK", image)
-            hdiutil("attach", "-nobrowse", "-noautoopen", "-mountpoint", folder, image)
-            try:
-                found = self.one_disk(folder)
-            finally:
-                subprocess.run(["hdiutil", "detach", "-force", folder], capture_output=True)
-            name = format.split()[-1]
-            problems += [f"{name}: {problem}" for problem in found]
+        problems = []
+        for format in STICKS:
+            with self.stick(format, "packing") as (name, folder): problems += [f"{name}: {problem}" for problem in self.one_disk(folder)]
         return problems, "exFAT and FAT32: every file as it was packed, links too, nothing left beside them, and packed again"
+
+    @contextlib.contextmanager
+    def stick(self, format, purpose):
+        name = format.split()[-1]
+        image, folder = self.work / f"{purpose} {name}.dmg", self.work / f"{purpose} {name}"
+        folder.mkdir()
+        def hdiutil(*command): subprocess.run(["hdiutil", *command], check=True, capture_output=True)
+        hdiutil("create", "-size", "100m", "-fs", format, "-volname", "STICK", image)
+        hdiutil("attach", "-nobrowse", "-noautoopen", "-mountpoint", folder, image)
+        try: yield name, folder
+        finally: subprocess.run(["hdiutil", "detach", "-force", folder], capture_output=True)
 
     def one_disk(self, folder):
         originals, out, problems, last = self.work / "for sticks", folder / "Out", [], ""
@@ -515,6 +535,101 @@ class Check:
         subprocess.run(["ditto", "-xk", out / "Aus ZIP.zip", again], check=True)
         # Links and all; what was a program isn't one any more, once it has been on such a disk.
         return problems + [f"packed again, {problem}" for problem in differences(originals / "Aus ZIP", again / "Aus ZIP", on_a_stick=True)]
+
+    def dragging(self):
+        library, copy = self.work / "drag-out.dylib", self.work / "StowDragCheck.app"
+        made = subprocess.run(["xcrun", "clang", "-fobjc-arc", "-dynamiclib", "-framework", "AppKit", "-o", library, SCRIPTS / "drag-out.m"],
+                              capture_output=True, text=True)
+        if made.returncode: raise Unchecked(f"drag-out.m can't be built: {made.stderr.strip() or 'no compiler'}")
+        if subprocess.run([SCRIPTS / "copy-for-checking.sh", self.app, copy, f"{IDENTIFIER}.drag", library]).returncode:
+            raise Unchecked("no copy could be made of it")
+        originals, archives = self.work / "to drag", {}
+        make_tree(originals / "Folder")
+        # On a stick, macOS names the files it keeps details in like this one. It's someone's own.
+        (originals / "Folder/Notes/._mine.txt").write_text("mine")
+        make_app(originals / "Folder/Tools/Inner.app", "1.0")
+        make_app(originals / "Little.app", "1.0")
+        shutil.copy2(originals / "Folder/Tools/run.sh", originals / "run.sh")
+        shutil.copy2(originals / "run.sh", originals / "Folder/Tools/locked.sh")
+        (originals / "Folder/Tools/locked.sh").chmod(0o555)
+        shutil.copy2(originals / "Folder/Notes/Über uns.md", originals / "Über uns.md")
+        for name, download in (("Mine.zip", None), ("Download.zip", DOWNLOAD)):
+            archives[self.work / name] = download
+            subprocess.run(["zip", "-qry", self.work / name, "."], check=True, cwd=originals)
+            set_mark(self.work / name, download)
+        problems = []
+        def drag(disk, places, on_a_stick=False):
+            for (archive, download), place in zip(archives.items(), places):
+                problems.extend(f"{disk}, {archive.name}: {problem}" for problem in self.one_drag(copy, library, archive, download, originals, place, on_a_stick))
+        def into(folder, name):
+            (folder / name).mkdir()
+            return folder / name
+        try:
+            # Dragged as soon as it's shown, while Stow still reads the rest. Up to 0.1.28 that brought only what was
+            # listed by then, and Stow called it done. Only without entries for the folders, as `zip` and Finder write
+            # them: with one, 7-Zip brings all that's in the folder.
+            many = self.work / "many to drag"
+            with zipfile.ZipFile(self.work / "Many.zip", "w") as archive:
+                for number in range(MANY):
+                    file = many / f"Many/{number // 1000}/{number}.txt"
+                    file.parent.mkdir(parents=True, exist_ok=True)
+                    file.touch()
+                    archive.write(file, file.relative_to(many))
+            set_mark(self.work / "Many.zip", DOWNLOAD)
+            found = self.one_drag(copy, library, self.work / "Many.zip", DOWNLOAD, many, into(self.work, "dropped early"), False)
+            missing = sum(problem.endswith(" is missing") for problem in found)
+            if missing: problems.append(f"dragged early: {missing} files and folders of {MANY} files are missing")
+            elif found: problems.append(f"dragged early: {found[0]}, and {len(found) - 1} more")
+            drag("here", [into(self.work, "dropped"), into(self.work, "dropped too")])
+            # Stow writes it once, where it gets ready. Here it's moved from there, and that it isn't would go unnoticed.
+            large = self.work / "large to drag"
+            (large / "Large").mkdir(parents=True)
+            (large / "Large/file.bin").write_bytes(os.urandom(1 << 20) * LARGE)
+            subprocess.run(["zip", "-qr0", self.work / "Large.zip", "Large"], check=True, cwd=large)
+            set_mark(self.work / "Large.zip", DOWNLOAD)
+            problems += [f"a large one: {problem}" for problem in self.one_drag(copy, library, self.work / "Large.zip", DOWNLOAD, large, into(self.work, "dropped large"), False, most=LARGE * 3 // 2)]
+            # Also right on the stick: then the folder Stow prepares things in is inside the one they're dropped into.
+            for format in STICKS:
+                with self.stick(format, "dragging") as (name, folder): drag(name, [folder, into(folder, "In here")], on_a_stick=True)
+        finally:
+            stop(copy)
+            subprocess.run([LSREGISTER, "-u", copy], capture_output=True)
+        return problems, "here and to exFAT and FAT32: files, folders, scripts and apps as they were packed, with the right mark, and they can be opened; a folder dragged while the archive is being read is complete"
+
+    def one_drag(self, copy, library, archive, download, originals, place, on_a_stick, most=None):
+        before, names = set(os.listdir(place)), [item.name for item in originals.iterdir()]
+        def ticket(name):
+            given = libc.sandbox_extension_issue_file(b"com.apple.app-sandbox.read-write", os.fsencode((place / name).resolve()), 0)
+            if not given: raise Unchecked("macOS gave no ticket for a drop")
+            return f"{(place / name).resolve()}\t{given.decode()}"
+        stow = self.launch([archive], ["-browse.defaultView", "list"], copy=copy,
+                           environment=[f"DYLD_INSERT_LIBRARIES={copy}/Contents/Frameworks/{library.name}", "STOW_DRAG_OUT=" + "\n".join(map(ticket, names))])
+        problems, last = [], ""
+        for line in stow.follow(measuring=most is not None):
+            if line.startswith("stuck"): problems.append(line.removeprefix("stuck "))
+            if line == "hung": problems.append(f"it stopped answering (after “{last}”)")
+            if line == "gone" and not problems and last != "exited": problems.append(f"it crashed (after “{last}”)")
+            last = line
+        if most is not None:
+            amount = stow.wrote("Stow") >> 20
+            if amount > most: problems.append(f"Stow wrote {amount} MB, so it wasn't moved")
+            if amount < most // 3: problems.append(f"only {amount} MB were seen being written, so this says nothing")
+        if problems: return problems
+        for name in names:
+            original, dropped = originals / name, place / name
+            if original.is_dir(): problems += differences(original, dropped, on_a_stick)
+            elif not dropped.is_file(): problems.append(f"{name} is missing")
+            elif not same_contents(original, dropped): problems.append(f"{name} has other contents")
+            problems += wrong_marks(dropped, download) if dropped.exists() else []
+            problems += [f"{item.name} can't be opened, it has a sandbox's mark" for item in (dropped, *dropped.rglob("*")) if is_held_back(item)]
+        extra = {name for name in set(os.listdir(place)) - before - {unicodedata.normalize(form, name) for name in names for form in ("NFC", "NFD")} if not name.startswith(".")}
+        if extra: problems.append(f"left behind: {', '.join(sorted(extra))}")
+        if download or problems: return problems  # macOS would ask about a download that's opened.
+        for tool in ("run.sh", "Folder/Tools/run.sh", "Folder/Tools/locked.sh", "Little.app/Contents/MacOS/Tool", "Folder/Tools/Inner.app/Contents/MacOS/Tool"):
+            try: done = subprocess.run([place / tool], capture_output=True, timeout=20).returncode
+            except OSError as error: done = error.strerror
+            if done != 0: problems.append(f"{tool} can't be run: {done}")
+        return problems
 
     def closing(self):
         needs_a_macos_that_shows_it()

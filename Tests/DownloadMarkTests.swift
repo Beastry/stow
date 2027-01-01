@@ -237,4 +237,20 @@ import Testing
         #expect(bench.record.inside(bench.here) == (name == "Docs" ? [] : [name]))
         #expect(bench.marked == (name == "Docs" ? ["Docs/Deep/c.txt", "Docs/Tool.app", "Docs/b.txt"] : []))
     }
+
+    /// The same where Stow may only write the item itself: it's prepared elsewhere, and gets the mark once it's there.
+    @Test(arguments: ["a.txt", "Docs", "Kit.app"])
+    func anItemPromisedToAFolderOutOfReachGetsTheMark(_ name: String) async throws {
+        let bench = try await Bench()
+        defer { bench.folder.cleanUp() }
+        let elsewhere = bench.folder.url.appending(path: "Elsewhere", directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: elsewhere, withIntermediateDirectories: false)
+        try await bench.recording {
+            let staged = try await Extraction.stage(bench.archive, selection: nil, near: elsewhere) { _ in }
+            try await Extraction.publishPromise(staged.root.appending(path: name), to: bench.here.appending(path: name),
+                                                mark: await Quarantine.mark(of: bench.archive.source?.url))
+            await staged.discard()
+        }
+        #expect(bench.record.inside(bench.here).sorted() == (name == "Docs" ? ["Docs/Deep/c.txt", "Docs/Tool.app", "Docs/b.txt"] : [name]))
+    }
 }

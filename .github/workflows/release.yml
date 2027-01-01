@@ -254,7 +254,7 @@ jobs:
         env:
           MODE: ${{ steps.package.outputs.mode }}
         run: |
-          parts=opening,extracting,everyday,disks,glance
+          parts=opening,extracting,everyday,disks,dragging,glance
           if [[ "$MODE" != adhoc ]]; then parts+=,group; fi
           scripts/check-release-build.py build/release/Stow.app --only "$parts" --out build/release/check
 

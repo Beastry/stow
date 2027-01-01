@@ -120,6 +120,13 @@ enum Main {
                 try? FileManager.default.removeItem(at: ballast)
                 guard try hashes(copied) == hashes(plain) else { throw Problem(text: "other files than were copied") }
             }),
+            // So does a drop into a folder Stow has no access to. Nothing can be moved there, so it's written anew.
+            ("copy what was dropped", nil, {
+                let dropped = place.appending(path: "dropped")
+                do { try await DropPublication.publish(tree, to: dropped) } catch { throw PublicationRecovery.engineError(error) }
+                try? FileManager.default.removeItem(at: ballast)
+                guard try hashes(dropped) == wanted else { throw Problem(text: "other files than were dropped") }
+            }),
             ("add to ZIP", zip, editing(zip, password: nil, [.add(destinationFolder: "", items: ["extra"])], sent)),
             ("change a ZIP's comment", zip, {
                 let copy = place.appending(path: zip.lastPathComponent)
