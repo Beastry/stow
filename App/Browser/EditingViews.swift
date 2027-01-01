@@ -552,6 +552,7 @@ extension View {
                 model.editSession.notice = nil
                 if notice.wantsRepack(answer) { repack() }
             }
+            .staysOnOverPasswordCard()
         }
     }
 

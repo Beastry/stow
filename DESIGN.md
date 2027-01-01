@@ -461,7 +461,8 @@ One lock, the same in every place it shows, and it never moves when its state ch
 **Asking.** The full window asks in the system sheet (`PasswordSheet`, 460 pt). Glance is narrower
 than that sheet (440 pt, 400 at the least) and has no title bar for a sheet to drop from, so it asks
 with the same card *in* the window: centred, the window colour with a hairline rim and a soft
-shadow, everything behind it dimmed (black 20 %, 36 % in dark) and taking no clicks. The card fills
+shadow, everything behind it dimmed (black 20 %, 36 % in dark) and taking no clicks. A sheet on Glance, the
+Pack sheet for one, is in front of the card and works as ever (`staysOnOverPasswordCard`). The card fills
 the window less a 12 pt margin, at most 420 pt, and puts its footnote on its own line, under the
 words, above Cancel · Unlock. Same words, field, Show password, keys (Return unlocks, Esc cancels)
 and answers as the sheet. A rejected password says so right under the field. While a password is

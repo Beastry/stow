@@ -28,7 +28,7 @@ struct GlanceRoot: View {
             if closed, glance.pendingName == nil { glance.close() }
         }
         .sheet(item: Binding(get: { glance.isShown ? app.packRequest : nil }, set: { app.packRequest = $0 })) { request in
-            PackSheet(request: request).environment(app)
+            PackSheet(request: request).environment(app).staysOnOverPasswordCard()
         }
         .overlayPreferenceValue(BottomControlsHeight.self, alignment: .bottomTrailing) { controls in
             if glance.isShown { BatchStack(queue: app.batch, verify: app.verify, clearance: controls) }
@@ -136,7 +136,7 @@ struct GlanceView: View {
             return .handled
         }
         .onChange(of: model.selection) { model.quickLook.selectionChanged() }
-        .sheet(isPresented: $model.isChoosingEncoding) { EncodingSheet(model: model) }
+        .sheet(isPresented: $model.isChoosingEncoding) { EncodingSheet(model: model).staysOnOverPasswordCard() }
         .editingNotice(model, isActive: glance.isShown) {
             glance.expand()
             app.extractAndRepack(model)
