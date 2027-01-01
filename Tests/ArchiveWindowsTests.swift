@@ -398,6 +398,18 @@ struct ArchiveWindowsTests {
 @MainActor
 @Suite("Cross-archive copying", .serialized)
 struct ArchiveTransferTests {
+    /// A folder can have more in it than what's listed so far, and only that would be copied.
+    @Test func nothingIsCopiedFromAnArchiveThatIsStillBeingRead() async throws {
+        let temp = try TemporaryFolder()
+        defer { temp.cleanUp() }
+        let whole = try await model("source.zip", entries: [.file("Folder/a.txt", "alpha")], in: temp.url)
+        let source = BrowserModel(archive: whole.archive, isListing: true)
+        let target = try await model("target.zip", entries: [.file("keep.txt", "keep")], in: temp.url)
+        let transfer = ArchiveTransfer(source: source, entries: [try #require(source.archive.entry(at: "Folder"))])
+        await #expect(throws: EngineError.self) { try await transfer.copy(to: target, level: target.level, folder: "") { _ in } }
+        #expect(!target.editSession.isEdited)
+    }
+
     @Test func copiesSelectionAsOneUndoableEditAndSavesExactBytes() async throws {
         let temp = try TemporaryFolder()
         defer { temp.cleanUp() }

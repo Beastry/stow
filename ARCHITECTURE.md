@@ -389,6 +389,8 @@ Stow stays sandboxed (user-selected files only) and asks for the narrowest acces
   and FAT, where a move keeps it. Each
   file gets the download's mark as it arrives. Measured in macOS 27.3;
   `scripts/check-release-build.py --only dragging` shows it with a finished app.
+  A large archive is on show while it's still being read, so a drop waits for the whole listing first
+  (`DragOutController.waitForListing`); a folder would arrive with only part of its files otherwise.
 - **What Extract and Repack extracted goes with its request.** `AppState.packRequest` removes the
   folder when the request ends (cancelled, replaced, its window gone) and quitting removes the rest.
   A pack that has begun owns it until it's done or can't be tried again. Not the sheet: SwiftUI

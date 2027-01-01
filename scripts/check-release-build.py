@@ -26,7 +26,8 @@ settings and everyone's archives are left alone.
                 Up to 0.1.26 nothing could be extracted to FAT32, and to exFAT no archive with a link in it.
     dragging    What's dragged out of an archive's list to a folder Stow has no access to, here and to such sticks: it
                 arrives as it was packed, with a download's mark or none, and scripts and apps can be opened. Up to
-                0.1.28 macOS refused them, because they kept its mark for what a sandboxed app makes. Nothing moves
+                0.1.28 macOS refused them, because they kept its mark for what a sandboxed app makes; and a folder
+                dragged out while Stow was still reading the archive came with part of its files. Nothing moves
                 the pointer: `drag-out.m` does what AppKit does when a drag begins and ends.
     closing     Archive windows close in every way there is, the first archive's and a second one's, while
                 the main thread is busy. SwiftUI used to abort in about one close out of four (#460).
@@ -77,6 +78,7 @@ LSREGISTER = "/System/Library/Frameworks/CoreServices.framework/Frameworks/Launc
 REPORTS = pathlib.Path.home() / "Library/Logs/DiagnosticReports"
 STICKS = ("ExFAT", "MS-DOS FAT32")  # As hdiutil calls them.
 MARK, DOWNLOAD = "com.apple.quarantine", "8D0B2A3C-6F0E-4B57-9C63-582582582582"
+MANY = 30_000  # Files in the archive that's dragged from while it's being read.
 BIG = 200 << 20  # Bytes in the archive that must not be copied.
 SILENCE = 45  # Seconds without a word from Stow, whose own limits are 20, …
 EXTRACTING = 140  # … and 120 for Extract All.
@@ -562,6 +564,21 @@ class Check:
             (folder / name).mkdir()
             return folder / name
         try:
+            # Dragged as soon as it's shown, while Stow still reads the rest. Up to 0.1.28 that brought only what was
+            # listed by then, and Stow called it done. Only without entries for the folders, as `zip` and Finder write
+            # them: with one, 7-Zip brings all that's in the folder.
+            many = self.work / "many to drag"
+            with zipfile.ZipFile(self.work / "Many.zip", "w") as archive:
+                for number in range(MANY):
+                    file = many / f"Many/{number // 1000}/{number}.txt"
+                    file.parent.mkdir(parents=True, exist_ok=True)
+                    file.touch()
+                    archive.write(file, file.relative_to(many))
+            set_mark(self.work / "Many.zip", DOWNLOAD)
+            found = self.one_drag(copy, library, self.work / "Many.zip", DOWNLOAD, many, into(self.work, "dropped early"), False)
+            missing = sum(problem.endswith(" is missing") for problem in found)
+            if missing: problems.append(f"dragged early: {missing} files and folders of {MANY} files are missing")
+            elif found: problems.append(f"dragged early: {found[0]}, and {len(found) - 1} more")
             drag("here", [into(self.work, "dropped"), into(self.work, "dropped too")])
             # Also right on the stick: then the folder Stow prepares things in is inside the one they're dropped into.
             for format in STICKS:
@@ -569,7 +586,7 @@ class Check:
         finally:
             stop(copy)
             subprocess.run([LSREGISTER, "-u", copy], capture_output=True)
-        return problems, "here and to exFAT and FAT32: files, folders, scripts and apps as they were packed, with the right mark, and they can be opened"
+        return problems, "here and to exFAT and FAT32: files, folders, scripts and apps as they were packed, with the right mark, and they can be opened; a folder dragged while the archive is being read is complete"
 
     def one_drag(self, copy, library, archive, download, originals, place, on_a_stick):
         before, names = set(os.listdir(place)), [item.name for item in originals.iterdir()]

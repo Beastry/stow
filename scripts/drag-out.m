@@ -40,7 +40,7 @@ static void dragOut(NSDictionary<NSString *, NSArray *> *places, int tries) {
     dragged = promises();
     if (dragged.count < places.count) {
         if (tries == 0) { say(@"stuck the list has nothing to drag"); exit(0); }
-        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 200 * NSEC_PER_MSEC), dispatch_get_main_queue(), ^{ dragOut(places, tries - 1); });
+        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 20 * NSEC_PER_MSEC), dispatch_get_main_queue(), ^{ dragOut(places, tries - 1); });
         return;
     }
     __block NSUInteger left = dragged.count;
@@ -66,5 +66,5 @@ __attribute__((constructor)) static void start(void) {
         NSArray *place = [line componentsSeparatedByString:@"\t"];
         if (place.count == 2) places[[place[0] lastPathComponent].precomposedStringWithCanonicalMapping] = place;
     }
-    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 1000 * NSEC_PER_MSEC), dispatch_get_main_queue(), ^{ dragOut(places, 75); });
+    dispatch_async(dispatch_get_main_queue(), ^{ dragOut(places, 750); });
 }
