@@ -294,7 +294,7 @@ struct FuzzTests {
     }
 
     /// The engine's listing (or its error), or nil if it took longer than `seconds`. Asked for the way
-    /// the Browser does, so mutants of a ZIP also go through `SevenZip.recoverZIP` (#453).
+    /// the Browser does, so mutants of a ZIP also go through `SevenZip.recover` (#453).
     static func listing(_ input: URL, seconds: Double) async -> Result<ArchiveListing, EngineError>? {
         await withDeadline(seconds) { @MainActor () -> Result<ArchiveListing, EngineError> in
             do { return .success(try await ArchiveEngine.shared.list(input, recovering: true) { _ in }) } catch { return .failure(EngineError(error)) }

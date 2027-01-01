@@ -304,8 +304,8 @@ nonisolated struct ArchiveSource: Sendable {
     /// archive is open; may also be recalled from / saved to the Keychain vault when that setting
     /// is on (#76).
     var password: String?
-    /// Set for a damaged ZIP opened with what could be proven of it: read-only, never complete.
-    var recovery: ZipRecovery? { listing?.recovery }
+    /// Set for a damaged ZIP or RAR opened with what could be proven of it: read-only, never complete.
+    var recovery: ArchiveRecovery? { listing?.recovery }
     /// How many files a set of parts is spread over; nil for an archive in one file, joined ones included.
     var volumes: Int? { listing?.volumes }
 

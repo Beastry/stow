@@ -130,7 +130,7 @@ nonisolated struct ListRequest: Codable, Sendable {
     var version = EngineContract.version
     var files: SentFiles
     var password: String?
-    /// Lists what can be proven of a ZIP whose list of files is damaged, instead of failing.
+    /// Lists what can be proven of a damaged ZIP or RAR (`ArchiveRecovery`), instead of failing.
     /// Optional, like the fields below that came after the version was set, so either side reads the other's.
     var recovering: Bool? = nil
     /// The file is numbered as a part, though it's the only one there.
@@ -193,7 +193,7 @@ nonisolated struct ArchiveListing: Sendable {
     /// A ZIP's archive comment as stored (`ZipComment`); the app decodes it for display.
     var comment: Data? = nil
     /// Set when the ZIP's list of files is damaged: `entries` are then only the files that were proven.
-    var recovery: ZipRecovery? = nil
+    var recovery: ArchiveRecovery? = nil
     /// Every file listed is whole, but there may be more.
     var end: ArchiveEnd? = nil
     /// Set by the engine.
@@ -217,7 +217,7 @@ nonisolated extension ArchiveListing: Codable {
                   tailSize: try values.decodeIfPresent(Int64.self, forKey: .tailSize),
                   volumes: try values.decodeIfPresent(Int.self, forKey: .volumes),
                   comment: try values.decodeIfPresent(Data.self, forKey: .comment),
-                  recovery: try values.decodeIfPresent(ZipRecovery.self, forKey: .recovery),
+                  recovery: try values.decodeIfPresent(ArchiveRecovery.self, forKey: .recovery),
                   end: try values.decodeIfPresent(ArchiveEnd.self, forKey: .end),
                   route: try values.decodeIfPresent(EngineRoute.self, forKey: .route))
     }
@@ -283,7 +283,7 @@ nonisolated struct ExtractReport: Codable, Sendable {
     var macMetadata: [String: [String: Data]] = [:]
     /// What a `testOnly` request compared; nil for an extraction.
     var integrity: IntegrityReport?
-    /// These files came out of a damaged ZIP or an archive with an `end`, which may have held more: never a
+    /// These files came out of a damaged ZIP or RAR, or an archive with an `end`, which may have held more: never a
     /// complete extraction.
     var isRecovered: Bool? = nil
     /// `isRecovered` because of how the archive ended. These files are all whole.

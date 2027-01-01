@@ -33,7 +33,7 @@ damages each in 20 ways, one record at a time. `ZipRecoveryTests` pins all 100 r
 
 ## What is recovered
 
-Every one of these must hold, in `SevenZip.recoverZIP`. Otherwise the original failure stands, word for word:
+Every one of these must hold, in `SevenZip.recover`. Otherwise the original failure stands, word for word:
 
 - 7-Zip opened it as a ZIP that starts at the first byte, and complains only of a cut-off archive or damaged
   headers. An archive found further in can be one of the damaged archive's own files.
@@ -43,7 +43,7 @@ Every one of these must hold, in `SevenZip.recoverZIP`. Otherwise the original f
 - At least one file matches its checksum.
 - Leaving out the unproven files leaves out exactly those: a listing with the same exclusions proves it.
 
-Each file ends up in one of three groups, kept apart in `ZipRecovery` and in the notice:
+Each file ends up in one of three groups, kept apart in `ArchiveRecovery` and in the notice:
 
 | Group | Meaning | What happens |
 | --- | --- | --- |
@@ -68,7 +68,8 @@ Found in the structure alone is never enough to be listed. Folders have no conte
 - **Files that were deleted or replaced** in a ZIP updated in place by some tools can reappear when the
   directory is gone. They are real files from the archive, but older ones. Two with one name are both listed
   if both match, and both left out if either doesn't.
-- **Encrypted and split archives, other formats, compressed TARs**: out of scope in #453, and unchanged.
+- **Encrypted and split archives, other formats, compressed TARs**: out of scope in #453, and unchanged. Since
+  then, unencrypted RARs in one file are recovered the same way (`DamagedRARTests`).
 
 ## Where it applies
 

@@ -199,13 +199,21 @@ nonisolated extension SevenZip {
         }
 
         /// Whether the last bytes are zeros: padding, which no compressed file ends in. Each has a checksum there or a mark.
-        var endsInZeros: Bool {
-            guard !parts.isEmpty else {
-                guard let file = FileHandle(forReadingAtPath: path) else { return false }
-                defer { try? file.close() }
-                return (try? file.seek(toOffset: UInt64(max(size - 16, 0)))) != nil && (try? file.readToEnd())?.allSatisfy { $0 == 0 } == true
+        var endsInZeros: Bool { bytes(max(size - 16, 0)..<size)?.allSatisfy { $0 == 0 } == true }
+
+        /// What the last `length` bytes begin with, after any padding. Nil if they're nothing else: zeros, or the 1Ah
+        /// that old modem programs filled the last block with.
+        func contents(ofLast length: Int64) -> [UInt8]? {
+            var start = max(size - length, 0)
+            while start < size {
+                guard let chunk = bytes(start..<min(start + 1 << 20, size)) else { return nil }
+                if let first = chunk.firstIndex(where: { $0 != 0 && $0 != 0x1A }) {
+                    start += Int64(first)
+                    return bytes(start..<min(start + 16, size)).map(Array.init)
+                }
+                start += Int64(chunk.count)
             }
-            return bytes(max(size - 16, 0)..<size)?.allSatisfy { $0 == 0 } == true
+            return nil
         }
 
         /// `ZipComment.read`, also when the end of the archive is spread over numbered parts.
@@ -217,8 +225,15 @@ nonisolated extension SevenZip {
             return ZipComment.comment(inEndOf: window, windowOffset: start)
         }
 
-        /// A stretch of the parts laid end to end.
+        /// A stretch of the archive: of numbered parts, laid end to end.
         private func bytes(_ range: Range<Int64>) -> Data? {
+            guard !parts.isEmpty else {
+                guard let file = FileHandle(forReadingAtPath: path) else { return nil }
+                defer { try? file.close() }
+                guard (try? file.seek(toOffset: UInt64(range.lowerBound))) != nil else { return nil }
+                let read = range.isEmpty ? Data() : (try? file.read(upToCount: range.count)) ?? Data()
+                return read.count == range.count ? read : nil
+            }
             var result = Data(), start: Int64 = 0
             for (part, stamp) in zip(parts, stamps) {
                 let piece = range.clamped(to: start..<start + stamp.size)

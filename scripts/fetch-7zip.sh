@@ -1,6 +1,7 @@
 #!/bin/zsh
 # Builds official pinned 7-Zip + Stow's bounded, decoder-only Zstd-in-7Z registration, its TAR
-# fixes (binary attribute values, GNU sparse files in pax headers, how a TAR ended) and hard links in HFS+ images.
+# fixes (binary attribute values, GNU sparse files in pax headers, how a TAR ended), hard links in HFS+ images and
+# damaged headers in RAR 4 archives.
 # The separate LGPL executable, license and complete corresponding source ship in the XPC.
 set -euo pipefail
 cd "${0:a:h}/.."
@@ -28,6 +29,7 @@ chmod -R u+w "$work/source"
 for file in C/7zVersion.h C/ZstdDec.h C/ZstdDec.c CPP/7zip/Compress/ZstdDecoder.h CPP/7zip/Compress/ZstdDecoder.cpp \
             CPP/7zip/Archive/Tar/TarIn.cpp CPP/7zip/Archive/Tar/TarIn.h CPP/7zip/Archive/Tar/TarItem.h \
             CPP/7zip/Archive/Tar/TarHandler.cpp CPP/7zip/Archive/Tar/TarUpdate.cpp CPP/7zip/Archive/HfsHandler.cpp \
+            CPP/7zip/Archive/Rar/RarHandler.cpp \
             CPP/7zip/UI/Common/ArchiveExtractCallback.cpp CPP/7zip/UI/Console/List.cpp; do
   perl -pi -e 's/\r$//' "$work/source/$file"
 done
@@ -61,6 +63,9 @@ Stow modification, 2026-12-31 (tar-stream-end.patch), TAR reading only:
   one read from a file does before the first, with the same exit code; upstream says nothing;
 - files that follow the end of a TAR are reported as an error, not listed or extracted;
 - standard input is read to its end, so the program writing to it can finish checking what it writes.
+Stow modification, 2026-12-31 (rar-damaged-header.patch), RAR 4 reading only:
+- a file header that makes no sense is reported as a headers error, as one with a wrong checksum is;
+  upstream ends the list of files there and says nothing.
 Offline rebuild on macOS with Xcode command line tools: zsh ./build-stow-7zip.sh
 This builds both slices and writes ./7zz. It requires no network or Stow repository.
 The included patch documents all source edits. Archive excludes generated objects only.

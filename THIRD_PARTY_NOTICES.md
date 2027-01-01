@@ -1,6 +1,6 @@
 # Third-party notices
 
-## 7-Zip 26.06 + Stow decoder registration, TAR and HFS+ fixes (`7zz`, separate executable)
+## 7-Zip 26.06 + Stow decoder registration, TAR, HFS+ and RAR fixes (`7zz`, separate executable)
 
 Stow's sandboxed archive engine runs a Universal 2 build of the official 7-Zip 26.06
 source with the small, marked patches in `scripts/patches/7zip/`.
@@ -15,6 +15,8 @@ the real file, and sparse members also extract from a tar read from standard inp
 header or a missing end as one read from a file does, and files after the end are reported.
 `hfs-hard-links.patch` changes HFS+ reading only: every name of a hard-linked file has its
 contents, and a slash in a name reads as a colon.
+`rar-damaged-header.patch` changes RAR 4 reading only: a file header that makes no sense is
+reported as damage, instead of ending the list of files without a word.
 
 - Copyright © 1999–2026 Igor Pavlov; Stow modifications © 2026 Stow contributors
 - Licenses: GNU LGPL 2.1 or later (most code), GNU LGPL with the unRAR restriction (RAR

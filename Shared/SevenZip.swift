@@ -29,7 +29,7 @@ nonisolated struct SevenZip: Sendable {
 
     /// `streamed` (the default) parses 7-Zip's output while it lists (#22); false parses it after,
     /// the way Stow did before, for the benchmark in PerformanceTests. `recovering` lists what can be
-    /// proven of a ZIP whose list of files is damaged (`ZipRecovery`); entries handed over on the way
+    /// proven of a damaged ZIP or RAR (`ArchiveRecovery`); entries handed over on the way
     /// are provisional then, as they are for any listing that hasn't finished.
     /// `isPart`: the archive is all there is of a numbered set, so when it ends early, parts can be missing.
     func list(_ archive: ArchiveInput, password: String? = nil, streamed: Bool = true, recovering: Bool = false,
@@ -57,14 +57,14 @@ nonisolated struct SevenZip: Sendable {
             // to be. Everything below goes by the whole text then.
             result = try await read(arguments, input: input, password: password)
         }
-        var recovered: (recovery: ZipRecovery, keeps: [Bool])?
+        var recovered: (recovery: ArchiveRecovery, keeps: [Bool])?
         // Of numbered parts, the last one could be missing.
         let end = !isPart || input.hasEveryPart ? Self.tarEnd(of: result, size: input.size) : nil
         do {
             if end == nil { try Self.check(result) }
         } catch {
             guard recovering, error.failure == .failed else { throw error }
-            recovered = try await recoverZIP(result, input: input)
+            recovered = try await recover(result, input: input, mayLackParts: isPart && !input.hasEveryPart)
             if recovered == nil { throw error }
         }
         let fast = parsed ?? (streamed ? nil : Self.parseListingFast(result.output))
@@ -77,7 +77,7 @@ nonisolated struct SevenZip: Sendable {
         }
         if let tarball = try await tarballListing(listing, input: input, isPart: isPart, onEntries: onEntries) { return tarball }
         if listing.type == "tar" { Self.addStoredNames(to: &listing.entries) }
-        if let end {
+        if let end = end ?? (recovered == nil ? Self.end(of: listing, in: input) : nil) {
             listing.end = end
             listing.tailSize = nil // Not foreign data.
         }
@@ -104,7 +104,7 @@ nonisolated struct SevenZip: Sendable {
         if let recovered {
             guard recovered.keeps.count == listing.entries.count else { throw EngineError(.failed) }
             listing.entries = zip(listing.entries, recovered.keeps).filter(\.1).map(\.0)
-            listing.tailSize = nil // Not foreign data: `ZipRecovery.unreadBytes`.
+            listing.tailSize = nil // Not foreign data: `ArchiveRecovery.unreadBytes`.
             listing.recovery = recovered.recovery
         }
         return listing
@@ -164,7 +164,7 @@ nonisolated struct SevenZip: Sendable {
 
     /// Extracts with full paths into `directory`. `paths` empty means everything. 7-Zip refuses
     /// links like "a/../b" even when they stay inside; verified ones are restored without enabling its
-    /// unsafe-link extraction switch (`refusals`). `leavingOut` is set for a recovered ZIP (`ZipRecovery.leftOut`): the damage
+    /// unsafe-link extraction switch (`refusals`). `leavingOut` is set for a recovered archive (`ArchiveRecovery.leftOut`): the damage
     /// it was opened with is accepted, a problem with any file that isn't left out isn't.
     /// `names` are the ones Stow shows, for a ZIP whose own say something else to 7-Zip (`ZipNames`).
     /// `hasRepeats`: `ExtractRequest.hasRepeats`.
@@ -231,11 +231,12 @@ nonisolated struct SevenZip: Sendable {
         // Nor is what follows a compressed file: gunzip leaves out padding and signatures as well.
         let isWhole = input.start == .stream && Self.isIntact(result)
         var end: ArchiveEnd?
-        if leavingOut == nil, Self.end(in: result.errors) != nil {
-            end = Self.tarEnd(of: try await read(listing, input: input, password: password), size: input.size)
+        if leavingOut == nil, Self.end(in: result.errors) != nil || Self.mayBeFilesInARow(input.head(16)) {
+            let listed = try await read(listing, input: input, password: password)
+            end = Self.tarEnd(of: listed, size: input.size) ?? (listed.status == 0 ? Self.end(of: Self.parseListing(listed.output), in: input) : nil)
         }
         if isWhole, result.status == 2, !input.endsInZeros { end = .moreData }
-        if leavingOut != nil { try Self.check(recovering: result) } else if !isWhole {
+        if let leavingOut { try Self.check(recovering: result, leavingOut: leavingOut) } else if !isWhole {
             do {
                 try Self.check(result, leaving: refused, unwritable, end: end)
             } catch {
@@ -248,21 +249,21 @@ nonisolated struct SevenZip: Sendable {
         guard !refused.isEmpty, let restoration else {
             return Extracted(refusedLinks: refused, unwritable: unwritable, hasShownNames: hasShownNames, end: end)
         }
-        let listed = try await confirm(refused, input: input, password: password, recovering: leavingOut != nil, end: end)
+        let listed = try await confirm(refused, input: input, password: password, leavingOut: leavingOut, end: end)
         return Extracted(refusedLinks: restoration.finish(refused, listed), unwritable: unwritable, hasShownNames: hasShownNames, end: end)
     }
 
     /// Never trust a diagnostic to replace a file. Confirm a unique clean listed symlink and
     /// compare its actual bounded bytes; HFS+ listings do not include symbolic-link targets.
     private func confirm(_ refused: [RemovedLink], input: Prepared, password: String?,
-                         recovering: Bool, end: ArchiveEnd?) async throws(EngineError) -> ListedLinks {
+                         leavingOut: [String]?, end: ArchiveEnd?) async throws(EngineError) -> ListedLinks {
         do {
             let result = try await read(["l", "-slt", "-sccUTF-8", input.path], input: input, password: password)
-            guard result.status == 0 || recovering || end != nil else { return ListedLinks() }
+            guard result.status == 0 || leavingOut != nil || end != nil else { return ListedLinks() }
             var links = Self.listed(refused, in: result.output)
             if !links.areTargetsListed {
                 let unread = links.symbolic.count > 2_048 ? [] : links.symbolic
-                links.symbolic = try await matching(unread[...], input: input, password: password, recovering: recovering)
+                links.symbolic = try await matching(unread[...], input: input, password: password, leavingOut: leavingOut)
             }
             return links
         } catch {
@@ -306,7 +307,7 @@ nonisolated struct SevenZip: Sendable {
     /// The links whose stored bytes are the target 7-Zip named. Read in one go, since in a solid archive
     /// one costs as much as all of them; in halves when they don't add up, to find the wrong one.
     private func matching(_ links: ArraySlice<(link: RemovedLink, entry: ListedEntry)>, input: Prepared, password: String?,
-                          recovering: Bool) async throws(EngineError) -> [(link: RemovedLink, entry: ListedEntry)] {
+                          leavingOut: [String]?) async throws(EngineError) -> [(link: RemovedLink, entry: ListedEntry)] {
         guard !links.isEmpty else { return [] }
         let size = links.reduce(0) { $0 + Int($1.entry.size) }
         do {
@@ -314,9 +315,9 @@ nonisolated struct SevenZip: Sendable {
             defer { list.remove() }
             let result = try await read(["x", "-so", "-bd", "-sns-"] + NameList.literally + [input.path] + list.including,
                                         input: input, password: password, outputLimit: size)
-            if recovering { try Self.check(recovering: result) }
+            if let leavingOut { try Self.check(recovering: result, leavingOut: leavingOut) }
             var bytes = Array(result.output.utf8)[...]
-            if result.status == 0 || recovering, bytes.count == size {
+            if result.status == 0 || leavingOut != nil, bytes.count == size {
                 return links.filter { link, entry in
                     defer { bytes = bytes.dropFirst(Int(entry.size)) }
                     return Self.refusedLinkBytesMatch(link, entry: entry, bytes: String(decoding: bytes.prefix(Int(entry.size)), as: UTF8.self))
@@ -327,8 +328,8 @@ nonisolated struct SevenZip: Sendable {
         }
         guard links.count > 1 else { return [] }
         let middle = links.startIndex + links.count / 2
-        return try await matching(links[..<middle], input: input, password: password, recovering: recovering)
-            + matching(links[middle...], input: input, password: password, recovering: recovering)
+        return try await matching(links[..<middle], input: input, password: password, leavingOut: leavingOut)
+            + matching(links[middle...], input: input, password: password, leavingOut: leavingOut)
     }
 
     /// APFS stores a terminating NUL in the symlink data fork and counts it in Size. Its explicit
@@ -623,6 +624,34 @@ nonisolated struct SevenZip: Sendable {
         guard let end = Self.end(in: start), let archive = parseSections(start, item: { _ in () })?.archive, archive["Type"] == "tar",
               let last = archive["Physical Size"].flatMap({ Int64($0) }), last <= size else { return nil }
         return end
+    }
+
+    /// Archives that are one file after the other, with no list of them. 7-Zip reads these up to the first thing that
+    /// isn't a file, and takes the rest for something that doesn't belong to them. It isn't an error to 7-Zip, also when
+    /// that's the next file, with a damaged start. TARs are the exception, see `tarEnd`.
+    static let filesInARow: Set<String> = ["Cpio", "Lzh", "Arj", "Ar"]
+
+    /// Whether that's how one of them begins. The next archive behind the end of one begins the same way.
+    static func isFilesInARow(_ bytes: [UInt8]) -> Bool {
+        let starts = [Array("070701".utf8), Array("070702".utf8), Array("070707".utf8), [0xC7, 0x71], [0x71, 0xC7],
+                      Array("!<arch>\n".utf8), [0x60, 0xEA]]
+        return starts.contains { bytes.starts(with: $0) } || bytes.dropFirst(2).starts(with: "-lh".utf8)
+    }
+
+    /// The same for one that unpacks itself: a program or a script comes first then.
+    static func mayBeFilesInARow(_ bytes: [UInt8]) -> Bool {
+        isFilesInARow(bytes) || bytes.starts(with: "MZ".utf8) || bytes.starts(with: "#!".utf8)
+    }
+
+    /// What follows the files 7-Zip found in one of them, other than padding. Only if the sizes add up to the file's:
+    /// 7-Zip also opens an archive inside another.
+    static func end(of listing: ArchiveListing?, in input: Prepared) -> ArchiveEnd? {
+        guard let listing, filesInARow.contains(listing.type), let physical = listing.physicalSize, let tail = listing.tailSize, tail > 0,
+              (listing.startOffset ?? 0) + physical + tail == input.size,
+              let rest = input.contents(ofLast: tail) else { return nil }
+        // Of an LZH, it can have read 24 bytes before it saw that the first is the end mark. The others are the next one's.
+        let isNext = isFilesInARow(rest) || listing.type == "Lzh" && input.contents(ofLast: tail + 23).map(isFilesInARow) == true
+        return isNext ? .moreFiles : .moreData
     }
 
     /// What 7-Zip says, without the names in it, which somebody else chose: a file can be called "Wrong password.txt",
