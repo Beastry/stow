@@ -20761,12 +20761,12 @@
         }
       }
     },
-    "This TAR marks its end after the files listed here, but more follow. That happens when one TAR is added to another, or when it’s damaged.": {
+    "This archive ends after the files listed here, but more follow. That happens when one archive is added to another, or when it’s damaged.": {
       "localizations": {
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "此 TAR 的结束标记在这里列出的文件之后，但后面还有文件。将一个 TAR 接在另一个后面，或 TAR 已损坏时，会出现这种情况。"
+            "value": "此压缩包在这里列出的文件之后就结束了，但后面还有文件。将一个压缩包接在另一个后面，或压缩包已损坏时，会出现这种情况。"
           }
         }
       }
@@ -20791,12 +20791,12 @@
         }
       }
     },
-    "The files before its end were extracted, but more follow. That happens when one TAR is added to another, or when it’s damaged. The original archive was kept.": {
+    "The files before its end were extracted, but more follow. That happens when one archive is added to another, or when it’s damaged. The original archive was kept.": {
       "localizations": {
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "结束标记之前的文件已解压缩，但后面还有文件。将一个 TAR 接在另一个后面，或 TAR 已损坏时，会出现这种情况。原压缩包已保留。"
+            "value": "结尾之前的文件已解压缩，但后面还有文件。将一个压缩包接在另一个后面，或压缩包已损坏时，会出现这种情况。原压缩包已保留。"
           }
         }
       }
@@ -20811,12 +20811,12 @@
         }
       }
     },
-    "Stow read this TAR to its end without errors. The files after that weren’t checked.": {
+    "Stow read this archive to its end without errors. The files after that weren’t checked.": {
       "localizations": {
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "Stow 已读取此 TAR 直到结束标记且未出错，之后的文件没有验证。"
+            "value": "Stow 已读取此压缩包直到结尾且未出错，之后的文件没有验证。"
           }
         }
       }
@@ -20837,6 +20837,36 @@
           "stringUnit": {
             "state": "translated",
             "value": "直到结尾都没有损坏，但后面还有内容"
+          }
+        }
+      }
+    },
+    "Stow can only read it up to the place where it was cut off or damaged.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Stow 只能读取到它被截断或损坏的位置。"
+          }
+        }
+      }
+    },
+    "More may have followed.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "后面可能还有其他文件。"
+          }
+        }
+      }
+    },
+    "Damaged RAR: files may be missing": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "RAR 已损坏，可能缺少文件"
           }
         }
       }

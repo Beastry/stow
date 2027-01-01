@@ -178,7 +178,7 @@ final class EditSession {
     var isWAR: Bool { (name as NSString).pathExtension.lowercased() == "war" }
 
     var readOnlyReason: String {
-        if base.recovery != nil {
+        if base.recovery != nil, base.type == "zip" {
             return String(localized: "This ZIP is damaged, so it’s read-only. Extract the files, or pack them into a new archive.")
         }
         let lower = name.lowercased()

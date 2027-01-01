@@ -1,0 +1,15 @@
+--- a/CPP/7zip/Archive/Rar/RarHandler.cpp
++++ b/CPP/7zip/Archive/Rar/RarHandler.cpp
+@@ -718,6 +718,12 @@
+           return S_OK;
+         }
+         filled = true;
++      }
++      else
++      {
++        // Stow: nothing said that the files from here on are missing
++        error = m_CryptoMode ? k_ErrorType_DecryptionError : k_ErrorType_Corrupted;
++        return S_OK;
+       }
+ 
+       FinishCryptoBlock();

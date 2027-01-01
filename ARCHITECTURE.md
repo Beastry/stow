@@ -90,11 +90,16 @@ a Zstd-in-7Z decoder registration, and TAR pax reading fixes for archives made b
   Recognized damaged archives and password errors are not retried. Checkup retains prefix/tail
   warnings; ZIPs with surrounding data are read-only so Save cannot discard unrelated bytes (#207).
 - **Damaged ZIPs** (#453): opening a ZIP to browse accepts 7-Zip's own rebuilt list when the central
-  directory or end record is damaged (`SevenZip.recoverZIP`). `7zz t` then reads everything; only files that
+  directory or end record is damaged (`SevenZip.recover`). `7zz t` then reads everything; only files that
   match their checksums are listed, the rest are named in Checkup, and `ArchiveListing.recovery` makes the
   archive read-only and every extraction from it incomplete. Everything else that reads archives still
   reports the damage. The boundary and its reasons are in
   [the assessment](Handoff/zip-recovery-2026-12-22.md).
+- **Damaged RARs** open the same way: one that was cut off, or has a damaged header, shows the files up to there that
+  match their checksums. A RAR has no list of files, and its names and links have a checksum in each header. Hard links
+  to and copies of a file that's left out are left out with it. Locked archives, sets and lone parts still fail. A RAR4
+  that ends right after a file can't be told from a whole one: the mark at its end is optional.
+  Upstream also stops without a word at a RAR4 header that makes no sense; `rar-damaged-header.patch` makes that an error.
 - **LZ4** (#454): 7-Zip doesn't know the format, so the engine reads it itself (`Shared/LZ4.swift`):
   Stow parses the frame and checks its xxHash checksums, and macOS's decoder (`COMPRESSION_LZ4_RAW`)
   unpacks the blocks. A file counts as LZ4 by its first bytes, whatever its name, before 7-Zip is asked.
@@ -116,6 +121,9 @@ a Zstd-in-7Z decoder registration, and TAR pax reading fixes for archives made b
   `7zz` through a pipe, where upstream says nothing of all this; `tar-stream-end.patch` makes it say the same as of a
   file. A gzip, bzip2 or XZ file with something other than zeros behind it (a signature, or a further stream that's
   damaged) is treated the same way. A compressed file with a TAR's name but no TAR in it opens as that one file.
+  CPIO, LZH, ARJ and AR archives have no list of files either. 7-Zip stops at the first thing that isn't a file, and only
+  notes "data after the end", also when that's a damaged header or a second archive (`filesInARow`). Anything but padding
+  there counts as an end like those above. In other formats it's "Extra data after the archive", which is left out.
 - **TARs that aren't as 7-Zip expects them:** of several files with one name (`tar -r`) the last one is
   shown and extracted (`replacesRepeats`), unless replacing could lose another file. Names that aren't UTF-8
   come as U+EF80–U+EFFF, one for each byte (`addStoredNames`), and are read like those in a ZIP without the flag.

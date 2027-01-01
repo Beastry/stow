@@ -35,7 +35,7 @@ enum Extraction {
 
         /// Skipped conflicts or safety-filtered payloads are incomplete extraction. In particular,
         /// a successful engine return is not permission to dispose of the only original (#313). A
-        /// damaged ZIP may have held files that left no trace, so it never counts as complete (#453).
+        /// damaged archive may have held files that left no trace, so it never counts as complete (#453).
         var isComplete: Bool { report.isRecovered != true && hasEverythingAsked }
 
         /// The result's words when it isn't complete.

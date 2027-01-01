@@ -204,17 +204,21 @@ nonisolated enum Checkup {
         return findings
     }
 
-    /// What opening a damaged ZIP says: that it's damaged, what was checked, and every file that was
+    /// What opening a damaged ZIP or RAR says: that it's damaged, what was checked, and every file that was
     /// found and left out. It never says how many are missing, since that can't be known (#453).
-    static func findings(for recovery: ZipRecovery) -> [CheckupFinding] {
-        var detail = String(localized: "Its list of files is missing or wrong, so Stow looked for the files themselves.") + " "
+    static func findings(for recovery: ArchiveRecovery, isRAR: Bool = false) -> [CheckupFinding] {
+        // A RAR has no list of files: each is found behind the one before it, and its name has a checksum too.
+        var detail = (isRAR ? String(localized: "Stow can only read it up to the place where it was cut off or damaged.")
+                            : String(localized: "Its list of files is missing or wrong, so Stow looked for the files themselves.")) + " "
             + String(localized: "It shows the \(recovery.verified) files whose contents match their checksums.") + " "
-            + String(localized: "Others may be gone without a trace, and names can’t be checked.")
+            + (isRAR ? String(localized: "More may have followed.")
+                     : String(localized: "Others may be gone without a trace, and names can’t be checked."))
         if recovery.unreadBytes > 0 {
             detail += " " + String(localized: "The last \(recovery.unreadBytes.bytes) couldn’t be read.")
         }
         detail += " " + String(localized: "The archive is read-only and wasn’t changed. If you can, download it again or ask for another copy.")
-        var findings = [CheckupFinding(severity: .caution, title: String(localized: "Damaged ZIP: files may be missing"), detail: detail)]
+        let title = isRAR ? String(localized: "Damaged RAR: files may be missing") : String(localized: "Damaged ZIP: files may be missing")
+        var findings = [CheckupFinding(severity: .caution, title: title, detail: detail)]
         if !recovery.damaged.isEmpty {
             findings.append(CheckupFinding(
                 severity: .caution,
@@ -454,7 +458,7 @@ nonisolated extension Archive {
             files.append(ArchiveEntry(path: path, isFolder: true, size: 0, packedSize: 0, modified: modified))
         }
 
-        let recovery = listing.recovery.map { Checkup.findings(for: $0) } ?? []
+        let recovery = listing.recovery.map { Checkup.findings(for: $0, isRAR: format == .rar) } ?? []
         self.init(name: displayName,
                   format: format,
                   isEncrypted: scan.encryptedFiles > 0,

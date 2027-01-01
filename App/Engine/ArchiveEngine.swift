@@ -62,10 +62,10 @@ final class ArchiveEngine {
     }
 
     /// Extracts (and audits) inside the engine. Cancelling the task stops 7-Zip. `recovery` is the
-    /// listing's, for a damaged ZIP that was opened with one. `names` are `ArchiveSource.names`; whether
+    /// listing's, for a damaged ZIP or RAR that was opened with one. `names` are `ArchiveSource.names`; whether
     /// the files got them is in the report (`LegacyNames.repair`). Into `folder`, which is empty, if the engine
     /// can get there (`Output.isInPlace`). `detour`: why there is no such folder, where there should be one.
-    func extract(_ archive: URL, paths: [String], password: String? = nil, recovery: ZipRecovery? = nil,
+    func extract(_ archive: URL, paths: [String], password: String? = nil, recovery: ArchiveRecovery? = nil,
                  names: [ZipNames.Name] = [], hasRepeats: Bool = false,
                  excludeMacHelperFiles: Bool = true,
                  preservedHelperPaths: [String] = [], restoreMacMetadata: Bool = false, into folder: URL? = nil,

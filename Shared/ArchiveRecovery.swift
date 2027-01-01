@@ -1,13 +1,14 @@
 import Foundation
 
 /// What could be read of a ZIP whose list of files (the central directory, or the record that ends
-/// it) is damaged or gone (#453). 7-Zip rebuilds the list from the header in front of each file and
-/// exits with an error; Stow accepts that only within the boundary in `SevenZip.recoverZIP`.
+/// it) is damaged or gone (#453), or of a RAR that was cut off or has a damaged header, which never
+/// had a list. 7-Zip makes one from the header in front of each file and exits with an error; Stow
+/// accepts that only within the boundary in `SevenZip.recover`.
 ///
 /// A listing that carries one of these holds only files whose contents matched their own checksum.
 /// Files that were found but couldn't be proven are named here. A file whose header is gone too
 /// leaves no trace, so nothing here ever says the archive is complete.
-nonisolated struct ZipRecovery: Codable, Hashable, Sendable {
+nonisolated struct ArchiveRecovery: Codable, Hashable, Sendable {
     /// Files whose contents matched their checksum. Folders aren't counted: they have no contents.
     var verified: Int
     /// Stored names of files that don't match their checksum or can't be unpacked.
@@ -15,7 +16,7 @@ nonisolated struct ZipRecovery: Codable, Hashable, Sendable {
     /// Stored names of files nothing can be said about: no checksum was found for them, Stow can't
     /// unpack their method, or they share a name with a file that was left out.
     var undecided: [String] = []
-    /// The list also held permissions and which files are links, and they weren't read from it.
+    /// A ZIP's list also held permissions and which files are links, and they weren't read from it.
     var lostAttributes = false
     /// Bytes at the end 7-Zip made nothing of. They may hold more files.
     var unreadBytes: Int64 = 0
@@ -29,12 +30,12 @@ nonisolated extension SevenZip {
     /// does, miss a volume or aren't ZIPs at all; those stay failures.
     static let recoverableDamage: Set<String> = [
         "Unexpected end of archive", "Headers Error",
-        // No list of files at all, so nothing confirms where the archive starts. `recoverZIP` takes
+        // No list of files at all, so nothing confirms where the archive starts. `recover` takes
         // only those that start with the file.
         "Unconfirmed start of archive",
     ]
 
-    /// What 7-Zip prints to standard error for a damaged ZIP it could open: the archive's own damage,
+    /// What 7-Zip prints to standard error for a damaged ZIP or RAR it could open: the archive's own damage,
     /// then a line for each file with a problem. Nil when it says anything else.
     struct RecoveryProblems: Sendable {
         struct Problem: Sendable {
@@ -66,7 +67,7 @@ nonisolated extension SevenZip {
         }
     }
 
-    /// One entry of a damaged ZIP's listing, with the fields that say what can be proven about it.
+    /// One entry of a damaged archive's listing, with the fields that say what can be proven about it.
     private struct FoundEntry {
         var path: String
         var isFolder: Bool
@@ -74,10 +75,14 @@ nonisolated extension SevenZip {
         /// 7-Zip leaves the size out when the header didn't have it and no data descriptor turned up.
         /// It prints a checksum of zero then, which isn't one.
         var hasChecksum: Bool
+        /// What a RAR's entry takes its contents from, and whether it's any kind of link. Those are in the header,
+        /// which has a checksum of its own.
+        var source: String?
+        var isLink: Bool
         /// `SevenZip.canLookUnsupported`.
         var canLookUnsupported: Bool
         var hasAttributes: Bool
-        /// Where the entry's header is: tells entries with one name apart.
+        /// Where the entry's header is: tells entries with one name apart. 7-Zip doesn't say it of a RAR's.
         var offset: Int64?
 
         init?(_ fields: [String: String]) {
@@ -85,34 +90,40 @@ nonisolated extension SevenZip {
             self.path = path
             isFolder = fields["Folder"] == "+" || (fields["Attributes"] ?? "").hasPrefix("D")
             isEncrypted = fields["Encrypted"] == "+"
-            hasChecksum = !(fields["Size"] ?? "").isEmpty && !(fields["CRC"] ?? "").isEmpty
+            func field(_ name: String) -> String? { fields[name].flatMap { $0.isEmpty ? nil : $0 } }
+            hasChecksum = field("Size") != nil && (field("CRC") ?? field("Checksum")) != nil
+            source = field("Hard Link") ?? field("Copy Link")
+            isLink = source != nil || field("Symbolic Link") != nil
             canLookUnsupported = SevenZip.canLookUnsupported(fields["Method"] ?? "")
             hasAttributes = !(fields["Attributes"] ?? "").trimmingCharacters(in: .whitespaces).isEmpty
             offset = fields["Offset"].flatMap { Int64($0) }
         }
     }
 
-    /// Reads everything in a ZIP that `listed` (`7zz l -slt`) failed on, and says which of the listed
-    /// entries to keep. Nil when the archive is outside what Stow recovers, and the failure stands:
+    /// Reads everything in a ZIP or RAR that `listed` (`7zz l -slt`) failed on, and says which of the
+    /// listed entries to keep. Nil when the archive is outside what Stow recovers, and the failure stands:
     ///
-    /// - only ZIPs, only the damage in `recoverableDamage`, and only when the archive starts with the
-    ///   file. A ZIP found further in can be one of the damaged archive's own files, and its names
+    /// - only ZIPs and RARs, only the damage in `recoverableDamage`, and only when the archive starts with
+    ///   the file. One found further in can be one of the damaged archive's own files, and its names
     ///   would pass for the archive's.
-    /// - nothing encrypted and nothing in several volumes.
+    /// - nothing encrypted and nothing in several volumes, or what could be (`mayLackParts`).
     /// - every complaint names a file that was listed, and leaving files out leaves exactly those out.
-    /// - at least one file is proven. Names have no checksum, so a changed name can't be noticed.
+    /// - at least one file is proven. A ZIP's names have no checksum, so a changed name can't be noticed.
     ///
     /// Nothing is written: `7zz t` unpacks each file in memory and compares it with its checksum.
-    func recoverZIP(_ listed: RunResult, input: Prepared) async throws(EngineError) -> (recovery: ZipRecovery, keeps: [Bool])? {
-        guard listed.status == 2, !Self.isTarball(name: (input.path as NSString).lastPathComponent),
+    func recover(_ listed: RunResult, input: Prepared, mayLackParts: Bool) async throws(EngineError)
+        -> (recovery: ArchiveRecovery, keeps: [Bool])? {
+        guard listed.status == 2, !mayLackParts, !Self.isTarball(name: (input.path as NSString).lastPathComponent),
               let sections = Self.parseSections(listed.output, item: FoundEntry.init),
-              sections.archive["Type"] == "zip",
-              ["Offset", "Embedded Stub Size", "ERROR", "Multivolume"].allSatisfy({ sections.archive[$0] == nil }) else { return nil }
-        let entries = sections.items
+              let type = sections.archive["Type"], ["zip", "Rar", "Rar5"].contains(type),
+              ["Offset", "Embedded Stub Size", "ERROR"].allSatisfy({ sections.archive[$0] == nil }),
+              // It says so of every RAR, and only of a ZIP that is in several.
+              sections.archive["Multivolume"] == (type == "zip" ? nil : "-") else { return nil }
+        let entries = sections.items, isZIP = type == "zip"
         let offsets = entries.compactMap(\.offset)
         guard !entries.isEmpty, !entries.contains(where: \.isEncrypted),
               // Listed twice from one place: 7-Zip lost its bearings in the list.
-              offsets.count == entries.count, Set(offsets).count == entries.count else { return nil }
+              !isZIP || offsets.count == entries.count && Set(offsets).count == entries.count else { return nil }
 
         let tested = try await read(["t", "-bso0", "-bsp0", "-sccUTF-8", input.path], input: input, password: nil)
         guard tested.status == 2, Self.stoppingError(in: tested.errors) == nil,
@@ -124,9 +135,9 @@ nonisolated extension SevenZip {
             guard names[problem.path] != nil else { return nil }
             reasons[problem.path, default: []].insert(problem.reason)
         }
-        var recovery = ZipRecovery(verified: 0)
+        var recovery = ArchiveRecovery(verified: 0)
         var keeps = entries.map { entry in
-            guard let reasons = reasons[entry.path] else { return entry.isFolder || entry.hasChecksum }
+            guard let reasons = reasons[entry.path] else { return entry.isFolder || entry.hasChecksum || (!isZIP && entry.isLink) }
             // Of several files with this name, which one is damaged isn't known. Without the data
             // descriptor that says where a file ends, neither is whether all of it is here.
             var open: Set<String> = entry.hasChecksum ? [] : ["Unexpected end of data", "There are some data after the end of the payload data"]
@@ -134,6 +145,14 @@ nonisolated extension SevenZip {
             let isUndecided = names[entry.path]?.count != 1 || reasons.isSubset(of: open)
             if !isUndecided { recovery.damaged.append(entry.path) }
             return false
+        }
+        // A second name for a file that's left out, or a copy of it. The file comes first, maybe as another's.
+        var lost = Set(entries.indices.filter { !keeps[$0] }.map { entries[$0].path })
+        if !isZIP {
+            for index in entries.indices where keeps[index] && entries[index].source.map(lost.contains) == true {
+                keeps[index] = false
+                lost.insert(entries[index].path)
+            }
         }
         // 7-Zip leaves out by name, ignoring case, and a folder's name takes its contents along.
         let leftOut = Set(entries.indices.filter { !keeps[$0] }.map { Self.nameKey(entries[$0].path) })
@@ -146,7 +165,7 @@ nonisolated extension SevenZip {
         let kept = entries.indices.filter { keeps[$0] }.map { entries[$0] }
         recovery.verified = kept.count { !$0.isFolder }
         guard recovery.verified > 0 else { return nil }
-        recovery.lostAttributes = kept.contains { !$0.isFolder && !$0.hasAttributes }
+        recovery.lostAttributes = isZIP && kept.contains { !$0.isFolder && !$0.hasAttributes }
         recovery.unreadBytes = max(sections.archive["Tail Size"].flatMap { Int64($0) } ?? 0, 0)
 
         if !recovery.leftOut.isEmpty {
@@ -154,7 +173,8 @@ nonisolated extension SevenZip {
             let list = try NameList(recovery.leftOut)
             defer { list.remove() }
             let rest = try await read(["l", "-slt", "-sccUTF-8"] + NameList.literally + list.excluding + [input.path], input: input, password: nil)
-            guard Self.parseSections(rest.output, item: FoundEntry.init)?.items.map(\.offset) == kept.map(\.offset) else { return nil }
+            let left = Self.parseSections(rest.output, item: FoundEntry.init)?.items
+            guard left?.map(\.offset) == kept.map(\.offset), left?.map(\.path) == kept.map(\.path) else { return nil }
         }
         return (recovery, keeps)
     }
@@ -164,13 +184,15 @@ nonisolated extension SevenZip {
         path.precomposedStringWithCanonicalMapping.uppercased().lowercased()
     }
 
-    /// `check` for an extraction from a recovered ZIP: its own damage is known, so only a file with a
-    /// problem fails it. Every file asked for was proven before, and is compared again here.
-    static func check(recovering result: RunResult) throws(EngineError) {
+    /// `check` for an extraction from a recovered archive: its own damage is known, so only a file with a
+    /// problem fails it. Every file asked for was proven before, and is compared again here. To get at a file in a
+    /// solid RAR, 7-Zip unpacks those before it, and complains about them too: `leavingOut` were damaged all along.
+    static func check(recovering result: RunResult, leavingOut: [String]) throws(EngineError) {
         guard result.status == 2, stoppingError(in: result.errors) == nil, !ranOutOfSpace(result.errors),
               let problems = RecoveryProblems(result.errors) else { return try check(result) }
         // Refused links and entries this Mac can't create are reported on their own, as ever.
-        if let problem = problems.files.first(where: { !$0.isUnwritable && !refusals.contains($0.reason) }) {
+        let leftOut = Set(leavingOut)
+        if let problem = problems.files.first(where: { !$0.isUnwritable && !refusals.contains($0.reason) && !leftOut.contains($0.path) }) {
             throw EngineError(.failed, "\(problem.reason) : \(problem.path)")
         }
     }

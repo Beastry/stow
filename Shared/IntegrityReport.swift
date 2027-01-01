@@ -267,7 +267,8 @@ nonisolated extension SevenZip {
         }
         let entries = sections.items.filter(\.hasContents)
         return IntegrityReport(type: type, basis: types == ["-tdmg"] ? .blocks : .files,
-                               files: entries.count, checked: entries.count(where: \.hasChecksum), end: end)
+                               files: entries.count, checked: entries.count(where: \.hasChecksum),
+                               end: end ?? (Self.filesInARow.contains(type) ? Self.end(of: Self.parseListing(result.output), in: input) : nil))
     }
 
     /// `check`, with the damaged files named and a wrong password told apart from damage. 7-Zip says

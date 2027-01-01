@@ -145,7 +145,7 @@ struct ZipRecoveryTests {
         let zip = folder.url.appending(path: "twice.zip")
         try fixture([.file("a.txt", "older"), .file("a.txt", "newer")], in: folder).damaged(.missingDirectory).write(to: zip)
         let listing = try await sevenZip.list(.file(zip), recovering: true)
-        #expect(listing.recovery == ZipRecovery(verified: 2, lostAttributes: true))
+        #expect(listing.recovery == ArchiveRecovery(verified: 2, lostAttributes: true))
         #expect(Set(try await extracted(zip, listing, into: folder).values) == [Data("older".utf8), Data("newer".utf8)])
     }
 
@@ -482,12 +482,12 @@ struct ZipRecoveryTests {
     }
 
     @Test func theNoticeSaysWhatWasChecked() throws {
-        func archive(_ recovery: ZipRecovery?) -> Archive {
+        func archive(_ recovery: ArchiveRecovery?) -> Archive {
             Archive(listing: ArchiveListing(type: "zip", entries: [ListedEntry(path: "a.txt", isFolder: false, size: 3)], recovery: recovery),
                     url: URL(filePath: "/tmp/a.zip"))
         }
         #expect(archive(nil).checkup.contains { $0.severity == .fine })
-        var recovery = ZipRecovery(verified: 1)
+        var recovery = ArchiveRecovery(verified: 1)
         let least = archive(recovery).checkup
         #expect(!least.contains { $0.severity == .fine }, "nothing is fine about it")
         #expect(least.map(\.title) == [String(localized: "Damaged ZIP: files may be missing")])
