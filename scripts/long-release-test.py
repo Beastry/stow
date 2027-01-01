@@ -128,7 +128,7 @@ class LongTest:
         needs_a_screen()
         older = ["--previous", *previous] if (previous := self.previous(app)) else []
         done = self.script("check-release-build.py", app, *older, "--rounds", self.amounts.closes, "--out", self.out / "build",
-                           "--only", "folders,opening,extracting,everyday,disks,closing,glance,forward,update")
+                           "--only", "folders,opening,extracting,everyday,disks,dragging,closing,glance,forward,update")
         rows = re.findall(r"^\| (\w+) \| (ok|FAILED|NOT CHECKED) \| [^|]+ \| (.*) \|$", done.stdout, re.M)
         if not rows: raise Unchecked((done.stderr or done.stdout).strip().splitlines()[-1])
         problems = [f"{part}: {said}" for part, result, said in rows if result == "FAILED"]

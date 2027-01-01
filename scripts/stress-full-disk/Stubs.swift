@@ -57,6 +57,7 @@ struct Failure {
 nonisolated enum Quarantine {
     struct Mark: Sendable {
         func put(on item: URL) {}
+        func set(on item: URL) {}
         func put(inside items: [URL]) async throws(EngineError) {}
         func put(throughout items: [URL]) async {}
     }

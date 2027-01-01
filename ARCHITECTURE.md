@@ -381,6 +381,14 @@ Stow stays sandboxed (user-selected files only) and asks for the narrowest acces
   with the folder you chose is removed where it is now. It does the same for the file a save writes
   beside an archive on a disk with no replacement folder (`.Name.zip.stow-saving-…`), unless the
   archive itself is gone: then that file can be the only copy, and stays.
+- **A drop gives Stow one name, not the folder.** What's dragged out of an archive into a folder Stow has no
+  access to can't be staged there, so it's staged in the system's replacement folder, where every file gets that
+  mark. Up to 0.1.28, Stow then copied it over, and macOS's copying functions bring the mark along, whatever they're
+  told to copy: dragged apps and scripts couldn't be opened. `DropPublication` moves each file by itself, which takes
+  the mark off on APFS and HFS+ (not from what's inside a folder that's moved as a whole), and writes it anew on exFAT
+  and FAT, where a move keeps it. Each
+  file gets the download's mark as it arrives. Measured in macOS 27.3;
+  `scripts/check-release-build.py --only dragging` shows it with a finished app.
 - **What Extract and Repack extracted goes with its request.** `AppState.packRequest` removes the
   folder when the request ends (cancelled, replaced, its window gone) and quitting removes the rest.
   A pack that has begun owns it until it's done or can't be tried again. Not the sheet: SwiftUI

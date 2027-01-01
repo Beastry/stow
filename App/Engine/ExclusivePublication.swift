@@ -384,7 +384,7 @@ nonisolated enum ExclusivePublication {
         return fstat(directory, &finished) == 0 && node.fingerprint == Fingerprint(finished)
     }
 
-    private static func directoryNames(_ descriptor: Int32) -> [String]? {
+    static func directoryNames(_ descriptor: Int32) -> [String]? {
         let duplicate = dup(descriptor)
         guard duplicate >= 0 else { return nil }
         guard let directory = fdopendir(duplicate) else { close(duplicate); return nil }
