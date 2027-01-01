@@ -244,6 +244,14 @@ final class DragOutController: NSObject, NSFilePromiseProviderDelegate, NSDraggi
         context == .withinApplication ? [.copy, .move] : .copy
     }
 
+    /// A big archive is on show while it's still being read, and a folder in it can have more than that. What's
+    /// dropped then is extracted once all of it is listed, or not at all when the archive is gone by then.
+    private func waitForListing() async {
+        while let model, model.isListing, !model.isClosed {
+            do { try await Task.sleep(for: .milliseconds(50)) } catch { return }
+        }
+    }
+
     // MARK: - NSFilePromiseProviderDelegate
 
     nonisolated func filePromiseProvider(_ provider: NSFilePromiseProvider, fileNameForType fileType: String) -> String {
@@ -254,9 +262,10 @@ final class DragOutController: NSObject, NSFilePromiseProviderDelegate, NSDraggi
                                          completionHandler: @escaping @Sendable ((any Error)?) -> Void) {
         let path = provider.userInfo as? String ?? ""
         Task { @MainActor [weak self] in
+            await self?.waitForListing()
             await DropTurns.take()
             defer { DropTurns.giveBack() }
-            guard let model = self?.model, let entry = model.archive.entry(at: path) else {
+            guard let model = self?.model, !model.isListing, let entry = model.archive.entry(at: path) else {
                 completionHandler(EngineError(.failed, String(localized: "That item is no longer in the archive.")))
                 return
             }

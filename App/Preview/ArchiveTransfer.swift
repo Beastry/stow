@@ -95,7 +95,8 @@ final class ArchiveTransfer {
         let destinationID = destination.archive.id
         func check() throws {
             try Task.checkCancellation()
-            guard sourceIsCurrent, !target.isClosed, target.level === destination,
+            // A folder can have more in it than what's listed so far.
+            guard sourceIsCurrent, !source.isListing, !target.isClosed, target.level === destination,
                   destination.archive.id == destinationID, !destination.edits.isSaving else {
                 throw EngineError(.failed, String(localized: "The archive changed during the drag. Try dragging the items again."))
             }

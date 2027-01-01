@@ -384,7 +384,7 @@ nonisolated enum ExclusivePublication {
         return fstat(directory, &finished) == 0 && node.fingerprint == Fingerprint(finished)
     }
 
-    private static func directoryNames(_ descriptor: Int32) -> [String]? {
+    static func directoryNames(_ descriptor: Int32) -> [String]? {
         let duplicate = dup(descriptor)
         guard duplicate >= 0 else { return nil }
         guard let directory = fdopendir(duplicate) else { close(duplicate); return nil }
@@ -583,7 +583,7 @@ nonisolated enum ExclusivePublication {
     private static func isExFAT(_ fd: Int32) -> Bool { type(fd) == "exfat" }
 
     /// Whether macOS keeps extended attributes there in a "._" file beside the item's own.
-    private static func keepsDetailsInFiles(_ fd: Int32) -> Bool { ["exfat", "msdos"].contains(type(fd)) }
+    static func keepsDetailsInFiles(_ fd: Int32) -> Bool { ["exfat", "msdos"].contains(type(fd)) }
 
     /// Only native exFAT and FAT metadata companions are interpreted; root helper selections never
     /// enter this path. Ordinary ._ payloads remain real files and retain exclusive collision rules.

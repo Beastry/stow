@@ -2837,7 +2837,8 @@ final class BrowserModel {
 
     /// Checks an app's signature without installing it (inspector), and notes it in Checkup.
     func checkSignature(_ entry: ArchiveEntry) {
-        guard archive.source != nil, signatures[entry.path] == nil else { return }
+        // With only some of its files listed, a good app would look changed.
+        guard archive.source != nil, !isListing, signatures[entry.path] == nil else { return }
         let archive = archive
         checkingSignature = entry.path
         Task { [weak self] in

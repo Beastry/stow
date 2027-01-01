@@ -276,27 +276,17 @@ enum Extraction {
         }
     }
 
+    /// For a drop. Finder lets Stow write at `target`, and nowhere else in that folder unless Stow may write there
+    /// anyway.
     @concurrent
     static func publishPromise(_ source: URL, to target: URL, mark: Quarantine.Mark? = nil) async throws(EngineError) {
-        try await mark?.put(inside: [source])
         do {
-            let receipt = try await ExclusivePublication.publish(source: source, to: target, options: .init(mark: mark))
-            receipt.commit()
-        } catch ExclusivePublication.Failure.system(let operation, _, EPERM)
-            where operation == "exclusive rename" || operation == "open destination" {
-            // Finder can grant the promised URL without authorizing directory-relative operations.
-            // The exact-path copy refuses existing names. A failed copy may leave a partial item.
-            do {
-                try Task.checkCancellation()
-                mark?.put(on: source)
-                try FileManager.default.copyItem(at: source, to: target)
-                // Nothing has made sure that this copy kept the marks.
-                await mark?.put(throughout: [target])
-            } catch {
-                if (error as? CocoaError)?.code != .fileWriteFileExists, exists(target) {
-                    throw PublicationRecovery.retained([target])
-                }
-                throw PublicationRecovery.engineError(error)
+            if isStaged(source, in: target.deletingLastPathComponent()) {
+                try await mark?.put(inside: [source])
+                let receipt = try await ExclusivePublication.publish(source: source, to: target, options: .init(mark: mark))
+                receipt.commit()
+            } else {
+                try await DropPublication.publish(source, to: target, options: .init(mark: mark))
             }
         } catch {
             throw PublicationRecovery.engineError(error)
@@ -489,9 +479,10 @@ enum Extraction {
     /// that folder — what Stow writes there isn't marked "created by a sandboxed app, may not run"
     /// (see `com.apple.security.files.user-selected.executable` in App/Stow.entitlements). Staged
     /// in Stow's container instead, extracted apps and packages would refuse to open.
-    /// Falls back to the system's replacement folder on volumes where that isn't possible.
+    /// Falls back to the system's replacement folder where that isn't possible: on some volumes, and for
+    /// a drop into a folder Stow has no access to. What's staged there has the mark (`DropPublication`).
     private static func makeStaging(for destination: URL) throws(EngineError) -> URL {
-        let inside = destination.appending(path: ".stow-staging-\(UUID().uuidString)", directoryHint: .isDirectory)
+        let inside = destination.appending(path: stagingPrefix + UUID().uuidString, directoryHint: .isDirectory)
         if (try? FileManager.default.createDirectory(at: inside, withIntermediateDirectories: false)) != nil {
             WorkFolders.shared.note(inside)
             return inside
@@ -502,6 +493,14 @@ enum Extraction {
         } catch {
             throw EngineError(error)
         }
+    }
+
+    private nonisolated static let stagingPrefix = ".stow-staging-"
+
+    /// Whether `item` was staged inside `destination` itself. The replacement folder can be somewhere in there as
+    /// well, when that's a whole disk or the home folder.
+    private nonisolated static func isStaged(_ item: URL, in destination: URL) -> Bool {
+        PathParts.path(of: item.path, inside: destination.path)?.hasPrefix(stagingPrefix) == true
     }
 
     /// Stow doesn't take the engine's word for it.

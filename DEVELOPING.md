@@ -89,7 +89,7 @@ numbers so far, and what counts as slower, are in
 
 Finished builds: `scripts/check-release-build.py <Stow.app>` looks for the faults that tests can't show,
 because they need a finished, sandboxed app: a macOS question about an archive in Downloads, archives copied or
-extracted files written twice where Stow has a silent fallback, whole everyday tasks (#570), USB sticks with exFAT and FAT32, crashes when windows close, a hang in Glance or on
+extracted files written twice where Stow has a silent fallback, whole everyday tasks (#570), USB sticks with exFAT and FAT32, drags into folders Stow has no access to, crashes when windows close, a hang in Glance or on
 quitting. It's the step before publishing ([RELEASING.md](RELEASING.md)), and good after changes to the engine's
 access to files or to windows, on a Release build. It starts a copy that keeps the sandbox (`copy-for-checking.sh`)
 and opens archives with it through Launch Services; `App/Integration/ReleaseRun.swift` does the rest inside

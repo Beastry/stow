@@ -370,6 +370,7 @@ private struct SignatureSection: View {
                 }
             } else {
                 Button("Verify Developer", systemImage: "checkmark.seal") { model.checkSignature(entry) }
+                    .disabled(model.isListing)
                 Text("Checks the app’s signature and Apple notarization. Also checked before installing.")
                     .font(.caption)
                     .foregroundStyle(.secondaryText)

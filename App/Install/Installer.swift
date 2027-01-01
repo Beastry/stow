@@ -257,7 +257,8 @@ nonisolated enum Quarantine {
             if !Placement.isPlainFolder(item) { set(on: item) }
         }
 
-        private func set(on item: URL) {
+        /// Whatever it is, such as a bundle that has nothing in it yet. Still never in place of another mark.
+        func set(on item: URL) {
             defer { didMark?(item) }
             guard !isQuarantined(item) else { return }
             var item = item

@@ -1,13 +1,13 @@
 #!/bin/zsh
 # Makes the copy of a finished Stow that `check-protected-folder.sh` and `check-release-build.py` start.
 #
-#   scripts/copy-for-checking.sh <Stow.app> <copy.app> <identifier>
+#   scripts/copy-for-checking.sh <Stow.app> <copy.app> <identifier> [library to put into it]
 #
 # It has a name and settings of its own, and nothing that Finder or Launch Services would pick over the
 # installed Stow. It keeps Stow's sandbox and is given nothing more: a copy without the sandbox once passed a
 # build that asked about every archive in Downloads. The app given isn't changed.
 set -euo pipefail
-app=${1:A} copy=$2 id=$3
+app=${1:A} copy=$2 id=$3 library=${4:-}
 [[ -x $app/Contents/MacOS/Stow ]] || { print -u2 "No Stow at $app"; exit 2; }
 entitlements=$(mktemp "${TMPDIR:-/tmp}/stow-entitlements.XXXXXX")
 trap 'rm -f "$entitlements"' EXIT
@@ -16,6 +16,10 @@ ditto "$app" "$copy"
 # From a DMG that a browser downloaded, macOS would refuse to start a copy that isn't notarized.
 xattr -dr com.apple.quarantine "$copy" 2>/dev/null || true
 rm -rf "$copy/Contents/PlugIns" # They would be registered with macOS.
+if [[ -n $library ]]; then
+    cp "$library" "$copy/Contents/Frameworks/"
+    codesign --force --sign - "$copy/Contents/Frameworks/${library:t}" 2>/dev/null
+fi
 plist=$copy/Contents/Info.plist
 plutil -replace CFBundleIdentifier -string "$id" "$plist"
 plutil -replace CFBundleName -string "${${copy:t}%.app}" "$plist"
