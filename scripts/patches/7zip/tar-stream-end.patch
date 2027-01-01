@@ -1,0 +1,178 @@
+--- a/CPP/7zip/Archive/Tar/TarHandler.cpp
++++ b/CPP/7zip/Archive/Tar/TarHandler.cpp
+@@ -86,6 +86,10 @@
+       {
+         case k_ErrorType_UnexpectedEnd: flags = kpv_ErrorFlags_UnexpectedEnd; break;
+         case k_ErrorType_Corrupted: flags = kpv_ErrorFlags_HeadersError; break;
++        case k_ErrorType_OK: // Stow: these files aren't in the list
++          if (_arc._filesAfterEnd)
++            flags = kpv_ErrorFlags_DataAfterEnd;
++          break;
+         // case k_ErrorType_OK: break;
+         // case k_ErrorType_Warning: break;
+         // case k_ErrorType_OK:
+@@ -289,6 +293,12 @@
+   */
+   _openCodePage = _curCodePage;
+ 
++  // Stow: not for a disk image, which can begin with empty records as well.
++  if (_items.Size() != 0 && _arc._dataAfterEnd && !_arc._filesAfterEnd)
++  {
++    RINOK(_arc.ReadRest())
++  }
++
+   if (_items.Size() == 0)
+   {
+     if (_arc._error != k_ErrorType_OK)
+@@ -392,6 +402,11 @@
+       if (!_arc.filled)
+       {
+         _arc._phySize_Defined = true;
++        // Stow
++        if (_arc._error != k_ErrorType_OK || _arc._dataAfterEnd)
++        {
++          RINOK(_arc.ReadRest())
++        }
+         return E_INVALIDARG;
+       }
+       _latestIsRead = true;
+@@ -825,7 +840,21 @@
+     {
+       const HRESULT res = SkipTo(index);
+       if (res == E_INVALIDARG)
++      {
++        // Stow: opened from a file, an archive says this before the first item.
++        const Int32 end =
++            _arc._error == k_ErrorType_Corrupted     ? NExtract::NOperationResult::kHeadersError :
++            _arc._error == k_ErrorType_UnexpectedEnd ? NExtract::NOperationResult::kUnexpectedEnd :
++            _arc._filesAfterEnd                      ? NExtract::NOperationResult::kDataAfterEnd :
++                                                       NExtract::NOperationResult::kOK;
++        CMyComPtr<IArchiveExtractCallbackMessage2> callbackMessage;
++        extractCallback->QueryInterface(IID_IArchiveExtractCallbackMessage2, (void **)&callbackMessage);
++        if (callbackMessage && end != NExtract::NOperationResult::kOK)
++        {
++          RINOK(callbackMessage->ReportExtractResult(NEventIndexType::kNoIndex, 0, end))
++        }
+         break;
++      }
+       RINOK(res)
+       item = &_latestItem;
+     }
+--- a/CPP/7zip/Archive/Tar/TarIn.cpp
++++ b/CPP/7zip/Archive/Tar/TarIn.cpp
+@@ -176,6 +176,43 @@
+   CHECK(ParseInt64_MTime(p, time, isBin)) p += 12;
+   CHECK(OctalToNumber32(p, checkSum))
+   return k_IsArc_Res_YES;
++}
++
++
++// Stow: whether a record is the header of a file, by its checksum.
++static bool IsHeader(const char *buf)
++{
++  const unsigned kPos = 148, kSize = 8;
++  UInt32 checkSum;
++  if (!OctalToNumber32(buf + kPos, checkSum))
++    return false;
++  UInt32 sum = kSize * ' ';
++  Int32 signedSum = (Int32)sum;
++  for (unsigned i = 0; i < NFileHeader::kRecordSize; i++)
++    if (i < kPos || i >= kPos + kSize)
++    {
++      sum += (Byte)buf[i];
++      signedSum += (signed char)buf[i];
++    }
++  return sum == checkSum || (UInt32)signedSum == checkSum;
++}
++
++
++// Stow: goes on behind the end of the archive, or behind the place where it's damaged, and looks for more files.
++// Whoever writes to a stream gets to its end, and to the checksum there, only when somebody reads it all.
++HRESULT CArchive::ReadRest()
++{
++  const size_t kBufSize = NFileHeader::kRecordSize << 6;
++  char buf[kBufSize];
++  for (;;)
++  {
++    size_t processed = kBufSize;
++    RINOK(ReadStream(SeqStream, buf, &processed))
++    for (size_t i = 0; !_filesAfterEnd && i + NFileHeader::kRecordSize <= processed; i += NFileHeader::kRecordSize)
++      _filesAfterEnd = IsHeader(buf + i);
++    if (processed != kBufSize)
++      return S_OK;
++  }
+ }
+ 
+ 
+@@ -226,6 +263,9 @@
+   if (thereAreEmptyRecords)
+   {
+     // error = "There are data after end of archive";
++    // Stow
++    _dataAfterEnd = true;
++    _filesAfterEnd = IsHeader(buf);
+     return S_OK;
+   }
+   
+--- a/CPP/7zip/Archive/Tar/TarIn.h
++++ b/CPP/7zip/Archive/Tar/TarIn.h
+@@ -47,6 +47,9 @@
+ public:
+   bool _phySize_Defined;
+   bool _is_Warning;
++  // Stow: what follows the end mark, if anything does, and whether files were found in there
++  bool _dataAfterEnd;
++  bool _filesAfterEnd;
+   bool PaxGlobal_Defined;
+   bool _is_PaxGlobal_Error;
+   bool _are_Pax_Items;
+@@ -115,6 +118,8 @@
+     // _isSparse = false;
+ 
+     _is_Warning = false;
++    _dataAfterEnd = false;
++    _filesAfterEnd = false;
+     _error = k_ErrorType_OK;
+ 
+     _phySize_Defined = false;
+@@ -135,6 +140,7 @@
+   HRESULT GetNextItemReal(CItemEx &item);
+   HRESULT ReadItem2(CItemEx &itemInfo);
+ public:
++  HRESULT ReadRest(); // Stow
+   CArchive()
+   {
+     // we will call Clear() in CHandler::Close().
+--- a/CPP/7zip/UI/Common/ArchiveExtractCallback.cpp
++++ b/CPP/7zip/UI/Common/ArchiveExtractCallback.cpp
+@@ -2908,7 +2908,7 @@
+       s = item.Path;
+       RINOK(Archive_GetItemBoolProp(_arc->Archive, index, kpidEncrypted, isEncrypted))
+     }
+-    else
++    else if (indexType != NArchive::NEventIndexType::kNoIndex) // Stow: no number for the archive itself
+     {
+       s = '#';
+       s.Add_UInt32(index);
+--- a/CPP/7zip/UI/Console/List.cpp
++++ b/CPP/7zip/UI/Console/List.cpp
+@@ -1363,6 +1363,19 @@
+       RINOK(fp.PrintItemInfo(i, st))
+     }
+ 
++    if (stdInMode)
++    {
++      // Stow: only now does an archive that's read in order know how it ends.
++      NCOM::CPropVariant prop;
++      RINOK(archive->GetArchiveProperty(kpidErrorFlags, &prop))
++      if (prop.vt == VT_UI4 && prop.ulVal != 0)
++      {
++        g_StdOut.Flush();
++        PrintErrorFlags(g_StdErr, "ERRORS:", prop.ulVal);
++        numErrors++;
++      }
++    }
++
+     UInt64 numStreams = stat2.GetNumStreams();
+     if (!stdInMode
+         && !stat2.MainFiles.PackSize.Def

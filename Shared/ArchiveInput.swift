@@ -149,15 +149,25 @@ nonisolated extension SevenZip {
         enum Start { case stream, archive }
 
         var start: Start? {
-            let descriptor = parts.first?.handle.fileDescriptor ?? open(path, O_RDONLY | O_CLOEXEC)
-            guard descriptor >= 0 else { return nil }
-            defer { if parts.isEmpty { close(descriptor) } }
-            var bytes = [UInt8](repeating: 0, count: 262)
-            guard pread(descriptor, &bytes, bytes.count, 0) >= 4 else { return nil }
+            let bytes = head(262)
+            guard bytes.count >= 4 else { return nil }
             let streams: [[UInt8]] = [[0x1F, 0x8B], Array("BZh".utf8), [0xFD, 0x37, 0x7A, 0x58], [0x28, 0xB5, 0x2F, 0xFD], [0x1F, 0x9D]]
             if streams.contains(where: { bytes.starts(with: $0) }) { return .stream }
             let archives = ["PK\u{3}\u{4}", "PK\u{5}\u{6}", "7z\u{BC}\u{AF}", "Rar!"].map { $0.unicodeScalars.map { UInt8($0.value) } }
-            return archives.contains { bytes.starts(with: $0) } || bytes[257...].elementsEqual("ustar".utf8) ? .archive : nil
+            return archives.contains { bytes.starts(with: $0) } || bytes.dropFirst(257).elementsEqual("ustar".utf8) ? .archive : nil
+        }
+
+        /// The old `compress` format, the only one that can be cut off without a sign.
+        var isZ: Bool { head(2) == [0x1F, 0x9D] }
+
+        /// The first bytes, or as many as there are.
+        func head(_ count: Int) -> [UInt8] {
+            let descriptor = parts.first?.handle.fileDescriptor ?? open(path, O_RDONLY | O_CLOEXEC)
+            guard descriptor >= 0 else { return [] }
+            defer { if parts.isEmpty { close(descriptor) } }
+            var bytes = [UInt8](repeating: 0, count: count)
+            let read = pread(descriptor, &bytes, count, 0)
+            return Array(bytes.prefix(max(read, 0)))
         }
 
         /// How long the archive is. Of a `LinkedSet`, the file 7-Zip opens first.
@@ -186,6 +196,16 @@ nonisolated extension SevenZip {
                 throw error
             }
             return copy
+        }
+
+        /// Whether the last bytes are zeros: padding, which no compressed file ends in. Each has a checksum there or a mark.
+        var endsInZeros: Bool {
+            guard !parts.isEmpty else {
+                guard let file = FileHandle(forReadingAtPath: path) else { return false }
+                defer { try? file.close() }
+                return (try? file.seek(toOffset: UInt64(max(size - 16, 0)))) != nil && (try? file.readToEnd())?.allSatisfy { $0 == 0 } == true
+            }
+            return bytes(max(size - 16, 0)..<size)?.allSatisfy { $0 == 0 } == true
         }
 
         /// `ZipComment.read`, also when the end of the archive is spread over numbered parts.

@@ -709,7 +709,7 @@ struct TarballTests {
         let url = folder.url.appending(path: "a.tar"), entries: [LinkArchive.Entry] = [.file("a.txt", "alpha"), .symbolic("up/link", "../a.txt"), .file("b.txt", "bravo")]
         try LinkArchive(entries, hasEnd: false).write(to: url)
         let listing = try await ArchiveEngine.shared.list(url), archive = Archive(listing: listing, url: url)
-        #expect(listing.lacksEnd == true && archive.files.map(\.path).sorted() == ["a.txt", "b.txt", "up/link"])
+        #expect(listing.end == .unmarked && archive.files.map(\.path).sorted() == ["a.txt", "b.txt", "up/link"])
         #expect(archive.checkup.contains { $0.title == String(localized: "This TAR has no end mark") })
         #expect(EditableFormat(listing: listing, fileName: "a.tar") == nil)
         let (result, files) = try await extract(archive, in: folder)
@@ -730,7 +730,7 @@ struct TarballTests {
         await #expect(throws: EngineError.self) { try await #require(SevenZip.bundled()).extract(url, into: out) { _ in } }
 
         try LinkArchive(entries).write(to: url)
-        #expect(try await ArchiveEngine.shared.list(url).lacksEnd == nil)
+        #expect(try await ArchiveEngine.shared.list(url).end == nil)
     }
 
     /// TARs made where names weren't in UTF-8. 7-Zip keeps the bytes it can't read, so they can be read after all.

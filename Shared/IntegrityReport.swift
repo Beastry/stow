@@ -34,11 +34,13 @@ nonisolated struct IntegrityReport: Codable, Hashable, Sendable {
     var files = 0
     /// How many of those have a checksum to compare with.
     var checked = 0
+    /// `moreFiles` or `moreData`, which weren't read. An archive that ends in another way is damaged.
+    var end: ArchiveEnd? = nil
 
     var coverage: Coverage {
         if files == 0 { return .empty }
         if checked == 0 { return .none }
-        return checked < files ? .some : .all
+        return checked < files || end != nil ? .some : .all
     }
 }
 
@@ -196,11 +198,23 @@ nonisolated extension SevenZip {
             if let fraction = parser.consume(chunk) { progress(fraction) }
         }
         let arguments = ["t", "-bso0", "-bsp1", "-sccUTF-8"]
-        var types = type.map { ["-t" + $0] } ?? []
-        if type == nil, Self.isTarball(input, named: name) {
+        var types = type.map { ["-t" + $0] } ?? [], end: ArchiveEnd?, isTarball = type == nil && Self.isTarball(input, named: name)
+        if isTarball {
             let result = try await testTarball(input, progress: progress)
-            try await check(result, input: input, types: [], password: password)
-            if let stream = result.lz4 { return IntegrityReport(stream) }
+            end = Self.streamEnd(result)
+            isTarball = try await !isNoTar(input, end: end)
+            if isTarball {
+                // In the words for a TAR that isn't compressed.
+                if let end, end != .moreFiles { throw EngineError(.failed, Self.words(for: end)[0]) }
+                if end == nil { try await check(result, input: input, types: [], password: password) }
+                if var stream = result.lz4.map(IntegrityReport.init) {
+                    stream.end = end
+                    return stream
+                }
+            }
+        }
+        if isTarball {
+            // Read to its end already.
         } else if type == nil, input.isLZ4 {
             return IntegrityReport(try await Self.testLZ4(input.path, progress: progress))
         } else {
@@ -215,11 +229,16 @@ nonisolated extension SevenZip {
                     result = plain
                 }
             }
-            if input.start != .stream || !Self.isIntact(result) {
+            end = nil
+            if input.start == .stream, Self.isIntact(result) {
+                if result.status == 2, !input.endsInZeros { end = .moreData }
+            } else if Self.end(in: result.errors) != .moreFiles { // `report` sees what that means.
                 try await check(result, input: input, types: types, password: password)
             }
         }
-        return try await report(input: input, types: types, password: password)
+        var report = try await report(input: input, types: types, password: password)
+        report.end = report.end ?? end
+        return report
     }
 
     /// What a raw disk image turns out to hold.
@@ -235,17 +254,20 @@ nonisolated extension SevenZip {
     /// What there was to compare with, from the listing: 7-Zip's test only reports what went wrong.
     private func report(input: Prepared, types: [String], password: String?) async throws(EngineError) -> IntegrityReport {
         let result = try await read(["l", "-slt", "-sccUTF-8"] + types + [input.path], input: input, password: password)
-        try Self.check(result)
+        let end = Self.tarEnd(of: result, size: input.size)
+        if end != .moreFiles { try Self.check(result) }
         guard let sections = Self.parseSections(result.output, item: ChecksumEntry.init),
               let type = sections.archive["Type"] else { throw EngineError(.failed) }
         let streams: Set<String> = ["gzip", "bzip2", "xz", "zstd", "lzip", "lzma", "lzma86", "z"]
         if streams.contains(type.lowercased()) {
+            // With something behind an XZ, 7-Zip doesn't say which checksum it has. Its eighth byte does.
             let isChecked = Self.streamHasChecksum(type: type, method: sections.archive["Method"] ?? "")
+                || type == "xz" && input.head(8).last.map { $0 & 0xF != 0 } == true
             return IntegrityReport(type: type, basis: .stream, files: 1, checked: isChecked ? 1 : 0)
         }
         let entries = sections.items.filter(\.hasContents)
         return IntegrityReport(type: type, basis: types == ["-tdmg"] ? .blocks : .files,
-                               files: entries.count, checked: entries.count(where: \.hasChecksum))
+                               files: entries.count, checked: entries.count(where: \.hasChecksum), end: end)
     }
 
     /// `check`, with the damaged files named and a wrong password told apart from damage. 7-Zip says

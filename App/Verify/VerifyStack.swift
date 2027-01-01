@@ -348,7 +348,8 @@ private struct VerifyRow: View {
     }
 
     static func words(for report: IntegrityReport) -> String {
-        switch (report.coverage, report.basis) {
+        if report.end != nil { return String(localized: "No damage up to its end, but there’s more after that") }
+        return switch (report.coverage, report.basis) {
         case (.all, .files): String(localized: "Every file matches its checksum")
         case (.all, .stream): String(localized: "The data matches its checksum")
         case (.all, .blocks): String(localized: "Every block matches its checksum")

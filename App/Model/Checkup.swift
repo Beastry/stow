@@ -31,16 +31,16 @@ nonisolated enum Checkup {
         var realType: String
         var startOffset: Int64 = 0
         var tailSize: Int64 = 0
-        var lacksEnd = false
+        var end: ArchiveEnd?
 
-        init(name: String, real: ArchiveFormat, realType: String, startOffset: Int64? = nil, tailSize: Int64? = nil, lacksEnd: Bool? = nil) {
+        init(name: String, real: ArchiveFormat, realType: String, startOffset: Int64? = nil, tailSize: Int64? = nil, end: ArchiveEnd? = nil) {
             self.name = name
             named = ArchiveFormat.infer(fromName: name)
             self.real = real
             self.realType = realType
             self.startOffset = max(startOffset ?? 0, 0)
             self.tailSize = max(tailSize ?? 0, 0)
-            self.lacksEnd = lacksEnd == true
+            self.end = end
         }
 
         /// How people know the real format: "7Z", "RAR", "CAB".
@@ -95,13 +95,7 @@ nonisolated enum Checkup {
                     detail: String(localized: "\(tailSize.bytes) after the end of the \(realName) archive aren’t part of it. They’re left out when you extract.")
                 ))
             }
-            if lacksEnd {
-                findings.append(CheckupFinding(
-                    severity: .caution,
-                    title: String(localized: "This TAR has no end mark"),
-                    detail: String(localized: "All the files listed here are whole. Some tools leave the mark out, but if the archive was cut off, there were more files after these.")
-                ))
-            }
+            if let end { findings.append(CheckupFinding(severity: .caution, title: end.title, detail: end.listed)) }
             return findings
         }
     }
@@ -267,6 +261,9 @@ nonisolated enum Checkup {
     /// that this is about damage. It never says "safe" (#447).
     static func integrityFinding(_ report: IntegrityReport) -> CheckupFinding {
         let limits = String(localized: "This finds damage. It isn’t a malware scan and doesn’t show who made the archive.")
+        if let end = report.end {
+            return CheckupFinding(severity: .caution, title: end.title, detail: end.checked + " " + limits, isIntegrity: true)
+        }
         switch report.coverage {
         case .all:
             let compared: String
@@ -371,7 +368,7 @@ nonisolated extension Archive {
         let displayName = name ?? url.lastPathComponent
         let format = ArchiveFormat(sevenZipType: listing.type, name: displayName)
         scan.format = Checkup.FormatScan(name: displayName, real: format, realType: listing.type,
-                                         startOffset: listing.startOffset, tailSize: listing.tailSize, lacksEnd: listing.lacksEnd)
+                                         startOffset: listing.startOffset, tailSize: listing.tailSize, end: listing.end)
         let layout = format == .dmg || format == .iso
             ? DiskImageLayout.layout(of: listing.entries.map {
                 (PathContainment.containedPath(for: $0.path), $0.isFolder, $0.isSymlink, $0.linkTarget)

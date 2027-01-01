@@ -41,7 +41,7 @@ enum Extraction {
         /// The result's words when it isn't complete.
         var incompleteTitle: String {
             guard hasEverythingAsked else { return String(localized: "Some items were not extracted.") }
-            return report.lacksEnd == true ? String(localized: "Extracted, but files may be missing")
+            return report.end != nil ? String(localized: "Extracted, but files may be missing")
                 : String(localized: "Extracted from a damaged archive")
         }
 
@@ -53,13 +53,11 @@ enum Extraction {
                 return Failure(incompleteTitle, advice: Extraction.partialAdvice(self), action: .tryAgain, code: code)
             }
             // The files are there, and trying again gives the same ones.
-            guard report.lacksEnd == true else {
+            guard let end = report.end else {
                 return Failure(kind: .mayLackFiles, title: incompleteTitle, advice: Extraction.partialAdvice(self),
                                action: .showInFinder, code: code)
             }
-            return Failure(kind: .mayLackFiles, title: String(localized: "This TAR has no end mark"),
-                           advice: String(localized: "All the files in it were extracted. Some tools leave the mark out, but if the archive was cut off, there were more files after these. The original archive was kept."),
-                           action: .showInFinder, code: code)
+            return Failure(kind: .mayLackFiles, title: end.title, advice: end.extracted, action: .showInFinder, code: code)
         }
 
         /// Nothing that was to come out was left behind, as far as Stow could see.

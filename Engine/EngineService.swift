@@ -179,8 +179,8 @@ final class EngineService: NSObject, EngineXPCProtocol, Sendable {
                     let audit = try PathContainment.audit(staging: output, separatesHardLinks: destination != nil)
                     let report = ExtractReport(removedLinks: extracted.refusedLinks + audit.removedLinks,
                                                removedItems: audit.removedItems, unwritableItems: extracted.unwritable,
-                                               macMetadata: metadata, isRecovered: request.leavingOut != nil || extracted.lacksEnd,
-                                               lacksEnd: extracted.lacksEnd ? true : nil,
+                                               macMetadata: metadata, isRecovered: request.leavingOut != nil || extracted.end != nil,
+                                               end: extracted.end,
                                                hasShownNames: extracted.hasShownNames, route: received.route)
                     checking.end()
                     try Task.checkCancellation()
