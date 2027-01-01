@@ -86,8 +86,15 @@ nonisolated struct DropPublication {
         guard opened >= 0 else { throw failure("read directory", folder) }
         defer { close(opened) }
         guard let names = ExclusivePublication.directoryNames(opened) else { throw failure("read directory", folder) }
-        // On exFAT and FAT, macOS keeps a file's attributes in another one. Stow sets them on the new file.
-        return try names.filter { try !ExclusivePublication.isSemanticCompanion($0, parent: opened) }
+        var details: Set<String> = []
+        if ExclusivePublication.keepsDetailsInFiles(opened) {
+            // There, macOS has a file's attributes in another one, "._name". Stow sets them on the new file.
+            let folder = URL(filePath: folder, directoryHint: .isDirectory)
+            details = Set(AppleDouble.files(in: folder).map(\.lastPathComponent))
+                .subtracting(AppleDouble.ownFiles(in: folder).map(\.lastPathComponent))
+        }
+        // Someone's own files with such names come first, or macOS would have taken the name by then.
+        return names.filter { $0.hasPrefix("._") && !details.contains($0) } + names.filter { !$0.hasPrefix("._") }
     }
 
     private mutating func writeLink(_ source: String, _ info: stat, to target: String) throws {

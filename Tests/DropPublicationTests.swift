@@ -18,6 +18,8 @@ struct DropPublicationTests {
         try Data(repeating: 7, count: 2_500_000).write(to: tree.appending(path: "Deep/er/big.bin"))
         try Data().write(to: tree.appending(path: "Deep/empty"))
         try Data("x".utf8).write(to: tree.appending(path: "Über uns.txt"))
+        // Someone's own file, which most of macOS leaves out.
+        try Data("mine".utf8).write(to: tree.appending(path: "Deep/._link"))
         try manager.createSymbolicLink(atPath: tree.appending(path: "Deep/link").path, withDestinationPath: "../run.sh")
         for (path, name) in [("run.sh", "app.stow.note"), ("Deep", "app.stow.folder")] {
             #expect(setxattr(tree.appending(path: path).path, name, "a detail", 8, 0, 0) == 0)
@@ -62,7 +64,7 @@ struct DropPublicationTests {
         defer { clear(folder) }
         let source = try tree(in: folder.url), target = folder.url.appending(path: "Kit")
         let wanted = details(of: source)
-        #expect(wanted.count == 9)
+        #expect(wanted.count == 10)
         try await DropPublication.publish(source, to: target, options: .init(moves: moved))
         #expect(details(of: target) == wanted)
         #expect(try Data(contentsOf: target.appending(path: "Deep/er/big.bin")) == Data(repeating: 7, count: 2_500_000))
@@ -95,7 +97,7 @@ struct DropPublicationTests {
     /// Stopped after each of its items in turn, the last ones in a folder that can't be changed any more.
     @Test(arguments: ways)
     func nothingStaysOfADropThatWasStopped(moved: Bool) async throws {
-        for count in 1...9 {
+        for count in 1...10 {
             let folder = try TemporaryFolder()
             defer { clear(folder) }
             let source = try tree(in: folder.url), target = folder.url.appending(path: "Kit"), placed = Counter()

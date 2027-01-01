@@ -542,6 +542,8 @@ class Check:
             raise Unchecked("no copy could be made of it")
         originals, archives = self.work / "to drag", {}
         make_tree(originals / "Folder")
+        # On a stick, macOS names the files it keeps details in like this one. It's someone's own.
+        (originals / "Folder/Notes/._mine.txt").write_text("mine")
         make_app(originals / "Folder/Tools/Inner.app", "1.0")
         make_app(originals / "Little.app", "1.0")
         shutil.copy2(originals / "Folder/Tools/run.sh", originals / "run.sh")
