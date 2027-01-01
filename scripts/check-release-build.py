@@ -27,7 +27,8 @@ settings and everyone's archives are left alone.
     dragging    What's dragged out of an archive's list to a folder Stow has no access to, here and to such sticks: it
                 arrives as it was packed, with a download's mark or none, and scripts and apps can be opened. Up to
                 0.1.28 macOS refused them, because they kept its mark for what a sandboxed app makes; and a folder
-                dragged out while Stow was still reading the archive came with part of its files. Nothing moves
+                dragged out while Stow was still reading the archive came with part of its files. With hundreds
+                of files at once, Stow stopped for good. Nothing moves
                 the pointer: `drag-out.m` does what AppKit does when a drag begins and ends.
     closing     Archive windows close in every way there is, the first archive's and a second one's, while
                 the main thread is busy. SwiftUI used to abort in about one close out of four (#460).
@@ -78,6 +79,7 @@ LSREGISTER = "/System/Library/Frameworks/CoreServices.framework/Frameworks/Launc
 REPORTS = pathlib.Path.home() / "Library/Logs/DiagnosticReports"
 STICKS = ("ExFAT", "MS-DOS FAT32")  # As hdiutil calls them.
 MARK, DOWNLOAD = "com.apple.quarantine", "8D0B2A3C-6F0E-4B57-9C63-582582582582"
+CROWD = 300  # Files dragged out together.
 LARGE = 60  # MB dragged out at once, to see that it is moved.
 MANY = 30_000  # Files in the archive that's dragged from while it's being read.
 BIG = 200 << 20  # Bytes in the archive that must not be copied.
@@ -581,6 +583,13 @@ class Check:
             if missing: problems.append(f"dragged early: {missing} files and folders of {MANY} files are missing")
             elif found: problems.append(f"dragged early: {found[0]}, and {len(found) - 1} more")
             drag("here", [into(self.work, "dropped"), into(self.work, "dropped too")])
+            # Up to 0.1.28 Stow stopped for good with this many at once. Each holds more than a pipe does.
+            crowd = self.work / "crowd to drag"
+            crowd.mkdir()
+            for number in range(CROWD): (crowd / f"{number}.bin").write_bytes(os.urandom(100_000))
+            subprocess.run(["zip", "-qr0", self.work / "Crowd.zip", "."], check=True, cwd=crowd)
+            set_mark(self.work / "Crowd.zip", DOWNLOAD)
+            problems += [f"{CROWD} files: {problem}" for problem in self.one_drag(copy, library, self.work / "Crowd.zip", DOWNLOAD, crowd, into(self.work, "dropped together"), False)]
             # Stow writes it once, where it gets ready. Here it's moved from there, and that it isn't would go unnoticed.
             large = self.work / "large to drag"
             (large / "Large").mkdir(parents=True)

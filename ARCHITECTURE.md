@@ -391,6 +391,9 @@ Stow stays sandboxed (user-selected files only) and asks for the narrowest acces
   `scripts/check-release-build.py --only dragging` shows it with a finished app.
   A large archive is on show while it's still being read, so a drop waits for the whole listing first
   (`DragOutController.waitForListing`); a folder would arrive with only part of its files otherwise.
+  Every file dropped is an extraction of its own. They take turns (`DropTurns`), and both ends of a pipe wait on
+  threads of their own (`OwnThread`): up to 0.1.28, a few hundred files at once took up macOS's shared thread pool,
+  which the messages between Stow and its engine need, and Stow stopped for good.
 - **What Extract and Repack extracted goes with its request.** `AppState.packRequest` removes the
   folder when the request ends (cancelled, replaced, its window gone) and quitting removes the rest.
   A pack that has begun owns it until it's done or can't be tried again. Not the sheet: SwiftUI
