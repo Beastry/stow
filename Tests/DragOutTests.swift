@@ -185,6 +185,27 @@ struct DragOutTests {
         #expect(try Data(contentsOf: archiveURL) == original)
     }
 
+    /// Hundreds of files can be dropped at once. `scripts/check-release-build.py` (`dragging`) drops that many for real.
+    @Test func droppedFilesTakeTurns() async {
+        let most = ProcessInfo.processInfo.activeProcessorCount
+        var (now, highest, done) = (0, 0, 0)
+        let drops = (0..<most * 5).map { _ in
+            Task { @MainActor in
+                await DropTurns.take()
+                defer { DropTurns.giveBack() }
+                now += 1
+                highest = max(highest, now)
+                try? await Task.sleep(for: .milliseconds(5))
+                now -= 1
+                done += 1
+            }
+        }
+        for drop in drops { await drop.value }
+        #expect(done == most * 5)
+        #expect(highest <= most)
+        #expect(highest > 1)
+    }
+
     @Test func filePromiseUsesReceiverNameAndPreservesExistingDestination() async throws {
         let temp = try TemporaryFolder()
         defer { temp.cleanUp() }

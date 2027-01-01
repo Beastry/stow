@@ -459,18 +459,11 @@ final class EngineService: NSObject, EngineXPCProtocol, Sendable {
         try destination.handle.synchronize()
     }
 
-    /// Blocking reads from Stow's pipe until it closes its end; off the cooperative pool.
+    /// Blocking reads from Stow's pipe until it closes its end.
     private static func receive(_ tree: SendableHandle, into folder: URL) async throws {
-        try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, any Error>) in
-            DispatchQueue.global(qos: .userInitiated).async {
-                defer { try? tree.handle.close() }
-                do {
-                    try TreeStream.read(from: tree.handle.fileDescriptor, into: folder, flags: [.ignoreOperationNotPermitted])
-                    continuation.resume()
-                } catch {
-                    continuation.resume(throwing: error)
-                }
-            }
+        try await OwnThread.run {
+            defer { try? tree.handle.close() }
+            try TreeStream.read(from: tree.handle.fileDescriptor, into: folder, flags: [.ignoreOperationNotPermitted])
         }
     }
 
@@ -481,8 +474,8 @@ final class EngineService: NSObject, EngineXPCProtocol, Sendable {
             return
         }
         let stream = SendableHandle(stream)
-        // Blocking writes into a pipe: keep them off the cooperative pool.
-        DispatchQueue.global(qos: .userInitiated).async {
+        // Blocking writes into a pipe.
+        OwnThread.start {
             defer { try? stream.handle.close() }
             do {
                 try TreeStream.write(output, to: stream.handle.fileDescriptor)

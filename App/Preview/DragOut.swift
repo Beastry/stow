@@ -254,6 +254,8 @@ final class DragOutController: NSObject, NSFilePromiseProviderDelegate, NSDraggi
                                          completionHandler: @escaping @Sendable ((any Error)?) -> Void) {
         let path = provider.userInfo as? String ?? ""
         Task { @MainActor [weak self] in
+            await DropTurns.take()
+            defer { DropTurns.giveBack() }
             guard let model = self?.model, let entry = model.archive.entry(at: path) else {
                 completionHandler(EngineError(.failed, String(localized: "That item is no longer in the archive.")))
                 return
@@ -265,6 +267,22 @@ final class DragOutController: NSObject, NSFilePromiseProviderDelegate, NSDraggi
                 completionHandler(error)
             }
         }
+    }
+}
+
+/// Every file that's dropped is an extraction of its own, with a 7-Zip of its own, and there can be hundreds in one
+/// drop. As many as the Mac has cores go on together, and the others wait for their turn. All at once, they took up
+/// the threads that the engine's answers come through (`OwnThread`), and Stow stopped for good.
+enum DropTurns {
+    private static var free = ProcessInfo.processInfo.activeProcessorCount
+    private static var waiting: [CheckedContinuation<Void, Never>] = []
+
+    static func take() async {
+        if free > 0 { free -= 1 } else { await withCheckedContinuation { waiting.append($0) } }
+    }
+
+    static func giveBack() {
+        if waiting.isEmpty { free += 1 } else { waiting.removeFirst().resume() }
     }
 }
 

@@ -263,21 +263,12 @@ final class ArchiveEngine {
                                           onSent: @escaping @Sendable (Int64) -> Void) async throws {
         let stopped = CancelFlag()
         try await withTaskCancellationHandler {
-            try await onThreadOfItsOwn {
+            try await OwnThread.run {
                 defer { try? pipe.handle.close() }
                 try TreeStream.write(items, to: pipe.handle.fileDescriptor, attributes: attributes,
                                      isCancelled: { stopped.isSet }, onBytes: onSent)
             }
         } onCancel: { stopped.set() }
-    }
-
-    /// For what waits at a pipe. Swift has one thread for each core, for everything. A reader is done only once Stow has
-    /// closed its own end, after the engine's answer, and that takes one of them: with a reader on each (ten windows
-    /// that got a picture out of their archives), none was left for it, and nothing in Stow went on.
-    private nonisolated static func onThreadOfItsOwn(_ work: @escaping @Sendable () throws -> Void) async throws {
-        try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, any Error>) in
-            DispatchQueue.global(qos: .userInitiated).async { continuation.resume(with: Result(catching: work)) }
-        }
     }
 
     /// Reads every entry against the archive's checksums without extracting anything, and says what
@@ -344,7 +335,7 @@ final class ArchiveEngine {
 
     /// Blocking reads from the pipe, off the main actor.
     private nonisolated static func read(_ pipe: SendableHandle, into folder: URL) async throws {
-        try await onThreadOfItsOwn {
+        try await OwnThread.run {
             defer { try? pipe.handle.close() }
             try TreeStream.read(from: pipe.handle.fileDescriptor, into: folder)
         }
