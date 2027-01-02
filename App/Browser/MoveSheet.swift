@@ -176,6 +176,7 @@ private struct MoveSheetPresenter: ViewModifier {
                 chosen = { request.move(folder) }
                 self.request = nil
             }, cancel: { self.request = nil })
+            .staysOnOverPasswordCard()
         }
     }
 }

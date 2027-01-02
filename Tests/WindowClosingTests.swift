@@ -632,6 +632,42 @@ struct WindowClosingTests {
         }
     }
 
+    enum Sheet: CaseIterable { case pack, encoding, move, notice }
+
+    /// Glance's question is a card in the window, with everything behind it off. That took the sheets in Glance
+    /// along: one in front of the question had neither a button nor a key that worked, nobody got to the question
+    /// under it, and Stow, at work until it was answered, refused to quit. The long release test found it.
+    @Test(arguments: Sheet.allCases, [false, true]) func aSheetInGlanceCanBeClosedOverAQuestion(sheet: Sheet, questionFirst: Bool) async throws {
+        try await StowWindows.run { stow in
+            let (session, _) = try await stow.show("Archive.zip", in: .first)
+            session.glance.collapse(animated: false)
+            try await stow.until("Glance") { session.glance.window?.isVisible == true }
+            let glance = try #require(session.glance.window), model = try #require(session.browser)
+            @MainActor func show() async throws {
+                switch sheet {
+                case .pack: session.askToPack(try stow.request("a.txt"))
+                case .encoding: model.isChoosingEncoding = true
+                case .move: model.moveRequest = MoveRequest(items: ["one.txt"], archiveName: "Archive.zip", folders: ["Folder"]) { _ in }
+                case .notice: model.editSession.showsReadOnly = true
+                }
+                try await stow.until("the sheet") { glance.attachedSheet != nil }
+            }
+            if !questionFirst { try await show() }
+            // As for a locked archive that Finder extracts meanwhile.
+            let answer = Task.immediate { await session.passwords.ask(stow.question) }
+            try await stow.pass(.milliseconds(300))
+            if questionFirst { try await show() }
+
+            try stow.cancel(try #require(glance.attachedSheet))
+            try await stow.until("the sheet has closed") { glance.attachedSheet == nil }
+            #expect(session.passwords.question != nil)
+            try stow.cancel(glance)
+            try await stow.until("the question has gone") { session.passwords.question == nil }
+            #expect(await answer.value == nil)
+            #expect(session.glance.isShown)
+        }
+    }
+
     // MARK: The window an archive is in
 
     /// While another app is in front, no window of Stow's is key. A Glance that had closed then went on as

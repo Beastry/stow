@@ -30,14 +30,15 @@ struct WindowSequenceTests {
         try await check("comparisons", usual: [1], Step.randomForOne) { try await $0.compare($1) }
     }
 
-    /// The last five that were fixed, under every rule here. `WindowClosingTests` has a test for each fault
+    /// The last ones that were fixed, under every rule here. `WindowClosingTests` has a test for each fault
     /// that this found, and makes the moments they take itself.
     @Test func fixedFaultsStayAway() async throws {
         try await withDesk { desk in
             for text in ["open broken; esc broken", "pack; open a; escWelcome", "open a; open damaged; repack damaged +0; close damaged",
                          "open a; open sealed; repack sealed +asked; close sealed",
                          "open a; open sealed; repack sealed +0; close sealed +0; open sealed",
-                         "open sealed; repack sealed +0; close sealed +0; open sealed"] {
+                         "open sealed; repack sealed +0; close sealed +0; open sealed",
+                         "open a; glance a; open sealed; repack sealed; pack"] {
                 let steps = try #require(Step.sequence(text))
                 var outcome = Outcome()
                 // On a busy Mac a sheet can be up before the step that has to come first.
@@ -343,6 +344,8 @@ private struct Outcome {
     var performed: [Step] = []
     var faults: [Fault] = []
     var trace: [String] = []
+    /// What a person saw as each step came that didn't wait for the one before.
+    var moments: [String] = []
     var report: String { (faults.map { "  fault: \($0)" } + trace.map { "  | \($0)" }).joined(separator: "\n") }
 }
 
@@ -388,6 +391,8 @@ private final class Desk {
     private var closing: Set<Item> = []
     /// Closed with Close Archive during a step.
     private var waiting: Set<Item> = []
+    /// Whose step was last seen running, and in which session.
+    private var stepping: [Item: UUID] = [:]
     private var quitting = false
     /// Files Finder asked Stow to pack.
     private enum Asked { case waiting, shown, ended }
@@ -661,6 +666,9 @@ private final class Desk {
     /// Whether there was anything to act on. A window has to be on screen to be used; Finder, the Dock
     /// and Stow's own steps come at any time.
     private func perform(_ step: Step) -> Bool {
+        for session in app.archiveSessions where isRunning(session) {
+            if let item = item(of: session) { stepping[item] = session.sessionID }
+        }
         let session = session(step.item)
         let shown = session.flatMap { session in glanceWindow(session) ?? browserWindow(session) }
         if step.action.needsItem, ![.open, .stepCloses].contains(step.action), let shown,
@@ -693,6 +701,8 @@ private final class Desk {
             session.passwords.performCommand { session.closeArchive() }
             // Its step's Pack sheet may come first. Then the archive waits for that.
             if isRunning(session) { waiting.insert(item) }
+            // Glance makes way for the archive used last.
+            if session.glance.isShown { bringForward() }
             close(item, asking: asks)
         case .stepCloses:
             guard let item = step.item, let session, let browser = session.browser, !browser.isListing, !isRunning(session),
@@ -734,6 +744,7 @@ private final class Desk {
             let file = folder.url.appending(path: "note \(packs.count + 1).txt")
             try? Data("note".utf8).write(to: file)
             packs[file] = .waiting
+            bringForward()
             app.pack([file])
         case .closeWelcome:
             guard let welcome, WindowCloseCommand.canClose(welcome) else { return false }
@@ -744,11 +755,13 @@ private final class Desk {
             // Shows the last archive again, also one that was put aside.
             let last = app.mostRecentArchiveSession
             if let item = item(of: last), aside.remove(item) != nil { wanted.insert(item) }
+            bringForward()
             _ = delegate.applicationShouldHandleReopen(NSApp, hasVisibleWindows: false)
         case .quit:
             // One that nothing holds up would end Stow.
             guard app.isBusy || app.archiveSessions.contains(where: { $0.browser?.asksBeforeClosing == true }) else { return false }
             let edited = app.archiveSessions.filter { $0.browser?.asksBeforeClosing == true }
+            bringForward()
             let reply = delegate.applicationShouldTerminate(NSApp)
             // It shows what holds it up, also an archive that was put aside.
             for session in app.archiveSessions {
@@ -772,6 +785,16 @@ private final class Desk {
         } else {
             wanted.remove(item)
             aside.remove(item)
+        }
+    }
+
+    /// Something shows the archive used last, and one that has closed counts while its step goes on: it comes
+    /// back with that step (`mostRecentArchiveSession`), unless the step is done first. Otherwise a closed
+    /// archive comes back only when its step asks or fails (`look`).
+    private func bringForward() {
+        for (item, id) in stepping where !wanted.contains(item) {
+            guard let session = app.archiveSessions.first(where: { $0.sessionID == id }) else { continue }
+            if session.keepsClosedArchive || self.item(of: session) == item && isRunning(session) { either.insert(item) }
         }
     }
 
@@ -940,7 +963,7 @@ private final class Desk {
 
     /// The same steps with `a` opened first and opened beside another.
     func compare(_ steps: [Step]) async throws -> Outcome {
-        var outcome = Outcome(), pictures: [String] = [], performed: [[Step]] = []
+        var outcome = Outcome(), pictures: [String] = [], performed: [[Step]] = [], moments: [[String]] = []
         hadDialog = false
         for order in [[Item.a, .b], [.b, .a]] {
             try await startOver()
@@ -957,12 +980,14 @@ private final class Desk {
             pictures.append(picture)
             outcome.performed = Array(one.performed.dropFirst(3))
             performed.append(outcome.performed)
+            moments.append(one.moments)
             outcome.trace += [order[0] == .a ? "opened first" : "opened beside another"] + one.trace.dropFirst(3).map { "  \($0)" } + ["  at the end   [\(state())]", "  \(picture)"]
         }
         // With a Pack sheet on `a`, the question about its changes goes on the other window if that's in front, and is
         // a dialog if it isn't. Which one is in front is what differs here.
-        // And 60 ms after a step a sheet is up in one and not yet in the other, so an Esc has nothing to act on.
-        let isRace = performed[0] != performed[1] && steps.contains { $0.pause != .settled }
+        // And 60 ms after a step a sheet is up in one and not yet in the other: an Esc has nothing to act on, and
+        // a window that closes goes, where it would have stayed under the sheet.
+        let isRace = (performed[0] != performed[1] || moments[0] != moments[1]) && steps.contains { $0.pause != .settled }
         if pictures[0] != pictures[1], !hadDialog, !isRace {
             outcome.faults = [Fault(rule: .sameInEveryWindow, what: "opened first: \(pictures[0]); beside another: \(pictures[1])")]
         }
@@ -992,9 +1017,12 @@ private final class Desk {
     }
 
     private func play(_ steps: [Step], _ outcome: inout Outcome) async throws {
+        var hasSettled = true
         for step in steps {
             let from = state()
+            if !hasSettled { outcome.moments.append(picture()) }
             guard perform(step) else { continue }
+            hasSettled = step.pause == .settled
             guardAccess()
             hide()
             outcome.performed.append(step)
@@ -1078,7 +1106,7 @@ private final class Desk {
 
     /// By force where it takes that, so one sequence says nothing about the next.
     private func startOver() async throws {
-        (wanted, aside, either, closing, waiting, packs, quitting) = ([], [], [], [], [], [:], false)
+        (wanted, aside, either, closing, waiting, stepping, packs, quitting) = ([], [], [], [], [], [:], [:], false)
         for round in 0..<8 {
             for session in app.archiveSessions {
                 if let question = session.passwords.question { session.passwords.answer(nil, to: question.id) }

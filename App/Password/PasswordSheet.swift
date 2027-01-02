@@ -128,6 +128,11 @@ extension View {
         modifier(InWindowPasswordCard(prompt: prompt, isActive: isActive))
     }
 
+    /// For what's in a sheet of Glance's. While the card asks, everything behind it is off, and for SwiftUI that
+    /// goes for the sheets presented there as well. In front of the card, nothing in them worked then, Cancel
+    /// neither, and nobody got to the question under them.
+    func staysOnOverPasswordCard() -> some View { environment(\.isEnabled, true) }
+
     /// Presents `prompt`'s questions as a sheet. Closing it any other way cancels the question.
     /// `isActive` false leaves the question to another window, which answers it there.
     func passwordSheet(_ prompt: PasswordPrompt, isActive: Bool = true) -> some View {
